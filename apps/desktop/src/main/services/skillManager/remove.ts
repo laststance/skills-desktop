@@ -6,7 +6,7 @@ import { extractErrorMessage } from '@/main/utils/errors'
 import { AGENT_DEFINITIONS } from '@/shared/constants'
 
 import { sanitizeName } from './copyLayout'
-import { readSkillLock, removeSkillFromLock } from './lockFile'
+import { readSkillLockForMutation, removeSkillFromLock } from './lockFile'
 
 /**
  * Removal for the skill manager — a global-scope-only port of the skills
@@ -77,9 +77,15 @@ function resolveRemovalTargets(
   const identityBySanitized = new Map<string, string>()
   // Folder names feed identity first — same precedence as the CLI — so a
   // skill that exists on disk but never made it into the lock still removes.
+  // Colliding sanitized identities overwrite here, but removal stays safe:
+  // the canonical tree survives while any sibling row still claims it.
   for (const folder of folderNames)
     identityBySanitized.set(sanitizeName(folder), folder)
   for (const key of lockKeys) identityBySanitized.set(sanitizeName(key), key)
+  // An exact raw lock key always wins over sanitized identity: two rows can
+  // share one canonical directory, and the prune flow must remove the record
+  // it actually named rather than whichever key claimed the map slot last.
+  if (lockKeys.includes(requested)) return [requested]
   const direct = identityBySanitized.get(sanitizeName(requested))
   if (direct) return [direct]
   return lockKeys.filter((key) => sourceByKey[key] === requested)
@@ -112,12 +118,21 @@ async function scanCanonicalFolderNames(): Promise<string[]> {
  * @returns Per-item outcomes; never throws for expected filesystem failures.
  * @example await removeSkills(['old-skill'])
  */
+/** Options threading the outer batch checkpoint into per-row lock commits. */
+export interface SkillManagerRemoveOptions {
+  onLockCommit?: (committedLockBytes: string) => Promise<void>
+}
+
 export async function removeSkills(
   names: readonly string[],
+  options: SkillManagerRemoveOptions = {},
 ): Promise<SkillRemoveOutcome> {
   let lock
   try {
-    lock = await readSkillLock()
+    // Strict: a torn or corrupt lock after recovery reconciliation is damage the
+    // outer guard can still repair. Forgiving it here would rename the only bytes
+    // aside and report every installed row as gone.
+    lock = (await readSkillLockForMutation(true)).lock
   } catch (error) {
     const message = extractErrorMessage(error)
     return {
@@ -161,30 +176,51 @@ export async function removeSkills(
         const sanitized = sanitizeName(key)
         const canonicalDir = join(SOURCE_DIR, sanitized)
 
+        // Surviving owners resolve before any physical deletion: two rows can
+        // sanitize onto one directory, and every shared path — agent slots as
+        // much as the canonical tree — belongs to the sibling while it stays.
+        const siblingClaimsTree = lockKeys.some(
+          (other) =>
+            other !== key &&
+            !targets.includes(other) &&
+            sanitizeName(other) === sanitized,
+        )
+
         // 1) Agent-side slots first: symlinks, copies, or files all go, and
         //    a slot that aliases the canonical is never double-removed.
-        for (const skillsDir of agentSkillsDirs) {
-          const agentPath = join(skillsDir, sanitized)
-          if (agentPath === canonicalDir) continue
-          try {
-            await fs.rm(agentPath, { recursive: true, force: true })
-          } catch (error) {
-            // Matches the CLI: a single agent that refuses cleanup warns but
-            // does not fail the removal.
-            console.warn(
-              `skillManager: could not remove ${agentPath}: ${extractErrorMessage(error)}`,
-            )
+        if (!siblingClaimsTree) {
+          for (const skillsDir of agentSkillsDirs) {
+            const agentPath = join(skillsDir, sanitized)
+            if (agentPath === canonicalDir) continue
+            try {
+              await fs.rm(agentPath, { recursive: true, force: true })
+            } catch (error) {
+              // Matches the CLI: a single agent that refuses cleanup warns but
+              // does not fail the removal.
+              console.warn(
+                `skillManager: could not remove ${agentPath}: ${extractErrorMessage(error)}`,
+              )
+            }
           }
         }
 
         // 2) Canonical source. The CLI skips this when an agent outside the
         //    target set still uses the skill; this implementation targets
-        //    every known agent, so nothing can still use it.
-        await fs.rm(canonicalDir, { recursive: true, force: true })
+        //    every known agent, so nothing can still use it — unless another
+        //        lock row sanitizes onto this same directory: then the tree stays
+        //    because removal must never strand the sibling record.
+        if (!siblingClaimsTree) {
+          await fs.rm(canonicalDir, { recursive: true, force: true })
+        }
 
         // 3) Lock entry last, so a crash before this point still leaves the
-        //    record pointing at whatever cleanup did not finish.
-        await removeSkillFromLock(key)
+        //    record pointing at whatever cleanup did not finish. The exact
+        //    committed document advances the batch checkpoint so a later tear
+        //    cannot resurrect this removed row.
+        const removal = await removeSkillFromLock(key)
+        if (removal.committedBytes !== undefined) {
+          await options.onLockCommit?.(removal.committedBytes)
+        }
       }
       results.push({ name: requested, success: true })
     } catch (error) {

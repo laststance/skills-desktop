@@ -41,7 +41,11 @@ import {
   isSameFilesystemIdentity,
 } from './filesystemIdentity'
 import { getAllowedBases, validatePath } from './pathValidation'
-import { queuePrune, resolveLockKeyForDirectory } from './skillLockService'
+import {
+  queuePrune,
+  resolveLockKeyForDirectory,
+  runLockWrite,
+} from './skillLockService'
 import { isValidSkillDir } from './skillValidation'
 import { resolveRawSymlinkTarget } from './symlinkChecker'
 
@@ -209,23 +213,62 @@ function skillNameFromPathBasename(absolutePath: AbsolutePath): SkillName {
  * @returns Reviewed filesystem identity for the exact destructive flow.
  * @example resolveDeleteIdentity('/Users/me/.agents/skills/folder-basename')
  */
-function resolveDeleteIdentity(
+async function resolveDeleteIdentity(
   reviewedSkillPath: AbsolutePath,
-): DeleteIdentity {
+): Promise<DeleteIdentity> {
   const normalizedPath = toAbsolutePath(resolve(reviewedSkillPath))
-  const sourceDir = resolve(SOURCE_DIR)
-  if (dirname(normalizedPath) === sourceDir) {
-    validatePath(normalizedPath, [SOURCE_DIR])
+  const classifySource = (): DeleteIdentity => {
+    // A symlinked agent directory can alias canonical storage. Classify by the
+    // physical parent and use the canonical spelling so recovery serialization
+    // and path validation protect the same directory the journal names.
+    const sourcePath = toAbsolutePath(
+      join(SOURCE_DIR, basename(normalizedPath)),
+    )
+    validatePath(sourcePath, [SOURCE_DIR])
     return {
       kind: 'source',
-      filesystemSkillName: skillNameFromPathBasename(normalizedPath),
-      sourcePath: normalizedPath,
+      filesystemSkillName: skillNameFromPathBasename(sourcePath),
+      sourcePath,
     }
   }
+  // A lexically canonical path needs no physical proof: the canonical spelling
+  // is the reviewed path itself, and the source flow is always the serialized
+  // one. Aliasing only endangers paths spelled OUTSIDE canonical storage.
+  if (dirname(normalizedPath) === resolve(SOURCE_DIR)) {
+    return classifySource()
+  }
+  // Physical identity must be established, not guessed, for any non-canonical
+  // spelling: an I/O error resolving a parent is fail-closed because a lexical
+  // fallback can authorize the agent-local flow for what is really canonical
+  // storage. Only confirmed-absent roots are skipped as candidates.
+  const physicalPath = async (path: string): Promise<string | undefined> => {
+    try {
+      return resolve(await fs.realpath(path))
+    } catch (error) {
+      if (isMissingPathError(error)) return undefined
+      throw error
+    }
+  }
+  const reviewedParent = await physicalPath(dirname(normalizedPath))
+  if (reviewedParent === undefined) {
+    throw new TrashError('Reviewed skill path parent does not exist')
+  }
+  const sourceParent = await physicalPath(SOURCE_DIR)
+  if (sourceParent !== undefined && reviewedParent === sourceParent) {
+    return classifySource()
+  }
 
-  const agent = AGENTS.find(
-    (agent) => dirname(normalizedPath) === resolve(agent.path),
-  )
+  const agent = (
+    await Promise.all(
+      AGENTS.map(async (agent) => ({
+        agent,
+        physicalParent: await physicalPath(agent.path),
+      })),
+    )
+  ).find(
+    ({ physicalParent }) =>
+      physicalParent !== undefined && reviewedParent === physicalParent,
+  )?.agent
   if (agent) {
     validatePath(normalizedPath, [agent.path])
     const filesystemSkillName = skillNameFromPathBasename(normalizedPath)
@@ -1097,7 +1140,7 @@ export async function moveToTrash(
 ): Promise<MoveToTrashResult> {
   // Destructive actions use the reviewed filesystem path when the renderer has
   // one; display metadata can differ from the source/slot folder basename.
-  const deleteIdentity = resolveDeleteIdentity(reviewedSkillPath)
+  const deleteIdentity = await resolveDeleteIdentity(reviewedSkillPath)
 
   if (deleteIdentity.kind === 'agent-local') {
     await assertReviewedSkillDirectory(
@@ -1116,10 +1159,14 @@ export async function moveToTrash(
 
   const { sourcePath } = deleteIdentity
 
-  // A reviewed source row must still be the same valid directory the user saw.
-  await assertReviewedSkillDirectory(sourcePath, reviewedIdentity)
-
-  return moveSourceBackedToTrash(skillName, sourcePath, reviewedIdentity)
+  // Source-backed deletion can remove the canonical tree a pending publication
+  // journal still needs for verification. Serialize with lock mutations so the
+  // journal reconciles first, then revalidate the exact reviewed identity inside
+  // that serialized operation before touching links or source bytes.
+  return runLockWrite(async () => {
+    await assertReviewedSkillDirectory(sourcePath, reviewedIdentity)
+    return moveSourceBackedToTrash(skillName, sourcePath, reviewedIdentity)
+  })
 }
 
 /**

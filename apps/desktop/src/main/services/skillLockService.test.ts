@@ -5,6 +5,7 @@ import {
   mkdir,
   readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises'
@@ -259,6 +260,26 @@ describe('scanStaleLockEntries', () => {
 
     // Assert
     expect(result).toEqual({ status: 'ok', names: [], unprunable: [] })
+  })
+
+  test('uses the recovering checkpoint when the live lock is inside the torn-recovery vacancy', async () => {
+    // Arrange — recovery writes `.recovering` before moving the torn occupant
+    // aside. A restart inside that vacancy must not read the lock as empty.
+    const { scanStaleLockEntries } = await serviceModule
+    await writeLock(['recovery-checkpoint'])
+    const checkpoint = await readFile(lockPath, 'utf-8')
+    await writeFile(`${lockPath}.recovering`, checkpoint, 'utf-8')
+    await rm(lockPath)
+
+    // Act
+    const result = await scanStaleLockEntries()
+
+    // Assert — the checkpoint row is visible, so its missing source is honestly stale.
+    expect(result).toEqual({
+      status: 'ok',
+      names: ['recovery-checkpoint'],
+      unprunable: [],
+    })
   })
 
   test('reports unavailable rather than flagging every record when the source dir cannot be read', async () => {
@@ -1110,9 +1131,211 @@ describe('runLockWrite', () => {
 
     // Assert
     expect(await readLockKeys()).toEqual(['tdd-workflow', 'code-review'])
-    // The repair itself is temp+rename, so it must leave nothing behind.
-    await expect(access(`${lockPath}.recovering`)).rejects.toThrow()
+    // The truncated inode moved aside may still be a slow writer rather than a
+    // dead one: retirement waits for its completion state, so the incident
+    // checkpoint intentionally survives this repair for a later retry.
+    await access(`${lockPath}.recovering`)
     consoleWarn.mockRestore()
+  })
+
+  test('restores checkpoint rows when syntactically valid bare JSON occupies the live lock', async () => {
+    // Arrange — `{}` parses as JSON but is not a skill-lock envelope. It must
+    // not retire the richer `.recovering` checkpoint as if it were a valid lock.
+    const { runLockWrite } = await serviceModule
+    const { addSkillToLock } = await import('./skillManager/lockFile')
+    await writeLock(['alpha', 'neighbor'])
+    const checkpoint = await readFile(lockPath, 'utf-8')
+    await writeFile(`${lockPath}.recovering`, checkpoint, 'utf-8')
+    await writeFile(lockPath, '{}', 'utf-8')
+
+    // Act — an ordinary mutation reconciles the checkpoint before writing.
+    await runLockWrite(async () => {
+      await addSkillToLock('new-row', {
+        source: 'owner/new',
+        sourceType: 'github',
+      })
+    })
+
+    // Assert — rows are restored through the union, and because the invalid
+    // `{}` inode moved aside may still be a slow writer, retirement waits:
+    // the incident checkpoint intentionally survives for a later retry.
+    expect(await readLockKeys()).toEqual(['alpha', 'neighbor', 'new-row'])
+    await access(`${lockPath}.recovering`)
+  })
+
+  test('uses a journaled torn occupant when retrying recovery after losing the live lock', async () => {
+    // Arrange — the stale checkpoint still contains `removed`, while the valid
+    // occupant moved aside by the first repair contains the newer `late` row.
+    // No journal proves anyone intended to delete `removed`, so union-merge
+    // keeps it crash-loss evidence while the occupant's newer rows still win.
+    const { runLockWrite } = await serviceModule
+    const { addSkillToLock } = await import('./skillManager/lockFile')
+    await writeLock(['alpha', 'removed'])
+    const staleCheckpoint = await readFile(lockPath, 'utf-8')
+    await writeLock(['alpha', 'late'])
+    const newerOccupant = await readFile(lockPath, 'utf-8')
+    const occupantPath = `${lockPath}.torn-occupant-recorded-test`
+    await writeFile(occupantPath, newerOccupant, 'utf-8')
+    await writeFile(`${lockPath}.recovering`, staleCheckpoint, 'utf-8')
+    const checkpointStats = await stat(`${lockPath}.recovering`)
+    await writeFile(
+      `${lockPath}.recovering.occupants`,
+      JSON.stringify({
+        version: 3,
+        occupants: [
+          {
+            path: occupantPath,
+            checkpointDev: checkpointStats.dev,
+            checkpointIno: checkpointStats.ino,
+            checkpointCtimeMs: checkpointStats.ctimeMs,
+            checkpointBirthtimeMs: checkpointStats.birthtimeMs,
+          },
+        ],
+      }),
+      'utf-8',
+    )
+    await rm(lockPath, { force: true })
+
+    // Act
+    await runLockWrite(async () => {
+      await addSkillToLock('new-row', {
+        source: 'owner/new',
+        sourceType: 'github',
+      })
+    })
+
+    // Assert — union precedence: checkpoint rows survive, occupant rows win
+    // for conflicts, and the mutation row lands last.
+    expect(await readLockKeys()).toEqual([
+      'alpha',
+      'removed',
+      'late',
+      'new-row',
+    ])
+    await expect(access(`${lockPath}.recovering`)).rejects.toThrow()
+    await expect(access(`${lockPath}.recovering.occupants`)).rejects.toThrow()
+  })
+
+  test('exposes the journaled torn occupant rather than stale checkpoint rows in a read-only view', async () => {
+    // Arrange — read-only fallback must select the same generation write-side
+    // repair would select: the union of every incident generation. `removed`
+    // is crash-loss evidence (no journal proves deletion), so it survives
+    // alongside the occupant's newer `late` row.
+    await writeLock(['alpha', 'removed'])
+    const staleCheckpoint = await readFile(lockPath, 'utf-8')
+    await writeLock(['alpha', 'late'])
+    const newerOccupant = await readFile(lockPath, 'utf-8')
+    const occupantPath = `${lockPath}.torn-occupant-readonly-test`
+    await writeFile(occupantPath, newerOccupant, 'utf-8')
+    await writeFile(`${lockPath}.recovering`, staleCheckpoint, 'utf-8')
+    const checkpointStats = await stat(`${lockPath}.recovering`)
+    await writeFile(
+      `${lockPath}.recovering.occupants`,
+      JSON.stringify({
+        version: 3,
+        occupants: [
+          {
+            path: occupantPath,
+            checkpointDev: checkpointStats.dev,
+            checkpointIno: checkpointStats.ino,
+            checkpointCtimeMs: checkpointStats.ctimeMs,
+            checkpointBirthtimeMs: checkpointStats.birthtimeMs,
+          },
+        ],
+      }),
+      'utf-8',
+    )
+    await rm(lockPath, { force: true })
+    const { readSkillLock } = await import('./skillManager/lockFile')
+
+    // Act
+    const lock = await readSkillLock()
+
+    // Assert
+    expect(Object.keys(lock.skills)).toEqual(['alpha', 'removed', 'late'])
+    await expect(access(lockPath)).rejects.toThrow()
+  })
+
+  test('exposes the recorded torn occupant when invalid bytes still occupy the live lock', async () => {
+    // Arrange — write-side repair would move the invalid live bytes aside and
+    // union-merge every incident generation. The read-only view must expose
+    // exactly what mutation would recover: `removed` survives as crash-loss
+    // evidence alongside the occupant's newer `late` row.
+    await writeLock(['alpha', 'removed'])
+    const staleCheckpoint = await readFile(lockPath, 'utf-8')
+    await writeLock(['alpha', 'late'])
+    const newerOccupant = await readFile(lockPath, 'utf-8')
+    const occupantPath = `${lockPath}.torn-occupant-occupied-read-test`
+    await writeFile(occupantPath, newerOccupant, 'utf-8')
+    await writeFile(`${lockPath}.recovering`, staleCheckpoint, 'utf-8')
+    const checkpointStats = await stat(`${lockPath}.recovering`)
+    await writeFile(
+      `${lockPath}.recovering.occupants`,
+      JSON.stringify({
+        version: 3,
+        occupants: [
+          {
+            path: occupantPath,
+            checkpointDev: checkpointStats.dev,
+            checkpointIno: checkpointStats.ino,
+            checkpointCtimeMs: checkpointStats.ctimeMs,
+            checkpointBirthtimeMs: checkpointStats.birthtimeMs,
+          },
+        ],
+      }),
+      'utf-8',
+    )
+    await writeFile(lockPath, '{', 'utf-8')
+    const { readSkillLockForUpdate } = await import('./skillManager/lockFile')
+
+    // Act
+    const lock = await readSkillLockForUpdate()
+
+    // Assert
+    expect(Object.keys(lock.skills)).toEqual(['alpha', 'removed', 'late'])
+  })
+
+  test('ignores torn occupant metadata bound to a superseded checkpoint incident', async () => {
+    // Arrange — metadata is incident-scoped. A stale recorded occupant carrying
+    // `removed` must not become authoritative merely because its bytes are valid
+    // when a later checkpoint intentionally omits that row.
+    const { runLockWrite } = await serviceModule
+    const { addSkillToLock } = await import('./skillManager/lockFile')
+    await writeLock(['alpha'])
+    const incidentCheckpoint = await readFile(lockPath, 'utf-8')
+    await writeLock(['alpha', 'removed'])
+    const staleOccupantBytes = await readFile(lockPath, 'utf-8')
+    const occupantPath = `${lockPath}.torn-occupant-stale-incident`
+    await writeFile(occupantPath, staleOccupantBytes, 'utf-8')
+    await writeFile(`${lockPath}.recovering`, incidentCheckpoint, 'utf-8')
+    await writeFile(
+      `${lockPath}.recovering.occupants`,
+      JSON.stringify({
+        version: 3,
+        occupants: [
+          {
+            path: occupantPath,
+            checkpointDev: 0,
+            checkpointIno: 0,
+            checkpointCtimeMs: 0,
+            checkpointBirthtimeMs: 0,
+          },
+        ],
+      }),
+      'utf-8',
+    )
+    await rm(lockPath, { force: true })
+
+    // Act
+    await runLockWrite(async () => {
+      await addSkillToLock('new-row', {
+        source: 'owner/new',
+        sourceType: 'github',
+      })
+    })
+
+    // Assert
+    expect(await readLockKeys()).toEqual(['alpha', 'new-row'])
   })
 
   test('leaves a lock the user legitimately emptied alone', async () => {
@@ -1166,6 +1389,51 @@ describe('runLockWrite', () => {
 
     // Assert
     await expect(access(lockPath)).rejects.toThrow()
+    consoleWarn.mockRestore()
+  })
+
+  test('preserves a first-install writer that completes in the tracked torn occupant', async () => {
+    // Arrange — the first repair sees a zero-byte lock with an absent snapshot,
+    // moves it aside, and leaves an empty checkpoint plus incident metadata.
+    const { runLockWrite } = await serviceModule
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await runLockWrite(async () => {
+      await writeFile(lockPath, '', 'utf-8')
+    })
+    const metadata = JSON.parse(
+      await readFile(`${lockPath}.recovering.occupants`, 'utf-8'),
+    ) as { occupants: { path: string }[] }
+    expect(metadata.occupants).toHaveLength(1)
+    const occupantPath = metadata.occupants[0].path
+    // Simulate the writer completing after that first read classified the
+    // inode as torn. Retry must rediscover it through durable metadata.
+    await writeFile(
+      occupantPath,
+      JSON.stringify(
+        {
+          version: 3,
+          skills: {
+            external: { source: 'owner/external', sourceType: 'github' },
+          },
+        },
+        null,
+        2,
+      ),
+      'utf-8',
+    )
+    const { addSkillToLock } = await import('./skillManager/lockFile')
+
+    // Act
+    await runLockWrite(async () => {
+      await addSkillToLock('new-row', {
+        source: 'owner/new',
+        sourceType: 'github',
+      })
+    })
+
+    // Assert
+    expect(await readLockKeys()).toEqual(['external', 'new-row'])
+    await expect(access(`${lockPath}.recovering`)).rejects.toThrow()
     consoleWarn.mockRestore()
   })
 

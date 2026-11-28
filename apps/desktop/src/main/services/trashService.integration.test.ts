@@ -830,6 +830,35 @@ describe('trashService (integration)', () => {
     expect(await readlink(cursorLinkPath)).toBe(otherSourcePath)
   })
 
+  test('classifies a reviewed path through a symlinked agent parent as the canonical source skill', async () => {
+    // Arrange — a symlinked agent directory aliases canonical storage: deleting
+    // through the alias must take the source-backed path, not the divergent
+    // local-only deletion path that skips journal reconciliation.
+    const { moveToTrash } = await trashServicePromise
+    const skillName = 'aliased-source-skill'
+    await makeSourceSkill(skillName)
+    await rm(sharedAgentClaude, { recursive: true, force: true })
+    await symlink(sharedSourceDir, sharedAgentClaude)
+    const aliasedReviewedPath = join(sharedAgentClaude, skillName)
+
+    // Act
+    const result = await moveToTrash(
+      toSkillName(skillName),
+      toAbsolutePath(aliasedReviewedPath),
+      filesystemIdentityFromStats(await lstat(aliasedReviewedPath)),
+    )
+
+    // Assert — the manifest proves the canonical source flow was taken.
+    assertTombstoned(result)
+    const manifestRaw = await readFile(
+      join(sharedTrashDir, result.tombstoneId, 'manifest.json'),
+      'utf-8',
+    )
+    const manifest = JSON.parse(manifestRaw) as { kind: string }
+    expect(manifest.kind).toBe('source-backed')
+    await expect(stat(join(sharedSourceDir, skillName))).rejects.toThrow()
+  })
+
   test('regression: deletes an agent-only local folder instead of failing with "already deleted"', async () => {
     // Arrange
     // Direct repro of the user-reported bug. Pre-fix, the IPC handler called

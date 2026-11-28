@@ -214,8 +214,31 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
     }),
   ]),
   'skills:cli:update': z.tuple([
-    z.object({ skills: z.array(z.string()).optional() }),
+    z
+      .object({
+        skills: z.array(z.string()).optional(),
+        operationId: z.string().min(1).max(100).optional(),
+        dryRun: z.boolean().optional(),
+        exactSkills: z.boolean().optional(),
+      })
+      .strict()
+      .superRefine((value, context) => {
+        if (
+          (value.dryRun === false || value.exactSkills === true) &&
+          value.dryRun !== true &&
+          (!value.skills || value.skills.length === 0)
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message:
+              'Explicit apply updates require a non-empty skills selection',
+            path: ['skills'],
+          })
+        }
+      }),
   ]),
+  'skills:cli:cancel': z.tuple([]),
+  'skills:cli:cancelUpdate': z.tuple([z.string().min(1).max(100)]),
 
   // Skill lock prune — names are raw lock keys, never joined into a path here,
   // but the traversal guard stays as defense in depth for the CLI child args.

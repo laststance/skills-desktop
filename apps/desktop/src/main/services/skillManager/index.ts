@@ -5,7 +5,11 @@ import type {
 } from '@/shared/types'
 
 import { installSkills, type SkillManagerInstallOptions } from './install'
-import { removeSkills, type SkillRemoveOutcome } from './remove'
+import {
+  removeSkills,
+  type SkillManagerRemoveOptions,
+  type SkillRemoveOutcome,
+} from './remove'
 import { searchSkills } from './search'
 import { updateSkills, type SkillManagerUpdateOptions } from './update'
 
@@ -16,9 +20,11 @@ import { updateSkills, type SkillManagerUpdateOptions } from './update'
  * consumes the manager through this one seam; the sibling files are internal
  * implementation and must never be imported directly.
  *
- * Concurrency contract: `install`, `remove`, and `update` mutate the global
- * lock with read-modify-write cycles and MUST run inside the app's
- * `runLockWrite` mutex — the IPC layer and the prune flow both do. `search`
+ * Concurrency contract: `install`, `remove`, and mutating `update` runs modify
+ * the global lock with read-modify-write cycles and MUST run inside the app's
+ * `runLockWrite` mutex — the IPC layer and the prune flow both do. A dry-run
+ * update check is the deliberate exception: it is read-only, while the mutex's
+ * torn-lock recovery may write, so checks bypass that recovery path. `search`
  * is read-only network IO and needs no serialization.
  */
 
@@ -39,7 +45,10 @@ export interface SkillManager {
    * an agent slot is deleted — so unattended callers must run their own
    * real-directory guard upstream.
    */
-  remove(names: readonly string[]): Promise<SkillRemoveOutcome>
+  remove(
+    names: readonly string[],
+    options?: SkillManagerRemoveOptions,
+  ): Promise<SkillRemoveOutcome>
   /**
    * Search the skills.sh marketplace API. Throws when the endpoint cannot
    * be reached — the renderer has a real error state, so a failed search
@@ -48,8 +57,9 @@ export interface SkillManager {
   search(query: string): Promise<SkillSearchResult[]>
   /**
    * Check globally locked GitHub skills for upstream changes and reinstall
-   * only entries whose hash or path changed. Unsupported, ambiguous, and
-   * upstream-missing entries are reported without deleting local content.
+   * only entries whose hash or path changed. Unsupported, ambiguous,
+   * upstream-missing, and locally drifted/unverifiable entries are reported
+   * without deleting local content.
    */
   update(options?: SkillManagerUpdateOptions): Promise<SkillUpdateOutcome>
 }
@@ -69,7 +79,7 @@ export const skillManager: SkillManager = {
 // Option/outcome types consumers need to speak to the manager. Re-exported
 // here so the seam is one import; the internal files stay private.
 export type { SkillManagerInstallOptions } from './install'
-export type { SkillRemoveOutcome } from './remove'
+export type { SkillManagerRemoveOptions, SkillRemoveOutcome } from './remove'
 export type { SkillManagerUpdateOptions } from './update'
 
 /**

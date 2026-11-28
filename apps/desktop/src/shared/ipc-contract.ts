@@ -58,6 +58,7 @@ import type {
   SkillFileContent,
   SkillInstallOutcome,
   SkillUpdateOutcome,
+  SkillUpdateProgress,
   UpdateSkillsOptions,
   SkillSearchResult,
   SourceStats,
@@ -155,6 +156,7 @@ export interface IpcInvokeContract {
     result: SkillUpdateOutcome
   }
   'skills:cli:cancel': { args: []; result: void }
+  'skills:cli:cancelUpdate': { args: [operationId: string]; result: void }
   'marketplace:leaderboard': {
     args: [{ filter: RankingFilter }]
     result: SkillSearchResult[]
@@ -224,7 +226,7 @@ export interface IpcInvokeContract {
  */
 export interface IpcEventContract {
   'skills:cli:progress': InstallProgress
-  'skills:cli:updateProgress': InstallProgress
+  'skills:cli:updateProgress': SkillUpdateProgress
   'skills:deleteProgress': DeleteProgressPayload
   'update:checking': void
   'update:available': UpdateInfo

@@ -620,7 +620,16 @@ export function installStorybookElectronMock(): void {
         success: true,
         results: [{ name: 'task', status: 'current' as const }],
       }),
+      checkUpdates: async () => ({
+        success: true,
+        results: [{ name: 'task', status: 'current' as const }],
+      }),
+      applyUpdates: async () => ({
+        success: true,
+        results: [{ name: 'task', status: 'updated' as const }],
+      }),
       cancel: async () => undefined,
+      cancelUpdate: async () => undefined,
       onProgress: () => cleanup,
       onUpdateProgress: () => cleanup,
     },

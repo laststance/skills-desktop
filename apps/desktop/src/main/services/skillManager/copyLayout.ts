@@ -26,9 +26,48 @@ const EXCLUDE_FILES = new Set(['metadata.json'])
 /** Directories the canonical copy never descends into (CLI `EXCLUDE_DIRS`). */
 const EXCLUDE_DIRS = new Set(['.git', '__pycache__', '__pypackages__'])
 
-function isExcluded(name: string, isDirectory: boolean): boolean {
+/**
+ * True when the canonical copy pipeline always omits this entry. Verification
+ * uses the same predicate because any such byte on disk is necessarily
+ * user-owned, even when it happens to match upstream exactly.
+ * @param name - Basename of the file or directory.
+ * @param isDirectory - Whether the entry is a directory.
+ * @returns true when replacement cannot recreate the entry.
+ * @example isExcludedFromCanonicalCopy('metadata.json', false) // => true
+ */
+export function isExcludedFromCanonicalCopy(
+  name: string,
+  isDirectory: boolean,
+): boolean {
   if (EXCLUDE_FILES.has(name)) return true
   return isDirectory && EXCLUDE_DIRS.has(name)
+}
+
+function isExcluded(name: string, isDirectory: boolean): boolean {
+  return isExcludedFromCanonicalCopy(name, isDirectory)
+}
+
+/**
+ * Reject source/destination pairs whose real paths overlap. This check must
+ * happen against the final destination as well as any staging directory.
+ * @param srcDir - Directory bytes are read from.
+ * @param destDir - Directory that replacement would delete or create.
+ * @throws Error when either path contains the other.
+ * @example await assertPathsDoNotOverlap('/tmp/src', '/tmp/dest')
+ */
+export async function assertPathsDoNotOverlap(
+  srcDir: string,
+  destDir: string,
+): Promise<void> {
+  const [realSrc, realDest] = await Promise.all([
+    realpathLenient(srcDir),
+    realpathLenient(destDir),
+  ])
+  if (pathsOverlap(realSrc, realDest)) {
+    throw new Error(
+      `Install source and destination overlap: ${srcDir} -> ${destDir}`,
+    )
+  }
 }
 
 /**
@@ -56,17 +95,22 @@ export function sanitizeName(name: string): string {
  * @param src - Source directory inside the extracted tree or local checkout.
  * @param dest - Destination directory, created when missing.
  */
-async function copyDirectory(src: string, dest: string): Promise<void> {
+async function copyDirectory(
+  src: string,
+  dest: string,
+  signal?: AbortSignal,
+): Promise<void> {
   await fs.mkdir(dest, { recursive: true })
   const entries = await fs.readdir(src, { withFileTypes: true })
   // Sequential on purpose: chmod ordering stays deterministic and the trees
   // are small — a skill is a handful of markdown files.
   for (const entry of entries) {
+    signal?.throwIfAborted()
     if (isExcluded(entry.name, entry.isDirectory())) continue
     const srcPath = join(src, entry.name)
     const destPath = join(dest, entry.name)
     if (entry.isDirectory()) {
-      await copyDirectory(srcPath, destPath)
+      await copyDirectory(srcPath, destPath, signal)
       continue
     }
     try {
@@ -147,35 +191,51 @@ async function realpathLenient(path: string): Promise<string> {
 export async function copySkillTree(
   srcDir: string,
   destDir: string,
+  signal?: AbortSignal,
 ): Promise<void> {
-  const [realSrc, realDest] = await Promise.all([
-    realpathLenient(srcDir),
-    realpathLenient(destDir),
-  ])
-  if (pathsOverlap(realSrc, realDest)) {
-    throw new Error(
-      `Install source and destination overlap: ${srcDir} -> ${destDir}`,
-    )
-  }
+  await assertPathsDoNotOverlap(srcDir, destDir)
+  // realpath resolution is asynchronous; re-check after it so cancellation
+  // cannot slip through the gap immediately before the destructive delete.
+  signal?.throwIfAborted()
   await fs.rm(destDir, { recursive: true, force: true })
   await fs.mkdir(destDir, { recursive: true })
-  await copyDirectory(srcDir, destDir)
+  await copyDirectory(srcDir, destDir, signal)
 }
 
 /**
- * Resolve symlinks in a path's parent directories, so a relative symlink
- * computed for `~/.claude/skills/x` stays correct when `~/.claude` is itself
- * a symlink. Falls back to the lexical resolution when the parent is missing.
+ * Resolve the physical directory that will contain a new symlink. Prefer the
+ * final directory's realpath; if that fails, resolve its parent and fall back
+ * to the lexical path only when even that is unavailable.
  */
-async function resolveParentSymlinks(path: string): Promise<string> {
+async function resolvePhysicalLinkDir(path: string): Promise<string> {
   const resolved = resolve(path)
-  const dir = dirname(resolved)
   try {
-    const realDir = await fs.realpath(dir)
-    return join(realDir, basename(resolved))
+    return await fs.realpath(resolved)
   } catch {
-    return resolved
+    const dir = dirname(resolved)
+    try {
+      const realDir = await fs.realpath(dir)
+      return join(realDir, basename(resolved))
+    } catch {
+      return resolved
+    }
   }
+}
+
+/**
+ * Write one relative symlink after the caller has decided the slot is safe to occupy.
+ * @param target - Absolute canonical skill directory the link points at.
+ * @param linkPath - Absolute agent-side path to create.
+ * @example await writeRelativeSymlink('/canon/a', '/home/.claude/skills/a')
+ */
+async function writeRelativeSymlink(
+  target: string,
+  linkPath: string,
+): Promise<void> {
+  const linkDir = dirname(linkPath)
+  await fs.mkdir(linkDir, { recursive: true })
+  const relativeTarget = relative(await resolvePhysicalLinkDir(linkDir), target)
+  await fs.symlink(relativeTarget, linkPath)
 }
 
 /**
@@ -213,15 +273,67 @@ export async function createRelativeSymlink(
         await fs.rm(linkPath, { recursive: true, force: true }).catch(() => {})
       }
     }
-    const linkDir = dirname(linkPath)
-    await fs.mkdir(linkDir, { recursive: true })
-    const relativeTarget = relative(
-      await resolveParentSymlinks(linkDir),
-      target,
-    )
-    await fs.symlink(relativeTarget, linkPath)
+    await writeRelativeSymlink(target, linkPath)
     return true
   } catch {
     return false
+  }
+}
+
+/**
+ * Classify an update symlink without mutating it. Targets are compared after
+ * realpath resolution so a symlinked agent parent cannot make a correct link
+ * look incorrect merely because its text is lexically different.
+ * @param target - Canonical skill directory the link should point at.
+ * @param linkPath - Agent-side path to inspect.
+ * @returns The occupant shape relevant to safe update placement.
+ * @example await classifyUpdateSymlink('/canon/a', '/home/.claude/skills/a')
+ */
+export async function classifyUpdateSymlink(
+  target: string,
+  linkPath: string,
+): Promise<'correct' | 'incorrect' | 'occupied' | 'missing' | 'failed'> {
+  try {
+    const stats = await fs.lstat(linkPath)
+    if (!stats.isSymbolicLink()) return 'occupied'
+    await fs.readlink(linkPath)
+    // A link is reusable only when both endpoints physically resolve. Lexically
+    // normalizing a broken target can make `missing/..` look like the canonical
+    // directory even though the agent cannot open the skill through it.
+    const [resolvedTarget, resolvedLinkTarget] = await Promise.all([
+      fs.realpath(target).catch(() => null),
+      fs.realpath(linkPath).catch(() => null),
+    ])
+    if (!resolvedTarget || !resolvedLinkTarget) return 'incorrect'
+    return resolvedLinkTarget === resolvedTarget ? 'correct' : 'incorrect'
+  } catch (error) {
+    if (isMissingPathError(error)) return 'missing'
+    return 'failed'
+  }
+}
+
+/**
+ * Place an update symlink without ever deleting a real user file or directory.
+ * Correct links are reused; incorrect symlinks and real occupants are
+ * reported instead of unlinked because even a symlink removal can race a user write.
+ * @param target - Canonical skill directory the link should point at.
+ * @param linkPath - Agent-side symlink path.
+ * @returns `'linked'`, `'occupied'`, or `'failed'`.
+ * @example await placeUpdateSymlink('/canon/a', '/home/.claude/skills/a')
+ */
+export async function placeUpdateSymlink(
+  target: string,
+  linkPath: string,
+): Promise<'linked' | 'occupied' | 'failed'> {
+  try {
+    const classification = await classifyUpdateSymlink(target, linkPath)
+    if (classification === 'correct') return 'linked'
+    // Even an incorrect symlink is left in place: replacing it is not worth
+    // a race in which a real user file appears between inspection and unlink.
+    if (classification !== 'missing') return 'occupied'
+    await writeRelativeSymlink(target, linkPath)
+    return 'linked'
+  } catch {
+    return 'failed'
   }
 }

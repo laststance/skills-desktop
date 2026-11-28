@@ -38,6 +38,7 @@ const SKIP_DIRS = new Set([
   'dist',
   'build',
   '__pycache__',
+  '.skill-backups',
 ])
 
 /**
