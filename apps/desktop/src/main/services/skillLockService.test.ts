@@ -231,6 +231,42 @@ describe('scanStaleLockEntries', () => {
     })
   })
 
+  test('reads the incident checkpoint when an in-flight repair holds the lock vacancy open', async () => {
+    // Arrange — an interrupted first install retires nothing while its writer
+    // is still in flight: the live pathname stays vacant and the checkpoint is
+    // the only visible copy of the lock state.
+    const { scanStaleLockEntries } = await serviceModule
+    await writeFile(
+      `${lockPath}.recovering`,
+      JSON.stringify({ version: 3, skills: {} }),
+      'utf-8',
+    )
+    const checkpointStats = await stat(`${lockPath}.recovering`)
+    await writeFile(
+      `${lockPath}.recovering.occupants`,
+      JSON.stringify({
+        version: 3,
+        occupants: [
+          {
+            path: `${lockPath}.torn-occupant-inflight`,
+            checkpointDev: checkpointStats.dev,
+            checkpointIno: checkpointStats.ino,
+            checkpointCtimeMs: checkpointStats.ctimeMs,
+            checkpointBirthtimeMs: checkpointStats.birthtimeMs,
+          },
+        ],
+      }),
+      'utf-8',
+    )
+
+    // Act
+    const result = await scanStaleLockEntries()
+
+    // Assert — the scan observes the checkpoint rows instead of reporting the
+    // lock unavailable.
+    expect(result).toEqual({ status: 'ok', names: [], unprunable: [] })
+  })
+
   test('settles a queued prune before counting, so it never offers work already in flight', async () => {
     // Arrange — evict() queues the prune behind a 500ms debounce. A scan fired
     // the moment the undo window closes would otherwise show a "Prune lock"
