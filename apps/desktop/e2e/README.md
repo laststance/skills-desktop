@@ -132,7 +132,7 @@ MATRIX_PATTERN="update/single/universal/clean/seeded" pnpm test:e2e:matrix:warm
 # Run one operation family:
 MATRIX_FAMILY=update pnpm test:e2e:matrix:warm
 
-# Parallelism (default 2):
+# Parallelism (default 4 — benchmarked: 1w 1.9m / 2w 1.1m / 4w 42.7s on a 125-execution shard):
 MATRIX_WORKERS=4 pnpm test:e2e:matrix:warm
 
 # CI/machine sharding uses playwright's own flag:

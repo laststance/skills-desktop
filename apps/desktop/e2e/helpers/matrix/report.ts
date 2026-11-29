@@ -20,7 +20,7 @@ export function matrixArtifactRoot(): string {
 
 /** Copy-pasteable replay command for one pattern id (devex review DEVEX-1). */
 export function replayCommand(executionId: string): string {
-  return `pnpm test:e2e:matrix --pattern "${executionId}"`
+  return `MATRIX_PATTERN="${executionId}" pnpm test:e2e:matrix`
 }
 
 /** Sanitize an execution id into a filesystem-safe artifact directory name. */
