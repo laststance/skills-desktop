@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 
 import { runLockWrite } from '@/main/services/skillLockService'
@@ -7,6 +9,7 @@ import type {
   InstallProgress,
   SkillInstallOutcome,
   SkillUpdateOutcome,
+  SkillUpdateProgress,
 } from '@/shared/types'
 
 import { typedHandle } from './typedHandle'
@@ -20,12 +23,17 @@ import { typedHandle } from './typedHandle'
  * opens, and the fetch layer is wired to it while the install runs.
  */
 const activeInstallControllers = new Set<AbortController>()
+const activeUpdateControllers = new Set<{
+  operationId: string
+  controller: AbortController
+  senderId: number
+}>()
 
 /** Forward structured progress to the invoking renderer while it lives. */
-function createProgressForwarder(
+function createProgressForwarder<T extends object>(
   event: IpcMainInvokeEvent,
   channel: string,
-): (progress: InstallProgress) => void {
+): (progress: T) => void {
   return (progress): void => {
     const window = BrowserWindow.fromWebContents(event.sender)
     if (window && !window.isDestroyed()) {
@@ -57,26 +65,29 @@ export function registerSkillsCliHandlers(): void {
     try {
       // Serialized against prune: both rewrite .skill-lock.json with
       // read-modify-write cycles that must never interleave.
-      return await runLockWrite(async (): Promise<SkillInstallOutcome> => {
-        // The user backed out while this install waited its turn behind the
-        // mutex: the cancel sweep already aborted the controller, and without
-        // this re-check the queue would drain into installing what they
-        // cancelled.
-        if (controller.signal.aborted) {
-          return {
-            success: false,
-            results: [],
-            userMessage: 'Installation cancelled.',
+      return await runLockWrite(
+        async (advanceSnapshot): Promise<SkillInstallOutcome> => {
+          // The user backed out while this install waited its turn behind the
+          // mutex: the cancel sweep already aborted the controller, and without
+          // this re-check the queue would drain into installing what they
+          // cancelled.
+          if (controller.signal.aborted) {
+            return {
+              success: false,
+              results: [],
+              userMessage: 'Installation cancelled.',
+            }
           }
-        }
-        return skillManager.install({
-          source: options.repo,
-          skillNames: options.skills,
-          agents: options.agents,
-          onProgress,
-          signal: controller.signal,
-        })
-      })
+          return skillManager.install({
+            source: options.repo,
+            skillNames: options.skills,
+            agents: options.agents,
+            onProgress,
+            signal: controller.signal,
+            onLockCommit: advanceSnapshot,
+          })
+        },
+      )
     } finally {
       activeInstallControllers.delete(controller)
     }
@@ -84,29 +95,69 @@ export function registerSkillsCliHandlers(): void {
 
   typedHandle(IPC_CHANNELS.SKILLS_CLI_UPDATE, async (event, options) => {
     const controller = new AbortController()
-    activeInstallControllers.add(controller)
-
-    const onProgress = createProgressForwarder(
+    const operationId = options.operationId ?? randomUUID()
+    const registration = {
+      operationId,
+      controller,
+      senderId: event.sender.id,
+    }
+    if (
+      [...activeUpdateControllers].some(
+        (active) =>
+          active.senderId === registration.senderId &&
+          active.operationId === operationId,
+      )
+    ) {
+      throw new Error(
+        'An update operation with this operationId is already active.',
+      )
+    }
+    activeUpdateControllers.add(registration)
+    const forwardProgress = createProgressForwarder<SkillUpdateProgress>(
       event,
       IPC_CHANNELS.SKILLS_CLI_UPDATE_PROGRESS,
     )
+    const onProgress = (progress: InstallProgress): void => {
+      forwardProgress({ ...progress, operationId })
+    }
 
     try {
-      return await runLockWrite(async (): Promise<SkillUpdateOutcome> => {
-        return skillManager.update({
+      const runUpdate = async (
+        onLockCommit?: (committedLockBytes: string) => Promise<void>,
+      ): Promise<SkillUpdateOutcome> =>
+        skillManager.update({
           skillNames: options.skills,
+          dryRun: options.dryRun,
+          exactSkills: options.exactSkills,
           onProgress,
           signal: controller.signal,
+          ...(onLockCommit ? { onLockCommit } : {}),
         })
-      })
+      // Dry-run is contractually read-only: the write mutex's torn-lock
+      // recovery may itself write/delete bytes, so checks must bypass it.
+      if (options.dryRun === true) return await runUpdate()
+      return await runLockWrite(async (advanceSnapshot) =>
+        runUpdate(advanceSnapshot),
+      )
     } finally {
-      activeInstallControllers.delete(controller)
+      activeUpdateControllers.delete(registration)
     }
   })
 
   typedHandle(IPC_CHANNELS.SKILLS_CLI_CANCEL, () => {
-    for (const controller of activeInstallControllers) {
-      controller.abort()
+    // Install cancellation is intentionally scoped: update checks/applies have
+    // their own cancel channel and must not become collateral damage here.
+    for (const controller of activeInstallControllers) controller.abort()
+  })
+
+  typedHandle(IPC_CHANNELS.SKILLS_CLI_CANCEL_UPDATE, (event, operationId) => {
+    for (const registration of activeUpdateControllers) {
+      if (
+        registration.senderId === event.sender.id &&
+        registration.operationId === operationId
+      ) {
+        registration.controller.abort()
+      }
     }
   })
 }

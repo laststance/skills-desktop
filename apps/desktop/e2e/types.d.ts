@@ -235,6 +235,22 @@ declare global {
           failed: string[]
         }>
       }
+      /**
+       * Skill-manager IPC used by specs that seed or mutate installation state
+       * directly before exercising the renderer surface a user sees.
+       */
+      skillsCli: {
+        install: (options: {
+          repo: string
+          global: boolean
+          agents: string[]
+          skills?: string[]
+        }) => Promise<{ success: boolean; userMessage?: string }>
+        update: (options?: {
+          skills?: string[]
+          dryRun?: boolean
+        }) => Promise<unknown>
+      }
       agents: {
         getAll: () => Promise<unknown[]>
       }

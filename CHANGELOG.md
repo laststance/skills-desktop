@@ -4,6 +4,7 @@
 
 ### Added
 
+- Check globally installed skills for upstream updates from the Marketplace, review current/skipped/failed outcomes, and apply selected updates without leaving the app.
 - Optional Installed Tree view with lazy skill folders, nested file previews, keyboard navigation, shared file discovery and persistent List/Tree preference.
 
 - Skills Desktop is now MIT licensed, with contributing and code-of-conduct guides and an architecture overview for new contributors.

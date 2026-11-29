@@ -25,6 +25,7 @@ export const IPC_CHANNELS = {
   SKILLS_CLI_INSTALL: 'skills:cli:install',
   SKILLS_CLI_UPDATE: 'skills:cli:update',
   SKILLS_CLI_CANCEL: 'skills:cli:cancel',
+  SKILLS_CLI_CANCEL_UPDATE: 'skills:cli:cancelUpdate',
   SKILLS_CLI_PROGRESS: 'skills:cli:progress',
   SKILLS_CLI_UPDATE_PROGRESS: 'skills:cli:updateProgress',
 

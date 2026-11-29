@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import { z } from 'zod'
 
@@ -13,7 +13,6 @@ import {
 import { manifestSchema, tombstoneIdSchema } from '@/main/ipc/ipc-schemas'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
-import { fsyncPath } from '@/main/utils/fsyncPath'
 import { AGENT_DEFINITIONS } from '@/shared/constants'
 import type {
   AbsolutePath,
@@ -25,9 +24,45 @@ import type {
 import { toAbsolutePath, toSkillName } from '@/shared/types'
 
 import {
+  decodeUtf8Lossless,
+  isSkillLockEnvelopeBytes,
+} from './skillLockEnvelope'
+import {
+  advanceTornLockRecoveryCheckpoint,
+  reconcileTornLockRecoveryForWrite,
+  setTornRecoveryCommitListener,
+  readTornLockRecoverySnapshot,
+} from './skillLockRecovery'
+import {
   skillManager,
   sanitizeName as managerSanitizeName,
 } from './skillManager'
+import {
+  readJournalFallback,
+  readSkillLock,
+  reconcileSkillLockForMutation,
+  setPublicationRecoveryCommitListener,
+  setSkillLockCommitListener,
+} from './skillManager/lockFile'
+
+let recoveryCommittedWithinMutation: string | undefined
+
+setPublicationRecoveryCommitListener((bytes) => {
+  recoveryCommittedWithinMutation = bytes
+})
+
+// Every successful lock commit auto-advances the serialized checkpoint. The
+// explicit per-call handoff cannot be relied on: a direct removal caller can
+// omit it, and without this the finalizer would restore pre-delete bytes.
+setSkillLockCommitListener((bytes) => {
+  recoveryCommittedWithinMutation = bytes
+})
+
+// Torn-only repair commits through a separate path from publication recovery:
+// its verified bytes must reach the guard before fallible retirement starts.
+setTornRecoveryCommitListener((bytes) => {
+  recoveryCommittedWithinMutation = bytes
+})
 
 /**
  * Lock schema version the CLI understands. Anything lower is wiped by the CLI
@@ -79,17 +114,54 @@ let lockWriteChain: Promise<unknown> = Promise.resolve()
  * an EMPTY lock, silently dropping every skill the user installed. The chain
  * serializes the app's writers against each other; {@link restoreLockIfTorn}
  * is what repairs an external tear before it can spread.
- * @param operation - Work to run once no other lock write is in flight.
+ * @param operation - Work to run once no other lock write is in flight. It
+ * receives a checkpoint callback; batch writers invoke it after each committed
+ * row so recovery restores the latest known-good lock rather than the pre-batch one.
  * @returns Whatever `operation` resolves to.
- * @example await runLockWrite(() => skillManager.install(options))
+ * @example await runLockWrite((checkpoint) => skillManager.install({ ...options, onLockCommit: checkpoint }))
  */
-export async function runLockWrite<T>(operation: () => Promise<T>): Promise<T> {
+export async function runLockWrite<T>(
+  operation: (
+    advanceSnapshot: (committedLockBytes?: string) => Promise<void>,
+  ) => Promise<T>,
+): Promise<T> {
   /** Snapshots INSIDE the chain: at queue time it would predate the write ahead of us. */
   const guarded = async (): Promise<T> => {
-    const snapshot = await snapshotLock()
+    // Start untrusted: entry reconciliation runs INSIDE the guard because it can
+    // commit accepted bytes through the recovery listener and still throw during
+    // fallible retirement. Only this finalizer can preserve that commit, so it
+    // must run even when the operation callback never starts.
+    let snapshot: LockSnapshot = { status: 'untrusted' }
+    recoveryCommittedWithinMutation = undefined
+    const advanceSnapshot = async (
+      committedLockBytes?: string,
+    ): Promise<void> => {
+      // A later row commit supersedes recovery bytes committed before it. Clear
+      // the pending recovery checkpoint or the finalizer would rewind this row.
+      recoveryCommittedWithinMutation = undefined
+      // Bytes returned by the atomic writer describe the commit even when an
+      // external writer tears the live pathname before this checkpoint runs.
+      if (committedLockBytes !== undefined) {
+        snapshot = { status: 'intact', bytes: committedLockBytes }
+        return
+      }
+      snapshot = await snapshotLock()
+    }
     try {
-      return await operation()
+      // Recovery belongs before the checkpoint. Otherwise a mutation that starts
+      // by completing a previous roll-forward can later restore the stale
+      // pre-recovery bytes over the transaction it just committed.
+      const recoveredBytes = await reconcileSkillLockForMutation()
+      snapshot =
+        recoveredBytes !== undefined
+          ? { status: 'intact', bytes: recoveredBytes }
+          : await snapshotLock()
+      recoveryCommittedWithinMutation = undefined
+      return await operation(advanceSnapshot)
     } finally {
+      if (recoveryCommittedWithinMutation !== undefined) {
+        snapshot = { status: 'intact', bytes: recoveryCommittedWithinMutation }
+      }
       // `finally`, not the success path: a killed CLI is as likely to reject as
       // to resolve with `success: false`, and both leave the same torn file.
       await restoreLockIfTorn(snapshot)
@@ -136,7 +208,11 @@ type LockSnapshot =
 async function snapshotLock(): Promise<LockSnapshot> {
   let bytes: string
   try {
-    bytes = await fs.readFile(getSkillLockPath(), 'utf-8')
+    // A snapshot that cannot decode exactly cannot be put back byte-for-byte,
+    // so it must never become the restore source for a torn batch.
+    const decoded = decodeUtf8Lossless(await fs.readFile(getSkillLockPath()))
+    if (decoded === undefined) return { status: 'untrusted' }
+    bytes = decoded
   } catch (error) {
     // No lock yet is the normal state of a fresh install, not a failed read.
     if (isMissingPathError(error)) return { status: 'absent' }
@@ -146,14 +222,11 @@ async function snapshotLock(): Promise<LockSnapshot> {
     })
     return { status: 'untrusted' }
   }
-  try {
-    // Raw parse, deliberately NOT {@link readSkillLockKeys}: that reports a lock
-    // written by a NEWER CLI as unavailable, and treating that as damage here
-    // would clobber a legitimate write with our stale copy.
-    JSON.parse(bytes)
-  } catch {
-    return { status: 'untrusted' }
-  }
+  // Raw envelope validation, deliberately NOT {@link readSkillLockKeys}: that
+  // reports a lock written by a NEWER CLI as unavailable, and treating that as
+  // damage here would clobber a legitimate write with our stale copy. Bare `{}`
+  // is not a legitimate empty lock; the real empty state is `{version,skills:{}}`.
+  if (!isSkillLockEnvelopeBytes(bytes)) return { status: 'untrusted' }
   return { status: 'intact', bytes }
 }
 
@@ -173,39 +246,50 @@ async function snapshotLock(): Promise<LockSnapshot> {
 async function restoreLockIfTorn(snapshot: LockSnapshot): Promise<void> {
   if (snapshot.status === 'untrusted') return
   const lockPath = getSkillLockPath()
+  try {
+    await fs.lstat(`${lockPath}.publication-journal`)
+    // A strict publication journal owns reconciliation. Restoring even a newer
+    // row-checkpoint snapshot here could hide the tree-consistent roll-forward
+    // state that the journal is preserving.
+    return
+  } catch (error) {
+    if (!isMissingPathError(error)) {
+      // Unknown journal state is not proof that snapshot restoration is safe.
+      // Defer fail-closed; this finalizer must never mask the operation's error.
+      /* v8 ignore start -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
+      console.warn('skillLockService: publication journal probe failed', {
+        code: errorCode(error),
+        message: extractErrorMessage(error),
+      })
+      return
+      /* v8 ignore stop */
+    }
+  }
   let current: string
   try {
-    current = await fs.readFile(lockPath, 'utf-8')
+    // Decode strictly: lossy replacement would certify malformed bytes as an
+    // intact envelope and skip the repair that damage actually needs.
+    const decoded = decodeUtf8Lossless(await fs.readFile(lockPath))
+    if (decoded === undefined) {
+      current = ''
+    } else {
+      current = decoded
+    }
   } catch {
     // Missing is the state a fresh install starts from, and a lock we cannot
     // read is not something a blind overwrite can improve.
     return
   }
-  try {
-    JSON.parse(current)
-    return
-  } catch {
-    // Unparseable is exactly the truncated-write signature. Fall through.
-  }
+  if (isSkillLockEnvelopeBytes(current)) return
+  // Anything syntactically valid but not a lock envelope (`{}` being the common
+  // case) is damage for recovery purposes, not a legitimate emptied lock.
 
   try {
     if (snapshot.status === 'absent') {
-      // A killed FIRST install leaves a 0-byte file, which is WORSE than no
-      // file: {@link readSkillLockKeys} maps missing to an empty lock but
-      // unparseable to `unavailable`, so the leftover would permanently
-      // degrade every prune scan.
-      await fs.rm(lockPath, { force: true })
-      console.warn('skillLockService: removed a torn lock a killed write left')
+      await repairTornLockToAbsent(lockPath)
       return
     }
-    // Temp+rename, the atomicity the CLI's own writer lacks: a second kill
-    // during THIS write would otherwise re-tear the file we came to repair.
-    const recoveryPath = `${lockPath}.recovering`
-    await fs.writeFile(recoveryPath, snapshot.bytes, 'utf-8')
-    await fsyncPath(recoveryPath)
-    await fs.rename(recoveryPath, lockPath)
-    await fsyncPath(dirname(lockPath))
-    console.warn('skillLockService: restored a torn lock from its snapshot')
+    await repairTornLockFromSnapshot(lockPath, snapshot.bytes)
   } catch (error) {
     console.error('skillLockService: torn lock could not be repaired', {
       code: errorCode(error),
@@ -214,14 +298,46 @@ async function restoreLockIfTorn(snapshot: LockSnapshot): Promise<void> {
   }
 }
 
-/**
- * Mirror of the CLI's `sanitizeName` (`installer.ts`). The lock is keyed by the
- * raw install name while the directory on disk is the sanitized form, so any
- * key-to-directory comparison has to run this first.
- * @param name - Raw lock key.
- * @returns Directory name the CLI would have created for that key.
- * @example sanitizeName('CE:Review') // => 'ce-review'
- */
+/** Repair the special first-install case whose authoritative state is an absent lock. */
+async function repairTornLockToAbsent(lockPath: string): Promise<void> {
+  // Missing and an empty v3 lock are semantically equivalent to the CLI, but
+  // only the latter can act as a durable checkpoint for incident-scoped
+  // occupant metadata. Defer to an existing incident checkpoint: inside this
+  // batch it is strictly newer than absence, and rewriting it would invalidate
+  // every occupant binding recorded against the incident.
+  const emptyCheckpoint = JSON.stringify({ version: 3, skills: {} }, null, 2)
+  const incidentBytes = await readTornLockRecoverySnapshot(lockPath)
+  if (incidentBytes === null) {
+    await advanceTornLockRecoveryCheckpoint(lockPath, emptyCheckpoint)
+  }
+  // Every repair decision — completing writers, evidence conflicts, union
+  // precedence, and retirement preservation — lives in the shared incident
+  // reconciliation. Duplicating any of it here diverged and lost rows.
+  await reconcileTornLockRecoveryForWrite(lockPath)
+  console.warn('skillLockService: removed a torn lock a killed write left')
+}
+
+/** Repair a confirmed non-envelope occupant from the durable pre-operation bytes. */
+async function repairTornLockFromSnapshot(
+  lockPath: string,
+  snapshotBytes: string,
+): Promise<void> {
+  // An existing `.recovering` inside this batch is newer than the batch
+  // snapshot: entry reconciliation already ran, so any surviving checkpoint was
+  // advanced during this operation and may carry external rows the snapshot
+  // never saw. Defer to that incident authority instead of rewinding it — and
+  // never rewrite its inode, or every recorded occupant binding invalidates.
+  const incidentBytes = await readTornLockRecoverySnapshot(lockPath)
+  if (incidentBytes === null) {
+    await advanceTornLockRecoveryCheckpoint(lockPath, snapshotBytes)
+  }
+  // Shared incident reconciliation owns every decision from here: late-valid
+  // documents, writers completing inside moved inodes, union precedence over
+  // the checkpoint rows, and retirement only once preservation is proven.
+  await reconcileTornLockRecoveryForWrite(lockPath)
+  console.warn('skillLockService: restored a torn lock from its snapshot')
+}
+
 function sanitizeName(name: string): string {
   return managerSanitizeName(name)
 }
@@ -245,13 +361,35 @@ async function readSkillLockKeys(): Promise<LockReadResult> {
   try {
     content = await fs.readFile(lockPath, 'utf-8')
   } catch (error) {
-    // No lock yet is a normal state; anything else (EACCES, EIO) is not.
-    if (isMissingPathError(error)) return { status: 'ok', keys: [] }
-    console.error('skillLockService: lock unreadable', {
-      code: errorCode(error),
-      message: extractErrorMessage(error),
-    })
-    return { status: 'unavailable' }
+    // No lock yet is a normal state, but a torn-recovery checkpoint may be the
+    // only visible copy during its deliberate vacancy. Anything else (EACCES,
+    // EIO) is not empty-lock evidence.
+    if (isMissingPathError(error)) {
+      try {
+        // A strict publication vacates the live pathname deliberately between
+        // journal write and vacancy fill: treating that window as an empty
+        // lock would report every row mid-commit as uninstalled. The fallback
+        // is journal-aware and throws when a journal exists but cannot be
+        // trusted — uncertainty must surface as unavailable, never as empty.
+        const fallback = await readJournalFallback(lockPath)
+        if (fallback === null) return { status: 'ok', keys: [] }
+        content = fallback
+      } catch (recoveryError) {
+        /* v8 ignore start -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
+        console.error('skillLockService: lock recovery unreadable', {
+          code: errorCode(recoveryError),
+          message: extractErrorMessage(recoveryError),
+        })
+        return { status: 'unavailable' }
+        /* v8 ignore stop */
+      }
+    } else {
+      console.error('skillLockService: lock unreadable', {
+        code: errorCode(error),
+        message: extractErrorMessage(error),
+      })
+      return { status: 'unavailable' }
+    }
   }
 
   try {
@@ -480,9 +618,15 @@ export async function resolveLockKeyForDirectory(
   dirName: string,
 ): Promise<SkillName | null> {
   return runLockWrite(async () => {
-    const lock = await readSkillLockKeys()
-    if (lock.status !== 'ok') return null
-    return buildUniqueDirNameIndex(lock.keys).get(dirName) ?? null
+    // The manager reader exposes the validated journal view during a deliberate
+    // vacancy. A raw live-path read would incorrectly report that tracked skill
+    // as absent and let trash eviction skip its prune.
+    const lock = await readSkillLock()
+    return (
+      buildUniqueDirNameIndex(Object.keys(lock.skills) as SkillName[]).get(
+        dirName,
+      ) ?? null
+    )
   })
 }
 
@@ -662,7 +806,7 @@ export async function scanStaleLockEntries(): Promise<StaleLockScanResult> {
 export async function pruneLockEntries(
   requested: readonly SkillName[],
 ): Promise<PruneLockEntriesResult> {
-  return runLockWrite(async () => {
+  return runLockWrite(async (advanceSnapshot) => {
     const empty: PruneLockEntriesResult = {
       pruned: [],
       skipped: [],
@@ -779,7 +923,7 @@ export async function pruneLockEntries(
 
     // Raw keys, not sanitized — the CLI looks the record up by raw name and
     // sanitizes internally when it resolves paths.
-    await skillManager.remove(delegable)
+    await skillManager.remove(delegable, { onLockCommit: advanceSnapshot })
 
     const after = await readSkillLockKeys()
     if (after.status !== 'ok') {

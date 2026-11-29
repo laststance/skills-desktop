@@ -1,4 +1,16 @@
-import { mkdtempSync, realpathSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs'
 import {
   chmod,
   lstat,
@@ -87,6 +99,13 @@ const ALPHA_NOISE_JS = 'noise'
 /** Hash the real CLI wrote for exactly this tree — the byte-compat pin. */
 const ALPHA_CLI_HASH =
   '86c7d60fd8a19f54b7ca7f33887bd232eb21d1dc0c919dd5a9aeaf52eb22422b'
+
+/**
+ * Git tree SHA-1 of the alpha fixture's tracked payload, verified with real
+ * git. `node_modules` is outside the payload just as it is in the CLI's
+ * content hash, and codeload archives normally do not carry it either.
+ */
+const ALPHA_LEGACY_TREE_HASH = '8b8a498380ec870465908196ca4350aa11ed7fc1'
 
 const BETA_SKILL_MD =
   '---\n' +
@@ -911,6 +930,91 @@ describe('remove', () => {
     expect(lock.skills['Beta Skill']).toBeUndefined()
   })
 
+  test('preserves the canonical tree a sibling row still claims when removal collides', async () => {
+    // Arrange — 'Foo Bar' and 'foo-bar' sanitize onto one canonical directory:
+    // removing either row must not strand the sibling's record and tree. The
+    // shared `foo-bar` tree exists on disk exactly as their installs left it.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', betaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    const lock = await readLock()
+    const row = lock.skills['Beta Skill']
+    const colliding = structuredClone(lock)
+    delete colliding.skills['Beta Skill']
+    colliding.skills['Foo Bar'] = row
+    colliding.skills['foo-bar'] = { ...row, source: 'external/repo' }
+    const { writeFile, rename } = await import('node:fs/promises')
+    await rename(join(sourceDir, 'beta-skill'), join(sourceDir, 'foo-bar'))
+    await rename(
+      join(sharedHome, '.claude', 'skills', 'beta-skill'),
+      join(sharedHome, '.claude', 'skills', 'foo-bar'),
+    )
+    await writeFile(
+      join(sharedHome, '.agents', '.skill-lock.json'),
+      JSON.stringify(colliding),
+      'utf-8',
+    )
+
+    // Act
+    const outcome = await skillManager.remove(['Foo Bar'])
+
+    // Assert — the row goes but the shared canonical tree and sibling survive.
+    expect(outcome.success).toBe(true)
+    const after = await readLock()
+    expect(after.skills['Foo Bar']).toBeUndefined()
+    expect(after.skills['foo-bar']).toBeDefined()
+    await stat(join(sourceDir, 'foo-bar'))
+    await stat(join(sourceDir, 'foo-bar', 'SKILL.md'))
+    await lstat(join(sharedHome, '.claude', 'skills', 'foo-bar'))
+  })
+
+  test('removes the shared canonical tree once the final colliding owner is removed', async () => {
+    // Arrange — same sanitization collision as the sibling-preservation test,
+    // but the batch removes BOTH rows: once the last owner is gone, nothing may
+    // keep the shared tree or the agent slots alive.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', betaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    const lock = await readLock()
+    const row = lock.skills['Beta Skill']
+    const colliding = structuredClone(lock)
+    delete colliding.skills['Beta Skill']
+    colliding.skills['Foo Bar'] = row
+    colliding.skills['foo-bar'] = { ...row, source: 'external/repo' }
+    const { writeFile, rename } = await import('node:fs/promises')
+    await rename(join(sourceDir, 'beta-skill'), join(sourceDir, 'foo-bar'))
+    await rename(
+      join(sharedHome, '.claude', 'skills', 'beta-skill'),
+      join(sharedHome, '.claude', 'skills', 'foo-bar'),
+    )
+    await writeFile(
+      join(sharedHome, '.agents', '.skill-lock.json'),
+      JSON.stringify(colliding),
+      'utf-8',
+    )
+
+    // Act
+    const outcome = await skillManager.remove(['Foo Bar', 'foo-bar'])
+
+    // Assert — both rows, the shared canonical tree, and the agent slot all go.
+    expect(outcome.success).toBe(true)
+    const after = await readLock()
+    expect(after.skills['Foo Bar']).toBeUndefined()
+    expect(after.skills['foo-bar']).toBeUndefined()
+    await expect(stat(join(sourceDir, 'foo-bar'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    await expect(
+      lstat(join(sharedHome, '.claude', 'skills', 'foo-bar')),
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   test('removes real copies in agent directories, not just symlinks', async () => {
     // Arrange — the fallback-copy outcome a failed symlink would have left.
     const { skillManager } = await managerModule
@@ -1727,7 +1831,7 @@ describe('search edge paths', () => {
 })
 
 describe('destructive-operation guards', () => {
-  test('refuses a local install whose source is the canonical tree itself instead of deleting it', async () => {
+  test('refuses a local install whose source is the canonical tree itself instead of deleting copy-excluded bytes', async () => {
     // Arrange — a skill already lives in the canonical tree, and the user
     // points the install source straight at it. Without the overlap guard the
     // wipe-and-recopy would delete the source before reading it.
@@ -1739,6 +1843,11 @@ describe('destructive-operation guards', () => {
       '---\nname: self-skill\ndescription: Already canonical\n---\n',
       'utf-8',
     )
+    await writeFile(
+      join(canonical, 'metadata.json'),
+      '{"local":true}\n',
+      'utf-8',
+    )
 
     // Act — install the canonical tree as a local source collection.
     const outcome = await skillManager.install({
@@ -1746,14 +1855,17 @@ describe('destructive-operation guards', () => {
       agents: [],
     })
 
-    // Assert — failure, and the original tree is byte-identical afterwards.
+    // Assert — failure, and even copy-excluded original bytes survive.
     expect(outcome.success).toBe(false)
     expect(outcome.results[0].success).toBe(false)
     expect(outcome.results[0].userMessage).toContain(
-      '"self-skill" could not be installed:',
+      'Install source and destination overlap:',
     )
     expect(await readFile(join(canonical, 'SKILL.md'), 'utf-8')).toContain(
       'name: self-skill',
+    )
+    expect(await readFile(join(canonical, 'metadata.json'), 'utf-8')).toBe(
+      '{"local":true}\n',
     )
   })
 
@@ -1919,31 +2031,55 @@ describe('destructive-operation guards', () => {
     ).toBe(true)
   })
 
-  test('removal reads a wrong-shaped lock as empty instead of crashing', async () => {
-    // Arrange — valid JSON that is not a lock shape; remove's lenient display
-    // read must forgive it exactly like the CLI's read path does.
+  test('removal refuses a wrong-shaped lock and preserves its bytes for repair', async () => {
+    // Arrange — valid JSON that is not a lock shape. Removal must fail closed:
+    // forgiving this read would rename the only bytes aside and delete the
+    // canonical tree on apparent authorization.
     const { skillManager } = await managerModule
-    await writeFile(lockPath, '{ "version": 3, "skills": null }', 'utf-8')
+    const wrongShape = '{ "version": 3, "skills": null }'
+    await writeFile(lockPath, wrongShape, 'utf-8')
 
     // Act
     const outcome = await skillManager.remove(['alpha-skill'])
 
-    // Assert — the empty read means the skill simply is not in the lock.
+    // Assert — the item fails, the bytes stay in place for the guard's repair,
+    // and nothing is renamed aside.
     expect(outcome.results).toHaveLength(1)
     expect(outcome.results[0].success).toBe(false)
+    expect(await readFile(lockPath, 'utf-8')).toBe(wrongShape)
+    const agentsEntries = await readdir(join(sharedHome, '.agents'))
+    expect(
+      agentsEntries.some((entry) =>
+        entry.startsWith('.skill-lock.json.corrupt-'),
+      ),
+    ).toBe(false)
   })
 
-  test('removal reads unparseable lock bytes as empty instead of crashing', async () => {
-    // Arrange — torn write bytes in the lock.
+  test('removal refuses torn lock bytes and preserves both bytes and canonical tree', async () => {
+    // Arrange — a real installed skill, then tear the lock. Removal must not
+    // turn that damage into authorization to delete the canonical tree.
     const { skillManager } = await managerModule
-    await writeFile(lockPath, '{ "version": 3, "skills": { ', 'utf-8')
+    routeRepo('acme/skills', alphaFixtureEntries())
+    const installed = await skillManager.install({
+      source: 'acme/skills',
+      agents: [],
+    })
+    expect(installed.success).toBe(true)
+    const tornBytes = '{ "version": 3, "skills": { '
+    await writeFile(lockPath, tornBytes, 'utf-8')
 
     // Act
     const outcome = await skillManager.remove(['alpha-skill'])
 
-    // Assert
+    // Assert — the item fails, torn bytes stay in place for repair, and the
+    // canonical installation survives untouched.
     expect(outcome.results).toHaveLength(1)
     expect(outcome.results[0].success).toBe(false)
+    expect(await readFile(lockPath, 'utf-8')).toBe(tornBytes)
+    const canonicalEntries = await readdir(
+      join(sharedHome, '.agents', 'skills'),
+    )
+    expect(canonicalEntries).toContain('alpha-skill')
   })
 
   test('still attempts the write when a corrupt lock cannot be renamed aside', async () => {
@@ -2048,11 +2184,658 @@ describe('update global GitHub skills', () => {
     expect(entry.installedAt).toBe(beforeLock.skills['alpha-skill'].installedAt)
   })
 
-  test('compares a legacy 40-hex lock hash as a git tree SHA and updates when it changes', async () => {
+  test('reports changed upstream bytes as update-available in dry-run without mutating files or the lock', async () => {
     // Arrange
     const { skillManager } = await managerModule
     routeRepo('acme/skills', alphaFixtureEntries())
-    const oldTreeSha = 'a'.repeat(40)
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    const changedSkillMd = ALPHA_SKILL_MD.replace(
+      'Body text here.',
+      'Updated body text.',
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(entry.path, changedSkillMd, entry.mode)
+          : entry,
+      ),
+    )
+    const canonicalPath = join(sourceDir, 'alpha-skill', 'SKILL.md')
+    const linkPath = join(sharedHome, '.claude', 'skills', 'alpha-skill')
+    const beforeBytes = await readFile(canonicalPath, 'utf-8')
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+    const beforeLinkTarget = await readlink(linkPath)
+
+    // Act
+    const outcome = await skillManager.update({ dryRun: true })
+
+    // Assert — availability is reported, but every writable side effect is absent.
+    expect(outcome.success).toBe(true)
+    expect(outcome.results).toEqual([
+      { name: 'alpha-skill', status: 'update-available' },
+    ])
+    expect(await readFile(canonicalPath, 'utf-8')).toBe(beforeBytes)
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+    expect(await readlink(linkPath)).toBe(beforeLinkTarget)
+
+    // Act — the later mutation remains authoritative and can still apply the update.
+    const mutation = await skillManager.update()
+
+    // Assert
+    expect(mutation.results).toEqual([
+      { name: 'alpha-skill', status: 'updated' },
+    ])
+    expect(await readFile(canonicalPath, 'utf-8')).toBe(changedSkillMd)
+  })
+
+  test('fails closed when exact-selection update is requested without any skill names', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const beforeBytes = await readFile(
+      join(sourceDir, 'alpha-skill', 'SKILL.md'),
+      'utf-8',
+    )
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+
+    // Act
+    const outcome = await skillManager.update({ exactSkills: true })
+
+    // Assert — a malformed exact mutation cannot widen into update-all.
+    expect(outcome).toEqual({
+      success: false,
+      results: [],
+      userMessage:
+        'Mutating skill updates require a non-empty skill selection.',
+    })
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(beforeBytes)
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('fails closed when a mutating update omits the exact selection', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+
+    // Act
+    const outcome = await skillManager.update({ dryRun: false })
+
+    // Assert — direct manager callers cannot widen dryRun:false into update-all.
+    expect(outcome).toEqual({
+      success: false,
+      results: [],
+      userMessage:
+        'Mutating skill updates require a non-empty skill selection.',
+    })
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('surfaces the precise corrupt-lock message when a mutating update reads damaged bytes', async () => {
+    // Arrange — the strict mutation reader fails closed with a generic message;
+    // the update flow must re-read through the update reader so the user sees
+    // exactly what is wrong with the lock instead of a bare refusal.
+    const { skillManager } = await managerModule
+    await writeFile(lockPath, '{ "version": 3, "skills": { ', 'utf-8')
+
+    // Act — the journal-aware preview read fails closed before any mutation is
+    // attempted, so damaged bytes can never widen into an update-all.
+    const outcome = await skillManager.update()
+
+    // Assert
+    expect(outcome.success).toBe(false)
+    expect(outcome.userMessage).toMatch(/corrupt|unreadable|parse|JSON/i)
+  })
+
+  test('fails closed when exact-selection names are a string instead of an array', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+
+    // Act — a direct JavaScript caller can bypass TypeScript's array type.
+    const outcome = await skillManager.update({
+      exactSkills: true,
+      skillNames: 'alpha' as unknown as string[],
+    })
+
+    // Assert — string inclusion cannot substring-match extra lock rows.
+    expect(outcome).toEqual({
+      success: false,
+      results: [],
+      userMessage:
+        'Mutating skill updates require a non-empty skill selection.',
+    })
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('accepts an uppercase canonical digest consistently across check and apply', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const lock = JSON.parse(await readFile(lockPath, 'utf-8'))
+    lock.skills['alpha-skill'].canonicalCopyHash =
+      lock.skills['alpha-skill'].canonicalCopyHash.toUpperCase()
+    await writeFile(lockPath, JSON.stringify(lock), 'utf-8')
+    const changedSkillMd = ALPHA_SKILL_MD.replace(
+      'Body text here.',
+      'Uppercase digest upstream v2.',
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(entry.path, changedSkillMd, entry.mode)
+          : entry,
+      ),
+    )
+
+    // Act
+    const outcome = await skillManager.update({
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+
+    // Assert
+    expect(outcome.results).toEqual([
+      { name: 'alpha-skill', status: 'updated' },
+    ])
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(changedSkillMd)
+  })
+
+  test.skipIf(process.platform !== 'darwin')(
+    'refuses check and apply when a macOS resource fork contains local bytes',
+    async () => {
+      // Arrange
+      const { skillManager } = await managerModule
+      routeRepo('acme/skills', alphaFixtureEntries())
+      await skillManager.install({ source: 'acme/skills', agents: [] })
+      const canonicalPath = join(sourceDir, 'alpha-skill', 'SKILL.md')
+      const resourceForkPath = join(canonicalPath, '..namedfork', 'rsrc')
+      writeFileSync(resourceForkPath, Buffer.from('resource fork notes'))
+      const changedSkillMd = ALPHA_SKILL_MD.replace(
+        'Body text here.',
+        'Resource fork upstream v2.',
+      )
+      routeRepo(
+        'acme/skills',
+        alphaFixtureEntries().map((entry) =>
+          entry.path === 'skills/alpha-skill/SKILL.md'
+            ? fileEntry(entry.path, changedSkillMd, entry.mode)
+            : entry,
+        ),
+      )
+
+      // Act
+      const check = await skillManager.update({
+        dryRun: true,
+        skillNames: ['alpha-skill'],
+        exactSkills: true,
+      })
+      const apply = await skillManager.update({
+        skillNames: ['alpha-skill'],
+        exactSkills: true,
+      })
+
+      // Assert — the fork makes replacement unverifiable and survives both modes.
+      expect(check.results[0].status).toBe('skipped')
+      expect(apply.results[0].status).toBe('skipped')
+      expect(await readFile(resourceForkPath)).toEqual(
+        Buffer.from('resource fork notes'),
+      )
+    },
+  )
+
+  test('refuses check and apply when canonical files were locally edited, preserving every local byte', async () => {
+    // Arrange — the user edited through an agent symlink, so the bytes live in
+    // the canonical directory. Upstream then moves ahead, making a naive
+    // wipe-and-recopy update destroy that edit.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const canonicalPath = join(sourceDir, 'alpha-skill', 'SKILL.md')
+    const localEdit = `${ALPHA_SKILL_MD}
+Local user notes that must survive.
+`
+    await writeFile(canonicalPath, localEdit, 'utf-8')
+    const upstreamSkillMd = ALPHA_SKILL_MD.replace(
+      'Body text here.',
+      'Upstream replacement that must not erase local edits.',
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(entry.path, upstreamSkillMd, entry.mode)
+          : entry,
+      ),
+    )
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+    const expectedSkip = {
+      name: 'alpha-skill',
+      status: 'skipped',
+      userMessage:
+        '"alpha-skill" differs from the recorded installation or cannot be verified, so automatic update refused to replace it. Review local modifications and reinstall manually if you want the upstream copy.',
+    }
+
+    // Act
+    const check = await skillManager.update({ dryRun: true })
+
+    // Assert — the check already predicts the conflict and writes nothing.
+    expect(check.success).toBe(true)
+    expect(check.results).toEqual([expectedSkip])
+    expect(await readFile(canonicalPath, 'utf-8')).toBe(localEdit)
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+
+    // Act
+    const apply = await skillManager.update()
+
+    // Assert — mutation makes the same safe decision and preserves the edit.
+    expect(apply.success).toBe(true)
+    expect(apply.results).toEqual([expectedSkip])
+    expect(await readFile(canonicalPath, 'utf-8')).toBe(localEdit)
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('refuses check and apply when local files were added to the canonical skill', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const addedPath = join(sourceDir, 'alpha-skill', 'local-notes.md')
+    await writeFile(addedPath, 'user-added notes\n', 'utf-8')
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Upstream v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+
+    // Act
+    const check = await skillManager.update({ dryRun: true })
+    const apply = await skillManager.update()
+
+    // Assert
+    expect(check.results).toEqual([
+      {
+        name: 'alpha-skill',
+        status: 'skipped',
+        userMessage:
+          '"alpha-skill" differs from the recorded installation or cannot be verified, so automatic update refused to replace it. Review local modifications and reinstall manually if you want the upstream copy.',
+      },
+    ])
+    expect(apply.results).toEqual(check.results)
+    expect(await readFile(addedPath, 'utf-8')).toBe('user-added notes\n')
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('refuses check and apply when a local file hides in ignored node_modules noise', async () => {
+    // Arrange — the lock hash intentionally ignores node_modules, but update
+    // still deletes the whole canonical directory during replacement.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const addedPath = join(
+      sourceDir,
+      'alpha-skill',
+      'node_modules',
+      'local-note.txt',
+    )
+    await writeFile(addedPath, 'dependency-adjacent user notes\n', 'utf-8')
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace(
+                'Body text here.',
+                'Ignored-noise upstream v2.',
+              ),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+    const expectedSkip = {
+      name: 'alpha-skill',
+      status: 'skipped',
+      userMessage:
+        '"alpha-skill" differs from the recorded installation or cannot be verified, so automatic update refused to replace it. Review local modifications and reinstall manually if you want the upstream copy.',
+    }
+
+    // Act
+    const check = await skillManager.update({ dryRun: true })
+    const apply = await skillManager.update()
+
+    // Assert — both modes predict the same conflict and preserve the hidden file.
+    expect(check.results).toEqual([expectedSkip])
+    expect(apply.results).toEqual([expectedSkip])
+    expect(await readFile(addedPath, 'utf-8')).toBe(
+      'dependency-adjacent user notes\n',
+    )
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('refuses a legacy tree-hash update when a local file hides in ignored node_modules noise', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const lock = await readLock()
+    lock.skills['alpha-skill'].skillFolderHash = ALPHA_LEGACY_TREE_HASH
+    delete lock.skills['alpha-skill'].canonicalCopyHash
+    await writeFile(lockPath, JSON.stringify(lock), 'utf-8')
+    const addedPath = join(
+      sourceDir,
+      'alpha-skill',
+      'node_modules',
+      'legacy-local-note.txt',
+    )
+    await writeFile(addedPath, 'legacy dependency notes\n', 'utf-8')
+    routeRepoTree('acme/skills', 'skills/alpha-skill', 'b'.repeat(40))
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+
+    // Act
+    const check = await skillManager.update({ dryRun: true })
+    const apply = await skillManager.update()
+
+    // Assert
+    expect(check.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'skipped',
+    })
+    expect(apply.results).toEqual(check.results)
+    expect(await readFile(addedPath, 'utf-8')).toBe('legacy dependency notes\n')
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('refuses check and apply when the user restores copy-excluded metadata', async () => {
+    // Arrange — metadata.json exists upstream but installation intentionally
+    // omits it; restoring it is user-owned state even if bytes match upstream.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', [
+      ...alphaFixtureEntries(),
+      fileEntry('skills/alpha-skill/metadata.json', '{"local":true}\n'),
+    ])
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const metadataPath = join(sourceDir, 'alpha-skill', 'metadata.json')
+    await writeFile(metadataPath, '{"local":true}\n', 'utf-8')
+    routeRepo('acme/skills', [
+      ...alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace(
+                'Body text here.',
+                'Metadata upstream v2.',
+              ),
+              entry.mode,
+            )
+          : entry,
+      ),
+      fileEntry('skills/alpha-skill/metadata.json', '{"local":true}\n'),
+    ])
+
+    // Act
+    const check = await skillManager.update({ dryRun: true })
+    const apply = await skillManager.update()
+
+    // Assert
+    expect(check.results[0]).toMatchObject({ status: 'skipped' })
+    expect(apply.results).toEqual(check.results)
+    expect(await readFile(metadataPath, 'utf-8')).toBe('{"local":true}\n')
+  })
+
+  test('refuses an update after a mode-only local canonical change', async () => {
+    // Arrange — the CLI compatibility hash has no mode input; the canonical
+    // digest must still prevent replacement from silently resetting 0700.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const scriptPath = join(sourceDir, 'alpha-skill', 'scripts', 'run.sh')
+    await chmod(scriptPath, 0o700)
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Mode upstream v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+
+    // Act
+    const outcome = await skillManager.update()
+
+    // Assert
+    expect(outcome.results[0]).toMatchObject({ status: 'skipped' })
+    expect((await lstat(scriptPath)).mode & 0o777).toBe(0o700)
+  })
+
+  test('refuses to delete a user-created git directory inside the canonical skill', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const gitNotePath = join(
+      sourceDir,
+      'alpha-skill',
+      '.git',
+      'local-objects-note',
+    )
+    await mkdir(join(sourceDir, 'alpha-skill', '.git'), { recursive: true })
+    await writeFile(gitNotePath, 'local vcs state\n', 'utf-8')
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace(
+                'Body text here.',
+                'VCS-noise upstream v2.',
+              ),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+
+    // Act
+    const outcome = await skillManager.update()
+
+    // Assert
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'skipped',
+    })
+    expect(await readFile(gitNotePath, 'utf-8')).toBe('local vcs state\n')
+  })
+
+  test('rejects wire-shaped update options instead of widening them into update-all', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+
+    // Act — JavaScript callers can still pass the IPC field name directly.
+    const outcome = await skillManager.update({
+      dryRun: false,
+      skills: ['alpha-skill'],
+    } as never)
+
+    // Assert
+    expect(outcome).toEqual({
+      success: false,
+      results: [],
+      userMessage: 'Unknown skill update option: skills',
+    })
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('cancelling during pre-write verification prevents the first replacement write', async () => {
+    // Arrange — abort exactly when the verification progress boundary fires;
+    // the next write would otherwise be copySkillTree's wipe-and-recopy.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace(
+                'Body text here.',
+                'Cancellation race upstream v2.',
+              ),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+    const controller = new AbortController()
+    let sawVerification = false
+
+    // Act
+    const outcome = await skillManager.update({
+      signal: controller.signal,
+      onProgress: (progress) => {
+        if (progress.message.includes('Verifying the local installation')) {
+          sawVerification = true
+          controller.abort()
+        }
+      },
+    })
+
+    // Assert — verification ran, but no replacement crossed the write boundary.
+    expect(sawVerification).toBe(true)
+    expect(outcome.success).toBe(false)
+    expect(outcome.userMessage).toBe('Update cancelled.')
+    expect(outcome.results).toEqual([
+      {
+        name: 'alpha-skill',
+        status: 'failed',
+        userMessage: 'Update cancelled.',
+      },
+    ])
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('refuses a legacy tree-hash update when the canonical skill was locally edited', async () => {
+    // Arrange — the lock uses the real git-tree SHA form written by the old
+    // CLI, so this exercises the legacy verification path rather than sha256.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const lock = await readLock()
+    lock.skills['alpha-skill'].skillFolderHash = ALPHA_LEGACY_TREE_HASH
+    delete lock.skills['alpha-skill'].canonicalCopyHash
+    await writeFile(lockPath, JSON.stringify(lock), 'utf-8')
+    routeRepoTree('acme/skills', 'skills/alpha-skill', 'b'.repeat(40))
+    const canonicalPath = join(sourceDir, 'alpha-skill', 'SKILL.md')
+    const localEdit = `${ALPHA_SKILL_MD}
+Legacy local edit.
+`
+    await writeFile(canonicalPath, localEdit, 'utf-8')
+
+    // Act
+    const outcome = await skillManager.update()
+
+    // Assert
+    expect(outcome.results).toEqual([
+      {
+        name: 'alpha-skill',
+        status: 'skipped',
+        userMessage:
+          '"alpha-skill" differs from the recorded installation or cannot be verified, so automatic update refused to replace it. Review local modifications and reinstall manually if you want the upstream copy.',
+      },
+    ])
+    expect(await readFile(canonicalPath, 'utf-8')).toBe(localEdit)
+  })
+
+  test('reports an unsafe agent slot as skipped during dry-run without touching the user copy', async () => {
+    // Arrange — replace the installed Claude symlink with a real directory,
+    // then make upstream differ so a naive availability check would offer Update.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    const claudeSlot = join(sharedHome, '.claude', 'skills', 'alpha-skill')
+    await rm(claudeSlot, { recursive: true, force: true })
+    await mkdir(claudeSlot, { recursive: true })
+    await writeFile(join(claudeSlot, 'SKILL.md'), 'user-owned copy\n', 'utf-8')
+    const changedSkillMd = ALPHA_SKILL_MD.replace(
+      'Body text here.',
+      'Unsafe slot dry-run update.',
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(entry.path, changedSkillMd, entry.mode)
+          : entry,
+      ),
+    )
+    const canonicalPath = join(sourceDir, 'alpha-skill', 'SKILL.md')
+    const beforeCanonical = await readFile(canonicalPath, 'utf-8')
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+
+    // Act
+    const outcome = await skillManager.update({ dryRun: true })
+
+    // Assert — the check predicts the same safe skip as mutation and writes nothing.
+    expect(outcome.success).toBe(true)
+    expect(outcome.results).toEqual([
+      {
+        name: 'alpha-skill',
+        status: 'skipped',
+        userMessage: `"alpha-skill" has an agent slot (${claudeSlot}) that is not a correct link to the recorded installation — a real file, a copy, or a broken or misdirected symlink — so automatic update refused to replace it. Inspect the slot and move it aside or remove it before updating.`,
+      },
+    ])
+    expect(await readFile(join(claudeSlot, 'SKILL.md'), 'utf-8')).toBe(
+      'user-owned copy\n',
+    )
+    expect(await readFile(canonicalPath, 'utf-8')).toBe(beforeCanonical)
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('detects a legacy 40-hex upstream tree change but refuses replacement without a canonical digest', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    const oldTreeSha = ALPHA_LEGACY_TREE_HASH
     const newTreeSha = 'b'.repeat(40)
     routeRepoTree('acme/skills', 'skills/alpha-skill', newTreeSha)
     await skillManager.install({ source: 'acme/skills', agents: [] })
@@ -2070,14 +2853,19 @@ describe('update global GitHub skills', () => {
     // Act
     const outcome = await skillManager.update()
 
-    // Assert — reinstall writes a new-style content hash, but the decision to
-    // reinstall came from the tree-SHA comparison rather than a blind update.
+    // Assert — the tree-SHA comparison detects upstream drift, but without a
+    // canonical digest replacement fails closed instead of risking local bytes.
     expect(outcome.success).toBe(true)
     expect(outcome.results).toEqual([
-      { name: 'alpha-skill', status: 'updated' },
+      {
+        name: 'alpha-skill',
+        status: 'skipped',
+        userMessage:
+          '"alpha-skill" differs from the recorded installation or cannot be verified, so automatic update refused to replace it. Review local modifications and reinstall manually if you want the upstream copy.',
+      },
     ])
     expect((await readLock()).skills['alpha-skill'].skillFolderHash).toBe(
-      ALPHA_CLI_HASH,
+      oldTreeSha,
     )
   })
 
@@ -2559,6 +3347,13 @@ describe('update global GitHub skills', () => {
             skillFolderHash: ALPHA_CLI_HASH,
             ref: 42,
           },
+          'empty-ref': {
+            source: 'acme/skills',
+            sourceType: 'github',
+            skillPath: 'skills/x/SKILL.md',
+            skillFolderHash: ALPHA_CLI_HASH,
+            ref: '',
+          },
           'unparseable-source': {
             source: 'not a github source',
             sourceType: 'github',
@@ -2606,6 +3401,12 @@ describe('update global GitHub skills', () => {
         status: 'skipped',
         userMessage:
           '"bad-ref" has a malformed pinned ref, so it cannot be checked safely.',
+      },
+      {
+        name: 'empty-ref',
+        status: 'skipped',
+        userMessage:
+          '"empty-ref" has a malformed pinned ref, so it cannot be checked safely.',
       },
       {
         name: 'unparseable-source',
@@ -2730,6 +3531,7 @@ describe('update global GitHub skills', () => {
     await skillManager.install({ source: 'acme/skills', agents: [] })
     const lock = await readLock()
     lock.skills['alpha-skill'].skillFolderHash = 'a'.repeat(40)
+    delete lock.skills['alpha-skill'].canonicalCopyHash
     await writeFile(lockPath, JSON.stringify(lock), 'utf-8')
 
     // Act
@@ -2755,6 +3557,7 @@ describe('update global GitHub skills', () => {
     await skillManager.install({ source: 'acme/skills', agents: [] })
     const lock = await readLock()
     lock.skills['alpha-skill'].skillFolderHash = 'a'.repeat(40)
+    delete lock.skills['alpha-skill'].canonicalCopyHash
     await writeFile(lockPath, JSON.stringify(lock), 'utf-8')
 
     // Act
@@ -2849,9 +3652,8 @@ describe('update global GitHub skills', () => {
   })
 
   test('keeps the completed item updated when cancellation happens before the next item in the same repo group', async () => {
-    // Arrange — alpha changes upstream but beta does not. Aborting at alpha's
-    // lock write is too late to undo alpha but exactly exercises the boundary
-    // before beta begins.
+    // Arrange — both rows change upstream. Aborting during beta's pre-write
+    // verification is after alpha fully completed but before beta can write.
     const { skillManager } = await managerModule
     const combinedEntries = () => [
       ...alphaFixtureEntries(),
@@ -2863,13 +3665,21 @@ describe('update global GitHub skills', () => {
       '# Alpha\n',
       '# Alpha\nAlpha completed before cancellation.\n',
     )
+    const changedBetaMd = BETA_SKILL_MD.replace(
+      '# Beta\n',
+      '# Beta\nBeta must remain untouched.\n',
+    )
     routeRepo(
       'acme/skills',
-      combinedEntries().map((entry) =>
-        entry.path === 'skills/alpha-skill/SKILL.md'
-          ? fileEntry(entry.path, changedAlphaMd, entry.mode)
-          : entry,
-      ),
+      combinedEntries().map((entry) => {
+        if (entry.path === 'skills/alpha-skill/SKILL.md') {
+          return fileEntry(entry.path, changedAlphaMd, entry.mode)
+        }
+        if (entry.path === 'skills/beta-skill/SKILL.md') {
+          return fileEntry(entry.path, changedBetaMd, entry.mode)
+        }
+        return entry
+      }),
     )
     const controller = new AbortController()
 
@@ -2895,6 +3705,9 @@ describe('update global GitHub skills', () => {
     expect(
       await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
     ).toBe(changedAlphaMd)
+    expect(
+      await readFile(join(sourceDir, 'beta-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(BETA_SKILL_MD)
   })
 
   test('cancels while legacy tree metadata is still fetching without reporting a successful check', async () => {
@@ -2909,6 +3722,7 @@ describe('update global GitHub skills', () => {
     await skillManager.install({ source: 'acme/skills', agents: [] })
     const lock = await readLock()
     lock.skills['alpha-skill'].skillFolderHash = 'a'.repeat(40)
+    delete lock.skills['alpha-skill'].canonicalCopyHash
     await writeFile(lockPath, JSON.stringify(lock), 'utf-8')
     const controller = new AbortController()
     setTimeout(() => controller.abort(), 20)
@@ -2989,6 +3803,534 @@ describe('update global GitHub skills', () => {
     ).rejects.toThrow()
   })
 
+  test('refuses replacement when canonical bytes change during update staging', async () => {
+    // Arrange — upstream changed, then the user writes through the canonical
+    // tree after verification but before the staged replacement is ready.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Race upstream v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+    const racePath = join(sourceDir, 'alpha-skill', 'race-note.md')
+
+    // Act
+    const outcome = await skillManager.update({
+      onProgress: (progress) => {
+        if (progress.phase === 'copying') {
+          writeFileSync(racePath, 'saved during staging\n', 'utf-8')
+        }
+      },
+    })
+
+    // Assert
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'skipped',
+    })
+    expect(await readFile(racePath, 'utf-8')).toBe('saved during staging\n')
+  })
+
+  test('refuses replacement when an agent symlink becomes a real directory during update staging', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace(
+                'Body text here.',
+                'Agent race upstream v2.',
+              ),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+    const claudeSlot = join(sharedHome, '.claude', 'skills', 'alpha-skill')
+    const sentinelPath = join(claudeSlot, 'sentinel.txt')
+
+    // Act — replace the scanned symlink with a real directory during staging.
+    const outcome = await skillManager.update({
+      onProgress: (progress) => {
+        if (progress.phase === 'copying') {
+          rmSync(claudeSlot, { recursive: true, force: true })
+          mkdirSync(claudeSlot, { recursive: true })
+          writeFileSync(sentinelPath, 'user occupant\n', 'utf-8')
+        }
+      },
+    })
+
+    // Assert
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'skipped',
+    })
+    expect(await readFile(sentinelPath, 'utf-8')).toBe('user occupant\n')
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+  })
+
+  test('rolls back canonical bytes when an agent slot becomes occupied during linking', async () => {
+    // Arrange — the pre-replacement slot scan has already passed when the
+    // occupant appears, so placement itself must refuse deletion and rollback.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Late agent race v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+    const claudeSlot = join(sharedHome, '.claude', 'skills', 'alpha-skill')
+    const sentinelPath = join(claudeSlot, 'sentinel.txt')
+    const beforeLockBytes = await readFile(lockPath, 'utf-8')
+
+    // Act
+    const outcome = await skillManager.update({
+      onProgress: (progress) => {
+        if (progress.phase === 'linking') {
+          rmSync(claudeSlot, { recursive: true, force: true })
+          mkdirSync(claudeSlot, { recursive: true })
+          writeFileSync(sentinelPath, 'late user occupant\n', 'utf-8')
+        }
+      },
+    })
+
+    // Assert — the user occupant survives, and rollback pairs the old bytes
+    // with the still-unchanged old lock instead of stranding the update.
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'skipped',
+    })
+    expect(await readFile(sentinelPath, 'utf-8')).toBe('late user occupant\n')
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+    expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+    const backupRoot = join(sourceDir, '.skill-backups')
+    const publishedBackups = (await readdir(backupRoot)).filter((name) =>
+      name.endsWith('-published'),
+    )
+    expect(publishedBackups).toHaveLength(1)
+    expect(
+      await readFile(
+        join(backupRoot, publishedBackups[0], 'SKILL.md'),
+        'utf-8',
+      ),
+    ).toContain('Late agent race v2.')
+  })
+
+  test('preserves a collided rollback symlink and reports rollback failure', async () => {
+    // Arrange — a symlink added during staging is user drift, so final baseline
+    // verification refuses replacement and rollback must restore it. The child
+    // process waits for the canonical absent window, then claims the same child
+    // symlink as soon as rollback recreates the root.
+    const { skillManager } = await managerModule
+    const largeEntries = alphaFixtureEntries()
+    for (let index = 0; index < 80; index += 1) {
+      largeEntries.push(
+        fileEntry(
+          `skills/alpha-skill/blob-${index}.txt`,
+          `${index}:${'x'.repeat(20_000)}`,
+        ),
+      )
+    }
+    routeRepo('acme/skills', largeEntries)
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    routeRepo(
+      'acme/skills',
+      largeEntries.map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Symlink rollback v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+    const canonicalDir = join(sourceDir, 'alpha-skill')
+    const collisionLink = join(canonicalDir, 'zz-restore-link')
+    let driftAdded = false
+    const racer = spawn(
+      '/bin/sh',
+      [
+        '-c',
+        'while [ -e "$CANON" ] || [ -L "$CANON" ]; do sleep 0.001; done; while [ ! -d "$CANON" ]; do sleep 0.001; done; ln -s user-target "$CANON/zz-restore-link" 2>/dev/null',
+      ],
+      { env: { ...process.env, CANON: canonicalDir } },
+    )
+
+    // Act
+    let outcome
+    try {
+      outcome = await skillManager.update({
+        skillNames: ['alpha-skill'],
+        exactSkills: true,
+        onProgress: (progress) => {
+          if (progress.phase !== 'copying' || driftAdded) return
+          driftAdded = true
+          try {
+            symlinkSync('backup-target', collisionLink)
+          } catch {
+            // A duplicate progress event must not fail the update itself.
+          }
+        },
+      })
+    } finally {
+      racer.kill()
+    }
+
+    // Assert — rollback must not unlink the newer symlink even though the backup
+    // has a different target text; both filesystem objects remain recoverable.
+    expect(driftAdded).toBe(true)
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'failed',
+    })
+    expect(outcome.results[0].userMessage).toContain('Rollback incomplete')
+    expect(await readlink(collisionLink)).toBe('user-target')
+    const backupRoot = join(sourceDir, '.skill-backups')
+    const backupNames = (await readdir(backupRoot)).filter(
+      (name) => !name.endsWith('-published'),
+    )
+    expect(backupNames.length).toBeGreaterThan(0)
+    expect(
+      await readlink(join(backupRoot, backupNames[0], 'zz-restore-link')),
+    ).toBe('backup-target')
+  }, 15_000)
+
+  test('treats a lexically-canonical but physically broken agent symlink as unsafe', async () => {
+    // Arrange — `missing/..` normalizes to the canonical path lexically, but the
+    // kernel cannot traverse `missing`, so the agent-facing link is broken.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Broken link v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+    const claudeSlot = join(sharedHome, '.claude', 'skills', 'alpha-skill')
+    await rm(claudeSlot, { force: true })
+    await symlink('../../.agents/skills/alpha-skill/missing/..', claudeSlot)
+    const brokenTargetText = await readlink(claudeSlot)
+
+    // Act
+    const check = await skillManager.update({ dryRun: true })
+    const apply = await skillManager.update({
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+
+    // Assert — neither mode reuses the broken link or deletes its target text.
+    expect(check.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'skipped',
+    })
+    expect(apply.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'skipped',
+    })
+    expect(await readlink(claudeSlot)).toBe(brokenTargetText)
+  })
+
+  test('preserves both a canonical-path collision and the backup when restoration cannot claim the path', async () => {
+    // Arrange — a large tree makes the absent-path verification window real;
+    // the watcher then recreates the canonical pathname as a regular file.
+    const { skillManager } = await managerModule
+    const largeEntries = alphaFixtureEntries()
+    for (let index = 0; index < 80; index += 1) {
+      largeEntries.push(
+        fileEntry(
+          `skills/alpha-skill/blob-${index}.txt`,
+          `${index}:${'x'.repeat(20_000)}`,
+        ),
+      )
+    }
+    routeRepo('acme/skills', largeEntries)
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const changedEntries = largeEntries.map((entry) =>
+      entry.path === 'skills/alpha-skill/SKILL.md'
+        ? fileEntry(
+            entry.path,
+            ALPHA_SKILL_MD.replace('Body text here.', 'Collision upstream v2.'),
+            entry.mode,
+          )
+        : entry,
+    )
+    routeRepo('acme/skills', changedEntries)
+    const canonicalDir = join(sourceDir, 'alpha-skill')
+    let stopWatching = false
+    const collision = { created: false }
+    const watcher = (async () => {
+      while (!stopWatching && !collision.created) {
+        try {
+          await writeFile(canonicalDir, 'collision occupant\n', { flag: 'wx' })
+          collision.created = true
+        } catch {
+          await new Promise((resolve) => setImmediate(resolve))
+        }
+      }
+    })()
+
+    // Act
+    const outcome = await skillManager.update({
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+    stopWatching = true
+    await watcher
+
+    // Assert — the second occupant is not overwritten, and the displaced tree
+    // remains recoverable under the retained backup instead of disappearing.
+    expect(collision.created).toBe(true)
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'failed',
+    })
+    expect(await readFile(canonicalDir, 'utf-8')).toBe('collision occupant\n')
+    const backupRoot = join(sourceDir, '.skill-backups')
+    const backupNames = (await readdir(backupRoot)).filter(
+      (name) => !name.endsWith('-published'),
+    )
+    expect(backupNames.length).toBeGreaterThan(0)
+    expect(
+      await readFile(join(backupRoot, backupNames[0], 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+    expect(outcome.results[0].userMessage).toContain(
+      'Rollback incomplete; previous version preserved at',
+    )
+  }, 15_000)
+
+  test('treats an agent skills directory aliased to canonical storage as the same installation', async () => {
+    // Arrange — `~/.cursor/skills` is only another name for `~/.agents/skills`,
+    // so it must not be classified as an independent real copy.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    await mkdir(join(sharedHome, '.cursor'), { recursive: true })
+    await rm(join(sharedHome, '.cursor', 'skills'), {
+      recursive: true,
+      force: true,
+    })
+    await symlink(sourceDir, join(sharedHome, '.cursor', 'skills'))
+    const changedSkillMd = ALPHA_SKILL_MD.replace(
+      'Body text here.',
+      'Canonical alias upstream v2.',
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(entry.path, changedSkillMd, entry.mode)
+          : entry,
+      ),
+    )
+
+    // Act
+    const check = await skillManager.update({
+      dryRun: true,
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+    const apply = await skillManager.update({
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+
+    // Assert — no dangerous advice to move or remove canonical storage appears.
+    expect(check.results).toEqual([
+      { name: 'alpha-skill', status: 'update-available' },
+    ])
+    expect(apply.results).toEqual([{ name: 'alpha-skill', status: 'updated' }])
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(changedSkillMd)
+  })
+
+  test('accepts a correct update link through a symlinked agent parent directory', async () => {
+    // Arrange — `.claude` itself is a symlink into a dotfiles tree. The link
+    // text can differ lexically while resolving to the canonical skill exactly.
+    const { skillManager } = await managerModule
+    const dotfilesClaude = join(sharedHome, 'dotfiles', 'claude')
+    await mkdir(dotfilesClaude, { recursive: true })
+    await rm(join(sharedHome, '.claude'), { recursive: true, force: true })
+    await symlink(dotfilesClaude, join(sharedHome, '.claude'))
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    const changedSkillMd = ALPHA_SKILL_MD.replace(
+      'Body text here.',
+      'Symlinked parent upstream v2.',
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(entry.path, changedSkillMd, entry.mode)
+          : entry,
+      ),
+    )
+
+    // Act
+    const check = await skillManager.update({
+      dryRun: true,
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+    const apply = await skillManager.update({
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+
+    // Assert
+    expect(check.results).toEqual([
+      { name: 'alpha-skill', status: 'update-available' },
+    ])
+    expect(apply.results).toEqual([{ name: 'alpha-skill', status: 'updated' }])
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(changedSkillMd)
+  })
+
+  test('refuses to replace even an incorrect agent symlink during update', async () => {
+    // Arrange — update may reuse a correct link, but it must not unlink an
+    // incorrect one because a real user file could replace it during removal.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    const claudeSlot = join(sharedHome, '.claude', 'skills', 'alpha-skill')
+    const incorrectTarget = join(sharedHome, 'elsewhere')
+    await rm(claudeSlot, { force: true })
+    await symlink(incorrectTarget, claudeSlot)
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Incorrect link v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+
+    // Act
+    const outcome = await skillManager.update({
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+
+    // Assert
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'skipped',
+    })
+    expect(await readlink(claudeSlot)).toBe(incorrectTarget)
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+  })
+
+  test('retains a pre-update backup containing bytes written through an already-open file', async () => {
+    // Arrange — the editor opens the old inode before replacement. Its later
+    // save cannot be prevented, so successful update must keep it recoverable.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const canonicalPath = join(sourceDir, 'alpha-skill', 'SKILL.md')
+    const originalLength = Buffer.byteLength(ALPHA_SKILL_MD)
+    const fd = openSync(canonicalPath, 'r+')
+    const changedSkillMd = ALPHA_SKILL_MD.replace(
+      'Body text here.',
+      'Open handle upstream v2.',
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(entry.path, changedSkillMd, entry.mode)
+          : entry,
+      ),
+    )
+
+    // Act
+    let outcome
+    try {
+      outcome = await skillManager.update({
+        onProgress: (progress) => {
+          if (progress.phase === 'linking') {
+            writeSync(fd, '\nopen editor save\n', originalLength)
+          }
+        },
+      })
+    } finally {
+      closeSync(fd)
+    }
+
+    // Assert — replacement succeeds, while the displaced inode and its late
+    // save remain in the retained backup instead of being unlinked.
+    expect(outcome.results).toEqual([
+      { name: 'alpha-skill', status: 'updated' },
+    ])
+    expect(await readFile(canonicalPath, 'utf-8')).toBe(changedSkillMd)
+    const backupRoot = join(sourceDir, '.skill-backups')
+    const backupNames = (await readdir(backupRoot)).filter(
+      (name) => !name.endsWith('-published'),
+    )
+    expect(backupNames).toHaveLength(1)
+    const backupBytes = await readFile(
+      join(backupRoot, backupNames[0], 'SKILL.md'),
+      'utf-8',
+    )
+    expect(backupBytes.endsWith('\nopen editor save\n')).toBe(true)
+  })
+
   test('refuses to replace a real-directory agent slot because that would destroy user edits', async () => {
     // Arrange — replace the installed Claude symlink with a real directory,
     // simulating the CLI's copy fallback footprint with possible local edits.
@@ -3025,7 +4367,7 @@ describe('update global GitHub skills', () => {
       {
         name: 'alpha-skill',
         status: 'skipped',
-        userMessage: `"alpha-skill" has a real file or directory in an agent slot (${claudeSlot}), so automatic update refused to replace it. Move that copy aside or remove it before updating.`,
+        userMessage: `"alpha-skill" has an agent slot (${claudeSlot}) that is not a correct link to the recorded installation — a real file, a copy, or a broken or misdirected symlink — so automatic update refused to replace it. Inspect the slot and move it aside or remove it before updating.`,
       },
     ])
     expect(await readFile(join(claudeSlot, 'SKILL.md'), 'utf-8')).toBe(
@@ -3080,5 +4422,282 @@ describe('update global GitHub skills', () => {
     expect(
       await readFile(join(sourceDir, 'beta-skill', 'SKILL.md'), 'utf-8'),
     ).toBe(changedBetaMd)
+  })
+
+  test('exact Marketplace apply does not adopt a case-only replacement lock key', async () => {
+    // Arrange — the lock contains lowercase alpha, while the inspected row was uppercase Alpha.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const before = await readFile(
+      join(sourceDir, 'alpha-skill', 'SKILL.md'),
+      'utf-8',
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace(
+                'Body text here.',
+                'Case-sensitive upstream v2.',
+              ),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+
+    // Act
+    const outcome = await skillManager.update({
+      skillNames: ['Alpha-Skill'],
+      exactSkills: true,
+    })
+
+    // Assert — no replacement key is selected; the missing exact key is explicit.
+    expect(outcome.results).toEqual([
+      {
+        name: 'Alpha-Skill',
+        status: 'skipped',
+        userMessage:
+          '"Alpha-Skill" is no longer installed, so it cannot be updated.',
+      },
+    ])
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(before)
+  })
+
+  test('rolls back the canonical replacement instead of overwriting a lock row that changed mid-update', async () => {
+    // Arrange — alpha v1 is installed; upstream moves to v2. At the exact
+    // pre-write point a concurrent writer repoints the same lock row at a
+    // different repository. Update must fail closed rather than recording v2
+    // over that intervening row.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Upstream v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+
+    // Act — mutate the row synchronously inside the progress hook so the
+    // write is guaranteed to land before installOneSkill re-reads the lock.
+    const outcome = await skillManager.update({
+      onProgress: (progress) => {
+        if (progress.phase !== 'writing-lock') return
+        const lock = JSON.parse(readFileSync(lockPath, 'utf-8')) as {
+          skills: Record<string, Record<string, unknown>>
+        }
+        lock.skills['alpha-skill'].source = 'someone-else/other-repo'
+        writeFileSync(lockPath, JSON.stringify(lock), 'utf-8')
+      },
+    })
+
+    // Assert — the canonical tree is restored to v1, the row update failed,
+    // and the intervening lock row was preserved rather than overwritten.
+    expect(outcome.success).toBe(false)
+    expect(outcome.results).toHaveLength(1)
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'failed',
+    })
+    expect(outcome.results[0].userMessage).toContain('changed during update')
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+    expect((await readLock()).skills['alpha-skill'].source).toBe(
+      'someone-else/other-repo',
+    )
+  })
+
+  test('rolls back when a colliding lock key appears after the initial collision scan', async () => {
+    // Arrange — alpha v1 is installed and upstream moves to v2. At the final
+    // write boundary another valid raw key appears whose sanitized directory
+    // is also `alpha-skill`; committing alpha would make both rows point at
+    // one canonical tree with incompatible baselines.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Upstream v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+
+    // Act
+    const outcome = await skillManager.update({
+      onProgress: (progress) => {
+        if (progress.phase !== 'writing-lock') return
+        const lock = JSON.parse(readFileSync(lockPath, 'utf-8')) as {
+          skills: Record<string, Record<string, unknown>>
+        }
+        lock.skills['Alpha Skill'] = {
+          ...lock.skills['alpha-skill'],
+          source: 'someone-else/other-repo',
+        }
+        writeFileSync(lockPath, JSON.stringify(lock), 'utf-8')
+      },
+    })
+
+    // Assert — commit-time validation refuses the new collision, rolls back
+    // canonical v1, and preserves both lock rows rather than overwriting them.
+    expect(outcome.success).toBe(false)
+    expect(outcome.results).toHaveLength(1)
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'failed',
+    })
+    expect(outcome.results[0].userMessage).toContain(
+      'collides with Alpha Skill',
+    )
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+    const finalLock = await readLock()
+    expect(finalLock.skills['alpha-skill'].source).toBe('acme/skills')
+    expect(finalLock.skills['Alpha Skill'].source).toBe(
+      'someone-else/other-repo',
+    )
+  })
+
+  test('restores the latest committed row snapshot when a later row leaves the lock torn', async () => {
+    // Arrange — alpha and beta both update. Alpha commits first; beta's
+    // pre-write point simulates a killed external CLI write tearing the lock.
+    const { skillManager } = await managerModule
+    const { runLockWrite } = await import('../skillLockService')
+    const combinedEntries = () => [
+      ...alphaFixtureEntries(),
+      ...betaFixtureEntries(),
+    ]
+    routeRepo('acme/skills', combinedEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const beforeLock = await readLock()
+    const alphaBaseline = beforeLock.skills['alpha-skill'].canonicalCopyHash
+    const betaBaseline = beforeLock.skills['Beta Skill'].canonicalCopyHash
+    routeRepo(
+      'acme/skills',
+      combinedEntries().map((entry) => {
+        if (entry.path === 'skills/alpha-skill/SKILL.md') {
+          return fileEntry(
+            entry.path,
+            ALPHA_SKILL_MD.replace('Body text here.', 'Alpha upstream v2.'),
+            entry.mode,
+          )
+        }
+        if (entry.path === 'skills/beta-skill/SKILL.md') {
+          return fileEntry(
+            entry.path,
+            BETA_SKILL_MD.replace('# Beta\n', '# Beta\nBeta upstream v2.\n'),
+            entry.mode,
+          )
+        }
+        return entry
+      }),
+    )
+    let writeLockEvents = 0
+
+    // Act — use the same production composition as the IPC handler: the
+    // manager checkpoints the recovery snapshot after each committed row.
+    const outcome = await runLockWrite(async (advanceSnapshot) =>
+      skillManager.update({
+        onLockCommit: advanceSnapshot,
+        onProgress: (progress) => {
+          if (progress.phase !== 'writing-lock') return
+          writeLockEvents += 1
+          if (writeLockEvents === 2) {
+            writeFileSync(lockPath, '{"version":', 'utf-8')
+          }
+        },
+      }),
+    )
+
+    // Assert — beta failed closed, but recovery did not rewind alpha's
+    // already-committed v2 row back to its pre-batch baseline.
+    expect(outcome.success).toBe(false)
+    expect(outcome.results).toEqual([
+      { name: 'alpha-skill', status: 'updated' },
+      expect.objectContaining({ name: 'Beta Skill', status: 'failed' }),
+    ])
+    const finalLock = await readLock()
+    expect(finalLock.skills['alpha-skill'].canonicalCopyHash).not.toBe(
+      alphaBaseline,
+    )
+    expect(finalLock.skills['Beta Skill'].canonicalCopyHash).toBe(betaBaseline)
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toContain('Alpha upstream v2.')
+    expect(
+      await readFile(join(sourceDir, 'beta-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(BETA_SKILL_MD)
+  })
+
+  test('refuses and rolls back an update when a dangling agent symlink appears before placement completes', async () => {
+    // Arrange — alpha v1 is installed with a correct agent link. Before the
+    // update, that link is replaced by a dangling symlink. Update must not
+    // treat lstat success as proof the agent can open the skill.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Upstream v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+    const linkPath = join(sharedHome, '.claude', 'skills', 'alpha-skill')
+
+    // Act — the initial agent-footprint scan still sees the correct link.
+    // Replace it with a dangling link only when placement starts, reproducing
+    // the post-scan/pre-verification race the final verification must catch.
+    const outcome = await skillManager.update({
+      onProgress: (progress) => {
+        if (progress.phase !== 'linking') return
+        rmSync(linkPath, { force: true })
+        symlinkSync(join(sharedHome, 'does-not-exist'), linkPath)
+      },
+    })
+
+    // Assert — placement refuses the dangling link before verification or lock
+    // commit, the published v2 tree is rolled back to v1, and the foreign
+    // dangling link itself is preserved rather than deleted.
+    expect(outcome.success).toBe(true)
+    expect(outcome.results).toHaveLength(1)
+    expect(outcome.results[0]).toMatchObject({
+      name: 'alpha-skill',
+      status: 'skipped',
+    })
+    expect(outcome.results[0].userMessage).toContain(
+      'automatic update refused to replace it',
+    )
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+    expect(await readlink(linkPath)).toBe(join(sharedHome, 'does-not-exist'))
   })
 })

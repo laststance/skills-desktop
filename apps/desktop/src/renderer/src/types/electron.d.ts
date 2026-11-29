@@ -32,7 +32,10 @@ import type {
   StaleLockScanResult,
   RankingFilter,
   SkillInstallOutcome,
+  ApplySkillUpdatesOptions,
+  CheckSkillUpdatesOptions,
   SkillUpdateOutcome,
+  SkillUpdateProgress,
   UpdateSkillsOptions,
   SkillSearchResult,
   InstallOptions,
@@ -160,12 +163,19 @@ declare global {
         search: (query: string) => Promise<SkillSearchResult[]>
         install: (options: InstallOptions) => Promise<SkillInstallOutcome>
         update: (options?: UpdateSkillsOptions) => Promise<SkillUpdateOutcome>
+        checkUpdates: (
+          options: CheckSkillUpdatesOptions,
+        ) => Promise<SkillUpdateOutcome>
+        applyUpdates: (
+          options: ApplySkillUpdatesOptions,
+        ) => Promise<SkillUpdateOutcome>
         cancel: () => Promise<void>
+        cancelUpdate: (operationId: string) => Promise<void>
         onProgress: (
           callback: (progress: InstallProgress) => void,
         ) => () => void
         onUpdateProgress: (
-          callback: (progress: InstallProgress) => void,
+          callback: (progress: SkillUpdateProgress) => void,
         ) => () => void
       }
       marketplace: {

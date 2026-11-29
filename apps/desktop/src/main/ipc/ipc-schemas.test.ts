@@ -953,12 +953,22 @@ describe('agent-scoped Cleanup IPC boundary', () => {
 describe('skills:cli:update schema', () => {
   const updateSchema = IPC_ARG_SCHEMAS['skills:cli:update']!
 
-  test('accepts an empty update payload and a skill-name filtered payload', () => {
+  test('accepts an empty update payload, a skill-name filtered payload, and dry-run check mode', () => {
     // Arrange / Act / Assert
     expect(updateSchema.safeParse([{}]).success).toBe(true)
     expect(updateSchema.safeParse([{ skills: ['alpha-skill'] }]).success).toBe(
       true,
     )
+    expect(updateSchema.safeParse([{ dryRun: true }]).success).toBe(true)
+    expect(
+      updateSchema.safeParse([{ skills: ['alpha-skill'], dryRun: true }])
+        .success,
+    ).toBe(true)
+    expect(
+      updateSchema.safeParse([
+        { dryRun: true, operationId: '018f3f20-example-operation' },
+      ]).success,
+    ).toBe(true)
   })
 
   test('rejects malformed update payloads before they reach the lock-write path', () => {
@@ -969,5 +979,48 @@ describe('skills:cli:update schema', () => {
       false,
     )
     expect(updateSchema.safeParse([{ skills: [42] }]).success).toBe(false)
+    expect(updateSchema.safeParse([{ dryRun: 'true' }]).success).toBe(false)
+    expect(updateSchema.safeParse([{ dryrun: true }]).success).toBe(false)
+    expect(updateSchema.safeParse([{ operationId: '' }]).success).toBe(false)
+    expect(updateSchema.safeParse([{ operationId: 42 }]).success).toBe(false)
+    expect(
+      updateSchema.safeParse([
+        { dryRun: false, operationId: 'op', exactSkills: true },
+      ]).success,
+    ).toBe(false)
+    expect(
+      updateSchema.safeParse([
+        {
+          dryRun: false,
+          operationId: 'op',
+          exactSkills: true,
+          skills: ['alpha-skill'],
+        },
+      ]).success,
+    ).toBe(true)
+    expect(
+      updateSchema.safeParse([{ operationId: 'op', exactSkills: true }])
+        .success,
+    ).toBe(false)
+  })
+})
+
+describe('skills cancellation schemas', () => {
+  test('install cancel accepts no arguments and rejects stray payloads', () => {
+    // Arrange / Act / Assert
+    const schema = IPC_ARG_SCHEMAS['skills:cli:cancel']
+    expect(schema?.safeParse([]).success).toBe(true)
+    expect(schema?.safeParse([{}]).success).toBe(false)
+    expect(schema?.safeParse(['alpha-skill']).success).toBe(false)
+  })
+
+  test('update cancel requires one bounded operation id', () => {
+    // Arrange / Act / Assert
+    const schema = IPC_ARG_SCHEMAS['skills:cli:cancelUpdate']
+    expect(schema?.safeParse(['scoped-cancel-check']).success).toBe(true)
+    expect(schema?.safeParse([]).success).toBe(false)
+    expect(schema?.safeParse(['']).success).toBe(false)
+    expect(schema?.safeParse([{}]).success).toBe(false)
+    expect(schema?.safeParse(['alpha-skill', 'extra']).success).toBe(false)
   })
 })

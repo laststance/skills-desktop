@@ -11,7 +11,7 @@ import type {
   SkillUpdateOutcome,
 } from '@/shared/types'
 
-import { sanitizeName } from './copyLayout'
+import { classifyUpdateSymlink, sanitizeName } from './copyLayout'
 import { discoverSkills, type DiscoveredSkill } from './discover'
 import {
   installOneSkill,
@@ -20,7 +20,9 @@ import {
   InstallAbortError,
 } from './install'
 import {
+  computeCanonicalCopyHash,
   computeSkillFolderHash,
+  readSkillLockForMutation,
   readSkillLockForUpdate,
   type SkillLockEntry,
   type SkillLockFile,
@@ -40,8 +42,9 @@ import {
  * Update orchestration for the skill manager. Exists because update is not a
  * blind reinstall: it must classify unsupported or upstream-missing lock
  * entries, detect moved skill paths, and compare legacy git-tree SHAs or new
- * content hashes before touching disk. Called by the IPC layer inside the
- * app's `runLockWrite` mutex.
+ * content hashes before touching disk. Mutating IPC calls run inside the
+ * app's `runLockWrite` mutex; explicit dry-run checks bypass that mutex because
+ * its torn-lock recovery is itself a write path.
  *
  * Internal to `skillManager/` — the public seam is `index.ts`.
  */
@@ -50,8 +53,14 @@ import {
 export interface SkillManagerUpdateOptions {
   /** Optional lock-key filters; omitted means every updateable lock entry. */
   skillNames?: readonly string[]
+  /** Check-only mode: report availability without writing disk or lock state. */
+  dryRun?: boolean
   onProgress?: (progress: InstallProgress) => void
   signal?: AbortSignal
+  /** Exact lock-key matching for user-selected apply operations. */
+  exactSkills?: boolean
+  /** Internal checkpoint invoked after each committed row while the outer lock mutex is held. */
+  onLockCommit?: (committedLockBytes: string) => Promise<void>
 }
 
 interface LockedItem {
@@ -135,7 +144,10 @@ function unsupportedReason(entry: SkillLockEntry, name: string): string | null {
   if (typeof entry.skillFolderHash !== 'string' || !entry.skillFolderHash) {
     return `"${name}" has no recorded version hash, so it cannot be checked for updates.`
   }
-  if (entry.ref !== undefined && typeof entry.ref !== 'string') {
+  if (
+    entry.ref !== undefined &&
+    (typeof entry.ref !== 'string' || entry.ref.length === 0)
+  ) {
     return `"${name}" has a malformed pinned ref, so it cannot be checked safely.`
   }
   return null
@@ -148,14 +160,22 @@ function unsupportedReason(entry: SkillLockEntry, name: string): string | null {
 function classifyLockedItems(
   lock: SkillLockFile,
   skillNames: readonly string[] | undefined,
+  exactSkills = false,
 ): {
   selectedNames: string[]
   initialResults: SkillUpdateItemResult[]
   candidates: UpdateCandidate[]
 } {
-  const requested = skillNames?.map((name) => name.toLowerCase())
+  const requested = exactSkills
+    ? skillNames
+    : skillNames?.map((name) => name.toLowerCase())
   const lockedItems = Object.entries(lock.skills)
-    .filter(([name]) => !requested || requested.includes(name.toLowerCase()))
+    .filter(([name]) => {
+      if (!requested) return true
+      return exactSkills
+        ? requested.includes(name)
+        : requested.includes(name.toLowerCase())
+    })
     .map(([name, entry]) => ({ name, entry }))
   const initialResults: SkillUpdateItemResult[] = []
   const candidates: UpdateCandidate[] = []
@@ -185,8 +205,28 @@ function classifyLockedItems(
     })
   }
 
+  const foundNames = new Set(lockedItems.map((item) => item.name))
+  if (exactSkills) {
+    for (const name of skillNames ?? []) {
+      // Exact apply must report a missing selection explicitly; omission is
+      // indistinguishable from an unchecked row when another row fails.
+      if (!foundNames.has(name)) {
+        initialResults.push(
+          skippedResult(
+            name,
+            `"${name}" is no longer installed, so it cannot be updated.`,
+          ),
+        )
+      }
+    }
+  }
   return {
-    selectedNames: lockedItems.map((item) => item.name),
+    selectedNames: [
+      ...lockedItems.map((item) => item.name),
+      ...initialResults
+        .map((result) => result.name)
+        .filter((name) => !foundNames.has(name)),
+    ],
     initialResults,
     candidates,
   }
@@ -301,6 +341,26 @@ interface ExistingAgentTargetScan {
 }
 
 /**
+ * True when two directory paths resolve to the same physical directory. This
+ * specifically detects aliases of the canonical root without treating other
+ * intentionally shared agent directories as canonical.
+ */
+async function isSamePhysicalDirectory(
+  left: string,
+  right: string,
+): Promise<boolean> {
+  try {
+    const [leftReal, rightReal] = await Promise.all([
+      fs.realpath(left),
+      fs.realpath(right),
+    ])
+    return leftReal === rightReal
+  } catch {
+    return false
+  }
+}
+
+/**
  * Find non-universal agent install slots where this skill already exists.
  * Update deliberately does not install into newly detected agents: it refreshes
  * the footprint the user already has and no more. Real files/directories are
@@ -320,12 +380,23 @@ async function scanExistingAgentTargets(
     const skillsDir = resolveAgentSkillsPath(definition.installDir)
     if (seenDirs.has(skillsDir)) continue
     seenDirs.add(skillsDir)
+    // A directory alias of the canonical root is not an independent copy:
+    // telling the user to move or remove it would operate on canonical storage.
+    if (await isSamePhysicalDirectory(skillsDir, SOURCE_DIR)) continue
     const slotPath = join(skillsDir, sanitized)
     try {
       // lstat sees symlinks, broken symlinks, real directories, and files.
       const stats = await fs.lstat(slotPath)
       if (stats.isSymbolicLink()) {
-        targets.push({ installDir: definition.installDir, skillsDir })
+        const classification = await classifyUpdateSymlink(
+          join(SOURCE_DIR, sanitized),
+          slotPath,
+        )
+        if (classification === 'correct') {
+          targets.push({ installDir: definition.installDir, skillsDir })
+        } else {
+          unsafeSlots.push(slotPath)
+        }
       } else {
         unsafeSlots.push(slotPath)
       }
@@ -428,12 +499,14 @@ async function reinstallItem(
   item: UpdateCandidate,
   discoveredSkill: DiscoveredSkill,
   onProgress?: (progress: InstallProgress) => void,
+  signal?: AbortSignal,
+  onLockCommit?: (committedLockBytes: string) => Promise<void>,
 ): Promise<SkillUpdateItemResult> {
   const existing = await scanExistingAgentTargets(item.name)
   if (existing.unsafeSlots.length > 0) {
     return skippedResult(
       item.name,
-      `"${item.name}" has a real file or directory in an agent slot (${existing.unsafeSlots.join(', ')}), so automatic update refused to replace it. Move that copy aside or remove it before updating.`,
+      `"${item.name}" has an agent slot (${existing.unsafeSlots.join(', ')}) that is not a correct link to the recorded installation — a real file, a copy, or a broken or misdirected symlink — so automatic update refused to replace it. Inspect the slot and move it aside or remove it before updating.`,
     )
   }
   const installResult = await installOneSkill(
@@ -442,12 +515,72 @@ async function reinstallItem(
     item.ref,
     existing.targets,
     onProgress,
+    signal,
+    {
+      ...(typeof item.entry.canonicalCopyHash === 'string'
+        ? {
+            expectedCanonicalCopyHash:
+              item.entry.canonicalCopyHash.toLowerCase(),
+          }
+        : {}),
+      preserveRealAgentEntries: true,
+      expectedLockEntry: item.entry,
+      ...(onLockCommit ? { onLockCommit } : {}),
+    },
   )
   if (installResult.success) return { name: item.name, status: 'updated' }
+  if (installResult.failureKind === 'rollback-incomplete') {
+    return failureResult(
+      item.name,
+      installResult.userMessage ?? `"${item.name}" could not be updated.`,
+    )
+  }
+  if (installResult.failureKind === 'update-refusal') {
+    return skippedResult(
+      item.name,
+      installResult.userMessage ??
+        `"${item.name}" changed while its update was being prepared, so automatic update refused to replace it.`,
+    )
+  }
   return failureResult(
     item.name,
     installResult.userMessage ?? `"${item.name}" could not be updated.`,
   )
+}
+
+/**
+ * Verify whether the canonical copy still matches the installation recorded in
+ * the lock. A mismatch can mean real user edits, but it can also mean an old
+ * install contains files the copy pipeline intentionally omitted; either way
+ * update must fail closed because it cannot prove replacement is safe.
+ * @param item - Locked update candidate carrying the original hash.
+ * @param canonicalDir - Current canonical installation directory.
+ * @returns true when the copy differs from the lock or cannot be verified.
+ * @example await installedCopyDiffersFromLock(item, '/Users/me/.agents/skills/a')
+ */
+async function installedCopyDiffersFromLock(
+  item: UpdateCandidate,
+  canonicalDir: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const canonicalHash =
+    typeof item.entry.canonicalCopyHash === 'string'
+      ? item.entry.canonicalCopyHash.toLowerCase()
+      : ''
+  try {
+    if (/^[0-9a-f]{64}$/.test(canonicalHash)) {
+      return (
+        (await computeCanonicalCopyHash(canonicalDir, signal)).toLowerCase() !==
+        canonicalHash
+      )
+    }
+    // Locks written before canonicalCopyHash have no unambiguous local
+    // manifest. Even a matching compatibility hash cannot prove which bytes
+    // were installed, so destructive replacement must fail closed once.
+    return true
+  } catch {
+    return true
+  }
 }
 
 /** Check and update one item after its upstream location has been resolved. */
@@ -456,6 +589,9 @@ async function processResolvedItem(
   skillPath: string,
   context: ItemContext,
   onProgress?: (progress: InstallProgress) => void,
+  dryRun?: boolean,
+  signal?: AbortSignal,
+  onLockCommit?: (committedLockBytes: string) => Promise<void>,
 ): Promise<SkillUpdateItemResult> {
   const discoveredSkill = context.discovered.find(
     (skill) => normalizeSkillPath(skill.skillFilePath) === skillPath,
@@ -469,7 +605,7 @@ async function processResolvedItem(
 
   const canonicalDir = join(SOURCE_DIR, sanitizeName(item.name))
   try {
-    if (!(await fs.stat(canonicalDir)).isDirectory()) {
+    if (!(await fs.lstat(canonicalDir)).isDirectory()) {
       return skippedResult(
         item.name,
         `"${item.name}" has a lock entry but no canonical installation, so update left it untouched.`,
@@ -490,9 +626,36 @@ async function processResolvedItem(
     latest.hash.toLowerCase() !==
     (item.entry.skillFolderHash ?? '').toLowerCase()
   if (!pathMoved && !hashChanged) {
+    throwIfAborted(signal)
     return { name: item.name, status: 'current' }
   }
-  return reinstallItem(item, discoveredSkill, onProgress)
+  onProgress?.({
+    phase: 'checking',
+    message: `Verifying the local installation of ${item.name}...`,
+  })
+  if (await installedCopyDiffersFromLock(item, canonicalDir, signal)) {
+    throwIfAborted(signal)
+    return skippedResult(
+      item.name,
+      `"${item.name}" differs from the recorded installation or cannot be verified, so automatic update refused to replace it. Review local modifications and reinstall manually if you want the upstream copy.`,
+    )
+  }
+  throwIfAborted(signal)
+  if (dryRun) {
+    // Availability must not offer an apply path that is already known to be
+    // unsafe; this scan is read-only and mutation repeats it before writing.
+    const existing = await scanExistingAgentTargets(item.name)
+    if (existing.unsafeSlots.length > 0) {
+      throwIfAborted(signal)
+      return skippedResult(
+        item.name,
+        `"${item.name}" has an agent slot (${existing.unsafeSlots.join(', ')}) that is not a correct link to the recorded installation — a real file, a copy, or a broken or misdirected symlink — so automatic update refused to replace it. Inspect the slot and move it aside or remove it before updating.`,
+      )
+    }
+    throwIfAborted(signal)
+    return { name: item.name, status: 'update-available' }
+  }
+  return reinstallItem(item, discoveredSkill, onProgress, signal, onLockCommit)
 }
 
 /** Classify then process one item inside an already fetched repo snapshot. */
@@ -500,6 +663,9 @@ async function processGroupItem(
   item: UpdateCandidate,
   context: ItemContext,
   onProgress?: (progress: InstallProgress) => void,
+  dryRun?: boolean,
+  signal?: AbortSignal,
+  onLockCommit?: (committedLockBytes: string) => Promise<void>,
 ): Promise<SkillUpdateItemResult> {
   if (context.resolution.ambiguous.has(item.name)) {
     return skippedResult(
@@ -521,7 +687,15 @@ async function processGroupItem(
       `"${item.name}" could not be resolved upstream.`,
     )
   }
-  return processResolvedItem(item, skillPath, context, onProgress)
+  return processResolvedItem(
+    item,
+    skillPath,
+    context,
+    onProgress,
+    dryRun,
+    signal,
+    onLockCommit,
+  )
 }
 
 /** Process every selected item in one fetched source/ref group. */
@@ -531,13 +705,22 @@ async function processItemsInContext(
   onProgress?: (progress: InstallProgress) => void,
   signal?: AbortSignal,
   onItemResult?: (result: SkillUpdateItemResult) => void,
+  dryRun?: boolean,
+  onLockCommit?: (committedLockBytes: string) => Promise<void>,
 ): Promise<SkillUpdateItemResult[]> {
   const results: SkillUpdateItemResult[] = []
   for (const item of group) {
     throwIfAborted(signal)
     let result: SkillUpdateItemResult
     try {
-      result = await processGroupItem(item, context, onProgress)
+      result = await processGroupItem(
+        item,
+        context,
+        onProgress,
+        dryRun,
+        signal,
+        onLockCommit,
+      )
     } catch (error) {
       if (isAbortError(error)) throw error
       result = failureResult(
@@ -558,8 +741,11 @@ async function processGroup(
   onProgress?: (progress: InstallProgress) => void,
   signal?: AbortSignal,
   onItemResult?: (result: SkillUpdateItemResult) => void,
+  dryRun?: boolean,
+  onLockCommit?: (committedLockBytes: string) => Promise<void>,
 ): Promise<SkillUpdateItemResult[]> {
   const first = group[0]
+  /* v8 ignore next -- unreachable by construction: callers build groups by bucketing at least one item, so every group array is non-empty; the guard is documentation of the invariant, not reachable defense */
   if (!first) return []
   onProgress?.({
     phase: 'checking',
@@ -574,6 +760,10 @@ async function processGroup(
     const discovered = await discoverSkills(tempDir, undefined, {
       fullDepth: true,
       includeDuplicateNames: true,
+      // A fetched upstream snapshot is never the local install tree, so the
+      // backup-directory skip that protects local scans must not hide a skill
+      // the upstream legitimately moved below a `.skill-backups` path.
+      includeBackupDirs: true,
       requiredSkillPaths: locked
         .map((item) => item.entry.skillPath)
         .filter(
@@ -593,6 +783,8 @@ async function processGroup(
       onProgress,
       signal,
       onItemResult,
+      dryRun,
+      onLockCommit,
     )
   } catch (error) {
     if (isAbortError(error)) throw error
@@ -610,6 +802,9 @@ async function processGroup(
     if (tempDir) {
       await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {})
     }
+    // A read-only dry run has no finish-the-row invariant; cancellation during
+    // final cleanup must not produce a successful terminal outcome.
+    if (dryRun) throwIfAborted(signal)
   }
 }
 
@@ -678,16 +873,114 @@ export async function updateSkills(
   let selectedNames: string[] = []
   let operationFailure: string | undefined
   try {
-    const lock = await readSkillLockForUpdate()
-    const classified = classifyLockedItems(lock, options.skillNames)
+    const unknownOption = Object.keys(options).find(
+      (key) =>
+        ![
+          'skillNames',
+          'dryRun',
+          'onProgress',
+          'signal',
+          'exactSkills',
+          'onLockCommit',
+        ].includes(key),
+    )
+    if (unknownOption !== undefined) {
+      return {
+        success: false,
+        results: [],
+        userMessage: `Unknown skill update option: ${unknownOption}`,
+      }
+    }
+    // Defense in depth below the IPC schema: exact mode is only meaningful for
+    // user-selected mutations, and a missing selection must never widen into
+    // update-all because a caller misspelled or dropped `skillNames`.
+    const selection = options.skillNames
+    const validSelection =
+      Array.isArray(selection) &&
+      selection.length > 0 &&
+      selection.every((name) => typeof name === 'string' && name.length > 0)
+    if (
+      (options.exactSkills === true ||
+        (Object.hasOwn(options, 'dryRun') && options.dryRun === false)) &&
+      !validSelection
+    ) {
+      return {
+        success: false,
+        results: [],
+        userMessage:
+          'Mutating skill updates require a non-empty skill selection.',
+      }
+    }
+    if (selection !== undefined && !Array.isArray(selection)) {
+      return {
+        success: false,
+        results: [],
+        userMessage:
+          'Skill update names must be an array of non-empty strings.',
+      }
+    }
+    const mutating = options.dryRun !== true
+    // Classify from the read-only journal-aware view first. An already-cancelled
+    // apply must not perform recovery writes merely to build this selection.
+    const previewLock = await readSkillLockForUpdate()
+    const classified = classifyLockedItems(
+      previewLock,
+      options.skillNames,
+      options.exactSkills === true,
+    )
     selectedNames = classified.selectedNames
     for (const result of classified.initialResults) {
       resultsByName.set(result.name, result)
     }
     throwIfAborted(signal)
+    const lock = mutating
+      ? await (async () => {
+          try {
+            return (await readSkillLockForMutation(true)).lock
+          } catch (error) {
+            // The mutation reader reconciles recovery journals first, but its
+            // strict parse error is intentionally generic. Once reconciliation
+            // has run, use the update reader's precise corrupt/shape messages.
+            /* v8 ignore start -- the strict mutation read can only diverge from the journal-aware preview read that just succeeded when the lock bytes changed between the two reads: a concurrent-writer or external-corruption window no single-process test can open deterministically */
+            if (
+              error instanceof Error &&
+              error.message.startsWith('Skill lock is corrupt or unreadable;')
+            ) {
+              return readSkillLockForUpdate()
+              /* v8 ignore stop */
+            }
+            /* v8 ignore next -- kernel-fault rethrow guard: a read error that is not the strict corrupt-lock signal is an unusual fs failure (EIO/EMFILE) no real-fs test can raise deterministically */
+            throw error
+          }
+        })()
+      : previewLock
 
+    // The preview classification is stale the moment the strict mutation read
+    // reconciles a newer lock: an install landing between the two reads would
+    // otherwise be compared against a superseded candidate and could report
+    // "current" while older files stay installed. Rebuild selection, skip
+    // results, and candidates from the authoritative mutation lock.
+    const mutationClassified = mutating
+      ? classifyLockedItems(
+          lock,
+          options.skillNames,
+          options.exactSkills === true,
+        )
+      : classified
+    if (mutating) {
+      selectedNames = mutationClassified.selectedNames
+      // Every preview-derived result is stale the moment the authoritative
+      // mutation lock replaces the lock it was classified from: a row the
+      // preview read as missing may exist now, and keeping its skip result
+      // would misreport an installed skill after a cancellation. Only the
+      // fresh classification may seed the result map.
+      resultsByName.clear()
+      for (const result of mutationClassified.initialResults) {
+        resultsByName.set(result.name, result)
+      }
+    }
     const collisions = sanitizedNameCollisions(lock)
-    const candidates = classified.candidates.filter((candidate) => {
+    const candidates = mutationClassified.candidates.filter((candidate) => {
       const collidingNames = collisions.get(candidate.name)
       if (!collidingNames) return true
       resultsByName.set(
@@ -711,6 +1004,8 @@ export async function updateSkills(
         onProgress,
         signal,
         (result) => resultsByName.set(result.name, result),
+        options.dryRun,
+        options.onLockCommit,
       )
       for (const result of groupResults) resultsByName.set(result.name, result)
     }

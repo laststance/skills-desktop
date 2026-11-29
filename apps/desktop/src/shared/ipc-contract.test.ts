@@ -32,6 +32,7 @@ describe('IPC contract alignment', () => {
       [IPC_CHANNELS.SKILLS_CLI_INSTALL]: true,
       [IPC_CHANNELS.SKILLS_CLI_UPDATE]: true,
       [IPC_CHANNELS.SKILLS_CLI_CANCEL]: true,
+      [IPC_CHANNELS.SKILLS_CLI_CANCEL_UPDATE]: true,
       [IPC_CHANNELS.MARKETPLACE_LEADERBOARD]: true,
       [IPC_CHANNELS.SKILLS_LOCK_SCAN_STALE]: true,
       [IPC_CHANNELS.SKILLS_LOCK_PRUNE]: true,
@@ -74,7 +75,7 @@ describe('IPC contract alignment', () => {
     // the trip-wire that forces a human PR diff when a channel is added.
     // Assert
     // Detailed listing/read are allowlist-validated; cancellation is sender/frame and generation scoped.
-    expect(invokeChannelKeys).toHaveLength(54)
+    expect(invokeChannelKeys).toHaveLength(55)
   })
 
   test('forces a review by tripping when a push-event channel is added or removed', () => {

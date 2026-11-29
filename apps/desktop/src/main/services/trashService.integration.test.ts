@@ -365,6 +365,32 @@ describe('trashService (integration)', () => {
     ])
   })
 
+  test('deletes a reviewed agent-local skill even when an unrelated agent root cannot be resolved', async () => {
+    // Arrange — the reviewed skill lives under the cursor agent while the
+    // claude agent root is a self-referential symlink loop: realpath fails
+    // with ELOOP rather than ENOENT, an error that must be isolated to that
+    // root instead of aborting the whole deletion review.
+    const { moveToTrash } = await trashServicePromise
+    const skillName = 'local-survives-unresolvable-root'
+    const localPath = await makeLocalSkill(skillName, sharedAgentCursor)
+    await rm(sharedAgentClaude, { recursive: true, force: true })
+    await symlink(sharedAgentClaude, sharedAgentClaude)
+
+    // Act
+    const deleteResult = await moveReviewedLocal(
+      moveToTrash,
+      skillName,
+      sharedAgentCursor,
+    )
+
+    // Assert — the review completes and the local folder is tombstoned:
+    // an unrelated root that cannot be resolved simply cannot match, and a
+    // hard failure there must never block a deletion whose own agent root
+    // resolved correctly.
+    assertTombstoned(deleteResult)
+    await expect(stat(localPath)).rejects.toThrow()
+  })
+
   test('refuses to delete a source folder that was replaced at the same path, keeping the replacement intact', async () => {
     const { moveToTrash } = await trashServicePromise
 
@@ -828,6 +854,35 @@ describe('trashService (integration)', () => {
     await expect(stat(otherSourcePath)).resolves.toBeDefined()
     await expect(lstat(cursorLinkPath)).resolves.toBeDefined()
     expect(await readlink(cursorLinkPath)).toBe(otherSourcePath)
+  })
+
+  test('classifies a reviewed path through a symlinked agent parent as the canonical source skill', async () => {
+    // Arrange — a symlinked agent directory aliases canonical storage: deleting
+    // through the alias must take the source-backed path, not the divergent
+    // local-only deletion path that skips journal reconciliation.
+    const { moveToTrash } = await trashServicePromise
+    const skillName = 'aliased-source-skill'
+    await makeSourceSkill(skillName)
+    await rm(sharedAgentClaude, { recursive: true, force: true })
+    await symlink(sharedSourceDir, sharedAgentClaude)
+    const aliasedReviewedPath = join(sharedAgentClaude, skillName)
+
+    // Act
+    const result = await moveToTrash(
+      toSkillName(skillName),
+      toAbsolutePath(aliasedReviewedPath),
+      filesystemIdentityFromStats(await lstat(aliasedReviewedPath)),
+    )
+
+    // Assert — the manifest proves the canonical source flow was taken.
+    assertTombstoned(result)
+    const manifestRaw = await readFile(
+      join(sharedTrashDir, result.tombstoneId, 'manifest.json'),
+      'utf-8',
+    )
+    const manifest = JSON.parse(manifestRaw) as { kind: string }
+    expect(manifest.kind).toBe('source-backed')
+    await expect(stat(join(sharedSourceDir, skillName))).rejects.toThrow()
   })
 
   test('regression: deletes an agent-only local folder instead of failing with "already deleted"', async () => {

@@ -15,6 +15,7 @@ import { LeaderboardSkeleton } from './LeaderboardSkeleton'
 import { MarketplaceSearch } from './MarketplaceSearch'
 import { RankingTabs } from './RankingTabs'
 import { SkillRowMarketplace } from './SkillRowMarketplace'
+import { SkillUpdatesControl } from './SkillUpdatesControl'
 
 /** Display labels for each ranking filter tab */
 const FILTER_LABELS: Record<RankingFilter, string> = {
@@ -81,9 +82,12 @@ export const SkillsMarketplace =
     return (
       <div className="h-full flex flex-col">
         <div className="p-6 pb-4 space-y-4">
-          <h1 className="text-lg font-semibold text-foreground">
-            Skills Marketplace
-          </h1>
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-lg font-semibold text-foreground">
+              Skills Marketplace
+            </h1>
+            <SkillUpdatesControl />
+          </div>
 
           <RankingTabs
             value={rankingFilter}
