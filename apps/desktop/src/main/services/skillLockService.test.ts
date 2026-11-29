@@ -1434,6 +1434,35 @@ describe('runLockWrite', () => {
     consoleWarn.mockRestore()
   })
 
+  test('rejects a mutation when the journal entry carries no canonical hash', async () => {
+    // Arrange — without the expected digest the tree verification has nothing
+    // to prove the publication against; recovery must fail closed.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await mkdir(join(sourceDir, 'alpha'), { recursive: true })
+    await writeValidJournal({
+      expectedPublishedEntry: {
+        source: 'acme/skills',
+        sourceType: 'github',
+      },
+    })
+    await writeFile(
+      `${lockPath}.proposal-test`,
+      JSON.stringify({
+        version: 3,
+        skills: {
+          alpha: { source: 'acme/skills', sourceType: 'github' },
+        },
+      }),
+      'utf-8',
+    )
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has no canonical hash',
+    )
+  })
+
   test('rejects a mutation when a journal generation is not an object record', async () => {
     // Arrange — a malformed generations array entry fails shape validation
     // closed rather than replaying as an empty generation.

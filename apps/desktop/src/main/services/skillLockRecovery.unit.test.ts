@@ -441,3 +441,69 @@ describe('torn checkpoint read failures', () => {
     await expect(readTornLockRecoverySelection(lockPath)).rejects.toThrow()
   })
 })
+
+describe('reconcile retirement with diverging preference fields', () => {
+  test('refuses retirement when the accepted document carries different preference values than the checkpoint evidence', async () => {
+    // Arrange — preferences are user state that cannot be ordered across
+    // generations: the checkpoint dismissed one set of entries, the newer live
+    // document carries a different value, so retiring the incident would
+    // silently pick a winner the evidence cannot prove.
+    const checkpoint = lockBytes(['alpha'], { dismissed: { beta: true } })
+    const live = lockBytes(['alpha'], { dismissed: { beta: false } })
+    await writeFile(`${lockPath}.recovering`, checkpoint, 'utf-8')
+    await writeFile(lockPath, live, 'utf-8')
+
+    // Act
+    const result = await reconcileTornLockRecoveryForWrite(lockPath)
+
+    // Assert — the diverging preference makes the verbatim-live shortcut
+    // unsafe, so recovery merges and republishes the newest generation; the
+    // incident then retires against its own lineage bytes.
+    expect(result).toBeDefined()
+    expect(JSON.parse(result as string)).toMatchObject({
+      dismissed: { beta: false },
+    })
+  })
+})
+
+describe('vacancy winner against recorded occupant evidence', () => {
+  test('rejects a vacancy winner that contradicts the recorded occupant generation', async () => {
+    // Arrange — a recorded occupant carries generation beta. Winning the
+    // vacancy proves nothing about content: a winner whose bytes differ from
+    // that recorded generation cannot retire evidence it never saw.
+    const checkpoint = lockBytes(['alpha'])
+    await writeFile(`${lockPath}.recovering`, checkpoint, 'utf-8')
+    const occupantPath = `${lockPath}.torn-occupant-beta`
+    await writeFile(occupantPath, lockBytes(['beta']), 'utf-8')
+    const checkpointStats = await stat(`${lockPath}.recovering`)
+    await writeFile(
+      `${lockPath}.recovering.occupants`,
+      JSON.stringify({
+        version: 3,
+        occupants: [
+          {
+            path: occupantPath,
+            checkpointDev: checkpointStats.dev,
+            checkpointIno: checkpointStats.ino,
+            checkpointCtimeMs: checkpointStats.ctimeMs,
+            checkpointBirthtimeMs: checkpointStats.birthtimeMs,
+          },
+        ],
+      }),
+      'utf-8',
+    )
+    await writeFile(lockPath, '{"version":3,"skills":', 'utf-8')
+    vi.mocked(link).mockImplementationOnce(async (_src, dest) => {
+      // The winner carries rows, yet they are not the recorded generation.
+      await writeFile(dest, lockBytes(['alpha', 'beta']), 'utf-8')
+      throw Object.assign(new Error('file already exists'), {
+        code: 'EEXIST',
+      })
+    })
+
+    // Act / Assert
+    await expect(reconcileTornLockRecoveryForWrite(lockPath)).rejects.toThrow(
+      'Skill lock recovery has unresolved recorded occupant evidence',
+    )
+  })
+})
