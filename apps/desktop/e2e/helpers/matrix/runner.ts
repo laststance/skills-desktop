@@ -162,14 +162,18 @@ export async function executePattern(
       pattern.operation === 'update'
     ) {
       const outcome = driverResult as { success?: boolean; error?: string }
-      // Update over a sanitized-name-collision drift is the one coordinate
-      // where driver-level failure is a legitimate terminal outcome: two
-      // lock rows share one canonical tree, so reinstalling either upstream
-      // would overwrite the other's content — refusing is the conservative
-      // correct behavior. The pattern is NOT vacuous either way: a success
-      // still must prove the v2 content marker below, and every outcome
-      // faces the filesystem-truth≡display diff afterwards. The precise
-      // product semantics are tracked in the oracle follow-up issue.
+      // Update in the presence of a sanitized-name-collision drift is the
+      // one coordinate where driver-level failure is tolerated as a terminal
+      // outcome. NOTE: the update targets the arranged alpha/beta skills,
+      // not the colliding rows themselves — the exact reason the driver
+      // fails here is UNVERIFIED (candidates: check-phase scan of colliding
+      // lock entries, or conservative refusal somewhere in the pipeline).
+      // This is a tolerance test, not a semantics assertion: the pattern is
+      // NOT vacuous either way, because a success must still prove the v2
+      // content marker below, and every outcome faces the filesystem-truth
+      // ≡display diff afterwards. The product-semantics question — should
+      // updating an unrelated skill fail when unrelated colliding rows
+      // exist? — is tracked in the oracle follow-up issue #434.
       const failureAccepted =
         pattern.operation === 'update' &&
         pattern.drift === 'sanitized-name-collision'
