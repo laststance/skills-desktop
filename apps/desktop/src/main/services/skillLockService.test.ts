@@ -1361,6 +1361,33 @@ describe('runLockWrite', () => {
     )
   }
 
+  test('rejects a mutation when the journal displaced evidence vanished before recovery', async () => {
+    // Arrange — the proposal verifies, but the displaced sidecar the journal
+    // recorded is already gone: recovery must treat the missing evidence as
+    // absent rather than crashing or inventing rows.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal()
+    await writeFile(
+      `${lockPath}.proposal-test`,
+      JSON.stringify({
+        version: 3,
+        skills: {
+          alpha: {
+            source: 'acme/skills',
+            sourceType: 'github',
+            canonicalCopyHash: 'a'.repeat(64),
+          },
+        },
+      }),
+      'utf-8',
+    )
+
+    // Act / Assert — recovery fails closed: the displaced bytes cannot be
+    // fingerprinted, so the interrupted transaction cannot be verified.
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow()
+  })
+
   test('rejects a mutation when the journal proposal file is missing', async () => {
     // Arrange — a journal without its independently fsynced proposal has no
     // recoverable baseline; guessing one would invent rows.

@@ -745,6 +745,7 @@ async function processGroup(
   onLockCommit?: (committedLockBytes: string) => Promise<void>,
 ): Promise<SkillUpdateItemResult[]> {
   const first = group[0]
+  /* v8 ignore next -- unreachable by construction: callers build groups by bucketing at least one item, so every group array is non-empty; the guard is documentation of the invariant, not reachable defense */
   if (!first) return []
   onProgress?.({
     phase: 'checking',

@@ -968,6 +968,7 @@ async function moveAndJournalLiveOccupant(
     await fs.rename(lockPath, occupantPath)
     movedOccupantPath = occupantPath
   } catch (error) {
+    /* v8 ignore next -- a non-ENOENT rename failure is a kernel-level I/O fault (EACCES/EPERM/ENOSPC) that single-process tests cannot inject into fs.rename without replacing the function the implementation actually calls */
     if (!isMissingPathError(error)) throw error
   }
   const occupantBytes = movedOccupantPath
