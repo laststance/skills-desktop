@@ -357,9 +357,10 @@ export async function prepareIndependentRecoveryCopy(
     await fsyncPathOrThrow(copyPath)
     return copyPath
   } catch (error) {
-    /* v8 ignore next 2 -- copy write/fsync failures are kernel-level I/O faults no in-process test can raise deterministically; the cleanup is best-effort before the original error propagates */
+    /* v8 ignore start -- copy write/fsync failures are kernel-level I/O faults no in-process test can raise deterministically; the cleanup is best-effort before the original error propagates */
     await fs.rm(copyPath, { force: true }).catch(() => {})
     throw error
+    /* v8 ignore stop */
   }
 }
 
@@ -413,9 +414,10 @@ export async function durableLiveFileMatches(
     const bytes = rawBytes.toString('utf-8')
     const afterRead = await handle.stat()
     const live = await fs.stat(lockPath).catch((error: unknown) => {
-      /* v8 ignore next 2 -- the pathname stat failing or disappearing while the open handle still holds the inode requires an external actor replacing the live file mid-proof */
+      /* v8 ignore start -- the pathname stat failing or disappearing while the open handle still holds the inode requires an external actor replacing the live file mid-proof */
       if (isMissingPathError(error)) return undefined
       throw error
+      /* v8 ignore stop */
     })
     /* v8 ignore next -- same mid-proof replacement race: the path vanished while the handle stayed open */
     if (live === undefined) return false

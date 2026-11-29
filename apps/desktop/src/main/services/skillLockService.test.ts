@@ -1367,6 +1367,9 @@ describe('runLockWrite', () => {
     // absent rather than crashing or inventing rows.
     const { runLockWrite } = await serviceModule
     await writeLock(['alpha'])
+    // The journal core validation proves the canonical directory is real
+    // before recovery reads any evidence, so the target tree must exist.
+    await mkdir(join(sourceDir, 'alpha'), { recursive: true })
     await writeValidJournal()
     await writeFile(
       `${lockPath}.proposal-test`,
