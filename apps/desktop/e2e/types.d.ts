@@ -250,6 +250,13 @@ declare global {
           skills?: string[]
           dryRun?: boolean
         }) => Promise<unknown>
+        /** Dry-run update check phase (SkillUpdatesControl's first step). */
+        checkUpdates: (options: { operationId: string }) => Promise<unknown>
+        /** Apply phase for a selected skill subset after checkUpdates. */
+        applyUpdates: (options: {
+          skills: string[]
+          operationId: string
+        }) => Promise<{ success?: boolean; error?: string }>
       }
       agents: {
         getAll: () => Promise<unknown[]>

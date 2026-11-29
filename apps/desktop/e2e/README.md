@@ -107,3 +107,52 @@ between two comparison checkpoints cannot be detected. If a failure leaves
 `azure-ai` behind, inspect the test
 output before removing anything manually; cleanup is identity-guarded and stops
 when ownership is ambiguous.
+
+## QA matrix lane (hermetic, ADR-0003 endgame gate)
+
+`playwright.matrix.config.ts` runs the operation×state matrix: 726 unique
+satisfiable patterns expanded to exactly **1000 executions**, asserting after
+every operation that displayed state equals independently measured filesystem
+truth. Every worker boots its own loopback GitHub fixture server — nothing
+touches the real HOME, real GitHub, or the azure snapshot.
+
+```bash
+# Full matrix (builds first):
+pnpm test:e2e:matrix
+
+# Warm iteration — skip the rebuild when only test code changed:
+pnpm test:e2e:matrix:warm
+
+# List every execution id without booting Electron:
+MATRIX_LIST=1 pnpm test:e2e:matrix:warm
+
+# Replay exactly one pattern (copy-paste from any failure line):
+MATRIX_PATTERN="update/single/universal/clean/seeded" pnpm test:e2e:matrix:warm
+
+# Run one operation family:
+MATRIX_FAMILY=update pnpm test:e2e:matrix:warm
+
+# Parallelism (default 4 — benchmarked: 1w 1.9m / 2w 1.1m / 4w 42.7s on a 125-execution shard):
+MATRIX_WORKERS=4 pnpm test:e2e:matrix:warm
+
+# CI/machine sharding uses playwright's own flag:
+pnpm test:e2e:matrix:warm --shard=1/4
+```
+
+Failure output leads with the discrepancy in
+`<execution-id> | <surface> | fs=<x> redux=<y>` form, then the replay command
+and a per-pattern artifact directory (`e2e/matrix-artifacts/<id>/`) holding
+the discrepancy list, the filesystem-truth measurement, and the Redux display
+snapshot — all captured before teardown.
+
+CI status: the lane is **not** wired into CI yet — it is a maintainer-machine
+gate. Measured runtime data for the inclusion decision lives in the follow-up
+issue linked from the matrix tracking issue (#430); a reduced `--shard` smoke
+is the likely shape if included, since the full run measures minutes even on
+fast hardware.
+
+Counting semantics: the 1000 floor counts **executions** (ADR-0003's wording),
+reported separately from unique satisfiable patterns. Skips and retries never
+count toward the floor. The lane is hermetic; a live-GitHub smoke, if ever
+added, must be a separately named opt-in command with zero credit toward the
+hermetic count.

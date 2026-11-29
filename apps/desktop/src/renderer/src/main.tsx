@@ -6,6 +6,7 @@ import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SkipToMainContentLink } from './components/SkipToMainContentLink'
 import { store } from './redux/store'
+import { refreshAllData } from './redux/thunks'
 import './styles/globals.css'
 
 // Expose store globally for dev testing AND E2E assertions.
@@ -21,6 +22,14 @@ if (import.meta.env.DEV || __E2E_BUILD__) {
   window.__store = store
   // @ts-expect-error - alternate alias matching the E2E test plan's convention
   window.__store__ = store
+  // QA-matrix convergence hook: runs the exact production refresh fan-out
+  // (fetchSkills + fetchAgents + fetchSourceStats + fetchStaleLockEntries) so
+  // matrix patterns converge through the same pathway UI mutations use,
+  // instead of a test-only reimplementation that could hide drift between
+  // the two. Fire-and-forget like production; the matrix oracle polls the
+  // Redux projection for stabilization instead of awaiting a promise.
+  // @ts-expect-error - intentionally exposing for E2E matrix convergence
+  window.__e2eRefreshAll = (): void => refreshAllData(store.dispatch)
 }
 
 createRoot(document.getElementById('root')!).render(
