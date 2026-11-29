@@ -1,0 +1,1680 @@
+{
+  "skillNames": ["alpha", "alpha-renamed", "beta"],
+  "skills": [
+    {
+      "name": "alpha",
+      "path": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.cursor/skills/alpha",
+      "symlinkStatuses": [
+        {
+          "agentId": "claude-code",
+          "agentName": "Claude Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.claude/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "cursor",
+          "agentName": "Cursor",
+          "status": "broken",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.cursor/skills/alpha",
+          "isLocal": false,
+          "targetPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/alpha"
+        },
+        {
+          "agentId": "codex",
+          "agentName": "Codex",
+          "status": "broken",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codex/skills/alpha",
+          "isLocal": false,
+          "targetPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/alpha"
+        },
+        {
+          "agentId": "gemini-cli",
+          "agentName": "Gemini CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.gemini/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "opencode",
+          "agentName": "OpenCode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/opencode/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "github-copilot",
+          "agentName": "GitHub Copilot",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.copilot/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "cline",
+          "agentName": "Cline",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.cline/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "roo",
+          "agentName": "Roo Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.roo/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "amp",
+          "agentName": "Amp",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/agents/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "goose",
+          "agentName": "Goose",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/goose/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "windsurf",
+          "agentName": "Devin Desktop",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codeium/windsurf/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "continue",
+          "agentName": "Continue",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.continue/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "trae",
+          "agentName": "Trae",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.trae/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "junie",
+          "agentName": "Junie",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.junie/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "kilo",
+          "agentName": "Kilo Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kilo/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "openhands",
+          "agentName": "OpenHands",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.openhands/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "neovate",
+          "agentName": "Neovate",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.neovate/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "qoder",
+          "agentName": "Qoder",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.qoder/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "zencoder",
+          "agentName": "Zencoder",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.zencoder/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "pochi",
+          "agentName": "Pochi",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.pochi/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "adal",
+          "agentName": "AdaL",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.adal/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "kimi-cli",
+          "agentName": "Kimi Code CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kimi/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "bob",
+          "agentName": "IBM Bob",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.bob/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "firebender",
+          "agentName": "Firebender",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.firebender/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "antigravity",
+          "agentName": "Antigravity",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.gemini/antigravity/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "augment",
+          "agentName": "Augment",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.augment/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "codebuddy",
+          "agentName": "CodeBuddy",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codebuddy/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "command-code",
+          "agentName": "Command Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.commandcode/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "cortex",
+          "agentName": "Cortex Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.snowflake/cortex/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "crush",
+          "agentName": "Crush",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/crush/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "deepagents",
+          "agentName": "Deep Agents",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.deepagents/agent/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "droid",
+          "agentName": "Droid",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.factory/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "iflow-cli",
+          "agentName": "iFlow CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.iflow/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "kiro-cli",
+          "agentName": "Kiro CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kiro/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "kode",
+          "agentName": "Kode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kode/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "mcpjam",
+          "agentName": "MCPJam",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.mcpjam/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "mistral-vibe",
+          "agentName": "Mistral Vibe",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.vibe/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "mux",
+          "agentName": "Mux",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.mux/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "openclaw",
+          "agentName": "OpenClaw",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.openclaw/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "pi",
+          "agentName": "Pi",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.pi/agent/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "qwen-code",
+          "agentName": "Qwen Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.qwen/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "replit",
+          "agentName": "Replit",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/agents/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "trae-cn",
+          "agentName": "Trae CN",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.trae-cn/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "warp",
+          "agentName": "Warp",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.warp/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "aider-desk",
+          "agentName": "AiderDesk",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.aider-desk/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "codearts-agent",
+          "agentName": "CodeArts Agent",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codeartsdoer/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "codemaker",
+          "agentName": "Codemaker",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codemaker/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "codestudio",
+          "agentName": "Code Studio",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codestudio/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "devin",
+          "agentName": "Devin for Terminal",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/devin/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "dexto",
+          "agentName": "Dexto",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.dexto/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "forgecode",
+          "agentName": "ForgeCode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.forge/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "hermes-agent",
+          "agentName": "Hermes Agent",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.hermes/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "rovodev",
+          "agentName": "Rovo Dev",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.rovodev/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "tabnine-cli",
+          "agentName": "Tabnine CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.tabnine/agent/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "antigravity-cli",
+          "agentName": "Antigravity CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.gemini/antigravity-cli/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "astrbot",
+          "agentName": "AstrBot",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.astrbot/data/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "autohand-code",
+          "agentName": "Autohand Code CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.autohand/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "inference-sh",
+          "agentName": "inference.sh",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.inferencesh/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "jazz",
+          "agentName": "Jazz",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.jazz/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "lingma",
+          "agentName": "Lingma",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.lingma/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "loaf",
+          "agentName": "Loaf",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.loaf/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "moxby",
+          "agentName": "Moxby",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.moxby/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "ona",
+          "agentName": "Ona",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.ona/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "qoder-cn",
+          "agentName": "Qoder CN",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.qoder-cn/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "reasonix",
+          "agentName": "Reasonix",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.reasonix/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "terramind",
+          "agentName": "Terramind",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.terramind/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "tinycloud",
+          "agentName": "Tinycloud",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.tinycloud/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "zed",
+          "agentName": "Zed",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.zed/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "zcode",
+          "agentName": "ZCode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.zcode/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "grok",
+          "agentName": "Grok Build",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.grok/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "kimchi",
+          "agentName": "Kimchi",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/kimchi/harness/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "minimax-code",
+          "agentName": "MiniMax Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.minimax/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "posit-assistant",
+          "agentName": "Posit Assistant",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.posit/assistant/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "fx",
+          "agentName": "fx",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.fx/skills/alpha",
+          "isLocal": false
+        },
+        {
+          "agentId": "sarvam-code",
+          "agentName": "Sarvam Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.sarvam-code/skills/alpha",
+          "isLocal": false
+        }
+      ]
+    },
+    {
+      "name": "alpha-renamed",
+      "path": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/alpha-renamed",
+      "symlinkStatuses": [
+        {
+          "agentId": "claude-code",
+          "agentName": "Claude Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.claude/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "cursor",
+          "agentName": "Cursor",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.cursor/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "codex",
+          "agentName": "Codex",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codex/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "gemini-cli",
+          "agentName": "Gemini CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.gemini/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "opencode",
+          "agentName": "OpenCode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/opencode/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "github-copilot",
+          "agentName": "GitHub Copilot",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.copilot/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "cline",
+          "agentName": "Cline",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.cline/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "roo",
+          "agentName": "Roo Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.roo/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "amp",
+          "agentName": "Amp",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/agents/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "goose",
+          "agentName": "Goose",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/goose/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "windsurf",
+          "agentName": "Devin Desktop",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codeium/windsurf/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "continue",
+          "agentName": "Continue",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.continue/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "trae",
+          "agentName": "Trae",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.trae/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "junie",
+          "agentName": "Junie",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.junie/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "kilo",
+          "agentName": "Kilo Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kilo/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "openhands",
+          "agentName": "OpenHands",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.openhands/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "neovate",
+          "agentName": "Neovate",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.neovate/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "qoder",
+          "agentName": "Qoder",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.qoder/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "zencoder",
+          "agentName": "Zencoder",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.zencoder/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "pochi",
+          "agentName": "Pochi",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.pochi/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "adal",
+          "agentName": "AdaL",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.adal/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "kimi-cli",
+          "agentName": "Kimi Code CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kimi/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "bob",
+          "agentName": "IBM Bob",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.bob/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "firebender",
+          "agentName": "Firebender",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.firebender/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "antigravity",
+          "agentName": "Antigravity",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.gemini/antigravity/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "augment",
+          "agentName": "Augment",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.augment/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "codebuddy",
+          "agentName": "CodeBuddy",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codebuddy/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "command-code",
+          "agentName": "Command Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.commandcode/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "cortex",
+          "agentName": "Cortex Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.snowflake/cortex/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "crush",
+          "agentName": "Crush",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/crush/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "deepagents",
+          "agentName": "Deep Agents",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.deepagents/agent/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "droid",
+          "agentName": "Droid",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.factory/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "iflow-cli",
+          "agentName": "iFlow CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.iflow/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "kiro-cli",
+          "agentName": "Kiro CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kiro/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "kode",
+          "agentName": "Kode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kode/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "mcpjam",
+          "agentName": "MCPJam",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.mcpjam/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "mistral-vibe",
+          "agentName": "Mistral Vibe",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.vibe/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "mux",
+          "agentName": "Mux",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.mux/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "openclaw",
+          "agentName": "OpenClaw",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.openclaw/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "pi",
+          "agentName": "Pi",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.pi/agent/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "qwen-code",
+          "agentName": "Qwen Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.qwen/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "replit",
+          "agentName": "Replit",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/agents/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "trae-cn",
+          "agentName": "Trae CN",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.trae-cn/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "warp",
+          "agentName": "Warp",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.warp/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "aider-desk",
+          "agentName": "AiderDesk",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.aider-desk/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "codearts-agent",
+          "agentName": "CodeArts Agent",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codeartsdoer/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "codemaker",
+          "agentName": "Codemaker",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codemaker/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "codestudio",
+          "agentName": "Code Studio",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codestudio/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "devin",
+          "agentName": "Devin for Terminal",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/devin/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "dexto",
+          "agentName": "Dexto",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.dexto/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "forgecode",
+          "agentName": "ForgeCode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.forge/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "hermes-agent",
+          "agentName": "Hermes Agent",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.hermes/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "rovodev",
+          "agentName": "Rovo Dev",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.rovodev/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "tabnine-cli",
+          "agentName": "Tabnine CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.tabnine/agent/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "antigravity-cli",
+          "agentName": "Antigravity CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.gemini/antigravity-cli/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "astrbot",
+          "agentName": "AstrBot",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.astrbot/data/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "autohand-code",
+          "agentName": "Autohand Code CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.autohand/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "inference-sh",
+          "agentName": "inference.sh",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.inferencesh/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "jazz",
+          "agentName": "Jazz",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.jazz/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "lingma",
+          "agentName": "Lingma",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.lingma/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "loaf",
+          "agentName": "Loaf",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.loaf/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "moxby",
+          "agentName": "Moxby",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.moxby/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "ona",
+          "agentName": "Ona",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.ona/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "qoder-cn",
+          "agentName": "Qoder CN",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.qoder-cn/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "reasonix",
+          "agentName": "Reasonix",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.reasonix/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "terramind",
+          "agentName": "Terramind",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.terramind/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "tinycloud",
+          "agentName": "Tinycloud",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.tinycloud/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "zed",
+          "agentName": "Zed",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.zed/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "zcode",
+          "agentName": "ZCode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.zcode/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "grok",
+          "agentName": "Grok Build",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.grok/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "kimchi",
+          "agentName": "Kimchi",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/kimchi/harness/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "minimax-code",
+          "agentName": "MiniMax Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.minimax/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "posit-assistant",
+          "agentName": "Posit Assistant",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.posit/assistant/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "fx",
+          "agentName": "fx",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.fx/skills/alpha-renamed",
+          "isLocal": false
+        },
+        {
+          "agentId": "sarvam-code",
+          "agentName": "Sarvam Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.sarvam-code/skills/alpha-renamed",
+          "isLocal": false
+        }
+      ]
+    },
+    {
+      "name": "beta",
+      "path": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/beta",
+      "symlinkStatuses": [
+        {
+          "agentId": "claude-code",
+          "agentName": "Claude Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.claude/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "cursor",
+          "agentName": "Cursor",
+          "status": "valid",
+          "targetPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/beta",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.cursor/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "codex",
+          "agentName": "Codex",
+          "status": "valid",
+          "targetPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/beta",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codex/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "gemini-cli",
+          "agentName": "Gemini CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.gemini/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "opencode",
+          "agentName": "OpenCode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/opencode/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "github-copilot",
+          "agentName": "GitHub Copilot",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.copilot/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "cline",
+          "agentName": "Cline",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.cline/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "roo",
+          "agentName": "Roo Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.roo/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "amp",
+          "agentName": "Amp",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/agents/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "goose",
+          "agentName": "Goose",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/goose/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "windsurf",
+          "agentName": "Devin Desktop",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codeium/windsurf/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "continue",
+          "agentName": "Continue",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.continue/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "trae",
+          "agentName": "Trae",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.trae/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "junie",
+          "agentName": "Junie",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.junie/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "kilo",
+          "agentName": "Kilo Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kilo/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "openhands",
+          "agentName": "OpenHands",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.openhands/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "neovate",
+          "agentName": "Neovate",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.neovate/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "qoder",
+          "agentName": "Qoder",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.qoder/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "zencoder",
+          "agentName": "Zencoder",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.zencoder/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "pochi",
+          "agentName": "Pochi",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.pochi/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "adal",
+          "agentName": "AdaL",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.adal/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "kimi-cli",
+          "agentName": "Kimi Code CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kimi/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "bob",
+          "agentName": "IBM Bob",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.bob/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "firebender",
+          "agentName": "Firebender",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.firebender/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "antigravity",
+          "agentName": "Antigravity",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.gemini/antigravity/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "augment",
+          "agentName": "Augment",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.augment/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "codebuddy",
+          "agentName": "CodeBuddy",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codebuddy/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "command-code",
+          "agentName": "Command Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.commandcode/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "cortex",
+          "agentName": "Cortex Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.snowflake/cortex/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "crush",
+          "agentName": "Crush",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/crush/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "deepagents",
+          "agentName": "Deep Agents",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.deepagents/agent/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "droid",
+          "agentName": "Droid",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.factory/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "iflow-cli",
+          "agentName": "iFlow CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.iflow/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "kiro-cli",
+          "agentName": "Kiro CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kiro/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "kode",
+          "agentName": "Kode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.kode/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "mcpjam",
+          "agentName": "MCPJam",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.mcpjam/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "mistral-vibe",
+          "agentName": "Mistral Vibe",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.vibe/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "mux",
+          "agentName": "Mux",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.mux/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "openclaw",
+          "agentName": "OpenClaw",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.openclaw/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "pi",
+          "agentName": "Pi",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.pi/agent/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "qwen-code",
+          "agentName": "Qwen Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.qwen/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "replit",
+          "agentName": "Replit",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/agents/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "trae-cn",
+          "agentName": "Trae CN",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.trae-cn/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "warp",
+          "agentName": "Warp",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.warp/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "aider-desk",
+          "agentName": "AiderDesk",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.aider-desk/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "codearts-agent",
+          "agentName": "CodeArts Agent",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codeartsdoer/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "codemaker",
+          "agentName": "Codemaker",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codemaker/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "codestudio",
+          "agentName": "Code Studio",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.codestudio/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "devin",
+          "agentName": "Devin for Terminal",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/devin/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "dexto",
+          "agentName": "Dexto",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.dexto/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "forgecode",
+          "agentName": "ForgeCode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.forge/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "hermes-agent",
+          "agentName": "Hermes Agent",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.hermes/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "rovodev",
+          "agentName": "Rovo Dev",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.rovodev/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "tabnine-cli",
+          "agentName": "Tabnine CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.tabnine/agent/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "antigravity-cli",
+          "agentName": "Antigravity CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.gemini/antigravity-cli/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "astrbot",
+          "agentName": "AstrBot",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.astrbot/data/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "autohand-code",
+          "agentName": "Autohand Code CLI",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.autohand/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "inference-sh",
+          "agentName": "inference.sh",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.inferencesh/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "jazz",
+          "agentName": "Jazz",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.jazz/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "lingma",
+          "agentName": "Lingma",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.lingma/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "loaf",
+          "agentName": "Loaf",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.loaf/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "moxby",
+          "agentName": "Moxby",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.moxby/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "ona",
+          "agentName": "Ona",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.ona/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "qoder-cn",
+          "agentName": "Qoder CN",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.qoder-cn/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "reasonix",
+          "agentName": "Reasonix",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.reasonix/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "terramind",
+          "agentName": "Terramind",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.terramind/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "tinycloud",
+          "agentName": "Tinycloud",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.tinycloud/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "zed",
+          "agentName": "Zed",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.zed/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "zcode",
+          "agentName": "ZCode",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.zcode/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "grok",
+          "agentName": "Grok Build",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.grok/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "kimchi",
+          "agentName": "Kimchi",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.config/kimchi/harness/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "minimax-code",
+          "agentName": "MiniMax Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.minimax/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "posit-assistant",
+          "agentName": "Posit Assistant",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.posit/assistant/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "fx",
+          "agentName": "fx",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.fx/skills/beta",
+          "isLocal": false
+        },
+        {
+          "agentId": "sarvam-code",
+          "agentName": "Sarvam Code",
+          "status": "missing",
+          "linkPath": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.sarvam-code/skills/beta",
+          "isLocal": false
+        }
+      ]
+    }
+  ],
+  "sourceStatCount": 2,
+  "agentCounts": {
+    "codex": 1,
+    "cursor": 1,
+    "adal": 0,
+    "aider-desk": 0,
+    "amp": 0,
+    "antigravity": 0,
+    "antigravity-cli": 0,
+    "astrbot": 0,
+    "augment": 0,
+    "autohand-code": 0,
+    "claude-code": 0,
+    "cline": 0,
+    "codestudio": 0,
+    "codearts-agent": 0,
+    "codebuddy": 0,
+    "codemaker": 0,
+    "command-code": 0,
+    "continue": 0,
+    "cortex": 0,
+    "crush": 0,
+    "deepagents": 0,
+    "windsurf": 0,
+    "devin": 0,
+    "dexto": 0,
+    "droid": 0,
+    "firebender": 0,
+    "forgecode": 0,
+    "fx": 0,
+    "gemini-cli": 0,
+    "github-copilot": 0,
+    "goose": 0,
+    "grok": 0,
+    "hermes-agent": 0,
+    "bob": 0,
+    "iflow-cli": 0,
+    "inference-sh": 0,
+    "jazz": 0,
+    "junie": 0,
+    "kilo": 0,
+    "kimchi": 0,
+    "kimi-cli": 0,
+    "kiro-cli": 0,
+    "kode": 0,
+    "lingma": 0,
+    "loaf": 0,
+    "mcpjam": 0,
+    "minimax-code": 0,
+    "mistral-vibe": 0,
+    "moxby": 0,
+    "mux": 0,
+    "neovate": 0,
+    "ona": 0,
+    "openclaw": 0,
+    "opencode": 0,
+    "openhands": 0,
+    "pi": 0,
+    "pochi": 0,
+    "posit-assistant": 0,
+    "qoder": 0,
+    "qoder-cn": 0,
+    "qwen-code": 0,
+    "reasonix": 0,
+    "replit": 0,
+    "roo": 0,
+    "rovodev": 0,
+    "sarvam-code": 0,
+    "tabnine-cli": 0,
+    "terramind": 0,
+    "tinycloud": 0,
+    "trae": 0,
+    "trae-cn": 0,
+    "warp": 0,
+    "zcode": 0,
+    "zed": 0,
+    "zencoder": 0
+  }
+}

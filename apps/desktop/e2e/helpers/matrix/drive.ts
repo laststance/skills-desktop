@@ -104,9 +104,12 @@ export async function driveInstall(
           scopeArg === 'universal'
             ? ['codex', 'cursor']
             : (['claude-code'] as string[])
+        // Scope decides placement semantics: universal installs into the
+        // shared ~/.agents/skills source with symlinks; per-agent installs
+        // non-globally so the skill lives in the agent's own directory.
         const outcome = await window.electron.skillsCli.install({
           repo: repoArg as never,
-          global: true,
+          global: scopeArg === 'universal',
           agents: agentIds as never,
           skills: skillsArg as never,
         })

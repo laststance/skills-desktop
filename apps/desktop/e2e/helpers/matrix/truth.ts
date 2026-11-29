@@ -15,7 +15,7 @@ import { constants as fsConstants } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { getStoreState } from '../redux'
-import { MATRIX_AGENTS, SOURCE_REL } from './seed'
+import { MATRIX_AGENT_IDS, MATRIX_AGENTS, SOURCE_REL } from './seed'
 
 /** One filesystem-measured source skill row. */
 export interface FsSourceRow {
@@ -244,10 +244,24 @@ export function diffTruthVsDisplay(
   display: DisplayTruth,
 ): TruthDiscrepancy[] {
   const discrepancies: TruthDiscrepancy[] = []
-  const countedNames = fsTruth.sourceRows
-    .filter((row) => row.countsInSourceTotal)
-    .map((row) => row.name)
-    .sort()
+  // Display contract discovered by the matrix's first slice run: the skill
+  // list is source rows UNION names referenced by agent symlinks — a skill
+  // whose canonical directory vanishes out-of-band still displays while its
+  // dangling symlinks exist, because surfacing the broken state is the
+  // product's job. The oracle must encode exactly that union.
+  const symlinkReferencedNames = fsTruth.agentSlots
+    .filter(
+      (slot) => slot.kind === 'symlink-valid' || slot.kind === 'symlink-broken',
+    )
+    .map((slot) => slot.name)
+  const countedNames = [
+    ...new Set([
+      ...fsTruth.sourceRows
+        .filter((row) => row.countsInSourceTotal)
+        .map((row) => row.name),
+      ...symlinkReferencedNames,
+    ]),
+  ].sort()
   const missingOnDisplay = countedNames.filter(
     (name) => !display.skillNames.includes(name),
   )

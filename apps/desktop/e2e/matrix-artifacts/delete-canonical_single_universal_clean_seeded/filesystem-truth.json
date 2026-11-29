@@ -1,0 +1,41 @@
+{
+  "sourceRows": [
+    {
+      "name": "beta",
+      "hasReadableSkillMd": true,
+      "countsInSourceTotal": true
+    }
+  ],
+  "sourceCount": 1,
+  "agentSlots": [
+    {
+      "agentRel": ".codex",
+      "name": "alpha",
+      "kind": "symlink-broken",
+      "target": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/alpha"
+    },
+    {
+      "agentRel": ".codex",
+      "name": "beta",
+      "kind": "symlink-valid",
+      "target": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/beta"
+    },
+    {
+      "agentRel": ".cursor",
+      "name": "alpha",
+      "kind": "symlink-broken",
+      "target": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/alpha"
+    },
+    {
+      "agentRel": ".cursor",
+      "name": "beta",
+      "kind": "symlink-valid",
+      "target": "/var/folders/9_/zt5ksh1x5xl3yr2skrm_3tn40000gn/T/matrix-home-RgX1Rk/.agents/skills/beta"
+    }
+  ],
+  "agentValidCounts": {
+    ".codex": 1,
+    ".cursor": 1
+  },
+  "lockSkillNames": null
+}

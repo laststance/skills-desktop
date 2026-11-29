@@ -1,0 +1,24 @@
+{
+  "executionId": "rename-skill/single/universal/clean/seeded",
+  "pattern": {
+    "id": "rename-skill/single/universal/clean/seeded",
+    "operation": "rename-skill",
+    "cardinality": "single",
+    "scope": "universal",
+    "drift": "clean",
+    "population": "seeded",
+    "seed": 912170829
+  },
+  "discrepancies": [
+    {
+      "surface": "source-list",
+      "summary": "source-list | fs=2 redux=3",
+      "detail": "missing-on-display: [] extra-on-display: [alpha]"
+    }
+  ],
+  "driverResult": {
+    "success": true,
+    "note": "out-of-band mutation applied"
+  },
+  "notes": []
+}
