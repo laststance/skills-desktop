@@ -1114,7 +1114,16 @@ export async function reconcileTornLockRecoveryForWrite(
         doc.lastSelectedAgents === undefined ||
         (Array.isArray(doc.lastSelectedAgents) &&
           doc.lastSelectedAgents.length === 0)
-      return noRows && dismissedEmpty && agentsEmpty
+      // Only the exact empty v3 shape the recovery itself may produce counts as
+      // discardable: an unknown version or an unknown preserved field is user
+      // data a future reader can still interpret, never proof of emptiness.
+      const knownKeysOnly = Object.keys(doc).every((key) =>
+        ['version', 'skills', 'dismissed', 'lastSelectedAgents'].includes(key),
+      )
+      const versioned = (doc as { version?: unknown }).version === 3
+      return (
+        versioned && noRows && dismissedEmpty && agentsEmpty && knownKeysOnly
+      )
     } catch {
       /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
       return false
@@ -1209,7 +1218,7 @@ export async function advanceTornLockRecoveryCheckpoint(
       /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
       throw error
     })
-  const preserved: { path: string; bytes: string }[] = []
+  const preserved: { path: string; bytes: string; ownBytes?: string }[] = []
   if (priorStats !== undefined) {
     for (const occupant of await readTornOccupantPaths(lockPath)) {
       if (
@@ -1232,6 +1241,7 @@ export async function advanceTornLockRecoveryCheckpoint(
       preserved.push({
         path: occupant.path,
         bytes: candidate.status === 'valid' ? candidate.bytes : '',
+        ownBytes: occupant.ownBytes,
       })
     }
   }
@@ -1246,12 +1256,17 @@ export async function advanceTornLockRecoveryCheckpoint(
   }
   if (priorStats === undefined) return
   const nextStats = await fs.stat(tornLockRecoveryPath(lockPath))
+  // `ownBytes` is provenance about what recovery placed in the inode, never
+  // about its current content, so it must survive the rebind unchanged: dropped
+  // provenance would reclassify the untouched own copy as a final external
+  // generation and fail the repair even though no writer ever progressed.
   const rebound = preserved.map((occupant) => ({
     path: occupant.path,
     checkpointDev: nextStats.dev,
     checkpointIno: nextStats.ino,
     checkpointCtimeMs: nextStats.ctimeMs,
     checkpointBirthtimeMs: nextStats.birthtimeMs,
+    ...(occupant.ownBytes !== undefined ? { ownBytes: occupant.ownBytes } : {}),
   }))
   await writeTornOccupantPaths(lockPath, rebound)
 }

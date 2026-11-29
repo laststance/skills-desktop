@@ -1,14 +1,15 @@
 import { describe, expect, test } from 'vitest'
 import { render } from 'vitest-browser-react'
 
-import { BookmarkCategoryLabel } from './BookmarkCategoryLabel'
 import type { BookmarkCategory } from '@/renderer/src/redux/bookmarkCategories'
+
+import { BookmarkCategoryLabel } from './BookmarkCategoryLabel'
 
 const category: BookmarkCategory = {
   id: 'cat-1',
   name: 'Research',
   color: 'blue',
-} as BookmarkCategory
+}
 
 describe('BookmarkCategoryLabel', () => {
   test('shows the category name with its full label as the tooltip', async () => {

@@ -184,6 +184,7 @@ async function findSkillDirs(
   dir: string,
   depth = 0,
   maxDepth = 5,
+  skipDirs: ReadonlySet<string> = SKIP_DIRS,
 ): Promise<string[]> {
   if (depth > maxDepth) return []
   try {
@@ -194,9 +195,9 @@ async function findSkillDirs(
     const currentDir = hasSkill ? [dir] : []
     const subDirResults = await Promise.all(
       entries
-        .filter((entry) => entry.isDirectory() && !SKIP_DIRS.has(entry.name))
+        .filter((entry) => entry.isDirectory() && !skipDirs.has(entry.name))
         .map(async (entry) =>
-          findSkillDirs(join(dir, entry.name), depth + 1, maxDepth),
+          findSkillDirs(join(dir, entry.name), depth + 1, maxDepth, skipDirs),
         ),
     )
     return [...currentDir, ...subDirResults.flat()]
@@ -235,6 +236,12 @@ export interface DiscoverSkillsOptions {
   includeDuplicateNames?: boolean
   /** Scan the whole tree even when priority discovery already found skills. */
   fullDepth?: boolean
+  /**
+   * Scan `.skill-backups` subtrees as ordinary content. The skip exists for
+   * trees that may hold the CLI's own local backup artifacts; a fetched
+   * upstream snapshot can legitimately carry a moved skill under that name.
+   */
+  includeBackupDirs?: boolean
   /** Repo-relative SKILL.md paths that must be considered even under skipped noise directories. */
   requiredSkillPaths?: readonly string[]
 }
@@ -352,10 +359,14 @@ export async function discoverSkills(
   // 3) Full scan when priority layout found nothing, or when update resolution
   //    explicitly needs every same-name/moved location in the tree.
   if (skills.length === 0 || options.fullDepth) {
+    const effectiveSkipDirs = options.includeBackupDirs
+      ? new Set([...SKIP_DIRS].filter((dir) => dir !== '.skill-backups'))
+      : SKIP_DIRS
     const allSkillDirs = await findSkillDirs(
       searchPath,
       0,
       options.fullDepth ? Number.POSITIVE_INFINITY : 5,
+      effectiveSkipDirs,
     )
     for (const skillDir of allSkillDirs) {
       addDiscoveredSkill(await parseSkillAt(skillDir))

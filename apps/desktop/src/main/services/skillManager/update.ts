@@ -506,7 +506,7 @@ async function reinstallItem(
   if (existing.unsafeSlots.length > 0) {
     return skippedResult(
       item.name,
-      `"${item.name}" has a real file or directory in an agent slot (${existing.unsafeSlots.join(', ')}), so automatic update refused to replace it. Move that copy aside or remove it before updating.`,
+      `"${item.name}" has an agent slot (${existing.unsafeSlots.join(', ')}) that is not a correct link to the recorded installation — a real file, a copy, or a broken or misdirected symlink — so automatic update refused to replace it. Inspect the slot and move it aside or remove it before updating.`,
     )
   }
   const installResult = await installOneSkill(
@@ -649,7 +649,7 @@ async function processResolvedItem(
       throwIfAborted(signal)
       return skippedResult(
         item.name,
-        `"${item.name}" has a real file or directory in an agent slot (${existing.unsafeSlots.join(', ')}), so automatic update refused to replace it. Move that copy aside or remove it before updating.`,
+        `"${item.name}" has an agent slot (${existing.unsafeSlots.join(', ')}) that is not a correct link to the recorded installation — a real file, a copy, or a broken or misdirected symlink — so automatic update refused to replace it. Inspect the slot and move it aside or remove it before updating.`,
       )
     }
     throwIfAborted(signal)
@@ -759,6 +759,10 @@ async function processGroup(
     const discovered = await discoverSkills(tempDir, undefined, {
       fullDepth: true,
       includeDuplicateNames: true,
+      // A fetched upstream snapshot is never the local install tree, so the
+      // backup-directory skip that protects local scans must not hide a skill
+      // the upstream legitimately moved below a `.skill-backups` path.
+      includeBackupDirs: true,
       requiredSkillPaths: locked
         .map((item) => item.entry.skillPath)
         .filter(
@@ -964,6 +968,12 @@ export async function updateSkills(
       : classified
     if (mutating) {
       selectedNames = mutationClassified.selectedNames
+      // Every preview-derived result is stale the moment the authoritative
+      // mutation lock replaces the lock it was classified from: a row the
+      // preview read as missing may exist now, and keeping its skip result
+      // would misreport an installed skill after a cancellation. Only the
+      // fresh classification may seed the result map.
+      resultsByName.clear()
       for (const result of mutationClassified.initialResults) {
         resultsByName.set(result.name, result)
       }

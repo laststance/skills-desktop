@@ -971,6 +971,50 @@ describe('remove', () => {
     await lstat(join(sharedHome, '.claude', 'skills', 'foo-bar'))
   })
 
+  test('removes the shared canonical tree once the final colliding owner is removed', async () => {
+    // Arrange — same sanitization collision as the sibling-preservation test,
+    // but the batch removes BOTH rows: once the last owner is gone, nothing may
+    // keep the shared tree or the agent slots alive.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', betaFixtureEntries())
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    const lock = await readLock()
+    const row = lock.skills['Beta Skill']
+    const colliding = structuredClone(lock)
+    delete colliding.skills['Beta Skill']
+    colliding.skills['Foo Bar'] = row
+    colliding.skills['foo-bar'] = { ...row, source: 'external/repo' }
+    const { writeFile, rename } = await import('node:fs/promises')
+    await rename(join(sourceDir, 'beta-skill'), join(sourceDir, 'foo-bar'))
+    await rename(
+      join(sharedHome, '.claude', 'skills', 'beta-skill'),
+      join(sharedHome, '.claude', 'skills', 'foo-bar'),
+    )
+    await writeFile(
+      join(sharedHome, '.agents', '.skill-lock.json'),
+      JSON.stringify(colliding),
+      'utf-8',
+    )
+
+    // Act
+    const outcome = await skillManager.remove(['Foo Bar', 'foo-bar'])
+
+    // Assert — both rows, the shared canonical tree, and the agent slot all go.
+    expect(outcome.success).toBe(true)
+    const after = await readLock()
+    expect(after.skills['Foo Bar']).toBeUndefined()
+    expect(after.skills['foo-bar']).toBeUndefined()
+    await expect(stat(join(sourceDir, 'foo-bar'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    await expect(
+      lstat(join(sharedHome, '.claude', 'skills', 'foo-bar')),
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   test('removes real copies in agent directories, not just symlinks', async () => {
     // Arrange — the fallback-copy outcome a failed symlink would have left.
     const { skillManager } = await managerModule
@@ -2777,7 +2821,7 @@ Legacy local edit.
       {
         name: 'alpha-skill',
         status: 'skipped',
-        userMessage: `"alpha-skill" has a real file or directory in an agent slot (${claudeSlot}), so automatic update refused to replace it. Move that copy aside or remove it before updating.`,
+        userMessage: `"alpha-skill" has an agent slot (${claudeSlot}) that is not a correct link to the recorded installation — a real file, a copy, or a broken or misdirected symlink — so automatic update refused to replace it. Inspect the slot and move it aside or remove it before updating.`,
       },
     ])
     expect(await readFile(join(claudeSlot, 'SKILL.md'), 'utf-8')).toBe(
@@ -4323,7 +4367,7 @@ Legacy local edit.
       {
         name: 'alpha-skill',
         status: 'skipped',
-        userMessage: `"alpha-skill" has a real file or directory in an agent slot (${claudeSlot}), so automatic update refused to replace it. Move that copy aside or remove it before updating.`,
+        userMessage: `"alpha-skill" has an agent slot (${claudeSlot}) that is not a correct link to the recorded installation — a real file, a copy, or a broken or misdirected symlink — so automatic update refused to replace it. Inspect the slot and move it aside or remove it before updating.`,
       },
     ])
     expect(await readFile(join(claudeSlot, 'SKILL.md'), 'utf-8')).toBe(

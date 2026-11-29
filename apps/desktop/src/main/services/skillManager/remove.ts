@@ -146,6 +146,7 @@ export async function removeSkills(
     }
   }
   const lockKeys = Object.keys(lock.skills)
+  let remainingLockKeys = lockKeys
   const sourceByKey: Record<string, string | undefined> = {}
   for (const key of lockKeys) {
     const source = lock.skills[key]?.source
@@ -179,7 +180,10 @@ export async function removeSkills(
         // Surviving owners resolve before any physical deletion: two rows can
         // sanitize onto one directory, and every shared path — agent slots as
         // much as the canonical tree — belongs to the sibling while it stays.
-        const siblingClaimsTree = lockKeys.some(
+        // The owner set must already reflect every removal committed earlier in
+        // this batch: `lockKeys` is the stale pre-batch snapshot, and trusting
+        // it would strand the shared tree after the final owner is removed.
+        const siblingClaimsTree = remainingLockKeys.some(
           (other) =>
             other !== key &&
             !targets.includes(other) &&
@@ -221,6 +225,9 @@ export async function removeSkills(
         if (removal.committedBytes !== undefined) {
           await options.onLockCommit?.(removal.committedBytes)
         }
+        // Only the committed row leaves the owner set: a failed removal must
+        // keep claiming its share of any sanitization-colliding directory.
+        remainingLockKeys = remainingLockKeys.filter((other) => other !== key)
       }
       results.push({ name: requested, success: true })
     } catch (error) {

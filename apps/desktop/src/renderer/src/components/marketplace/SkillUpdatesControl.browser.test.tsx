@@ -1,8 +1,8 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
+import { render } from 'vitest-browser-react'
 
 import type { SkillUpdateOutcome, SkillUpdateProgress } from '@/shared/types'
 
@@ -165,6 +165,9 @@ describe('SkillUpdatesControl', () => {
       .toBeVisible()
     await expect.poll(() => mockGetSkills.mock.calls.length).toBe(1)
     await expect.poll(() => mockGetAgents.mock.calls.length).toBe(1)
+    // The retry nudge must stay silent: every row the user selected came back
+    // clean, and the attention beta still owes is not a failed update.
+    expect(screen.getByText('Some skills were not updated').query()).toBeNull()
   })
 
   test('updates every available skill from the footer action', async () => {

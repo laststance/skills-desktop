@@ -196,7 +196,11 @@ function useSkillUpdates({ onClosed }: { onClosed: () => void }): {
           }))
           onClosed()
         } else {
-          if (outcome.success) {
+          // The retry/move-copies nudge is only honest when rows the user
+          // actually selected failed or were skipped: attention still owed by
+          // rows outside the selection keeps the dialog open, but it is not a
+          // failed update the user must act on.
+          if (outcome.success && !selectedClean) {
             toast.info('Some skills were not updated', {
               description:
                 'Review the per-skill status before retrying or moving local copies aside.',
@@ -243,7 +247,18 @@ function useSkillUpdates({ onClosed }: { onClosed: () => void }): {
     setState(initialSkillUpdatesState)
     onClosed()
     if (operationId) {
-      await window.electron.skillsCli.cancelUpdate(operationId)
+      // The cancellation round-trip is best-effort: the local run is already
+      // invalidated and the dialog closed, so a rejected IPC must never surface
+      // as an unhandled rejection — only as a record that backend cancellation
+      // could not be confirmed.
+      try {
+        await window.electron.skillsCli.cancelUpdate(operationId)
+      } catch (error) {
+        console.warn(
+          'SkillUpdatesControl: backend cancellation could not be confirmed',
+          error,
+        )
+      }
     }
   }, [onClosed])
 

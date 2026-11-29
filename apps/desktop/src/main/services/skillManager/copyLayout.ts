@@ -328,6 +328,11 @@ export async function placeUpdateSymlink(
   try {
     const classification = await classifyUpdateSymlink(target, linkPath)
     if (classification === 'correct') return 'linked'
+    // An inspection failure is not proof of occupation: reporting `occupied`
+    // would tell the user a real file or directory exists at a slot whose
+    // contents could not even be confirmed, and guide them to move or delete
+    // something unverified.
+    if (classification === 'failed') return 'failed'
     // Even an incorrect symlink is left in place: replacing it is not worth
     // a race in which a real user file appears between inspection and unlink.
     if (classification !== 'missing') return 'occupied'

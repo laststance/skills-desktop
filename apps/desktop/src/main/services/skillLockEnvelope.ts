@@ -66,7 +66,10 @@ export function isSkillLockEnvelopeBytes(bytes: string): boolean {
  * @example isSkillLockEnvelopeRawBytes(await fs.readFile(lockPath)) // => true
  */
 export function isSkillLockEnvelopeRawBytes(raw: Buffer): boolean {
-  const bytes = raw.toString('utf-8')
-  if (!Buffer.from(bytes, 'utf-8').equals(raw)) return false
+  // One lossless-decision implementation for every recovery input: reimplementing
+  // the round-trip here once let the envelope probe and the strict readers
+  // disagree about which bytes count as corrupt UTF-8.
+  const bytes = decodeUtf8Lossless(raw)
+  if (bytes === undefined) return false
   return isSkillLockEnvelopeBytes(bytes)
 }

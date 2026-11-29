@@ -7,6 +7,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises'
+import type * as FsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -21,12 +22,11 @@ import {
   reconcileTornLockRecoveryForWrite,
 } from './skillLockRecovery'
 
-const realLink = (
-  await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-).link
+const realLink = (await vi.importActual<typeof FsPromises>('node:fs/promises'))
+  .link
 
 vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  const actual = await importOriginal<typeof FsPromises>()
   return { ...actual, link: vi.fn(actual.link) }
 })
 

@@ -254,7 +254,10 @@ async function restoreEntryWithoutOverwrite(
       return 'restored'
     }
     if (stats.isDirectory()) {
-      await fs.mkdir(destinationPath, { mode: stats.mode & 0o777 })
+      // The directory is created writable first: applying a read-only source
+      // mode here would make every child restore fail underneath it. The
+      // recorded mode is applied only after all children exist.
+      await fs.mkdir(destinationPath)
       const entries = await fs.readdir(sourcePath)
       for (const entry of entries) {
         const child = await restoreEntryWithoutOverwrite(
@@ -294,7 +297,6 @@ async function restoreBackupWithoutOverwrite(
     const backupStats = await fs.lstat(backupDir)
     if (!backupStats.isDirectory()) return 'failed'
     await fs.mkdir(canonicalDir)
-    await fs.chmod(canonicalDir, backupStats.mode & 0o777)
     const entries = await fs.readdir(backupDir)
     for (const entry of entries) {
       const child = await restoreEntryWithoutOverwrite(
@@ -303,6 +305,10 @@ async function restoreBackupWithoutOverwrite(
       )
       if (child !== 'restored') return child
     }
+    // The backup's own mode is restored only after every child exists: a
+    // read-only mode applied earlier would strand the restore halfway with no
+    // writable destination left to finish into.
+    await fs.chmod(canonicalDir, backupStats.mode & 0o777)
     // The digest comparison is a final proof against metadata the custom
     // copier cannot represent; a mismatch is conservative, never destructive.
     const [backupHash, restoredHash] = await Promise.all([
