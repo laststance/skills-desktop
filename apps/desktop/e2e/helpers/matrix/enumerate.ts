@@ -117,6 +117,10 @@ function isSatisfiable(
     return false
   // break-symlink on broken-symlink drift is a no-op pre-state.
   if (operation === 'break-symlink' && drift === 'broken-symlink') return false
+  // break-symlink on an empty population has no link to break — the mutation
+  // degenerates to injecting a broken symlink, an end state already covered
+  // by the broken-symlink drift, so the combination is redundant by design.
+  if (operation === 'break-symlink' && population === 'empty') return false
   // Scope is meaningful for mutations on agent slots and for install/remove;
   // pure canonical-content edits are scope-invariant — keep only universal to halve redundancy.
   if (operation === 'edit-content' && scope === 'per-agent') return false

@@ -74,13 +74,20 @@ if (process.env.MATRIX_LIST) {
       let executed = 0
       try {
         serveMatrixRepo(worker.fixture, 'v2')
+        const domCheckedFamilies = new Set<string>()
         for (const entry of chunk) {
+          // Stratified DOM spot checks: the first execution of each operation
+          // family inside every chunk verifies the rendered document too, so
+          // no operation class can escape Redux↔DOM coverage.
+          const domCheck = !domCheckedFamilies.has(entry.pattern.operation)
+          domCheckedFamilies.add(entry.pattern.operation)
           const outcome = await executePattern(
             worker.page,
             worker.home,
             entry.pattern,
             entry.executionId,
             { fixture: worker.fixture },
+            { domCheck },
           )
           executed += 1
           if (!outcome.ok) {

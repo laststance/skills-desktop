@@ -97,6 +97,7 @@ export async function executePattern(
   pattern: MatrixPattern,
   executionId: string,
   context: MatrixRunContext,
+  options?: { domCheck?: boolean },
 ): Promise<PatternOutcome> {
   try {
     // Arrange — private reseed, then converge the app onto it.
@@ -154,6 +155,32 @@ export async function executePattern(
     const filesystemTruth = await measureFilesystemTruth(home)
     const displayTruth = await readDisplayTruth(page)
     const discrepancies = diffTruthVsDisplay(filesystemTruth, displayTruth)
+
+    // Stratified DOM spot check (eng review ENG-4): the Redux↔DOM
+    // correspondence itself is verified on a deterministic per-family subset
+    // by requiring every displayed skill name to appear in the rendered
+    // document — catching rows the store carries but the UI never paints.
+    if (options?.domCheck && discrepancies.length === 0) {
+      // Connectivity-level assertion, deliberately NOT exact row-set equality:
+      // the skills tree applies its own ambiguity/expansion rendering contract
+      // (same-content symlink rows do not all paint as independent rows), which
+      // the matrix must not guess at. What must never happen is the store
+      // carrying rows while the document paints NONE of them — that is the
+      // Redux↔DOM disconnect this spot check exists to catch. Precise
+      // tree-rendering contracts are owned by the default e2e lane.
+      const bodyText = await page.locator('body').innerText()
+      const renderedCount = displayTruth.skills.filter((skill) =>
+        bodyText.includes(skill.name),
+      ).length
+      if (displayTruth.skills.length > 0 && renderedCount === 0) {
+        discrepancies.push({
+          surface: 'dom',
+          summary: `dom rows | redux=${displayTruth.skills.length} dom=0`,
+          detail:
+            'Redux carries skill rows but the rendered document shows none of them',
+        })
+      }
+    }
     return {
       executionId,
       ok: discrepancies.length === 0,
