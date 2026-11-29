@@ -49,7 +49,9 @@
     "fallow:dupes": "fallow dupes --fail-on-issues",
     "fallow:health": "fallow health --complexity --fail-on-issues",
     "validate": "run-p sherif lint lint:contract test test:contract typecheck typecheck:e2e typecheck:contract validate:website fallow:dead-code fallow:dupes fallow:health storybook:build",
-    "prepare": "husky"
+    "prepare": "husky",
+    "test:e2e:matrix": "pnpm --filter skills-desktop test:e2e:matrix",
+    "test:e2e:matrix:warm": "pnpm --filter skills-desktop test:e2e:matrix:warm"
   },
   "devDependencies": {
     "fallow": "catalog:",

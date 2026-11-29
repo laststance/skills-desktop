@@ -1,0 +1,231 @@
+/**
+ * Operation drivers and display-convergence machinery for the QA matrix.
+ *
+ * App-driven operations go through the real preload IPC surface — the same
+ * typed bridge the UI controls invoke — followed by convergence through the
+ * production `refreshAllData` fan-out exposed as `window.__e2eRefreshAll`
+ * in E2E builds. Convergence detection is stabilization-based rather than
+ * coupled to slice internals: the display projection must be byte-identical
+ * across a quiet window before truth assertion runs (eng review ENG-5).
+ *
+ * Out-of-band mutations are pure filesystem operations. The app has NO
+ * skills-directory watcher, so the documented promise is correctness after
+ * explicit refresh — exactly what the matrix then triggers and asserts.
+ */
+
+import { cp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { Page } from '@playwright/test'
+import type { OobMutation, Scope } from './enumerate'
+import { agentsForScope, MATRIX_AGENTS, skillMdText, SOURCE_REL } from './seed'
+
+/** Signature of the display projection used for stabilization detection. */
+async function displaySignature(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const store = window.__store__ ?? window.__store
+    if (!store) return 'no-store'
+    const state = store.getState() as {
+      skills?: { items?: Array<{ name: string; symlinks?: unknown[] }> }
+      agents?: { items?: Array<{ id: string; skillCount?: number }> }
+      ui?: { sourceStats?: { skillCount?: number } | null }
+    }
+    return JSON.stringify({
+      names: state.skills?.items?.map((skill) => skill.name),
+      links: state.skills?.items?.map((skill) => skill.symlinks?.length ?? -1),
+      counts: state.agents?.items?.map((agent) => agent.skillCount ?? -1),
+      source: state.ui?.sourceStats?.skillCount ?? null,
+    })
+  })
+}
+
+/**
+ * Trigger the production refresh fan-out and wait until the display
+ * projection is stable: identical signatures across `quietPolls`
+ * consecutive 100ms polls, bounded by `timeoutMs`.
+ *
+ * @throws Error naming the last observed signature when the deadline passes.
+ */
+export async function convergeDisplay(
+  page: Page,
+  { timeoutMs = 10_000, quietPolls = 3 } = {},
+): Promise<void> {
+  await page.evaluate(() => {
+    const refresh = (window as unknown as { __e2eRefreshAll?: () => void })
+      .__e2eRefreshAll
+    if (!refresh) {
+      throw new Error(
+        'window.__e2eRefreshAll is not exposed — build with E2E_BUILD=1',
+      )
+    }
+    refresh()
+  })
+  const startedAt = Date.now()
+  let lastSignature = await displaySignature(page)
+  let quiet = 0
+  while (Date.now() - startedAt < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const signature = await displaySignature(page)
+    if (signature === lastSignature) {
+      quiet += 1
+      if (quiet >= quietPolls) return
+    } else {
+      quiet = 0
+      lastSignature = signature
+    }
+  }
+  throw new Error(
+    `display did not converge within ${timeoutMs}ms; last signature: ${lastSignature}`,
+  )
+}
+
+// ── App-driven operations ────────────────────────────────────────────────
+
+export interface DriveResult {
+  success: boolean
+  error?: string
+}
+
+/**
+ * Install fixture skills through the production install IPC.
+ *
+ * @param repo - fixture owner/repo served by the worker's fixture server.
+ * @param skills - skill names inside the repo (single or multi cardinality).
+ */
+export async function driveInstall(
+  page: Page,
+  repo: string,
+  skills: string[],
+  scope: Scope,
+): Promise<DriveResult> {
+  const result: DriveResult = await page.evaluate(
+    async ({ repoArg, skillsArg, scopeArg }) => {
+      try {
+        const agentIds =
+          scopeArg === 'universal'
+            ? ['codex', 'cursor']
+            : (['claude-code'] as string[])
+        const outcome = await window.electron.skillsCli.install({
+          repo: repoArg as never,
+          global: true,
+          agents: agentIds as never,
+          skills: skillsArg as never,
+        })
+        return { success: outcome.success !== false }
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : String(error),
+        }
+      }
+    },
+    { repoArg: repo, skillsArg: skills, scopeArg: scope },
+  )
+  await convergeDisplay(page)
+  return result
+}
+
+/** Remove skills through the production batch-delete IPC. */
+export async function driveRemove(
+  page: Page,
+  skillNames: string[],
+): Promise<DriveResult> {
+  const result: DriveResult = await page.evaluate(async (names) => {
+    try {
+      const outcome = (await window.electron.skills.deleteSkills({
+        skillNames: names,
+      } as never)) as { success?: boolean; error?: string }
+      return { success: outcome.success !== false, error: outcome.error }
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      }
+    }
+  }, skillNames)
+  await convergeDisplay(page)
+  return result
+}
+
+/**
+ * Update skills through the production two-phase update IPC: dry-run check
+ * then apply — the same sequence SkillUpdatesControl drives.
+ */
+export async function driveUpdate(
+  page: Page,
+  skillNames: string[],
+): Promise<DriveResult> {
+  const result: DriveResult = await page.evaluate(async (names) => {
+    try {
+      const operationId = `matrix-${Date.now()}`
+      await window.electron.skillsCli.checkUpdates({ operationId })
+      const outcome = await window.electron.skillsCli.applyUpdates({
+        skills: names as never,
+        operationId: `${operationId}-apply`,
+      })
+      return { success: outcome.success !== false, error: outcome.error }
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      }
+    }
+  }, skillNames)
+  await convergeDisplay(page)
+  return result
+}
+
+// ── Out-of-band mutations ────────────────────────────────────────────────
+
+/**
+ * Apply one out-of-band filesystem mutation behind the app's back.
+ *
+ * Pure filesystem work — the app only learns about it through the explicit
+ * refresh the matrix triggers afterwards (there is no fs watcher).
+ */
+export async function applyOobMutation(
+  home: string,
+  mutation: OobMutation,
+  scope: Scope,
+): Promise<void> {
+  const source = join(home, SOURCE_REL)
+  const [firstAgent] = agentsForScope(scope)
+  const agentSkills = join(home, firstAgent, 'skills')
+  switch (mutation) {
+    case 'copy-skill': {
+      // Copy canonical alpha to a new sibling name, exactly as a user
+      // duplicating a skill directory in Finder would.
+      await cp(join(source, 'alpha'), join(source, 'alpha-copy'), {
+        recursive: true,
+      })
+      return
+    }
+    case 'rename-skill': {
+      await rename(join(source, 'alpha'), join(source, 'alpha-renamed'))
+      return
+    }
+    case 'edit-content': {
+      await writeFile(
+        join(source, 'alpha', 'SKILL.md'),
+        skillMdText('alpha', 'edited out of band'),
+      )
+      return
+    }
+    case 'break-symlink': {
+      // Point the agent's alpha link at a nonexistent target.
+      const linkPath = join(agentSkills, 'alpha')
+      await rm(linkPath, { force: true })
+      await symlink(join(source, 'alpha-nonexistent'), linkPath)
+      return
+    }
+    case 'delete-canonical': {
+      await rm(join(source, 'alpha'), { recursive: true, force: true })
+      return
+    }
+    case 'inject-foreign': {
+      const foreign = join(source, 'injected-folder')
+      await mkdir(foreign, { recursive: true })
+      await writeFile(join(foreign, 'notes.txt'), 'not a skill')
+      return
+    }
+  }
+}

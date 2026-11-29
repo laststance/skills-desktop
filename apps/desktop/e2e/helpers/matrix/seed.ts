@@ -17,11 +17,23 @@ import type { DriftState, MatrixPattern, Population, Scope } from './enumerate'
 /** Canonical universal source inside every fixture HOME. */
 export const SOURCE_REL = '.agents/skills'
 
-/** Representative agents used by the matrix: two universal-source + one per-agent. */
+/**
+ * Representative agents used by the matrix, keyed to UNIVERSAL_AGENT_IDS in
+ * constants.ts: codex and cursor ARE universal-source agents; claude-code is
+ * NOT, making `.claude` the per-agent scan target. Values are home-relative
+ * scanDir prefixes — skills live under `<value>/skills`.
+ */
 export const MATRIX_AGENTS = {
-  universalA: '.claude',
-  universalB: '.codex',
-  perAgent: '.goose',
+  universalA: '.codex',
+  universalB: '.cursor',
+  perAgent: '.claude',
+} as const
+
+/** Redux agent ids keyed the same way — display assertions join on these. */
+export const MATRIX_AGENT_IDS = {
+  universalA: 'codex',
+  universalB: 'cursor',
+  perAgent: 'claude-code',
 } as const
 
 export function skillMdText(name: string, description: string): string {
@@ -127,7 +139,7 @@ export async function installDrift(
       // Lock row naming a skill that no longer exists anywhere.
       await mkdir(join(home, '.agents'), { recursive: true })
       await writeFile(
-        join(home, '.agents', 'skills-lock.json'),
+        join(home, '.agents', '.skill-lock.json'),
         JSON.stringify({
           version: 3,
           skills: {
@@ -181,7 +193,7 @@ export async function installDrift(
       // Lock rows written by two different schema generations.
       await mkdir(join(home, '.agents'), { recursive: true })
       await writeFile(
-        join(home, '.agents', 'skills-lock.json'),
+        join(home, '.agents', '.skill-lock.json'),
         JSON.stringify({
           version: 3,
           skills: {
@@ -204,7 +216,7 @@ export async function installDrift(
       // Lock row present while the canonical directory is absent.
       await mkdir(join(home, '.agents'), { recursive: true })
       await writeFile(
-        join(home, '.agents', 'skills-lock.json'),
+        join(home, '.agents', '.skill-lock.json'),
         JSON.stringify({
           version: 3,
           skills: {

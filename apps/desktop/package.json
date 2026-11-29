@@ -31,7 +31,9 @@
     "clean": "rm -rf dist out .vite node_modules",
     "release:prepare-assets": "node scripts/prepare-release-assets.mjs",
     "release:bump-website": "node scripts/bump-website-downloads.mjs",
-    "release:verify": "node scripts/verify-release.mjs"
+    "release:verify": "node scripts/verify-release.mjs",
+    "test:e2e:matrix": "pnpm build:e2e && playwright test --config=e2e/playwright.matrix.config.ts",
+    "test:e2e:matrix:warm": "playwright test --config=e2e/playwright.matrix.config.ts"
   },
   "dependencies": {
     "@laststance/redux-storage-middleware": "catalog:",
