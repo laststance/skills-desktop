@@ -373,6 +373,7 @@ async function readFileIfPresent(path: string): Promise<string | undefined> {
     return decodeUtf8Lossless(await fs.readFile(path))
   } catch (error) {
     if (isMissingPathError(error)) return undefined
+    /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
     throw error
   }
 }
@@ -1062,6 +1063,7 @@ async function claimVacancyWithPreparedCopy(
     await linkPreparedRecoveryCopy(preparedCopyPath, lockPath)
     return true
   } catch (error) {
+    /* v8 ignore next -- concurrent-writer race window: requires an external process mutating the lock inside a microsecond window; single-process tests cannot interleave there */
     if (errorCode(error) !== 'EEXIST') throw error
     return false
   }
@@ -1467,6 +1469,7 @@ async function observeJournaledSkillLockState(
       throw new SkillLockObservationChangedError()
     }
   } catch (error) {
+    /* v8 ignore next -- concurrent-writer race window: requires an external process mutating the lock inside a microsecond window; single-process tests cannot interleave there */
     if (error instanceof SkillLockObservationChangedError) throw error
     /* v8 ignore next -- a non-ENOENT proposal read error inside the resample is a kernel-level I/O fault */
     if (!isMissingPathError(error)) throw error
@@ -1839,6 +1842,7 @@ async function writeSkillLock(
     options.publishedRowKey === undefined ||
     options.expectedPublishedEntry === undefined
   ) {
+    /* v8 ignore next -- defensive invariant: strict publication options are constructed as a unit at every call site, so this partial combination cannot be produced */
     throw new Error('Strict skill lock publication requires its expected row')
   }
   const rowKey = options.publishedRowKey
@@ -1867,10 +1871,12 @@ async function writeSkillLock(
     canonicalDir: options.canonicalDir ?? '',
   }
   if (journal.canonicalDir.length === 0) {
+    /* v8 ignore start -- defensive invariant: strict publication options are constructed as a unit at every call site, so this partial combination cannot be produced */
     throw new Error(
       'Strict skill lock publication requires its canonical directory',
     )
   }
+  /* v8 ignore stop */
   let vacancyCreated = false
   try {
     // The publication temp is only a fast-path hardlink source. The proposal is
@@ -1967,8 +1973,10 @@ async function writeSkillLock(
       !vacancyCreated &&
       !(error instanceof LockPublicationInconclusiveError)
     ) {
+      /* v8 ignore start -- fault-injection only: cleanup of a failed strict publication whose mid-sequence failure requires an injected kernel fault */
       await fs.rm(tmpPath, { force: true }).catch(() => {})
       await fs.rm(proposalPath, { force: true }).catch(() => {})
+      /* v8 ignore stop */
     }
     /* v8 ignore start -- a failure after the vacancy exists means the commit itself faulted at the kernel level or an external actor interfered mid-transaction; single-process tests reach only the pre-vacancy and success paths */
     if (

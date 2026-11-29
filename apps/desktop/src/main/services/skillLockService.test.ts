@@ -1434,6 +1434,43 @@ describe('runLockWrite', () => {
     consoleWarn.mockRestore()
   })
 
+  test('backs a corrupt lock aside instead of discarding it when a mutation reads it', async () => {
+    // Arrange — an unparseable lock is damage evidence, not an empty lock:
+    // the forgiving read path must preserve the bytes aside before starting
+    // from an empty document.
+    const { readSkillLockForMutation } =
+      await import('./skillManager/lockFile.js')
+    await writeFile(lockPath, '{"version":3,"skills":', 'utf-8')
+
+    // Act
+    const result = await readSkillLockForMutation(false)
+
+    // Assert — the read degrades to an empty lock and the corrupt bytes
+    // survive in a same-directory backup file.
+    expect(Object.keys(result.lock.skills)).toEqual([])
+    const { readdir } = await import('node:fs/promises')
+    const siblings = await readdir(join(sharedHome, '.agents'))
+    expect(
+      siblings.some(
+        (entry) =>
+          entry.startsWith('.skill-lock.json') && entry.includes('corrupt'),
+      ),
+    ).toBe(true)
+  })
+
+  test('refuses a strict mutation against corrupt lock bytes rather than discarding them', async () => {
+    // Arrange — strict callers (updates) decide row survival from what they
+    // read; a silent empty read would certify the deletion of every record.
+    const { readSkillLockForMutation } =
+      await import('./skillManager/lockFile.js')
+    await writeFile(lockPath, '{"version":3,"skills":', 'utf-8')
+
+    // Act + Assert
+    await expect(readSkillLockForMutation(true)).rejects.toThrow(
+      'refusing to discard installation records',
+    )
+  })
+
   test('rejects a mutation when the journal entry carries no canonical hash', async () => {
     // Arrange — without the expected digest the tree verification has nothing
     // to prove the publication against; recovery must fail closed.

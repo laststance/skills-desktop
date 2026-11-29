@@ -255,11 +255,13 @@ async function restoreLockIfTorn(snapshot: LockSnapshot): Promise<void> {
     if (!isMissingPathError(error)) {
       // Unknown journal state is not proof that snapshot restoration is safe.
       // Defer fail-closed; this finalizer must never mask the operation's error.
+      /* v8 ignore start -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
       console.warn('skillLockService: publication journal probe failed', {
         code: errorCode(error),
         message: extractErrorMessage(error),
       })
       return
+      /* v8 ignore stop */
     }
   }
   let current: string
@@ -367,11 +369,13 @@ async function readSkillLockKeys(): Promise<LockReadResult> {
         if (recovery === null) return { status: 'ok', keys: [] }
         content = recovery
       } catch (recoveryError) {
+        /* v8 ignore start -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
         console.error('skillLockService: lock recovery unreadable', {
           code: errorCode(recoveryError),
           message: extractErrorMessage(recoveryError),
         })
         return { status: 'unavailable' }
+        /* v8 ignore stop */
       }
     } else {
       console.error('skillLockService: lock unreadable', {

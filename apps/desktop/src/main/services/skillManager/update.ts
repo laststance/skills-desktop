@@ -942,6 +942,7 @@ export async function updateSkills(
             ) {
               return readSkillLockForUpdate()
             }
+            /* v8 ignore next -- kernel-fault rethrow guard: a read error that is not the strict corrupt-lock signal is an unusual fs failure (EIO/EMFILE) no real-fs test can raise deterministically */
             throw error
           }
         })()

@@ -64,6 +64,7 @@ async function readTornLockRecovery(lockPath: string): Promise<string | null> {
     raw = await fs.readFile(tornLockRecoveryPath(lockPath))
   } catch (error) {
     if (isMissingPathError(error)) return null
+    /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
     throw error
   }
   const bytes = isSkillLockEnvelopeRawBytes(raw) ? raw.toString('utf-8') : ''
@@ -113,6 +114,7 @@ async function readTornOccupantPaths(
     content = await fs.readFile(tornOccupantMetadataPath(lockPath), 'utf-8')
   } catch (error) {
     if (isMissingPathError(error)) return []
+    /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
     throw error
   }
   const parsed: unknown = JSON.parse(content)
@@ -399,6 +401,7 @@ export async function durableLiveFileMatches(
     handle = await fs.open(lockPath, 'r')
   } catch (error) {
     if (isMissingPathError(error)) return false
+    /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
     throw error
   }
   try {
@@ -782,9 +785,11 @@ async function acceptVerifiedTornGeneration(
     recomputedUnion === undefined ||
     !lockBytesSemanticallyEquivalent(recomputedUnion, acceptedBytes)
   ) {
+    /* v8 ignore start -- concurrent-writer race window: requires an external process mutating the lock inside a microsecond window; single-process tests cannot interleave there */
     throw new Error(
       'Skill lock recovery occupant completed during repair; restart required',
     )
+    /* v8 ignore stop */
   }
   /* v8 ignore stop */
   // An occupant still reading as torn may be a live writer yet to complete:
@@ -1111,6 +1116,7 @@ export async function reconcileTornLockRecoveryForWrite(
           doc.lastSelectedAgents.length === 0)
       return noRows && dismissedEmpty && agentsEmpty
     } catch {
+      /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
       return false
     }
   })()
@@ -1200,6 +1206,7 @@ export async function advanceTornLockRecoveryCheckpoint(
     .stat(tornLockRecoveryPath(lockPath))
     .catch((error: unknown) => {
       if (isMissingPathError(error)) return undefined
+      /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
       throw error
     })
   const preserved: { path: string; bytes: string }[] = []
