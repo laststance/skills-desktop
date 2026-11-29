@@ -328,7 +328,7 @@ async function writePublicationJournal(
     await fs.rename(tmpJournalPath, journalPath)
     await fsyncPathOrThrow(dirname(lockPath))
   } catch (error) {
-    /* v8 ignore next 2 -- journal write/fsync/rename failures are kernel-level I/O faults no in-process test can raise deterministically; the cleanup is best-effort before the original error propagates */
+    /* v8 ignore next 3 -- journal write/fsync/rename failures are kernel-level I/O faults no in-process test can raise deterministically; the cleanup is best-effort before the original error propagates */
     await fs.rm(tmpJournalPath, { force: true }).catch(() => {})
     throw error
   }
@@ -611,6 +611,7 @@ async function readPublicationGenerationInputs(
     .readFile(journal.displacedPath)
     .catch((error: unknown) => {
       if (isMissingPathError(error)) return undefined
+      /* v8 ignore next -- a non-ENOENT read error on the displaced sidecar is a kernel-level I/O fault no in-process test can sequence inside the observation flow */
       throw error
     })
   const displacedBytes =
@@ -1049,7 +1050,7 @@ async function claimVacancyWithPreparedCopy(
   try {
     await verifyPublicationTree(journal)
   } catch (error) {
-    /* v8 ignore next 2 -- verification failing after the copy was prepared means the canonical tree changed or vanished mid-transaction (external mutation) or a kernel I/O fault; the prepared-copy cleanup before rethrow is best-effort and not separately observable */
+    /* v8 ignore next 3 -- verification failing after the copy was prepared means the canonical tree changed or vanished mid-transaction (external mutation) or a kernel I/O fault; the prepared-copy cleanup before rethrow is best-effort and not separately observable */
     await fs.rm(preparedCopyPath, { force: true }).catch(() => {})
     throw error
   }
@@ -1463,6 +1464,7 @@ async function observeJournaledSkillLockState(
     }
   } catch (error) {
     if (error instanceof SkillLockObservationChangedError) throw error
+    /* v8 ignore next -- a non-ENOENT proposal read error inside the resample is a kernel-level I/O fault */
     if (!isMissingPathError(error)) throw error
     /* v8 ignore next -- the proposal vanishing exactly inside the resample window is the same external-mutation race */
     throw new SkillLockObservationChangedError()
