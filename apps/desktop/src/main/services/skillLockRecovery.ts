@@ -50,9 +50,11 @@ async function readRecoveryCandidate(path: string): Promise<RecoveryRead> {
 }
 
 /**
- * Read valid checkpoint bytes left by torn-lock recovery. Invalid checkpoint
- * bytes are treated as absent rather than authoritative, while real I/O errors
- * propagate so callers do not confuse uncertainty with a confirmed empty lock.
+ * Read valid checkpoint bytes left by torn-lock recovery. A null return means
+ * confirmed absence only: an existing but invalid checkpoint (empty file,
+ * malformed JSON, wrong shape) throws instead of being treated as absent, so a
+ * caller never overwrites recovery evidence it merely failed to interpret.
+ * Real I/O errors propagate for the same reason.
  * @param lockPath - Live global lock pathname.
  * @returns Exact valid JSON checkpoint bytes, or null when no usable checkpoint exists.
  * @throws Filesystem errors other than confirmed checkpoint absence.
@@ -676,7 +678,7 @@ export function mergeSkillLockBytesUnion(
     }
   }
   mergePreferenceFields(valids, merged)
-  assertNoCrossGenerationKeyCollision(merged.skills, keyOrigin)
+  assertNoCrossGenerationKeyCollision(merged.skills, keyOrigin, valids)
   return JSON.stringify(merged, null, 2)
 }
 
@@ -693,7 +695,21 @@ export function mergeSkillLockBytesUnion(
 function assertNoCrossGenerationKeyCollision(
   rows: Record<string, unknown>,
   keyOrigin: ReadonlyMap<string, number>,
+  generations: readonly { skills?: Record<string, unknown> }[],
 ): void {
+  // A collision the union merely preserved is not ambiguous ownership: when one
+  // input generation already carried both keys, every generation agreed the
+  // directory is shared, and recovery restores that reality byte-for-byte. The
+  // adopted-value generation tells nothing — values can be selected from
+  // different generations precisely because the collision pre-existed them.
+  const coexistsInOneGeneration = (first: string, second: string): boolean =>
+    generations.some((generation) => {
+      const rows = generation.skills ?? {}
+      return (
+        Object.prototype.hasOwnProperty.call(rows, first) &&
+        Object.prototype.hasOwnProperty.call(rows, second)
+      )
+    })
   const bySanitized = new Map<string, string>()
   for (const key of Object.keys(rows)) {
     const sanitized = sanitizeName(key)
@@ -701,7 +717,8 @@ function assertNoCrossGenerationKeyCollision(
     if (
       existing !== undefined &&
       existing !== key &&
-      keyOrigin.get(existing) !== keyOrigin.get(key)
+      keyOrigin.get(existing) !== keyOrigin.get(key) &&
+      !coexistsInOneGeneration(existing, key)
     ) {
       throw new Error(
         `Skill lock recovery cannot merge colliding rows "${existing}" and "${key}"`,

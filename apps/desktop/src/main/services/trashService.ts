@@ -262,7 +262,19 @@ async function resolveDeleteIdentity(
     await Promise.all(
       AGENTS.map(async (agent) => ({
         agent,
-        physicalParent: await physicalPath(agent.path),
+        // A match requires positive physical proof, so an unrelated agent root
+        // that cannot be resolved at all (EACCES, ENOENT) simply cannot match:
+        // treating it as a non-candidate never widens authorization, while a
+        // hard failure here would block deleting a reviewed path whose own
+        // agent root resolved correctly.
+        physicalParent: await physicalPath(agent.path).catch(
+          (error: unknown) => {
+            console.warn(
+              `trashService: could not resolve agent root ${agent.path}: ${extractErrorMessage(error)}`,
+            )
+            return undefined
+          },
+        ),
       })),
     )
   ).find(

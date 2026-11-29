@@ -1046,18 +1046,21 @@ async function claimVacancyWithPreparedCopy(
     ...(journal.generations ?? []),
     { bytes: publishBytes, own: true },
   ]
-  await writePublicationJournal(lockPath, {
-    ...journal,
-    generations: ownGenerations,
-  })
-  journal.generations = ownGenerations
+  // Every failure before the link attempt owns the prepared copy's removal:
+  // the link helper only takes over cleanup once invoked, so a journal-write
+  // or verification throw would otherwise leak a synced `.restore-*` file on
+  // every retried publication.
   try {
+    await writePublicationJournal(lockPath, {
+      ...journal,
+      generations: ownGenerations,
+    })
+    journal.generations = ownGenerations
     await verifyPublicationTree(journal)
   } catch (error) {
-    /* v8 ignore start -- verification failing after the copy was prepared means the canonical tree changed or vanished mid-transaction (external mutation) or a kernel I/O fault; the prepared-copy cleanup before rethrow is best-effort and not separately observable */
+    /* v8 ignore next 2 -- a write/verification failure after preparation means an injected kernel fault or canonical-tree replacement race; the cleanup itself is best-effort before the original error propagates */
     await fs.rm(preparedCopyPath, { force: true }).catch(() => {})
     throw error
-    /* v8 ignore stop */
   }
   try {
     await linkPreparedRecoveryCopy(preparedCopyPath, lockPath)
@@ -1219,7 +1222,9 @@ async function reconcilePublicationToProposal(
  * @throws Error when a journal exists but its independent proposal cannot be trusted.
  * @example await readJournalFallback('/state/skills/.skill-lock.json')
  */
-async function readJournalFallback(lockPath: string): Promise<string | null> {
+export async function readJournalFallback(
+  lockPath: string,
+): Promise<string | null> {
   const journalRead = await readPublicationJournal(lockPath)
   if (journalRead.status === 'absent')
     return (await readTornLockRecoverySelection(lockPath))?.bytes ?? null

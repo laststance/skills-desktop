@@ -38,6 +38,7 @@ import {
   sanitizeName as managerSanitizeName,
 } from './skillManager'
 import {
+  readJournalFallback,
   readSkillLock,
   reconcileSkillLockForMutation,
   setPublicationRecoveryCommitListener,
@@ -365,9 +366,14 @@ async function readSkillLockKeys(): Promise<LockReadResult> {
     // EIO) is not empty-lock evidence.
     if (isMissingPathError(error)) {
       try {
-        const recovery = await readTornLockRecoverySnapshot(lockPath)
-        if (recovery === null) return { status: 'ok', keys: [] }
-        content = recovery
+        // A strict publication vacates the live pathname deliberately between
+        // journal write and vacancy fill: treating that window as an empty
+        // lock would report every row mid-commit as uninstalled. The fallback
+        // is journal-aware and throws when a journal exists but cannot be
+        // trusted — uncertainty must surface as unavailable, never as empty.
+        const fallback = await readJournalFallback(lockPath)
+        if (fallback === null) return { status: 'ok', keys: [] }
+        content = fallback
       } catch (recoveryError) {
         /* v8 ignore start -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
         console.error('skillLockService: lock recovery unreadable', {
