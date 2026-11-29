@@ -564,35 +564,6 @@ async function readBoundOccupantsOnce(
 }
 
 /**
- * True when any bound recorded occupant still exists without reading valid.
- * Exists because a torn occupant can be a slow writer rather than a dead one:
- * only its completion state distinguishes them, so retirement must wait while
- * the inode is neither valid nor confirmed gone.
- * @param lockPath - Live global lock pathname.
- * @returns True while at least one bound occupant reads invalid.
- * @example await hasTornRecordedOccupantInFlight(lockPath) // => false
- */
-async function hasTornRecordedOccupantInFlight(
-  lockPath: string,
-): Promise<boolean> {
-  const checkpointStats = await fs
-    .stat(tornLockRecoveryPath(lockPath))
-    .catch((error: unknown) => {
-      if (isMissingPathError(error)) return undefined
-      throw error
-    })
-  if (checkpointStats === undefined) return false
-  for (const occupant of await readTornOccupantPaths(lockPath)) {
-    if (!tornOccupantBoundToCheckpoint(occupant, checkpointStats)) {
-      continue
-    }
-    const candidate = await readRecoveryCandidate(occupant.path)
-    if (candidate.status === 'invalid') return true
-  }
-  return false
-}
-
-/**
  * Union-merge valid lock generations at newest-wins precedence. Exists because
  * no journal proves deletion intent inside a torn incident: a row absent from
  * the newest generation but present in any older one is crash-loss evidence,
@@ -1122,10 +1093,6 @@ export async function reconcileTornLockRecoveryForWrite(
     }
   })()
   if (restoreIsEmpty) {
-    // One pass decides retirement: a completion observed valid here is evidence
-    // the empty union never carried, and a still-torn occupant can complete
-    // later — either way the metadata must survive for the retry that can
-    // rediscover those rows.
     const emptyPass = await readBoundOccupantsOnce(lockPath)
     if (emptyPass.validBytes.length > 0) {
       throw new Error(

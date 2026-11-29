@@ -112,7 +112,16 @@ function lockPath(): string {
 
 /** Write a valid v3 lock fixture for lock-recovery assertions. */
 async function writeValidLock(): Promise<string> {
-  const bytes = JSON.stringify({ version: 3, skills: {} })
+  const bytes = JSON.stringify({
+    version: 3,
+    skills: {
+      'alpha-skill': {
+        source: 'acme/skills',
+        sourceType: 'github',
+        canonicalCopyHash: 'a'.repeat(64),
+      },
+    },
+  })
   await writeFile(lockPath(), bytes, 'utf-8')
   return bytes
 }
