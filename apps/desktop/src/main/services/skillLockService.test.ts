@@ -1398,6 +1398,27 @@ describe('runLockWrite', () => {
     consoleWarn.mockRestore()
   })
 
+  test('merge-repairs a valid but conflicting live occupant against the incident checkpoint', async () => {
+    // Arrange — the live file is a valid envelope, yet it lacks rows the
+    // incident checkpoint proves existed: accepting it verbatim would drop
+    // those rows, so recovery must union-merge every generation newest-wins
+    // and republish the merged document instead.
+    const { runLockWrite } = await serviceModule
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await writeLock(['alpha', 'neighbor'])
+    const checkpoint = await readFile(lockPath, 'utf-8')
+    await writeFile(`${lockPath}.recovering`, checkpoint, 'utf-8')
+    // A valid but stale generation: only one of the two checkpoint rows.
+    await writeLock(['alpha'])
+
+    // Act — mutation entry reconciliation performs the merge repair.
+    await runLockWrite(async () => undefined)
+
+    // Assert — both checkpoint rows survive in the republished live lock.
+    expect(await readLockKeys()).toEqual(['alpha', 'neighbor'])
+    consoleWarn.mockRestore()
+  })
+
   test('uses a journaled torn occupant when retrying recovery after losing the live lock', async () => {
     // Arrange — the stale checkpoint still contains `removed`, while the valid
     // occupant moved aside by the first repair contains the newer `late` row.
