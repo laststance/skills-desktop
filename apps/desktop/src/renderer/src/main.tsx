@@ -26,9 +26,10 @@ if (import.meta.env.DEV || __E2E_BUILD__) {
   // (fetchSkills + fetchAgents + fetchSourceStats + fetchStaleLockEntries) so
   // matrix patterns converge through the same pathway UI mutations use,
   // instead of a test-only reimplementation that could hide drift between
-  // the two. Returns a promise settling when all four dispatches resolve.
+  // the two. Fire-and-forget like production; the matrix oracle polls the
+  // Redux projection for stabilization instead of awaiting a promise.
   // @ts-expect-error - intentionally exposing for E2E matrix convergence
-  window.__e2eRefreshAll = () => refreshAllData(store.dispatch)
+  window.__e2eRefreshAll = (): void => refreshAllData(store.dispatch)
 }
 
 createRoot(document.getElementById('root')!).render(
