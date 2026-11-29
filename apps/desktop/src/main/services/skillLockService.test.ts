@@ -1458,6 +1458,40 @@ describe('runLockWrite', () => {
     ).toBe(true)
   })
 
+  test('backs undecodable lock bytes aside instead of lossy-decoding them', async () => {
+    // Arrange — invalid UTF-8 must never be replacement-char decoded: the lossy
+    // bytes would then be certified back over rows the lock actually held.
+    const { readSkillLockForMutation } =
+      await import('./skillManager/lockFile.js')
+    await writeFile(lockPath, Buffer.from([0xff, 0xfe, 0xfd, 0x00]))
+
+    // Act
+    const result = await readSkillLockForMutation(false)
+
+    // Assert
+    expect(Object.keys(result.lock.skills)).toEqual([])
+    const { readdir } = await import('node:fs/promises')
+    const siblings = await readdir(join(sharedHome, '.agents'))
+    expect(
+      siblings.some(
+        (entry) =>
+          entry.startsWith('.skill-lock.json') && entry.includes('corrupt'),
+      ),
+    ).toBe(true)
+  })
+
+  test('refuses a strict mutation against undecodable lock bytes', async () => {
+    // Arrange
+    const { readSkillLockForMutation } =
+      await import('./skillManager/lockFile.js')
+    await writeFile(lockPath, Buffer.from([0xff, 0xfe, 0xfd, 0x00]))
+
+    // Act + Assert
+    await expect(readSkillLockForMutation(true)).rejects.toThrow(
+      'refusing to discard installation records',
+    )
+  })
+
   test('refuses a strict mutation against corrupt lock bytes rather than discarding them', async () => {
     // Arrange — strict callers (updates) decide row survival from what they
     // read; a silent empty read would certify the deletion of every record.

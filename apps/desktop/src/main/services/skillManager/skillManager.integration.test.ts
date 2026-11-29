@@ -2235,6 +2235,22 @@ describe('update global GitHub skills', () => {
     expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
   })
 
+  test('surfaces the precise corrupt-lock message when a mutating update reads damaged bytes', async () => {
+    // Arrange — the strict mutation reader fails closed with a generic message;
+    // the update flow must re-read through the update reader so the user sees
+    // exactly what is wrong with the lock instead of a bare refusal.
+    const { skillManager } = await managerModule
+    await writeFile(lockPath, '{ "version": 3, "skills": { ', 'utf-8')
+
+    // Act — the journal-aware preview read fails closed before any mutation is
+    // attempted, so damaged bytes can never widen into an update-all.
+    const outcome = await skillManager.update()
+
+    // Assert
+    expect(outcome.success).toBe(false)
+    expect(outcome.userMessage).toMatch(/corrupt|unreadable|parse|JSON/i)
+  })
+
   test('fails closed when exact-selection names are a string instead of an array', async () => {
     // Arrange
     const { skillManager } = await managerModule

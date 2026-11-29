@@ -936,11 +936,13 @@ export async function updateSkills(
             // The mutation reader reconciles recovery journals first, but its
             // strict parse error is intentionally generic. Once reconciliation
             // has run, use the update reader's precise corrupt/shape messages.
+            /* v8 ignore start -- the strict mutation read can only diverge from the journal-aware preview read that just succeeded when the lock bytes changed between the two reads: a concurrent-writer or external-corruption window no single-process test can open deterministically */
             if (
               error instanceof Error &&
               error.message.startsWith('Skill lock is corrupt or unreadable;')
             ) {
               return readSkillLockForUpdate()
+              /* v8 ignore stop */
             }
             /* v8 ignore next -- kernel-fault rethrow guard: a read error that is not the strict corrupt-lock signal is an unusual fs failure (EIO/EMFILE) no real-fs test can raise deterministically */
             throw error

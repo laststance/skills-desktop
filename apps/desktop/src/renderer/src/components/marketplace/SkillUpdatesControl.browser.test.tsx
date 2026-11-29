@@ -2,6 +2,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+import { userEvent } from 'vitest/browser'
 
 import type { SkillUpdateOutcome, SkillUpdateProgress } from '@/shared/types'
 
@@ -488,6 +489,83 @@ describe('SkillUpdatesControl', () => {
     // Assert
     expect(screen.getByText('alpha-skill').query()).toBeNull()
     await expect.element(screen.getByText('beta-skill')).toBeVisible()
+  })
+
+  test('shows the IPC failure message when the mutation call itself rejects', async () => {
+    // Arrange — a transport-level rejection never becomes a structured outcome;
+    // the dialog must still surface the reason instead of hanging in "updating".
+    mockCheckUpdates.mockResolvedValueOnce(
+      makeOutcome({
+        results: [{ name: 'alpha-skill', status: 'update-available' }],
+      }),
+    )
+    mockApplyUpdates.mockRejectedValueOnce(
+      new Error('update IPC channel closed'),
+    )
+    const screen = await renderControl()
+    await screen.getByRole('button', { name: 'Check for updates' }).click()
+    await expect.element(screen.getByText('alpha-skill')).toBeVisible()
+
+    // Act
+    await screen.getByRole('button', { name: 'Update alpha-skill' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByText('update IPC channel closed'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('dialog', { name: 'Skill updates' }))
+      .toBeVisible()
+  })
+
+  test('keeps mutation rows the check never saw instead of dropping them', async () => {
+    // Arrange — the backend can report rows beyond the checked selection (for
+    // example a dependency pulled into the same transaction); merging must not
+    // silently lose them.
+    mockCheckUpdates.mockResolvedValueOnce(
+      makeOutcome({
+        results: [{ name: 'alpha-skill', status: 'update-available' }],
+      }),
+    )
+    mockApplyUpdates.mockResolvedValueOnce(
+      makeOutcome({
+        results: [
+          { name: 'alpha-skill', status: 'updated' },
+          { name: 'gamma-skill', status: 'update-available' },
+        ],
+      }),
+    )
+    const screen = await renderControl()
+    await screen.getByRole('button', { name: 'Check for updates' }).click()
+    await expect.element(screen.getByText('alpha-skill')).toBeVisible()
+
+    // Act
+    await screen.getByRole('button', { name: 'Update alpha-skill' }).click()
+
+    // Assert — gamma still needs attention, so the dialog stays open with its
+    // row visible even though the original check never listed it.
+    await expect.element(screen.getByText('gamma-skill')).toBeVisible()
+  })
+
+  test('closes the dialog when the user dismisses it with Escape', async () => {
+    // Arrange
+    mockCheckUpdates.mockResolvedValue(makeOutcome({ results: [] }))
+    const screen = await renderControl()
+    await screen.getByRole('button', { name: 'Check for updates' }).click()
+    await expect
+      .element(screen.getByRole('dialog', { name: 'Skill updates' }))
+      .toBeVisible()
+
+    // Act — the dialog's own onOpenChange path (Escape/outside interaction)
+    // must run the same close logic as the Close button.
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect
+      .poll(() =>
+        document.querySelector('[data-testid="skill-updates-dialog"]'),
+      )
+      .toBeNull()
   })
 
   test('restores focus to the Check for updates button when the dialog closes', async () => {
