@@ -21,10 +21,12 @@ import {
   reconcileTornLockRecoveryForWrite,
 } from './skillLockRecovery'
 
-const realLink = (await vi.importActual<typeof Fs>('node:fs/promises')).link
+const realLink = (
+  await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+).link
 
 vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof Fs>()
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
   return { ...actual, link: vi.fn(actual.link) }
 })
 
