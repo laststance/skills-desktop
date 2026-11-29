@@ -145,6 +145,12 @@ and a per-pattern artifact directory (`e2e/matrix-artifacts/<id>/`) holding
 the discrepancy list, the filesystem-truth measurement, and the Redux display
 snapshot — all captured before teardown.
 
+CI status: the lane is **not** wired into CI yet — it is a maintainer-machine
+gate. Measured runtime data for the inclusion decision lives in the follow-up
+issue linked from the matrix tracking issue (#430); a reduced `--shard` smoke
+is the likely shape if included, since the full run measures minutes even on
+fast hardware.
+
 Counting semantics: the 1000 floor counts **executions** (ADR-0003's wording),
 reported separately from unique satisfiable patterns. Skips and retries never
 count toward the floor. The lane is hermetic; a live-GitHub smoke, if ever
