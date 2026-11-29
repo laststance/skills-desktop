@@ -223,10 +223,17 @@ export async function installDrift(
       // directories that never compete — coverage theatre, caught in review.
       await seedCanonicalSkill(home, 'my-skill')
       await mkdir(join(home, '.agents'), { recursive: true })
+      // Rows carry the realistic install-written fields — a bare row shape
+      // the update machinery cannot even evaluate would make the drift test
+      // fixture poverty rather than collision tolerance.
       const row = {
         source: 'acme/matrix-fixture',
         sourceType: 'github',
         ref: 'main',
+        skillPath: 'skills/my-skill',
+        skillFolderHash: 'matrix-collision-hash',
+        installedAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
       }
       await writeFile(
         join(home, '.agents', '.skill-lock.json'),
