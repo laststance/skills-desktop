@@ -1643,6 +1643,66 @@ describe('runLockWrite', () => {
     )
   })
 
+  test('rejects a mutation when the journal generations field is not an array', async () => {
+    // Arrange — a scalar generations field cannot be replayed; treating it as
+    // absent would retire rows whose evidence was never examined.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal({ generations: 'not-an-array' })
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  test('rejects a mutation when a journal generation marks provenance with a non-true flag', async () => {
+    // Arrange — own is a provenance marker, not a boolean toggle: an explicit
+    // false is malformed data that must fail closed rather than replay.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal({ generations: [{ bytes: '{}', own: false }] })
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  test('rejects a mutation when the publication journal document is not an object', async () => {
+    // Arrange — valid JSON that is a scalar reaches shape validation rather
+    // than the corrupt-parse path and must fail closed there.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeFile(
+      `${lockPath}.publication-journal`,
+      JSON.stringify('a scalar journal'),
+      'utf-8',
+    )
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  test('rejects a mutation when the journal proposal bytes are not valid lock content', async () => {
+    // Arrange — the proposal exists but its bytes fail the strict lock parser:
+    // proving the expected row inside them is impossible, so recovery must
+    // fail closed instead of treating the transaction as verifiable.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal()
+    await writeFile(
+      `${lockPath}.proposal-test`,
+      '{"version":1,"skills":{}}',
+      'utf-8',
+    )
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow()
+  })
+
   test('rejects a mutation when a journal generation is a record carrying neither bytes nor a pathname', async () => {
     // Arrange — malformed generation records must fail shape validation closed:
     // replaying them could silently discard rows the journal still retires.

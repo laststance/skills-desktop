@@ -153,6 +153,45 @@ describe('mergeSkillLockBytesUnion', () => {
       'Skill lock recovery cannot merge colliding rows',
     )
   })
+
+  test('preserves colliding rows that already coexisted inside one input generation', async () => {
+    // Arrange — foo-bar and foo/bar collide onto one directory, but generation
+    // zero already carried both: every writer agreed the directory is shared.
+    // The newest generation rewrote only foo-bar, so their origins differ and a
+    // naive origin comparison would falsely reject the merge.
+    const coexisting = lockBytes(['foo-bar', 'foo/bar'])
+    const rewroteOne = lockBytes(['foo-bar']).replace(
+      'acme/skills',
+      'acme/newer',
+    )
+
+    // Act
+    const merged = mergeSkillLockBytesUnion([coexisting, rewroteOne])
+
+    // Assert — both rows survive; the newer foo-bar value wins.
+    expect(merged).toBeDefined()
+    const parsed = JSON.parse(merged as string) as {
+      skills: Record<string, { source: string }>
+    }
+    expect(Object.keys(parsed.skills).sort()).toEqual(['foo-bar', 'foo/bar'])
+    expect(parsed.skills['foo-bar']?.source).toBe('acme/newer')
+  })
+
+  test('rejects a collision chain whose endpoints never coexisted in one generation', async () => {
+    // Arrange — foo-bar + foo/bar coexisted in generation zero and
+    // foo/bar + "foo bar" coexisted in generation one, but foo-bar and
+    // "foo bar" never shared a generation. Pairwise coexistence is not
+    // transitive: admitting the chain would merge two rows onto one directory
+    // that no writer ever treated as shared.
+    const firstPair = lockBytes(['foo-bar', 'foo/bar'])
+    const secondPair = lockBytes(['foo/bar', 'foo bar'])
+
+    // Act / Assert — every colliding key must be checked against ALL accepted
+    // keys in its bucket, not just the most recent one.
+    expect(() => mergeSkillLockBytesUnion([firstPair, secondPair])).toThrow(
+      'Skill lock recovery cannot merge colliding rows',
+    )
+  })
 })
 
 describe('durableLiveFileMatches', () => {
