@@ -344,11 +344,57 @@ export function diffTruthVsDisplay(
     }
   }
 
-  // Agent-count comparison where the display exposes counts.
+  // Reverse comparison: every valid/broken symlink entry in the display
+  // must correspond to a measured filesystem slot — a stale Redux entry
+  // whose link was deleted out-of-band must surface, not pass silently.
+  for (const skill of display.skills) {
+    for (const link of skill.symlinkStatuses) {
+      if (link.status !== 'valid' && link.status !== 'broken') continue
+      const agentRel = Object.entries(relToId).find(
+        ([, id]) => id === link.agentId,
+      )?.[0]
+      if (!agentRel) continue
+      const measured = fsTruth.agentSlots.find(
+        (slot) => slot.agentRel === agentRel && slot.name === skill.name,
+      )
+      const measuredKind =
+        measured?.kind === 'symlink-valid'
+          ? 'valid'
+          : measured?.kind === 'symlink-broken'
+            ? 'broken'
+            : undefined
+      if (measuredKind !== link.status) {
+        discrepancies.push({
+          surface: 'agent-slot',
+          summary: `agent-slot ${link.agentId}/${skill.name} | fs=${measuredKind ?? 'absent'} redux=${link.status}`,
+          detail:
+            'display carries a symlink entry with no matching filesystem slot (stale or phantom state)',
+        })
+      }
+    }
+  }
+
+  // Agent-count comparison: counts must be present whenever the fixture has
+  // any measurable state — an absent count in a populated fixture means the
+  // refresh never delivered it, which must not pass silently.
   for (const [agentRel, agentId] of Object.entries(relToId)) {
     const measured = fsTruth.agentValidCounts[agentRel] ?? 0
     const displayed = display.agentCounts[agentId]
-    if (displayed !== undefined && displayed !== measured) {
+    if (displayed === undefined) {
+      const agentPopulated = fsTruth.agentSlots.some(
+        (slot) => slot.agentRel === agentRel,
+      )
+      if (agentPopulated) {
+        discrepancies.push({
+          surface: 'agent-count',
+          summary: `agent-count ${agentId} | fs=${measured} redux=absent`,
+          detail:
+            'populated fixture but the display has no count for this agent',
+        })
+      }
+      continue
+    }
+    if (displayed !== measured) {
       discrepancies.push({
         surface: 'agent-count',
         summary: `agent-count ${agentId} | fs=${measured} redux=${displayed}`,
