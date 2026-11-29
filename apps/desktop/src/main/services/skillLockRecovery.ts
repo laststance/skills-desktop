@@ -573,7 +573,12 @@ async function readBoundOccupantsOnce(
     if (candidate.status === 'valid' && !isUnchangedOwnCopy) {
       validBytes.push(candidate.bytes)
     }
-    if (candidate.status === 'invalid' && occupant.ownBytes === undefined) {
+    // An invalid occupant is a partial write in progress regardless of
+    // provenance: rebound entries keep their ownBytes marker forever, but a
+    // writer completing rows in that inode after the rebind must still hold
+    // the incident open — the unchanged-own-copy exclusion above only ever
+    // applies to VALID bytes, so this costs nothing.
+    if (candidate.status === 'invalid') {
       inFlight = true
     }
   }
