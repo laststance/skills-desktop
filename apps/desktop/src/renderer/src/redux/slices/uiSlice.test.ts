@@ -627,6 +627,28 @@ describe('uiSlice bookmark detail modal', () => {
     expect(store.getState().ui.bookmarkCategoryEditor).toBeNull()
   })
 
+  test('resets installed and sidebar category filters when their category is deleted', async () => {
+    // Arrange — both surfaces filter by the same category; deleting it must
+    // not leave either filter pointing at a category that no longer exists.
+    const store = await createTestStore()
+    const { setBookmarkCategoryFilter } = await import('./uiSlice')
+    const { deleteBookmarkCategory } = await import('./bookmarkSlice')
+    const { ALL_CATEGORIES } = await import('../bookmarkCategories')
+    store.dispatch(
+      setBookmarkCategoryFilter({ surface: 'installed', id: 'planning' }),
+    )
+    store.dispatch(
+      setBookmarkCategoryFilter({ surface: 'sidebar', id: 'planning' }),
+    )
+
+    // Act
+    store.dispatch(deleteBookmarkCategory('planning'))
+
+    // Assert
+    expect(store.getState().ui.installedCategoryFilter).toBe(ALL_CATEGORIES)
+    expect(store.getState().ui.sidebarCategoryFilter).toBe(ALL_CATEGORIES)
+  })
+
   const sampleBookmark = {
     name: toSkillName('task'),
     repo: repositoryId('vercel-labs/skills'),

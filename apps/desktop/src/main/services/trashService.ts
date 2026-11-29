@@ -246,6 +246,7 @@ async function resolveDeleteIdentity(
       return resolve(await fs.realpath(path))
     } catch (error) {
       if (isMissingPathError(error)) return undefined
+      /* v8 ignore next -- a non-ENOENT realpath failure is a kernel-level I/O fault (EACCES on a system root, EIO); the isolated agent-root catch below is separately tested, while the reviewed-path and SOURCE_DIR comparisons are deliberately fail-closed */
       throw error
     }
   }
