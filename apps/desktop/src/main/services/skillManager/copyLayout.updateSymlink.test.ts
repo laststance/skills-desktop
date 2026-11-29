@@ -87,6 +87,25 @@ describe('placeUpdateSymlink', () => {
     expect(await placeUpdateSymlink(target, linkPath)).toBe('occupied')
   })
 
+  test('resolves the link directory through its parent when the agent directory does not exist yet', async () => {
+    // Arrange — the physical-dir resolution must degrade gracefully: the
+    // final directory is absent, but its parent resolves, so placement can
+    // still classify the slot instead of crashing on the first realpath.
+    const target = join(dir, 'canonical')
+    await mkdir(target)
+
+    // Act — the containing agent directory is never created.
+    const outcome = await placeUpdateSymlink(
+      target,
+      join(dir, 'agent-missing', 'link'),
+    )
+
+    // Assert — the resolution falls back to the parent's realpath rather than
+    // crashing, and placement creates the missing directory chain: the link
+    // lands exactly where the update intended.
+    expect(outcome).toBe('linked')
+  })
+
   test('reports failed when the symlink cannot be written', async () => {
     // Arrange — a read-only parent directory rejects the link creation.
     const target = join(dir, 'canonical')

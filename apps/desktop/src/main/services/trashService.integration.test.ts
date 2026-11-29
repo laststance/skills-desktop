@@ -365,6 +365,32 @@ describe('trashService (integration)', () => {
     ])
   })
 
+  test('deletes a reviewed agent-local skill even when an unrelated agent root cannot be resolved', async () => {
+    // Arrange — the reviewed skill lives under the cursor agent while the
+    // claude agent root is a self-referential symlink loop: realpath fails
+    // with ELOOP rather than ENOENT, an error that must be isolated to that
+    // root instead of aborting the whole deletion review.
+    const { moveToTrash } = await trashServicePromise
+    const skillName = 'local-survives-unresolvable-root'
+    const localPath = await makeLocalSkill(skillName, sharedAgentCursor)
+    await rm(sharedAgentClaude, { recursive: true, force: true })
+    await symlink(sharedAgentClaude, sharedAgentClaude)
+
+    // Act
+    const deleteResult = await moveReviewedLocal(
+      moveToTrash,
+      skillName,
+      sharedAgentCursor,
+    )
+
+    // Assert — the review completes and the local folder is tombstoned:
+    // an unrelated root that cannot be resolved simply cannot match, and a
+    // hard failure there must never block a deletion whose own agent root
+    // resolved correctly.
+    assertTombstoned(deleteResult)
+    await expect(stat(localPath)).rejects.toThrow()
+  })
+
   test('refuses to delete a source folder that was replaced at the same path, keeping the replacement intact', async () => {
     const { moveToTrash } = await trashServicePromise
 
