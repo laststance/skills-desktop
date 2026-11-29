@@ -1116,6 +1116,38 @@ describe('runLockWrite', () => {
     await expect(afterFailure).resolves.toBe('still running')
   })
 
+  test('repairs a lock torn into malformed UTF-8 instead of certifying it intact', async () => {
+    // Arrange — bytes that lossy decoding would turn into U+FFFD garbage must
+    // still count as damage: the finalizer must not certify them as an intact
+    // envelope and skip the repair the tear actually needs.
+    const { runLockWrite } = await serviceModule
+    await writeFile(
+      lockPath,
+      JSON.stringify({
+        version: 3,
+        skills: {
+          'alpha-skill': {
+            source: 'acme/skills',
+            sourceType: 'github',
+            canonicalCopyHash: 'a'.repeat(64),
+          },
+        },
+      }),
+      'utf-8',
+    )
+
+    // Act — the operation tears the live lock into malformed UTF-8 mid-write.
+    await runLockWrite(async () => {
+      await writeFile(lockPath, Buffer.from([0x7b, 0xfe, 0xff, 0x22]))
+    })
+
+    // Assert — repair restores readable envelope bytes rather than the torn
+    // malformed occupant surviving as the lock.
+    const repaired = await readFile(lockPath)
+    expect(() => JSON.parse(repaired.toString('utf-8'))).not.toThrow()
+    expect(repaired.includes(0xfe) && repaired.includes(0xff)).toBe(false)
+  })
+
   test('restores the install records a cancelled install truncated out of the lock', async () => {
     // Arrange
     // `cancel()` SIGTERMs the CLI between its `O_TRUNC` open and its write, and

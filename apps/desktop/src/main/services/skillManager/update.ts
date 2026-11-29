@@ -11,11 +11,7 @@ import type {
   SkillUpdateOutcome,
 } from '@/shared/types'
 
-import {
-  classifyUpdateSymlink,
-  isExcludedFromCanonicalCopy,
-  sanitizeName,
-} from './copyLayout'
+import { classifyUpdateSymlink, sanitizeName } from './copyLayout'
 import { discoverSkills, type DiscoveredSkill } from './discover'
 import {
   installOneSkill,
@@ -553,80 +549,6 @@ async function reinstallItem(
 }
 
 /**
- * Detect canonical entries the recorded hash cannot account for. Content and
- * legacy tree hashes intentionally ignore dependency/VCS noise, but update
- * deletes the whole directory — so ignored user files need a separate guard.
- * Files under `node_modules` are accepted only when the freshly fetched
- * upstream tree still carries byte- and mode-identical counterparts; anything
- * else fails closed rather than risking deletion.
- * @param canonicalDir - Current canonical installation directory.
- * @param upstreamDir - Fresh upstream skill directory used as a reference.
- * @returns true when any deleted entry cannot be proven safe to recreate.
- * @example await hasUnverifiableCanonicalEntries('/canon/a', '/tmp/upstream/a')
- */
-async function hasUnverifiableCanonicalEntries(
-  canonicalDir: string,
-  upstreamDir: string,
-): Promise<boolean> {
-  const scan = async (currentDir: string): Promise<boolean> => {
-    const entries = await fs.readdir(currentDir, { withFileTypes: true })
-    for (const entry of entries) {
-      const fullPath = join(currentDir, entry.name)
-      const relativePath = fullPath.slice(canonicalDir.length + 1)
-      const segments = relativePath.split(/[\/]/)
-      // Copy never carries these entries, so even byte-identical upstream
-      // metadata/cache bytes are user-owned once present in canonical storage.
-      if (isExcludedFromCanonicalCopy(entry.name, entry.isDirectory())) {
-        return true
-      }
-      if (segments.includes('.git')) return true
-      // Copy dereferences every upstream symlink; a symlink here is user-owned.
-      if (entry.isSymbolicLink()) return true
-      if (!entry.isDirectory() && !entry.isFile()) return true
-      const insideNodeModules = segments.includes('node_modules')
-      if (entry.isDirectory()) {
-        // Ordinary directories are not payload bytes themselves, but they can
-        // contain ignored noise; keep descending so nested additions are seen.
-        if (!insideNodeModules) {
-          if (await scan(fullPath)) return true
-          continue
-        }
-      } else if (!insideNodeModules) {
-        // Regular files outside ignored noise are already covered by the lock hash.
-        continue
-      }
-      const upstreamPath = join(upstreamDir, ...segments)
-      try {
-        const upstreamStats = await fs.lstat(upstreamPath)
-        if (entry.isDirectory()) {
-          if (!upstreamStats.isDirectory()) return true
-          if (await scan(fullPath)) return true
-          continue
-        }
-        if (!upstreamStats.isFile()) return true
-        const [localBytes, upstreamBytes, localStats] = await Promise.all([
-          fs.readFile(fullPath),
-          fs.readFile(upstreamPath),
-          fs.stat(fullPath),
-        ])
-        if (!localBytes.equals(upstreamBytes)) return true
-        if ((localStats.mode & 0o777) !== (upstreamStats.mode & 0o777)) {
-          return true
-        }
-      } catch {
-        return true
-      }
-    }
-    return false
-  }
-  try {
-    return await scan(canonicalDir)
-  } catch {
-    return true
-  }
-}
-
-/**
  * Verify whether the canonical copy still matches the installation recorded in
  * the lock. A mismatch can mean real user edits, but it can also mean an old
  * install contains files the copy pipeline intentionally omitted; either way
@@ -711,15 +633,7 @@ async function processResolvedItem(
     phase: 'checking',
     message: `Verifying the local installation of ${item.name}...`,
   })
-  const upstreamDir = tarPathToFsPath(context.tempDir, skillPath)
-  const hasCanonicalDigest =
-    typeof item.entry.canonicalCopyHash === 'string' &&
-    /^[0-9a-f]{64}$/i.test(item.entry.canonicalCopyHash)
-  if (
-    (await installedCopyDiffersFromLock(item, canonicalDir, signal)) ||
-    (!hasCanonicalDigest &&
-      (await hasUnverifiableCanonicalEntries(canonicalDir, upstreamDir)))
-  ) {
+  if (await installedCopyDiffersFromLock(item, canonicalDir, signal)) {
     throwIfAborted(signal)
     return skippedResult(
       item.name,
