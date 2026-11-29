@@ -108,10 +108,11 @@ manager reports them as unsupported instead of silently misbehaving.
   cannot be distinguished from an explicit removal; publication favors preserving
   rows and never uses the update transaction to garbage-collect them. The deliberate consequence: a skill deleted outside the
   app (for example with the upstream CLI) keeps its lock row, because absence is
-  never treated as deletion evidence — and the next update that selects the row
-  reinstalls the skill from upstream. CONTEXT.md defines this lingering record as
-  a stale lock entry; accepting the reinstall is the price of never letting a
-  stale external save garbage-collect rows the user did not remove. This prevents the
+  never treated as deletion evidence. The row is not resurrected as installed
+  state either — when the canonical installation is gone the updater reports the
+  row as skipped rather than reinstalling or garbage-collecting it, so the user
+  (not a stale external save) decides whether the entry is removed. CONTEXT.md
+  defines this lingering record as a stale lock entry. This prevents the
   updater's own fast-path hardlink from reversing a completed pre-vacancy edit to
   an unrelated row. A same-row lock-only divergence therefore cannot remain
   authoritative after canonical replacement; its bytes are preserved in an

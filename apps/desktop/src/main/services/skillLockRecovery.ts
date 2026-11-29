@@ -710,21 +710,27 @@ function assertNoCrossGenerationKeyCollision(
         Object.prototype.hasOwnProperty.call(rows, second)
       )
     })
-  const bySanitized = new Map<string, string>()
+  // Buckets keep every key per target, not just the latest: pairwise exemption
+  // is not transitive, so with three colliding keys each new key must be checked
+  // against ALL previously accepted keys — otherwise a chain (A,B coexisted in
+  // one generation, B,C in another) could admit A and C, which never coexisted.
+  const bySanitized = new Map<string, string[]>()
   for (const key of Object.keys(rows)) {
     const sanitized = sanitizeName(key)
-    const existing = bySanitized.get(sanitized)
-    if (
-      existing !== undefined &&
-      existing !== key &&
-      keyOrigin.get(existing) !== keyOrigin.get(key) &&
-      !coexistsInOneGeneration(existing, key)
-    ) {
-      throw new Error(
-        `Skill lock recovery cannot merge colliding rows "${existing}" and "${key}"`,
-      )
+    const bucket = bySanitized.get(sanitized) ?? []
+    for (const existing of bucket) {
+      if (
+        existing !== key &&
+        keyOrigin.get(existing) !== keyOrigin.get(key) &&
+        !coexistsInOneGeneration(existing, key)
+      ) {
+        throw new Error(
+          `Skill lock recovery cannot merge colliding rows "${existing}" and "${key}"`,
+        )
+      }
     }
-    bySanitized.set(sanitized, key)
+    bucket.push(key)
+    bySanitized.set(sanitized, bucket)
   }
 }
 
