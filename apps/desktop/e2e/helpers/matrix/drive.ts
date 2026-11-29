@@ -240,7 +240,18 @@ export async function driveUpdate(
         skills: names,
         operationId: `${operationId}-apply`,
       })
-      return { success: outcome.success !== false, error: outcome.error }
+      // SkillUpdateOutcome carries failures in userMessage/results, not an
+      // `error` field — surface them so a failing pattern names the cause.
+      const failed = (outcome.results ?? []).filter(
+        (r) => r.status === 'failed',
+      )
+      const detail =
+        outcome.userMessage ??
+        failed.map((r) => `${r.name}: ${r.userMessage ?? r.status}`).join('; ')
+      return {
+        success: outcome.success !== false,
+        error: outcome.success === false ? detail : undefined,
+      }
     } catch (error) {
       return {
         success: false,

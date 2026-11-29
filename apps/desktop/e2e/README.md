@@ -110,7 +110,7 @@ when ownership is ambiguous.
 
 ## QA matrix lane (hermetic, ADR-0003 endgame gate)
 
-`playwright.matrix.config.ts` runs the operation×state matrix: 726 unique
+`playwright.matrix.config.ts` runs the operation×state matrix: 614 unique
 satisfiable patterns expanded to exactly **1000 executions**, asserting after
 every operation that displayed state equals independently measured filesystem
 truth. Every worker boots its own loopback GitHub fixture server — nothing
@@ -153,6 +153,20 @@ fast hardware.
 
 Counting semantics: the 1000 floor counts **executions** (ADR-0003's wording),
 reported separately from unique satisfiable patterns. Skips and retries never
-count toward the floor. The lane is hermetic; a live-GitHub smoke, if ever
-added, must be a separately named opt-in command with zero credit toward the
-hermetic count.
+count toward the floor.
+
+Seeded variants are honest fuzz diversity for **seeded** populations: a
+deterministic PRNG keyed off the pattern seed varies auxiliary files and
+background noise skills, so `#vN` executions measure genuinely different
+filesystem states — never byte-identical re-runs. Empty-population coordinates
+are the exception: `seedPopulation` creates no skills for them, so their
+variants start from the same empty state and re-run the same transition. They
+count toward the executions floor per the ADR's wording, but they measure
+repeatability, not state diversity.
+
+Intentionally-vacuous coordinates are excluded at enumeration, not
+executed-then-skipped: `break-symlink`/`delete-canonical` on empty populations
+(nothing exists to mutate), plus the redundancy rules documented in
+`enumerate.ts`. The lane is hermetic; a live-GitHub smoke, if ever added, must
+be a separately named opt-in command with zero credit toward the hermetic
+count.

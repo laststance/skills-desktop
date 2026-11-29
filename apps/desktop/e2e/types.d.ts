@@ -5,6 +5,7 @@
  */
 
 import type { BackgroundsApi } from '../src/shared/ipc-contract'
+import type { SkillUpdateOutcome } from '../src/shared/types'
 
 interface RecordedIpcEvent {
   channel: string
@@ -256,7 +257,7 @@ declare global {
         applyUpdates: (options: {
           skills: string[]
           operationId: string
-        }) => Promise<{ success?: boolean; error?: string }>
+        }) => Promise<SkillUpdateOutcome>
       }
       agents: {
         getAll: () => Promise<unknown[]>
