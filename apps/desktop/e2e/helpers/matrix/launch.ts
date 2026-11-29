@@ -14,8 +14,11 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
 import type { ElectronApplication, Page } from '@playwright/test'
+
 import { launchIsolatedElectron } from '../../fixtures/electron-app'
+
 import {
   startMatrixFixtureServer,
   type MatrixFixtureServer,
@@ -55,7 +58,7 @@ export async function startMatrixWorker(): Promise<MatrixWorker> {
     home,
     userData,
     fixture,
-    cleanup: async () => {
+    cleanup: async (): Promise<void> => {
       await app.close().catch(() => undefined)
       await fixture.close().catch(() => undefined)
       await rm(home, { recursive: true, force: true }).catch(() => undefined)

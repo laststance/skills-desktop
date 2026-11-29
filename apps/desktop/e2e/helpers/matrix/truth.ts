@@ -10,11 +10,14 @@
  * Triggered after every matrix operation, once convergence has settled.
  */
 
-import { readdir, stat, access, readlink, readFile } from 'node:fs/promises'
 import { constants as fsConstants } from 'node:fs'
+import { readdir, stat, access, readlink, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import type { Page } from '@playwright/test'
+
 import { getStoreState } from '../redux'
+
 import { MATRIX_AGENT_IDS, MATRIX_AGENTS, SOURCE_REL } from './seed'
 
 /** One filesystem-measured source skill row. */
@@ -285,6 +288,73 @@ export function diffTruthVsDisplay(
       detail:
         'ui.sourceStats.skillCount disagrees with the measured source directory',
     })
+  }
+
+  // Agent-slot comparison: every measured slot must appear in the display
+  // with the matching status. Agent rel-paths join to Redux ids through
+  // MATRIX_AGENT_IDS.
+  const relToId: Record<string, string> = {
+    [MATRIX_AGENTS.universalA]: MATRIX_AGENT_IDS.universalA,
+    [MATRIX_AGENTS.universalB]: MATRIX_AGENT_IDS.universalB,
+    [MATRIX_AGENTS.perAgent]: MATRIX_AGENT_IDS.perAgent,
+  }
+  for (const slot of fsTruth.agentSlots) {
+    if (slot.kind === 'other') continue
+    const agentId = relToId[slot.agentRel]
+    if (!agentId) continue
+    if (slot.kind !== 'symlink-valid' && slot.kind !== 'symlink-broken')
+      continue
+    const expectedStatus = slot.kind === 'symlink-valid' ? 'valid' : 'broken'
+    const displaySkill = display.skills.find(
+      (skill) => skill.name === slot.name,
+    )
+    if (!displaySkill) {
+      // A valid symlink implies canonical content exists, so the skill must
+      // display; a broken one may legitimately be absent when nothing else
+      // references the name.
+      if (slot.kind === 'symlink-valid') {
+        discrepancies.push({
+          surface: 'agent-slot',
+          summary: `agent-slot ${agentId}/${slot.name} | fs=valid redux=absent`,
+          detail:
+            'valid symlink exists but no display row carries the skill at all',
+        })
+      }
+      continue
+    }
+    const displayLink = displaySkill.symlinkStatuses.find(
+      (link) => link.agentId === agentId,
+    )
+    if (!displayLink) {
+      discrepancies.push({
+        surface: 'agent-slot',
+        summary: `agent-slot ${agentId}/${slot.name} | fs=${expectedStatus} redux=no-entry`,
+        detail:
+          'filesystem slot exists but the display row has no entry for this agent',
+      })
+      continue
+    }
+    if (displayLink.status !== expectedStatus) {
+      discrepancies.push({
+        surface: 'agent-slot',
+        summary: `agent-slot ${agentId}/${slot.name} | fs=${expectedStatus} redux=${displayLink.status}`,
+        detail:
+          'symlink status mismatch between filesystem measurement and display',
+      })
+    }
+  }
+
+  // Agent-count comparison where the display exposes counts.
+  for (const [agentRel, agentId] of Object.entries(relToId)) {
+    const measured = fsTruth.agentValidCounts[agentRel] ?? 0
+    const displayed = display.agentCounts[agentId]
+    if (displayed !== undefined && displayed !== measured) {
+      discrepancies.push({
+        surface: 'agent-count',
+        summary: `agent-count ${agentId} | fs=${measured} redux=${displayed}`,
+        detail: 'sidebar skill count disagrees with measured valid symlinks',
+      })
+    }
   }
   return discrepancies
 }

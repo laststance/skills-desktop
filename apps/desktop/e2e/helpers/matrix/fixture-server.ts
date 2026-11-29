@@ -166,7 +166,8 @@ export async function startMatrixFixtureServer(): Promise<MatrixFixtureServer> {
     baseUrl,
     routes,
     requestLog,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: async (): Promise<void> =>
+      new Promise((resolve) => server.close(() => resolve())),
   }
 }
 

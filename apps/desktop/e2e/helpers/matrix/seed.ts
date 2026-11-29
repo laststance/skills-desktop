@@ -12,6 +12,7 @@
 
 import { mkdir, rm, symlink, writeFile, chmod } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import type { DriftState, MatrixPattern, Population, Scope } from './enumerate'
 
 /** Canonical universal source inside every fixture HOME. */

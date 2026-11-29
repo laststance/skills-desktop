@@ -9,6 +9,7 @@
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import type { MatrixPattern } from './enumerate'
 import type { TruthDiscrepancy } from './truth'
 

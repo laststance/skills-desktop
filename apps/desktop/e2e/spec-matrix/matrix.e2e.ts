@@ -19,16 +19,17 @@
  */
 
 import { test, expect } from '@playwright/test'
+
 import {
   buildExecutionPlan,
   enumerateMatrixPatterns,
 } from '../helpers/matrix/enumerate'
 import { startMatrixWorker } from '../helpers/matrix/launch'
-import { executePattern, serveMatrixRepo } from '../helpers/matrix/runner'
 import {
   writePatternArtifacts,
   formatFailureLine,
 } from '../helpers/matrix/report'
+import { executePattern, serveMatrixRepo } from '../helpers/matrix/runner'
 
 /** Executions per test group — boot amortization vs failure granularity. */
 const CHUNK_SIZE = 25

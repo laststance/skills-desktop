@@ -13,7 +13,7 @@
  */
 
 import type { Page } from '@playwright/test'
-import type { MatrixPattern } from './enumerate'
+
 import {
   applyOobMutation,
   convergeDisplay,
@@ -21,6 +21,7 @@ import {
   driveRemove,
   driveUpdate,
 } from './drive'
+import type { MatrixPattern } from './enumerate'
 import {
   serveRepo,
   skillEntries,

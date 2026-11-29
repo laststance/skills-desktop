@@ -15,9 +15,11 @@
 
 import { cp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import type { Page } from '@playwright/test'
+
 import type { OobMutation, Scope } from './enumerate'
-import { agentsForScope, MATRIX_AGENTS, skillMdText, SOURCE_REL } from './seed'
+import { agentsForScope, skillMdText, SOURCE_REL } from './seed'
 
 /** Signature of the display projection used for stabilization detection. */
 async function displaySignature(page: Page): Promise<string> {
@@ -108,10 +110,10 @@ export async function driveInstall(
         // shared ~/.agents/skills source with symlinks; per-agent installs
         // non-globally so the skill lives in the agent's own directory.
         const outcome = await window.electron.skillsCli.install({
-          repo: repoArg as never,
+          repo: repoArg,
           global: scopeArg === 'universal',
-          agents: agentIds as never,
-          skills: skillsArg as never,
+          agents: agentIds,
+          skills: skillsArg,
         })
         return { success: outcome.success !== false }
       } catch (error) {
@@ -162,7 +164,7 @@ export async function driveUpdate(
       const operationId = `matrix-${Date.now()}`
       await window.electron.skillsCli.checkUpdates({ operationId })
       const outcome = await window.electron.skillsCli.applyUpdates({
-        skills: names as never,
+        skills: names,
         operationId: `${operationId}-apply`,
       })
       return { success: outcome.success !== false, error: outcome.error }
