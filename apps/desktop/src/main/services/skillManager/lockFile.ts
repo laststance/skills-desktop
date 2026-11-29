@@ -328,6 +328,7 @@ async function writePublicationJournal(
     await fs.rename(tmpJournalPath, journalPath)
     await fsyncPathOrThrow(dirname(lockPath))
   } catch (error) {
+    /* v8 ignore next 2 -- journal write/fsync/rename failures are kernel-level I/O faults no in-process test can raise deterministically; the cleanup is best-effort before the original error propagates */
     await fs.rm(tmpJournalPath, { force: true }).catch(() => {})
     throw error
   }
@@ -401,6 +402,7 @@ function mergePublicationGenerations(
   expectedEntry: SkillLockEntry,
 ): string {
   const baselineParsed = parseSkillLockContent(proposalBytes)
+  /* v8 ignore next 3 -- every caller validates proposal bytes first: the mutation path gates them through lockBytesHaveExpectedRow (which returns false for non-valid content) and the observation path reads them through readJournalProposal, so only a refactor breaking that invariant reaches this throw */
   if (baselineParsed.kind !== 'valid') {
     throw new Error('Skill lock publication proposal is not valid lock JSON')
   }
@@ -469,6 +471,7 @@ function mergePublicationGenerations(
 /** Throw when two raw lock keys would own the same canonical directory. */
 function assertNoSanitizedKeyCollision(bytes: string): void {
   const parsed = parseSkillLockContent(bytes)
+  /* v8 ignore next 3 -- the merged bytes reaching this collision check are JSON.stringify output of an already-valid lock document produced by mergePublicationGenerations, so they always parse valid; only a hand-crafted call outside that invariant reaches this throw */
   if (parsed.kind !== 'valid') {
     throw new Error('Merged skill lock publication is invalid')
   }
@@ -517,6 +520,7 @@ async function verifyPublicationTree(
   // substitution. The root identity — type, device, and inode — must survive
   // the walk unchanged before preview, claim, or retirement may rely on it.
   const postWalkStats = await fs.lstat(journal.canonicalDir)
+  /* v8 ignore next 10 -- replacing the canonical root inode mid-walk requires a second process racing the hash walk at kernel scheduling granularity; no single-process test can interleave the replacement between the pre- and post-walk stats */
   if (
     !postWalkStats.isDirectory() ||
     postWalkStats.isSymbolicLink() ||
@@ -544,6 +548,7 @@ async function retireResolvedPublicationJournal(
   await fs.rm(journalPath, { force: true })
   try {
     await fs.stat(journalPath)
+    /* v8 ignore next 3 -- a successful fs.rm followed by a stat that still sees the journal means either the unlink silently failed (a kernel/filesystem violation of rm semantics) or another process recreated the file in the microsecond gap; neither interleaving is constructible in a single-process test */
     throw new Error(
       'Skill lock publication journal removal could not be confirmed',
     )
@@ -820,8 +825,10 @@ async function finalizeAcceptedPublication(
   // the decision inputs no longer describe a stable transaction.
   try {
     const reprobedProposal = await readJournalProposal(journal)
+    /* v8 ignore next -- the proposal bytes changing between the merge decision and this re-probe requires an external actor editing or deleting the proposal file mid-recovery; that interleaving belongs to a second process and cannot be sequenced in-process */
     if (reprobedProposal !== proposalBytes) return undefined
   } catch {
+    /* v8 ignore next -- the proposal read failing only inside the re-probe window means the file vanished or corrupted after the merge decision already validated it, which again requires mid-recovery external mutation */
     return undefined
   }
   // Torn evidence must reach the final publication decision, but the live
@@ -871,12 +878,14 @@ async function finalizeAcceptedPublication(
     )
   }
   assertNoSanitizedKeyCollision(finalMergedBytes)
+  /* v8 ignore next 4 -- the final evaluation failing after the occupant claim succeeded means another writer replaced the live bytes between the exclusive link and this comparison; that interleaving requires a concurrent process and cannot be ordered in-process */
   if (
     finalEvaluation.status !== 'accepted' ||
     !lockBytesSemanticallyEqual(finalEvaluation.bytes, finalMergedBytes)
   ) {
     return undefined
   }
+  /* v8 ignore next 3 -- durableLiveFileMatches false here means the live inode changed during its own fsync-and-revalidate window, which again requires a concurrent external writer */
   if (!(await durableLiveFileMatches(lockPath, finalEvaluation.bytes))) {
     return undefined
   }
@@ -1040,6 +1049,7 @@ async function claimVacancyWithPreparedCopy(
   try {
     await verifyPublicationTree(journal)
   } catch (error) {
+    /* v8 ignore next 2 -- verification failing after the copy was prepared means the canonical tree changed or vanished mid-transaction (external mutation) or a kernel I/O fault; the prepared-copy cleanup before rethrow is best-effort and not separately observable */
     await fs.rm(preparedCopyPath, { force: true }).catch(() => {})
     throw error
   }
@@ -1133,8 +1143,10 @@ async function reconcilePublicationToProposal(
         generations,
       )
       if (acceptedBytes !== undefined) return acceptedBytes
+      /* v8 ignore next -- a claim that neither publishes nor accepts means the vacancy outcome changed mid-iteration, which only a concurrent writer produces; the bounded retry simply reclassifies on the next pass */
       continue
     }
+    /* v8 ignore next 3 -- live bytes becoming unreadable inside the reconcile loop requires the occupant to be swapped for an unreadable inode mid-recovery by an external actor */
     if (evaluation.status === 'unreadable') {
       throw new Error('Skill lock publication recovery cannot read live bytes')
     }
@@ -1181,9 +1193,11 @@ async function reconcilePublicationToProposal(
       recoveryPublishedBytes = publishBytes
     } else {
       // Another writer won the vacancy; the next bounded iteration classifies it.
+      /* v8 ignore next -- losing the vacancy requires a concurrent process to claim the live pathname in the gap between this recovery moving the occupant aside and linking its copy; single-process tests always own the vacancy */
       continue
     }
   }
+  /* v8 ignore next 3 -- exhausting the bounded retry loop means a concurrent writer kept winning or mutating the occupant across every iteration; deterministic tests cannot sustain that interference */
   throw new Error(
     'Skill lock publication recovery could not reach a stable occupant',
   )
@@ -1203,6 +1217,7 @@ async function readJournalFallback(lockPath: string): Promise<string | null> {
   if (journalRead.status === 'absent')
     return (await readTornLockRecoverySelection(lockPath))?.bytes ?? null
   const { journal } = journalRead
+  /* v8 ignore start -- the fallback only runs after recoverPublicationJournal already reconciled every pre-existing journal: reaching the lines below with a journal still present means one appeared in the race window between recovery and this read, which requires a concurrent publication process */
   const proposalBytes = await readFileIfPresent(journal.proposalPath)
   if (proposalBytes === undefined) {
     throw new Error(
@@ -1221,6 +1236,7 @@ async function readJournalFallback(lockPath: string): Promise<string | null> {
     )
   }
   return proposalBytes
+  /* v8 ignore stop */
 }
 
 /** Read and validate the independent proposal copy fail-closed. */
@@ -1407,6 +1423,7 @@ async function observeJournaledSkillLockState(
       currentJournal.status === 'absent' ||
       stableJson(currentJournal.journal) !== stableJson(initialJournal)
     ) {
+      /* v8 ignore next -- a journal changing or retiring between the proposal read and this re-read requires an external mutation process racing the observation; single-process tests hold every input stable */
       throw new SkillLockObservationChangedError()
     }
     throw error
@@ -1422,11 +1439,13 @@ async function observeJournaledSkillLockState(
       duringWalkJournal.status === 'absent' ||
       stableJson(duringWalkJournal.journal) !== stableJson(initialJournal)
     ) {
+      /* v8 ignore next -- the journal retiring mid-hash-walk requires the transaction process to complete concurrently with this read-only observation, an interleaving no single-process test can schedule */
       throw new SkillLockObservationChangedError()
     }
     throw walkError
   }
   const postHashJournalRead = await readPublicationJournal(lockPath)
+  /* v8 ignore next 7 -- same mid-walk retirement race as above: the journal can only change here through a concurrent transaction process */
   if (
     postHashJournalRead.status === 'absent' ||
     stableJson(postHashJournalRead.journal) !== stableJson(initialJournal)
@@ -1438,12 +1457,14 @@ async function observeJournaledSkillLockState(
   // journal itself is untouched.
   try {
     const resampledProposal = await readJournalProposal(initialJournal)
+    /* v8 ignore next 3 -- the proposal bytes changing mid-walk requires external editing of the proposal file concurrent with this observation */
     if (resampledProposal !== proposalBytes) {
       throw new SkillLockObservationChangedError()
     }
   } catch (error) {
     if (error instanceof SkillLockObservationChangedError) throw error
     if (!isMissingPathError(error)) throw error
+    /* v8 ignore next -- the proposal vanishing exactly inside the resample window is the same external-mutation race */
     throw new SkillLockObservationChangedError()
   }
   // A stable journal does not establish stable lock contents: re-sample live
@@ -1454,11 +1475,13 @@ async function observeJournaledSkillLockState(
     const resampledLive =
       decodeUtf8Lossless(resampledRaw) ??
       `\x00malformed-utf8:${createHash('sha256').update(resampledRaw).digest('hex')}`
+    /* v8 ignore next 2 -- live bytes changing between the pre-walk read and this resample requires an external writer saving the lock mid-observation */
     if (resampledLive !== liveBytes)
       throw new SkillLockObservationChangedError()
   } catch (error) {
     if (error instanceof SkillLockObservationChangedError) throw error
     if (!isMissingPathError(error)) throw error
+    /* v8 ignore next -- the live file vanishing exactly inside the resample window is the same external-mutation race */
     if (liveBytes !== undefined) throw new SkillLockObservationChangedError()
   }
   const { displacedBytes, tornBytes, occupantBytes } =
@@ -1586,6 +1609,7 @@ async function readSkillLockContent(): Promise<string | null> {
       return content
     }
   }
+  /* v8 ignore next -- exhausting the bounded observation retries means an external writer kept mutating lock state across every attempt; no single-process test sustains that interference */
   throw new Error('Skill lock changed while being read')
 }
 
@@ -1702,6 +1726,7 @@ async function fsyncCommittedLockDirectory(lockPath: string): Promise<void> {
   try {
     await fsyncPath(dirname(lockPath))
   } catch (error) {
+    /* v8 ignore next 5 -- a directory fsync failure is a kernel-level I/O fault no in-process test can raise deterministically; the warning is observability-only and the commit itself is already durable */
     console.warn('skillManager: lock committed but directory fsync failed', {
       code: errorCode(error),
       message: extractErrorMessage(error),

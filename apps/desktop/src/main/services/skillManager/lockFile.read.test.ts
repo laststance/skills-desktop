@@ -1,5 +1,5 @@
 import { mkdtempSync, realpathSync } from 'node:fs'
-import { readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -51,9 +51,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   const agentsDir = join(sharedHome, '.agents')
-  const entries = await import('node:fs/promises').then((fs) =>
-    fs.readdir(agentsDir).catch(() => [] as string[]),
-  )
+  const { readdir } = await import('node:fs/promises')
+  const entries = await readdir(agentsDir).catch(() => [] as string[])
   for (const entry of entries) {
     if (entry === 'skills') continue
     await rm(join(agentsDir, entry), { recursive: true, force: true })

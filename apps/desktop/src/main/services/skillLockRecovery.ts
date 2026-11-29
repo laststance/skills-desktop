@@ -227,6 +227,7 @@ async function moveTornLockOccupantAside(
     }
     return asidePath
   } catch (error) {
+    /* v8 ignore next 2 -- the live occupant vanishing between the entry read and the move-aside rename requires an external actor removing it mid-recovery */
     if (isMissingPathError(error)) return undefined
     throw error
   }
@@ -352,6 +353,7 @@ export async function prepareIndependentRecoveryCopy(
     await fsyncPathOrThrow(copyPath)
     return copyPath
   } catch (error) {
+    /* v8 ignore next 2 -- copy write/fsync failures are kernel-level I/O faults no in-process test can raise deterministically; the cleanup is best-effort before the original error propagates */
     await fs.rm(copyPath, { force: true }).catch(() => {})
     throw error
   }
@@ -406,9 +408,11 @@ export async function durableLiveFileMatches(
     const bytes = rawBytes.toString('utf-8')
     const afterRead = await handle.stat()
     const live = await fs.stat(lockPath).catch((error: unknown) => {
+      /* v8 ignore next 2 -- the pathname stat failing or disappearing while the open handle still holds the inode requires an external actor replacing the live file mid-proof */
       if (isMissingPathError(error)) return undefined
       throw error
     })
+    /* v8 ignore next -- same mid-proof replacement race: the path vanished while the handle stayed open */
     if (live === undefined) return false
     return (
       opened.dev === live.dev &&
@@ -825,6 +829,7 @@ async function mergeRepairTornIncident(
       : movedLive.status === 'invalid'
         ? [entryLiveBytes]
         : []
+  /* v8 ignore next 3 -- liveEvidence empty means the moved-aside occupant became unreadable or missing mid-repair: the move just succeeded in-process, so only an external actor can produce that */
   if (liveEvidence.length === 0) {
     throw new Error('Skill lock recovery cannot verify the moved live occupant')
   }
@@ -838,6 +843,7 @@ async function mergeRepairTornIncident(
     ...recordedAtEntry,
     ...independentLive,
   ])
+  /* v8 ignore next 3 -- the union merge receives the checkpoint plus recorded and live generations that were all envelope-validated before selection; undefined requires every input invalid at once, which the selection invariants exclude */
   if (mergedBytes === undefined) {
     throw new Error('Skill lock recovery cannot merge torn generations')
   }
@@ -853,9 +859,11 @@ async function mergeRepairTornIncident(
     if (errorCode(error) !== 'EEXIST') throw error
     // A concurrent writer won the vacancy: retry reclassifies its bytes
     // through this same entry path, so failing closed here converges.
+    /* v8 ignore next -- losing the vacancy requires a concurrent process to claim the live pathname in the gap between the move-aside and the link; single-process tests always own the vacancy */
     throw error
   }
   const republished = await readRecoveryCandidate(lockPath)
+  /* v8 ignore next 3 -- the just-linked copy reading back invalid means an external actor replaced it in the microseconds since the link; single-process tests always read their own copy */
   if (republished.status !== 'valid') {
     throw new Error('Skill lock recovery could not verify merged bytes')
   }

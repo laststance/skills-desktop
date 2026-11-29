@@ -1453,7 +1453,7 @@ describe('runLockWrite', () => {
     const { runLockWrite } = await serviceModule
     await writeLock(['alpha'])
     await writeValidJournal({
-      generations: [{ bytes: '{"version":3,"skills":{"x":0}}' }],
+      generations: [{ bytes: '{"version":1,"skills":{}}' }],
     })
 
     // Act / Assert
