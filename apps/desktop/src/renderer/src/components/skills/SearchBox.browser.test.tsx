@@ -211,6 +211,37 @@ describe('SearchBox repository suggestions', () => {
       .toBe('microsoft/azure-skills')
   })
 
+  test('moves the highlight upward with ArrowUp and wraps to the last option', async () => {
+    // Arrange
+    const { screen } = await renderPopulatedSearchBox()
+    await screen.getByRole('combobox').click()
+
+    // Act — opening with ArrowDown highlights the first option; ArrowUp wraps
+    // the cursor around to the last one.
+    await userEvent.keyboard('{ArrowDown}{ArrowUp}')
+
+    // Assert — the wrap lands on Local, the final option.
+    await expect
+      .element(screen.getByRole('option', { name: 'Local' }))
+      .toHaveAttribute('aria-selected', 'true')
+  })
+
+  test('closes the listbox with Escape without clearing the typed query', async () => {
+    // Arrange
+    const { screen, store } = await renderPopulatedSearchBox()
+    await screen.getByRole('combobox').fill('micro')
+    await expect
+      .element(screen.getByRole('listbox', { name: 'Repository suggestions' }))
+      .toBeVisible()
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert — the list closes while the query survives for the next open.
+    await expect.poll(() => screen.getByRole('listbox').query()).toBeNull()
+    expect(store.getState().ui.searchQuery).toBe('micro')
+  })
+
   test('keeps the results visible when the field is empty or no repository matches the text', async () => {
     // Arrange
     const { screen } = await renderPopulatedSearchBox()

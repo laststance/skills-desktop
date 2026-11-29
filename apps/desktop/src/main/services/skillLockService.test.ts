@@ -1398,6 +1398,58 @@ describe('runLockWrite', () => {
     consoleWarn.mockRestore()
   })
 
+  test('rejects a mutation when a journal generation is a record carrying both inline bytes and a pathname', async () => {
+    // Arrange — malformed generation records must fail shape validation closed:
+    // replaying them could silently discard rows the journal still retires.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal({ generations: [{ bytes: '{}', path: 'x' }] })
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  test('rejects a mutation when a journal generation is an owned record backed by a pathname', async () => {
+    // Arrange — malformed generation records must fail shape validation closed:
+    // replaying them could silently discard rows the journal still retires.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal({ generations: [{ own: true, path: 'x' }] })
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  test('rejects a mutation when a journal generation is a byte record that is not a valid v3 envelope', async () => {
+    // Arrange — malformed generation records must fail shape validation closed:
+    // replaying them could silently discard rows the journal still retires.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal({ generations: [{ bytes: '{"version":1}' }] })
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  test('rejects a mutation when a journal generation is a record carrying neither bytes nor a pathname', async () => {
+    // Arrange — malformed generation records must fail shape validation closed:
+    // replaying them could silently discard rows the journal still retires.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal({ generations: [{}] })
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
   test('merge-repairs a valid but conflicting live occupant against the incident checkpoint', async () => {
     // Arrange — the live file is a valid envelope, yet it lacks rows the
     // incident checkpoint proves existed: accepting it verbatim would drop
