@@ -1195,6 +1195,209 @@ describe('runLockWrite', () => {
     await access(`${lockPath}.recovering`)
   })
 
+  test('rejects a mutation when the torn-recovery checkpoint is not a lock envelope', async () => {
+    // Arrange — a checkpoint that parses as JSON but is no envelope can never
+    // be incident authority; recovery must fail closed instead of guessing.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeFile(`${lockPath}.recovering`, '{"version":3}', 'utf-8')
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock recovery checkpoint is invalid',
+    )
+  })
+
+  test('rejects a mutation when the torn-recovery checkpoint is malformed UTF-8', async () => {
+    // Arrange — malformed bytes are damage, not evidence: lossy decoding must
+    // not launder them into a valid-looking checkpoint.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeFile(`${lockPath}.recovering`, Buffer.from([0x7b, 0xfe, 0xff]))
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock recovery checkpoint is invalid',
+    )
+  })
+
+  test('rejects a mutation when torn-occupant metadata loses its required shape', async () => {
+    // Arrange — metadata missing the version/occupant identity fields is
+    // uncertainty, never proof of absence.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    const checkpoint = await readFile(lockPath, 'utf-8')
+    await writeFile(`${lockPath}.recovering`, checkpoint, 'utf-8')
+    await writeFile(
+      `${lockPath}.recovering.occupants`,
+      '{"version":3,"occupants":[{"path":5}]}',
+      'utf-8',
+    )
+    await writeFile(lockPath, '', 'utf-8')
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow()
+  })
+
+  test('rejects a mutation when the publication journal is malformed UTF-8', async () => {
+    // Arrange — journal bytes that lossy decoding would launder must read as
+    // corruption, never as a recoverable transaction.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeFile(
+      `${lockPath}.publication-journal`,
+      Buffer.from([0x7b, 0xfe]),
+    )
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal is corrupt',
+    )
+  })
+
+  test('rejects a mutation when the publication journal is not JSON', async () => {
+    // Arrange
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeFile(
+      `${lockPath}.publication-journal`,
+      'not json at all',
+      'utf-8',
+    )
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal is corrupt',
+    )
+  })
+
+  test('rejects a mutation when the publication journal has an invalid shape', async () => {
+    // Arrange — valid JSON whose generations records violate the one-variant
+    // invariant cannot drive recovery.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeFile(
+      `${lockPath}.publication-journal`,
+      JSON.stringify({
+        version: 1,
+        canonicalDir: join(sourceDir, 'alpha'),
+        rowKey: 'alpha',
+        displacedPath: `${lockPath}.displaced`,
+        generations: [{ bytes: 'x', path: 'y' }],
+      }),
+      'utf-8',
+    )
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  /**
+   * Write a shape-valid publication journal for recovery-path scenarios.
+   * Exists because the fail-closed probes beyond shape validation — missing
+   * proposals, row mismatches — can only be reached through a journal the
+   * reader accepts as a real interrupted transaction.
+   * @param overrides - Journal fields to override for the scenario.
+   * @returns The journal object as written.
+   */
+  const writeValidJournal = async (
+    overrides: Record<string, unknown> = {},
+  ): Promise<void> => {
+    await writeFile(
+      `${lockPath}.publication-journal`,
+      JSON.stringify({
+        version: 3,
+        displacedPath: `${lockPath}.displaced-test`,
+        temporaryPath: `${lockPath}.tmp-test`,
+        proposalPath: `${lockPath}.proposal-test`,
+        rowKey: 'alpha',
+        canonicalDir: join(sourceDir, 'alpha'),
+        expectedPublishedEntry: {
+          source: 'acme/skills',
+          sourceType: 'github',
+          canonicalCopyHash: 'a'.repeat(64),
+        },
+        ...overrides,
+      }),
+      'utf-8',
+    )
+  }
+
+  test('rejects a mutation when the journal proposal file is missing', async () => {
+    // Arrange — a journal without its independently fsynced proposal has no
+    // recoverable baseline; guessing one would invent rows.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal()
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has no recoverable proposal',
+    )
+  })
+
+  test('rejects a mutation when the journal proposal lacks the expected row', async () => {
+    // Arrange — a proposal whose bytes do not carry the journal row proves the
+    // transaction metadata and its payload diverged; neither may win.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal()
+    await writeFile(
+      `${lockPath}.proposal-test`,
+      JSON.stringify({ version: 3, skills: {} }),
+      'utf-8',
+    )
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication recovery found a row mismatch',
+    )
+  })
+
+  test('snapshots the live lock when a batch checkpoint arrives without committed bytes', async () => {
+    // Arrange — advanceSnapshot without arguments must read the live pathname:
+    // batch writers that commit through a path other than the atomic writer
+    // still checkpoint the newest durable state.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    let checkpointed: string | undefined
+
+    // Act
+    await runLockWrite(async (advanceSnapshot) => {
+      await advanceSnapshot()
+      checkpointed = await readFile(lockPath, 'utf-8')
+    })
+
+    // Assert — the snapshot path observed the same valid live bytes.
+    expect(checkpointed).toContain('alpha')
+  })
+
+  test('skips snapshot restoration when a publication journal owns the incident', async () => {
+    // Arrange — a strict publication journal appearing during the operation
+    // owns reconciliation; restoring even a newer snapshot could hide the
+    // tree-consistent roll-forward state it preserves.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    // Act — tear the live lock, then raise the journal inside the operation.
+    await runLockWrite(async () => {
+      await writeFile(lockPath, '', 'utf-8')
+      await writeFile(
+        `${lockPath}.publication-journal`,
+        JSON.stringify({ version: 3 }),
+        'utf-8',
+      )
+    })
+
+    // Assert — the finalizer deferred to the journal and left the torn bytes
+    // untouched rather than rewriting them from the snapshot.
+    expect(await readFile(lockPath, 'utf-8')).toBe('')
+    consoleWarn.mockRestore()
+  })
+
   test('uses a journaled torn occupant when retrying recovery after losing the live lock', async () => {
     // Arrange — the stale checkpoint still contains `removed`, while the valid
     // occupant moved aside by the first repair contains the newer `late` row.
