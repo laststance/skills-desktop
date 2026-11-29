@@ -1434,6 +1434,76 @@ describe('runLockWrite', () => {
     consoleWarn.mockRestore()
   })
 
+  test('rejects a mutation when a journal generation is not an object record', async () => {
+    // Arrange — a malformed generations array entry fails shape validation
+    // closed rather than replaying as an empty generation.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal({ generations: ['not-a-record'] })
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  test('rejects a mutation when a generation byte record parses to invalid lock content', async () => {
+    // Arrange — bytes can satisfy the envelope predicate yet fail the strict
+    // lock parser; replaying them would retire rows as zero evidence.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal({
+      generations: [{ bytes: '{"version":3,"skills":{"x":0}}' }],
+    })
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  test('rejects a mutation when a generation pathname escapes the occupant naming rule', async () => {
+    // Arrange — a pathname record pointing outside the journal occupant
+    // namespace must never be trusted as replay evidence.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await writeValidJournal({ generations: [{ path: '/etc/passwd' }] })
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal has an invalid shape',
+    )
+  })
+
+  test('rejects a mutation when the journal canonical path is not a real directory', async () => {
+    // Arrange — the journal binds a canonical directory that is actually a
+    // regular file: trusting the hash walk over it would certify nothing.
+    const { runLockWrite } = await serviceModule
+    await writeLock(['alpha'])
+    await mkdir(join(sourceDir), { recursive: true })
+    await writeFile(join(sourceDir, 'alpha'), 'not a directory', 'utf-8')
+    await writeValidJournal()
+    await writeFile(
+      `${lockPath}.proposal-test`,
+      JSON.stringify({
+        version: 3,
+        skills: {
+          alpha: {
+            source: 'acme/skills',
+            sourceType: 'github',
+            canonicalCopyHash: 'a'.repeat(64),
+          },
+        },
+      }),
+      'utf-8',
+    )
+
+    // Act / Assert
+    await expect(runLockWrite(async () => undefined)).rejects.toThrow(
+      'Skill lock publication journal canonical path is invalid',
+    )
+  })
+
   test('rejects a mutation when a journal generation is a record carrying both inline bytes and a pathname', async () => {
     // Arrange — malformed generation records must fail shape validation closed:
     // replaying them could silently discard rows the journal still retires.
