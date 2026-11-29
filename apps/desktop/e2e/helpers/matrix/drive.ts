@@ -236,11 +236,26 @@ export async function driveUpdate(
     try {
       const operationId = `matrix-${Date.now()}`
       await window.electron.skillsCli.checkUpdates({ operationId })
-      const outcome = await window.electron.skillsCli.applyUpdates({
+      const outcome = (await window.electron.skillsCli.applyUpdates({
         skills: names,
         operationId: `${operationId}-apply`,
-      })
-      return { success: outcome.success !== false, error: outcome.error }
+      })) as {
+        success?: boolean
+        userMessage?: string
+        results?: Array<{ skillName?: string; status?: string; error?: string }>
+      }
+      // SkillUpdateOutcome carries failures in userMessage/results, not an
+      // `error` field — surface them so a failing pattern names the cause.
+      const failed = (outcome.results ?? []).filter(
+        (r) => r.status === 'failed' || r.status === 'error',
+      )
+      const detail =
+        outcome.userMessage ??
+        failed.map((r) => `${r.skillName}: ${r.error ?? r.status}`).join('; ')
+      return {
+        success: outcome.success !== false,
+        error: outcome.success === false ? detail : undefined,
+      }
     } catch (error) {
       return {
         success: false,
