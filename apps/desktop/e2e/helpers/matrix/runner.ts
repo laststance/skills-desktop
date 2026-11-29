@@ -21,6 +21,11 @@ import {
   driveRemove,
   driveUpdate,
 } from './drive'
+import {
+  serveRepo,
+  skillEntries,
+  type MatrixFixtureServer,
+} from './fixture-server'
 import { seedMatrixHome } from './seed'
 import {
   diffTruthVsDisplay,
@@ -28,6 +33,36 @@ import {
   readDisplayTruth,
   type TruthDiscrepancy,
 } from './truth'
+
+/** Fixture-server context update patterns need for version flipping. */
+export interface MatrixRunContext {
+  fixture: MatrixFixtureServer
+}
+
+/**
+ * Re-serve the matrix fixture repo at one content version. Version flipping
+ * is how update patterns create a real upstream change: arrange installs v1
+ * through the app (writing honest lock rows), then the server flips to v2
+ * before the update drive.
+ */
+export function serveMatrixRepo(
+  fixture: MatrixFixtureServer,
+  version: 'v1' | 'v2',
+): void {
+  const marker =
+    version === 'v1' ? 'matrix fixture v1' : 'matrix fixture v2 UPDATED'
+  serveRepo(
+    fixture,
+    'acme/matrix-fixture',
+    'main',
+    [
+      ...skillEntries('skills/alpha', 'alpha', `${marker} alpha`),
+      ...skillEntries('skills/beta', 'beta', `${marker} beta`),
+      ...skillEntries('skills/gamma', 'gamma', `${marker} gamma`),
+    ],
+    `matrix-tree-sha-${version}`,
+  )
+}
 
 export interface PatternOutcome {
   executionId: string
@@ -61,6 +96,7 @@ export async function executePattern(
   home: string,
   pattern: MatrixPattern,
   executionId: string,
+  context: MatrixRunContext,
 ): Promise<PatternOutcome> {
   try {
     // Arrange — private reseed, then converge the app onto it.
@@ -72,6 +108,7 @@ export async function executePattern(
 
     // Act — app-driven operation or out-of-band mutation.
     if (pattern.operation === 'install') {
+      serveMatrixRepo(context.fixture, 'v2')
       driverResult = await driveInstall(
         page,
         'acme/matrix-fixture',
@@ -81,6 +118,31 @@ export async function executePattern(
     } else if (pattern.operation === 'remove') {
       driverResult = await driveRemove(page, targets)
     } else if (pattern.operation === 'update') {
+      // Update operates on LOCK ENTRIES only, so arrange must install through
+      // the app at v1 (writing honest lock rows) before flipping upstream to
+      // v2. The seeded plain canonical has no lock row and would conflict
+      // with the arrange install, so targets are deleted first.
+      const { rm } = await import('node:fs/promises')
+      const { join } = await import('node:path')
+      for (const name of targets) {
+        await rm(join(home, '.agents', 'skills', name), {
+          recursive: true,
+          force: true,
+        })
+      }
+      serveMatrixRepo(context.fixture, 'v1')
+      const arrangeInstall = await driveInstall(
+        page,
+        'acme/matrix-fixture',
+        targets,
+        pattern.scope,
+      )
+      if (!arrangeInstall.success) {
+        throw new Error(
+          `update arrange install failed: ${arrangeInstall.error ?? 'unknown'}`,
+        )
+      }
+      serveMatrixRepo(context.fixture, 'v2')
       driverResult = await driveUpdate(page, targets)
     } else {
       await applyOobMutation(home, pattern.operation, pattern.scope)
