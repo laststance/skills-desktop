@@ -69,7 +69,11 @@ export async function convergeDisplay(
     const signature = await displaySignature(page)
     if (signature === lastSignature) {
       quiet += 1
-      if (quiet >= quietPolls) return
+      // Minimum-elapsed guard against the stale-pass race: refreshAllData is
+      // fire-and-forget, so three identical 100ms polls can complete before
+      // the first IPC roundtrip lands. 500ms covers realistic roundtrips;
+      // anything slower still resolves through the change-detection path.
+      if (quiet >= quietPolls && Date.now() - startedAt >= 500) return
     } else {
       quiet = 0
       lastSignature = signature
@@ -130,16 +134,85 @@ export async function driveInstall(
 }
 
 /** Remove skills through the production batch-delete IPC. */
+/**
+ * Remove skills through the production batch-delete IPC.
+ *
+ * The delete schema requires reviewed items — skillName + canonical path +
+ * scan-time filesystem identity — exactly as the production delete flow
+ * builds them from Redux rows. The driver therefore reads the store rows
+ * inside the page (the same data the UI selection would carry) instead of
+ * fabricating identities test-side. An earlier draft sent bare names, IPC
+ * validation rejected every delete, and remove patterns passed vacuously
+ * because the unchanged display still matched the unchanged disk — the
+ * intended-effect assertions in executePattern exist because of that bug.
+ */
 export async function driveRemove(
   page: Page,
   skillNames: string[],
 ): Promise<DriveResult> {
   const result: DriveResult = await page.evaluate(async (names) => {
     try {
+      const store = (
+        window as unknown as {
+          __store__?: {
+            getState: () => {
+              skills: {
+                items: Array<{
+                  name: string
+                  path: string
+                  filesystemIdentity?: unknown
+                }>
+              }
+            }
+          }
+        }
+      ).__store__
+      if (!store) return { success: false, error: 'window.__store__ missing' }
+      const rows = store.getState().skills.items
+      const items = []
+      for (const name of names) {
+        const row = rows.find((r) => r.name === name)
+        if (!row) {
+          return { success: false, error: `no store row for target "${name}"` }
+        }
+        if (!row.filesystemIdentity) {
+          return {
+            success: false,
+            error: `store row "${name}" lacks filesystemIdentity`,
+          }
+        }
+        items.push({
+          skillName: row.name,
+          skillPath: row.path,
+          filesystemIdentity: row.filesystemIdentity,
+        })
+      }
+      // BulkDeleteResult has no top-level success flag — synthesize it from
+      // per-item outcomes ('deleted'/'orphan-cleared' count as success).
       const outcome = (await window.electron.skills.deleteSkills({
-        skillNames: names,
-      } as never)) as { success?: boolean; error?: string }
-      return { success: outcome.success !== false, error: outcome.error }
+        items,
+      } as never)) as {
+        items?: Array<{
+          skillName: string
+          outcome: string
+          error?: { message?: string }
+        }>
+      }
+      const failures = (outcome.items ?? []).filter(
+        (item) =>
+          item.outcome !== 'deleted' && item.outcome !== 'orphan-cleared',
+      )
+      if (failures.length > 0) {
+        return {
+          success: false,
+          error: failures
+            .map(
+              (f) => `${f.skillName}: ${f.outcome} ${f.error?.message ?? ''}`,
+            )
+            .join('; '),
+        }
+      }
+      return { success: true }
     } catch (error) {
       return {
         success: false,

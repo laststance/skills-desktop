@@ -42,6 +42,24 @@ export function skillMdText(name: string, description: string): string {
 }
 
 /**
+ * Deterministic tiny PRNG (mulberry32) — seeded variants must produce
+ * reproducible fixture bytes so a failure replayed by id regenerates the
+ * exact same filesystem state.
+ *
+ * @returns a function yielding floats in [0, 1) in seed order.
+ */
+export function matrixPrng(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/**
  * Write one canonical skill directory privately into the fixture source.
  *
  * @returns the absolute skill directory path.
@@ -50,10 +68,26 @@ export async function seedCanonicalSkill(
   home: string,
   name: string,
   description = `matrix fixture ${name}`,
+  seed?: number,
 ): Promise<string> {
   const dir = join(home, SOURCE_REL, name)
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, 'SKILL.md'), skillMdText(name, description))
+  // Seeded variants write 0-3 deterministic auxiliary files so variant
+  // executions measure genuinely different filesystem states — without the
+  // seed actually being consumed, `#vN` executions were byte-identical
+  // re-runs and the execution count overstated diversity (review finding).
+  if (seed !== undefined) {
+    const rand = matrixPrng(seed)
+    const extraCount = Math.floor(rand() * 4)
+    for (let i = 0; i < extraCount; i += 1) {
+      const fileName = `aux-${Math.floor(rand() * 1000)}.md`
+      await writeFile(
+        join(dir, fileName),
+        `seed ${seed} aux ${i} content-${Math.floor(rand() * 100000)}\n`,
+      )
+    }
+  }
   return dir
 }
 
@@ -87,14 +121,29 @@ export async function seedPopulation(
   population: Population,
   scope: Scope,
   multi: boolean,
+  seed?: number,
 ): Promise<void> {
   await mkdir(join(home, SOURCE_REL), { recursive: true })
   if (population === 'empty') return
   const names = multi ? ['alpha', 'beta', 'gamma'] : ['alpha', 'beta']
   for (const name of names) {
-    await seedCanonicalSkill(home, name)
+    await seedCanonicalSkill(home, name, undefined, seed)
     for (const agentRel of agentsForScope(scope)) {
       await linkSkillIntoAgent(home, agentRel, name)
+    }
+  }
+  // Seeded fuzz diversity: 0-2 plain background noise skills, always boring
+  // valid rows so the oracle contract is unchanged — only the measured
+  // reality varies between variants.
+  if (seed !== undefined) {
+    const rand = matrixPrng(seed ^ 0x9e3779b9)
+    const noiseCount = Math.floor(rand() * 3)
+    for (let i = 0; i < noiseCount; i += 1) {
+      const noiseName = `noise-${Math.floor(rand() * 100000)}`
+      await seedCanonicalSkill(home, noiseName, undefined, seed ^ (i + 1))
+      for (const agentRel of agentsForScope(scope)) {
+        await linkSkillIntoAgent(home, agentRel, noiseName)
+      }
     }
   }
 }
@@ -165,9 +214,30 @@ export async function installDrift(
       return
     }
     case 'sanitized-name-collision': {
-      // Two upstream names sanitizing to one directory name.
+      // Two lock rows whose raw names sanitize to ONE canonical directory —
+      // the real install-time path-competition state (sanitizeName lowercases
+      // and hyphenates, so 'My Skill' and 'my-skill' share one tree). The
+      // production regression fixture in skillManager.integration.test.ts
+      // ('removes the shared canonical tree once the final colliding owner
+      // is removed') encodes exactly this shape. An earlier draft seeded two
+      // directories that never compete — coverage theatre, caught in review.
       await seedCanonicalSkill(home, 'my-skill')
-      await seedCanonicalSkill(home, 'my_skill')
+      await mkdir(join(home, '.agents'), { recursive: true })
+      const row = {
+        source: 'acme/matrix-fixture',
+        sourceType: 'github',
+        ref: 'main',
+      }
+      await writeFile(
+        join(home, '.agents', '.skill-lock.json'),
+        JSON.stringify({
+          version: 3,
+          skills: {
+            'My Skill': row,
+            'my-skill': { ...row, source: 'acme/other-fixture' },
+          },
+        }),
+      )
       return
     }
     case 'nested-subdir-skill': {
@@ -270,6 +340,7 @@ export async function seedMatrixHome(
     pattern.population,
     pattern.scope,
     pattern.cardinality === 'multi',
+    pattern.seed,
   )
   await installDrift(home, pattern.drift, pattern.scope)
 }

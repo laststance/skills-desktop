@@ -152,8 +152,61 @@ export async function executePattern(
       driverResult = { success: true, note: 'out-of-band mutation applied' }
     }
 
+    // Intended-effect assertions BEFORE any disk/display comparison (eng
+    // review ENG-4 — born of a real escape: an IPC-payload bug once made
+    // every remove a silent no-op that passed because unchanged disk still
+    // matched unchanged display).
+    if (
+      pattern.operation === 'install' ||
+      pattern.operation === 'remove' ||
+      pattern.operation === 'update'
+    ) {
+      const outcome = driverResult as { success?: boolean; error?: string }
+      if (!outcome || outcome.success !== true) {
+        throw new Error(
+          `${pattern.operation} driver did not report success: ${outcome?.error ?? 'no outcome'}`,
+        )
+      }
+    }
+
     // Assert — measure both sides independently and diff.
     const filesystemTruth = await measureFilesystemTruth(home)
+
+    // Post-effect filesystem assertions — the operation must have changed
+    // the world the way the coordinate intends, never vacuously.
+    const presentNames = filesystemTruth.sourceRows.map((row) => row.name)
+    if (pattern.operation === 'install') {
+      const missing = targets.filter((name) => !presentNames.includes(name))
+      if (missing.length > 0) {
+        throw new Error(
+          `install reported success but targets absent from source: [${missing.join(', ')}]`,
+        )
+      }
+    } else if (pattern.operation === 'remove') {
+      const remaining = targets.filter((name) => presentNames.includes(name))
+      if (remaining.length > 0) {
+        throw new Error(
+          `remove reported success but targets still present in source: [${remaining.join(', ')}]`,
+        )
+      }
+    } else if (pattern.operation === 'update') {
+      // The v2 fixture embeds a content marker — verify it landed on disk,
+      // not just that some update-ish IPC returned success.
+      const { readFile } = await import('node:fs/promises')
+      const { join: joinPath } = await import('node:path')
+      for (const name of targets) {
+        const content = await readFile(
+          joinPath(home, '.agents', 'skills', name, 'SKILL.md'),
+          'utf8',
+        )
+        if (!content.includes('v2 UPDATED')) {
+          throw new Error(
+            `update reported success but ${name} canonical lacks the v2 content marker`,
+          )
+        }
+      }
+    }
+
     const displayTruth = await readDisplayTruth(page)
     const discrepancies = diffTruthVsDisplay(filesystemTruth, displayTruth)
 
