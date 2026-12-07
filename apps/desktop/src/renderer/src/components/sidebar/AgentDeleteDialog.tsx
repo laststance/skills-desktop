@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 import { toast } from 'sonner'
 
 import { DestructiveConfirmDialog } from '@/renderer/src/components/shared/DestructiveConfirmDialog'

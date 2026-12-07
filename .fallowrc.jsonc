@@ -1,9 +1,9 @@
 {
   // Pin the schema to the same fallow tag this repo runs (`fallow --version`
-  // currently reports 3.31.0). Keeping `main` here would let upstream schema
+  // currently reports 3.53.0). Keeping `main` here would let upstream schema
   // changes silently break editor validation between fallow upgrades — bump
   // this URL together with the package install when bumping fallow.
-  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/v3.31.0/schema.json",
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/v3.53.0/schema.json",
   // The workspace (apps/desktop, apps/website, packages/unsplash-contract) is
   // analyzed from the repository root so every package keeps dead-code/dupes/
   // health coverage.
@@ -57,8 +57,33 @@
       // primitive added.
       "file": "apps/desktop/src/renderer/src/components/ui/**",
       "exports": ["*"]
+    },
+    {
+      // The skill-manager facade is the single import seam for the deep
+      // skillManager module; these option/outcome types are part of that API
+      // even when current callers only use the methods that expose them.
+      "file": "apps/desktop/src/main/services/skillManager/index.ts",
+      "exports": [
+        "SkillManagerInstallOptions",
+        "SkillManagerRemoveOptions",
+        "SkillRemoveOutcome",
+        "SkillManagerUpdateOptions"
+      ]
+    },
+    {
+      // shared/types.ts is the renderer/main shared-type barrel; this
+      // re-export keeps file classification vocabulary available from the
+      // same seam as the file payload types that use it.
+      "file": "apps/desktop/src/shared/types.ts",
+      "exports": ["FilePreviewKind"]
     }
   ],
+  // Branded domain types are often referenced only by the constructor or
+  // interface that exposes them from the same module; that still makes them
+  // part of the module's type contract, not dead code.
+  "ignoreExportsUsedInFile": {
+    "type": true
+  },
   "duplicates": {
     // Tests intentionally repeat Arrange/Act/Assert blocks for clarity.
     // Per Kent C. Dodds' AHA principle, premature DRY in tests hurts

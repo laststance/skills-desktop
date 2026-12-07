@@ -1,5 +1,6 @@
 import { Loader2, Undo2 } from 'lucide-react'
-import React, { useState } from 'react'
+import type React from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { match } from 'ts-pattern'
 

@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'
 import { cn } from '@/renderer/src/lib/utils'

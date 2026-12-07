@@ -1,5 +1,6 @@
 import { MoreVertical, Trash2 } from 'lucide-react'
-import React, { useRef } from 'react'
+import type React from 'react'
+import { useRef } from 'react'
 
 import { DestructiveConfirmDialog } from '@/renderer/src/components/shared/DestructiveConfirmDialog'
 import { Button } from '@/renderer/src/components/ui/button'

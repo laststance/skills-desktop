@@ -1,5 +1,5 @@
 import { Download } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { formatInstallCount } from '@/renderer/src/lib/utils'
 import type { SkillSearchResult } from '@/shared/types'

@@ -1,5 +1,5 @@
 import { Eraser, Loader2 } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 import { toast } from 'sonner'
 
 import { DialogIconHeader } from '@/renderer/src/components/shared/dialog-icon-header'

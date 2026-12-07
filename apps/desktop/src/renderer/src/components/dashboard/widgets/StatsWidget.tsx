@@ -1,5 +1,5 @@
 import { BarChart3, Link2, Users } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectAgentItems } from '@/renderer/src/redux/slices/agentsSlice'

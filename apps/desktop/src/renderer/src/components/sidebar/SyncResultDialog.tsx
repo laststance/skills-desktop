@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 
 import { Badge } from '@/renderer/src/components/ui/badge'
 import { Button } from '@/renderer/src/components/ui/button'

@@ -40,7 +40,7 @@ jobs:
           install: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -52,6 +52,8 @@ jobs:
           SOCKET_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           : "${SOCKET_SECURITY_API_TOKEN:?Set SOCKET_SECURITY_API_TOKEN in GitHub Actions secrets}"
+          # Hold the CLI at 1.1.167: 1.19.0 requires pnpm 12 and a Socket
+          # baseline migration that cannot be established from this PR.
           pnpm dlx socket@1.1.167 ci --no-interactive \
             --repo "$SOCKET_REPOSITORY" \
             --branch "$SOCKET_BRANCH" \

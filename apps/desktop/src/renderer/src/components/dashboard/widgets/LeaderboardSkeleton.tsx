@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 
 /**
  * Loading skeleton for leaderboard widgets (Trending, What's New).

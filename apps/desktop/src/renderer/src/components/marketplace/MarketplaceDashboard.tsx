@@ -1,5 +1,5 @@
 import { Download, Star, TrendingUp, WifiOff } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 import { match } from 'ts-pattern'
 
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'

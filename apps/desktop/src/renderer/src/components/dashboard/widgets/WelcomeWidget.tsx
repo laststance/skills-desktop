@@ -1,5 +1,5 @@
 import { Hand, Store, X } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import type { WidgetInstance } from '@/renderer/src/components/dashboard/types'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'

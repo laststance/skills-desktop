@@ -1,5 +1,5 @@
 import { LayoutGrid, RefreshCw, Store } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { resetToDefaults } from '@/renderer/src/redux/slices/dashboardSlice'

@@ -1,5 +1,5 @@
 import { CheckCircle, AlertCircle, Circle } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { Badge } from '@/renderer/src/components/ui/badge'
 import {

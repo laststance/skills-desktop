@@ -1,5 +1,5 @@
 import { Bookmark } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { ALL_CATEGORIES } from '@/renderer/src/redux/bookmarkCategories'
 import { useAppSelector } from '@/renderer/src/redux/hooks'

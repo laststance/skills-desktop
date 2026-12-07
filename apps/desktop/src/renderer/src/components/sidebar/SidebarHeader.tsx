@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 
 import { ThemeSelector } from '@/renderer/src/components/theme/ThemeSelector'
 import { getReleaseNotesUrl } from '@/renderer/src/utils/getReleaseNotesUrl'

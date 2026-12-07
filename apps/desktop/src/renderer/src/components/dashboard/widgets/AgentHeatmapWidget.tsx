@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 
 import { useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectAgentItems } from '@/renderer/src/redux/slices/agentsSlice'

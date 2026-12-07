@@ -1,5 +1,5 @@
 import { Bookmark, ExternalLink, X } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {

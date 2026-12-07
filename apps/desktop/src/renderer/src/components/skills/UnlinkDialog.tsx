@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 import { toast } from 'sonner'
 import { match } from 'ts-pattern'
 

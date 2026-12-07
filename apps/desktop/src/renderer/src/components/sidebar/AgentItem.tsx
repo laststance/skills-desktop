@@ -6,7 +6,8 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react'
-import React, { useRef, useState } from 'react'
+import type React from 'react'
+import { useRef, useState } from 'react'
 
 import {
   DropdownMenu,

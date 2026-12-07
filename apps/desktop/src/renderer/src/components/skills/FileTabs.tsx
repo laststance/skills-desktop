@@ -1,6 +1,6 @@
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { FileCode, FileImage, FileText } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { cn } from '@/renderer/src/lib/utils'
 import type { AbsolutePath, SkillFile } from '@/shared/types'

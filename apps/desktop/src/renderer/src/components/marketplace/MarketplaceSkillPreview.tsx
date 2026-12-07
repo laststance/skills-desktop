@@ -1,5 +1,6 @@
 import { ArrowLeft, Check, Copy, Maximize2, X } from 'lucide-react'
-import React, { useRef, useState } from 'react'
+import type React from 'react'
+import { useRef, useState } from 'react'
 
 import { useCopyToClipboard } from '@/renderer/src/hooks/useCopyToClipboard'
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'

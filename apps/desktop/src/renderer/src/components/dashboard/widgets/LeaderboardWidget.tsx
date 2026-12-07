@@ -1,5 +1,5 @@
 import { AlertCircle, type LucideIcon } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'

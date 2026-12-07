@@ -1,5 +1,5 @@
 import { FolderDot, Link2 } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectAgentItems } from '@/renderer/src/redux/slices/agentsSlice'

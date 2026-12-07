@@ -1,5 +1,5 @@
 import { ExternalLink } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 import { match } from 'ts-pattern'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'

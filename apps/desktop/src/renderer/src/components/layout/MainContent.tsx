@@ -6,7 +6,8 @@ import {
   ChevronDown,
   GitBranch,
 } from 'lucide-react'
-import React, { useRef, useState } from 'react'
+import type React from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { LockPruneDialog } from '@/renderer/src/components/dashboard/LockPruneDialog'

@@ -1207,7 +1207,6 @@ async function removeSourceBackedAgentSymlinks(
 
   for (const agent of AGENTS) {
     for (const slotName of candidateSlotNames) {
-      // fallow-ignore-next-line code-duplication
       const linkPath = toAbsolutePath(join(agent.path, slotName))
       if (processedLinkPaths.has(linkPath)) continue
       processedLinkPaths.add(linkPath)
