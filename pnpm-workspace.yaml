@@ -15,8 +15,10 @@ catalog:
   '@types/node': ^26.6.11
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
-  '@vitest/browser-playwright': ^5.1.2
-  '@vitest/coverage-v8': ^5.1.2
+  # Hold Vitest at 5.1.0: 5.1.2 misattributes v8 function coverage in the
+  # browser lane and drops CI below the 96% function threshold.
+  '@vitest/browser-playwright': 5.1.0
+  '@vitest/coverage-v8': 5.1.0
   eslint: ^10.16.0
   eslint-plugin-react-hooks: ^7.1.1
   lucide-react: ^1.88.0
@@ -28,7 +30,7 @@ catalog:
   # @typescript/native provides TypeScript 7's `tsc` binary without a bin conflict.
   typescript: npm:@typescript/typescript6@6.0.2
   typescript-eslint: ^8.74.0
-  vitest: ^5.1.2
+  vitest: 5.1.0
   zod: 4.6.7
   '@pierre/trees': 1.1.1
   fallow: 3.53.0

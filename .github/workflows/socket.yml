@@ -52,7 +52,7 @@ jobs:
           SOCKET_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           : "${SOCKET_SECURITY_API_TOKEN:?Set SOCKET_SECURITY_API_TOKEN in GitHub Actions secrets}"
-          pnpm dlx socket@1.19.0 ci --no-interactive \
+          npx --yes socket@1.19.0 ci --no-interactive \
             --repo "$SOCKET_REPOSITORY" \
             --branch "$SOCKET_BRANCH" \
             --commit-hash "$SOCKET_COMMIT" .
