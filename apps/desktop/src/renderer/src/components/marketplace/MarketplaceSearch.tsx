@@ -1,5 +1,6 @@
 import { Search, Loader2 } from 'lucide-react'
-import React, { useState } from 'react'
+import type React from 'react'
+import { useState } from 'react'
 
 import { Input } from '@/renderer/src/components/ui/input'
 import { useDebouncedCallback } from '@/renderer/src/hooks/useDebouncedCallback'

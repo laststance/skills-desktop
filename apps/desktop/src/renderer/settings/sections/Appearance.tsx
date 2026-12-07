@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 
 import { SegmentedControl } from '@/renderer/src/components/shared/segmented-control'
 import { Button } from '@/renderer/src/components/ui/button'

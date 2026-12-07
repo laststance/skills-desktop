@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 
 import { AgentDeleteDialog } from '@/renderer/src/components/sidebar/AgentDeleteDialog'
 import { AgentsSection } from '@/renderer/src/components/sidebar/AgentsSection'

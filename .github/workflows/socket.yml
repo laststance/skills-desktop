@@ -40,7 +40,7 @@ jobs:
           install: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -52,7 +52,7 @@ jobs:
           SOCKET_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           : "${SOCKET_SECURITY_API_TOKEN:?Set SOCKET_SECURITY_API_TOKEN in GitHub Actions secrets}"
-          pnpm dlx socket@1.1.167 ci --no-interactive \
+          pnpm dlx socket@1.19.0 ci --no-interactive \
             --repo "$SOCKET_REPOSITORY" \
             --branch "$SOCKET_BRANCH" \
             --commit-hash "$SOCKET_COMMIT" .

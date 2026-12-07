@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 
 import { Separator } from '@/renderer/src/components/ui/separator'
 

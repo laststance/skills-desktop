@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 import { Panel, Group, Separator } from 'react-resizable-panels'
 
 import { PANEL_MIN_WIDTH_PX } from '@/shared/constants'

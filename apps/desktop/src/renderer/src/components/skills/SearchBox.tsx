@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react'
-import React, { useId, useState } from 'react'
+import type React from 'react'
+import { useId, useState } from 'react'
 
 import { Input } from '@/renderer/src/components/ui/input'
 import { cn } from '@/renderer/src/lib/utils'

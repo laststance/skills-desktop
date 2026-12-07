@@ -1,5 +1,5 @@
 import { Eye, EyeOff } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'

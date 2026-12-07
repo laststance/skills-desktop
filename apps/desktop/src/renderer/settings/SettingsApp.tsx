@@ -1,5 +1,6 @@
 import { Info, Keyboard, Palette, SlidersHorizontal, Users } from 'lucide-react'
-import React, { useState } from 'react'
+import type React from 'react'
+import { useState } from 'react'
 import { match } from 'ts-pattern'
 
 import { AppToaster } from '@/renderer/src/components/AppToaster'

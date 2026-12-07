@@ -10,7 +10,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import React, { useRef } from 'react'
+import type React from 'react'
+import { useRef } from 'react'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'

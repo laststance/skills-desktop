@@ -1,4 +1,4 @@
-import React from 'react'
+import type React from 'react'
 
 /**
  * Skeleton loading state for the leaderboard.

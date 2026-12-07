@@ -1,5 +1,5 @@
 import { Copy, Loader2, Plus } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/renderer/src/components/ui/button'

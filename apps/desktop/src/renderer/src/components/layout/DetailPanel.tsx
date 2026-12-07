@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { BackgroundAttribution } from '@/renderer/src/components/background/BackgroundAttribution'
 import { resolveDetailPanelContent } from '@/renderer/src/components/layout/detailPanelHelpers'

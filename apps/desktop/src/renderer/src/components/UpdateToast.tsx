@@ -1,5 +1,5 @@
 import { Download, RefreshCw, X, AlertCircle } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 import { match } from 'ts-pattern'
 
 import {

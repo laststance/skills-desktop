@@ -1,5 +1,5 @@
 import { CheckCircle, AlertCircle, Circle } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { cn } from '@/renderer/src/lib/utils'
 import type { SymlinkInfo } from '@/shared/types'

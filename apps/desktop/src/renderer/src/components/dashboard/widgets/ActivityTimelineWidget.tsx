@@ -1,5 +1,5 @@
 import { FileClock, MinusCircle, Plus, RefreshCw, Replace } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectActivityEvents } from '@/renderer/src/redux/slices/activitySlice'

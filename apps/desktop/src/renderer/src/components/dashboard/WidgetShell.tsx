@@ -1,5 +1,5 @@
 import { GripVertical, X } from 'lucide-react'
-import React from 'react'
+import type React from 'react'
 
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'

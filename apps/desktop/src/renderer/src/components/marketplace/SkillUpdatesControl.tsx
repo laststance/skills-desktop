@@ -5,7 +5,8 @@ import {
   Loader2,
   RefreshCw,
 } from 'lucide-react'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import type React from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Badge } from '@/renderer/src/components/ui/badge'

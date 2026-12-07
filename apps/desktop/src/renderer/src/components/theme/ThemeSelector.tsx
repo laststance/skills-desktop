@@ -1,5 +1,5 @@
 import { Monitor, Moon, Palette, Sun } from 'lucide-react'
-import React, { type ReactElement } from 'react'
+import type { ReactElement } from 'react'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {

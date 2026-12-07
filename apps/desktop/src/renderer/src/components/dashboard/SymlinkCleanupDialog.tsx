@@ -7,7 +7,8 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react'
-import React, { useRef, useState } from 'react'
+import type React from 'react'
+import { useRef, useState } from 'react'
 import { match } from 'ts-pattern'
 
 import {
