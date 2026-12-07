@@ -1,4 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npx --yes --package=@pnpm/exe@12.26.0 -- pnpm install --frozen-lockfile --filter skills-desktop-website..."
+  "installCommand": "pnpm install --frozen-lockfile --filter skills-desktop-website..."
 }
