@@ -5,6 +5,9 @@ packages:
 # Single source of truth for dependencies shared by more than one workspace
 # package. Reference them as `catalog:`; sherif fails CI on version drift.
 catalogMode: strict
+# Keep the pnpm pin in package.json, but do not write pnpm's multi-document
+# packageManagerDependencies boot lockfile: Vercel's parser cannot read it.
+pmOnFail: ignore
 catalog:
   '@typescript/native': npm:typescript@7.0.2
   '@eslint/js': ^10.0.1
