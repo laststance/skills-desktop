@@ -124,13 +124,19 @@ function nonUniversalTargets(
   agents: readonly AgentId[],
 ): { installDir: string; skillsDir: string }[] {
   const targets: { installDir: string; skillsDir: string }[] = []
+  const seenSkillsDirs = new Set<string>()
   for (const agentId of agents) {
     const definition = AGENT_DEFINITIONS.find((agent) => agent.id === agentId)
     if (!definition) continue
     if (definition.installDir === '.agents') continue
+    const skillsDir = resolveAgentSkillsPath(definition.installDir)
+    // Shared install dirs (e.g. antigravity + antigravity-cli at ~/.gemini/config/skills)
+    // only need one symlink write.
+    if (seenSkillsDirs.has(skillsDir)) continue
+    seenSkillsDirs.add(skillsDir)
     targets.push({
       installDir: definition.installDir,
-      skillsDir: resolveAgentSkillsPath(definition.installDir),
+      skillsDir,
     })
   }
   return targets

@@ -137,6 +137,26 @@ describe('SHARED_AGENT_PATHS', () => {
     expect(replitIsGuarded).toBe(true)
   })
 
+  test('guards ~/.gemini/config/skills so deleting antigravity or antigravity-cli cannot wipe the dir they share', () => {
+    // Arrange
+    const antigravity = AGENTS.find((agent) => agent.id === 'antigravity')!
+    const antigravityCli = AGENTS.find(
+      (agent) => agent.id === 'antigravity-cli',
+    )!
+
+    // Act
+    const antigravityIsGuarded = SHARED_AGENT_PATHS.has(antigravity.path)
+    const antigravityCliIsGuarded = SHARED_AGENT_PATHS.has(antigravityCli.path)
+
+    // Assert
+    expect(antigravity.path).toBe(
+      join(homedir(), '.gemini', 'config', 'skills'),
+    )
+    expect(antigravityCli.path).toBe(antigravity.path)
+    expect(antigravityIsGuarded).toBe(true)
+    expect(antigravityCliIsGuarded).toBe(true)
+  })
+
   test('lets Kimi (migrated to its own .kimi dir in CLI 1.5.10) be deleted without tripping the shared-path guard', () => {
     // Kimi moved off the shared ~/.config/agents/skills dir to its own
     // ~/.kimi/skills (scanDir '.kimi'), so its dedicated path is no longer

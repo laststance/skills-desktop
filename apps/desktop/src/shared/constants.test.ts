@@ -92,25 +92,53 @@ describe('AGENT_DEFINITIONS', () => {
     const kimiCli = AGENT_DEFINITIONS.find((a) => a.id === 'kimi-cli')
     const loaf = AGENT_DEFINITIONS.find((a) => a.id === 'loaf')
     const zed = AGENT_DEFINITIONS.find((a) => a.id === 'zed')
+    const codex = AGENT_DEFINITIONS.find((agent) => agent.id === 'codex')
+    const fx = AGENT_DEFINITIONS.find((agent) => agent.id === 'fx')
+    const pi = AGENT_DEFINITIONS.find((agent) => agent.id === 'pi')
     const sarvamCode = AGENT_DEFINITIONS.find(
       (agent) => agent.id === 'sarvam-code',
     )
+    const zencoder = AGENT_DEFINITIONS.find((agent) => agent.id === 'zencoder')
 
     // Assert
     expect(cline?.installDir).toBe('.agents')
     expect(cline?.scanDir).toBe('.cline')
+    expect(codex?.installDir).toBe('.agents')
+    expect(codex?.scanDir).toBe('.codex')
     expect(warp?.installDir).toBe('.agents')
     expect(warp?.scanDir).toBe('.warp')
     expect(dexto?.installDir).toBe('.agents')
     expect(dexto?.scanDir).toBe('.dexto')
+    expect(fx?.installDir).toBe('.agents')
+    expect(fx?.scanDir).toBe('.fx')
     expect(kimiCli?.installDir).toBe('.agents')
     expect(kimiCli?.scanDir).toBe('.kimi')
     expect(loaf?.installDir).toBe('.agents')
     expect(loaf?.scanDir).toBe('.loaf')
+    expect(pi?.installDir).toBe('.agents')
+    expect(pi?.scanDir).toBe('.pi/agent')
     expect(zed?.installDir).toBe('.agents')
     expect(zed?.scanDir).toBe('.zed')
     expect(sarvamCode?.installDir).toBe('.agents')
     expect(sarvamCode?.scanDir).toBe('.sarvam-code')
+    expect(zencoder?.installDir).toBe('.agents')
+    expect(zencoder?.scanDir).toBe('.zencoder')
+  })
+
+  test('points Antigravity and Antigravity CLI at the shared ~/.gemini/config/skills global dir (CLI 1.11.0)', () => {
+    // Arrange / Act
+    const antigravity = AGENT_DEFINITIONS.find(
+      (agent) => agent.id === 'antigravity',
+    )
+    const antigravityCli = AGENT_DEFINITIONS.find(
+      (agent) => agent.id === 'antigravity-cli',
+    )
+
+    // Assert
+    expect(antigravity?.installDir).toBe('.gemini/config')
+    expect(antigravity?.scanDir).toBe('.gemini/config')
+    expect(antigravityCli?.installDir).toBe('.gemini/config')
+    expect(antigravityCli?.scanDir).toBe('.gemini/config')
   })
 
   test('exposes every community agent added in CLI v1.5.5', () => {
@@ -235,11 +263,9 @@ describe('UNIVERSAL_AGENT_IDS', () => {
     }
   })
 
-  test('treats the upstream shared-source agents as Universal and excludes Replit', () => {
+  test('treats the upstream global shared-source agents as Universal and excludes Replit and Antigravity', () => {
     // Arrange / Act / Assert
     expect(UNIVERSAL_AGENT_IDS).toContain('amp')
-    expect(UNIVERSAL_AGENT_IDS).toContain('antigravity')
-    expect(UNIVERSAL_AGENT_IDS).toContain('antigravity-cli')
     expect(UNIVERSAL_AGENT_IDS).toContain('cline')
     expect(UNIVERSAL_AGENT_IDS).toContain('codex')
     expect(UNIVERSAL_AGENT_IDS).toContain('cursor')
@@ -247,16 +273,24 @@ describe('UNIVERSAL_AGENT_IDS', () => {
     expect(UNIVERSAL_AGENT_IDS).toContain('dexto')
     expect(UNIVERSAL_AGENT_IDS).toContain('droid')
     expect(UNIVERSAL_AGENT_IDS).toContain('firebender')
+    expect(UNIVERSAL_AGENT_IDS).toContain('fx')
     expect(UNIVERSAL_AGENT_IDS).toContain('gemini-cli')
     expect(UNIVERSAL_AGENT_IDS).toContain('github-copilot')
+    expect(UNIVERSAL_AGENT_IDS).toContain('goose')
     expect(UNIVERSAL_AGENT_IDS).toContain('kilo')
     expect(UNIVERSAL_AGENT_IDS).toContain('kimi-cli')
     expect(UNIVERSAL_AGENT_IDS).toContain('loaf')
     expect(UNIVERSAL_AGENT_IDS).toContain('opencode')
+    expect(UNIVERSAL_AGENT_IDS).toContain('pi')
     expect(UNIVERSAL_AGENT_IDS).toContain('sarvam-code')
     expect(UNIVERSAL_AGENT_IDS).toContain('warp')
     expect(UNIVERSAL_AGENT_IDS).toContain('zed')
+    expect(UNIVERSAL_AGENT_IDS).toContain('zencoder')
     expect(UNIVERSAL_AGENT_IDS).not.toContain('replit')
+    // Antigravity sets globalReadsCanonical: false in CLI 1.11.0; it reads only
+    // ~/.gemini/config/skills globally and needs its own symlink.
+    expect(UNIVERSAL_AGENT_IDS).not.toContain('antigravity')
+    expect(UNIVERSAL_AGENT_IDS).not.toContain('antigravity-cli')
   })
 })
 
