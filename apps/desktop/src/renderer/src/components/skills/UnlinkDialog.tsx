@@ -55,12 +55,10 @@ function getSharedScanDirPeerNames(agentId: AgentId | undefined): string[] {
   ).map((agent) => agent.name)
 }
 
-/** Format one or more peer agent names into readable prose ("A", "A and B", "A, B, and C"). */
-function formatAgentList(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? ''
-  if (names.length === 2) return `${names[0]} and ${names[1]}`
-  return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`
-}
+const AGENT_LIST_FORMATTER = new Intl.ListFormat('en', {
+  style: 'long',
+  type: 'conjunction',
+})
 
 /** Pure mapper from symlink shape → strings shown in the dialog and toast. */
 function getUnlinkCopy(
@@ -69,7 +67,7 @@ function getUnlinkCopy(
   agentName: string,
   sharedPeerNames: readonly string[],
 ): UnlinkCopy {
-  const peerList = formatAgentList(sharedPeerNames)
+  const peerList = AGENT_LIST_FORMATTER.format(sharedPeerNames)
   const hasSharedPeers = sharedPeerNames.length > 0
 
   return match(variant)
