@@ -9,7 +9,8 @@ import {
   unlinkSkillFromAgent,
 } from '@/renderer/src/redux/slices/skillsSlice'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
-import type { SkillName, SymlinkInfo } from '@/shared/types'
+import { AGENT_DEFINITIONS } from '@/shared/constants'
+import type { AgentId, SkillName, SymlinkInfo } from '@/shared/types'
 import { toSkillName } from '@/shared/types'
 
 /**
@@ -36,31 +37,66 @@ interface UnlinkCopy {
   errorTitle: string
 }
 
+/**
+ * Return display names of other agents that scan the exact same skills folder.
+ * Used by {@link UnlinkDialog} so removing a link or local folder inside a
+ * shared directory warns about every affected peer agent instead of claiming
+ * other agents remain untouched.
+ * @param agentId - Agent currently targeted by the unlink confirmation.
+ * @returns Peer agent display names sharing the same `scanDir`, or empty.
+ * @example getSharedScanDirPeerNames('antigravity') // => ['Antigravity CLI']
+ */
+function getSharedScanDirPeerNames(agentId: AgentId | undefined): string[] {
+  if (!agentId) return []
+  const current = AGENT_DEFINITIONS.find((agent) => agent.id === agentId)
+  if (!current) return []
+  return AGENT_DEFINITIONS.filter(
+    (agent) => agent.id !== current.id && agent.scanDir === current.scanDir,
+  ).map((agent) => agent.name)
+}
+
+/** Format one or more peer agent names into readable prose ("A", "A and B", "A, B, and C"). */
+function formatAgentList(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? ''
+  if (names.length === 2) return `${names[0]} and ${names[1]}`
+  return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`
+}
+
 /** Pure mapper from symlink shape → strings shown in the dialog and toast. */
 function getUnlinkCopy(
   variant: UnlinkVariant,
   skillName: SkillName,
   agentName: string,
+  sharedPeerNames: readonly string[],
 ): UnlinkCopy {
+  const peerList = formatAgentList(sharedPeerNames)
+  const hasSharedPeers = sharedPeerNames.length > 0
+
   return match(variant)
     .with('local', () => ({
       title: 'Delete from Agent',
-      detailText:
-        'This will move the local skill folder to the operating system Trash.',
+      detailText: hasSharedPeers
+        ? `This will move the shared local skill folder used by ${agentName} and ${peerList} to the operating system Trash.`
+        : 'This will move the local skill folder to the operating system Trash.',
       confirmLabel: 'Delete',
       loadingLabel: 'Deleting...',
       successTitle: `Deleted from ${agentName}`,
-      successDescription: `${skillName} folder has been moved to Trash from ${agentName}`,
+      successDescription: hasSharedPeers
+        ? `${skillName} folder has been moved to Trash from ${agentName} and ${peerList}`
+        : `${skillName} folder has been moved to Trash from ${agentName}`,
       errorTitle: 'Failed to delete skill',
     }))
     .with('broken', () => ({
       title: 'Remove Broken Link',
-      detailText:
-        'The original skill source no longer exists, so this cannot be undone.',
+      detailText: hasSharedPeers
+        ? `The original skill source no longer exists, so this cannot be undone. Removing it also clears the shared link for ${peerList}.`
+        : 'The original skill source no longer exists, so this cannot be undone.',
       confirmLabel: 'Remove',
       loadingLabel: 'Removing...',
       successTitle: `Cleaned up broken link in ${agentName}`,
-      successDescription: `Broken symlink to ${skillName} removed from ${agentName}`,
+      successDescription: hasSharedPeers
+        ? `Broken symlink to ${skillName} removed from ${agentName} and ${peerList}`
+        : `Broken symlink to ${skillName} removed from ${agentName}`,
       errorTitle: 'Failed to remove broken link',
     }))
     .with('inaccessible', () => ({
@@ -75,12 +111,15 @@ function getUnlinkCopy(
     }))
     .with('valid', () => ({
       title: 'Remove from Agent',
-      detailText:
-        'This only removes the link. The skill will remain available for other agents.',
+      detailText: hasSharedPeers
+        ? `This removes the shared link used by ${agentName} and ${peerList}. The skill will remain available for other unrelated agents.`
+        : 'This only removes the link. The skill will remain available for other agents.',
       confirmLabel: 'Remove',
       loadingLabel: 'Removing...',
       successTitle: `Removed from ${agentName}`,
-      successDescription: `${skillName} is no longer linked to ${agentName}`,
+      successDescription: hasSharedPeers
+        ? `${skillName} is no longer linked to ${agentName} or ${peerList}`
+        : `${skillName} is no longer linked to ${agentName}`,
       errorTitle: 'Failed to remove skill',
     }))
     .exhaustive()
@@ -116,10 +155,14 @@ export const UnlinkDialog = function UnlinkDialog(): React.ReactElement {
   const variant: UnlinkVariant = skillToUnlink
     ? pickVariant(skillToUnlink.symlink)
     : 'valid'
+  const sharedPeerNames = getSharedScanDirPeerNames(
+    skillToUnlink?.symlink.agentId,
+  )
   const copy = getUnlinkCopy(
     variant,
     skillToUnlink?.skill.name ?? toSkillName(''),
     skillToUnlink?.symlink.agentName ?? '',
+    sharedPeerNames,
   )
 
   const handleClose = (): void => {

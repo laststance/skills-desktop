@@ -43,13 +43,13 @@ Use `…/main/…` instead of `v${NEW}` to preview the latest unreleased list.
 
 - **Join on the upstream `AGENT_SPECS` key** (materialized as `AgentConfig.name`
   at runtime) — it equals the `--agent` flag value and this app's `cliId`. **Not
-  `displayName`.** Display names can match while ids diverge (the kimi trap).
-- Keys can be **quoted / hyphenated** (`'kimi-code-cli'`, `'kiro-cli'`). A
+  `displayName`.** Display names can match while ids diverge.
+- Keys can be **quoted / hyphenated** (e.g. `'example-code-cli'`). A
   naive `^\s+\w+: {` regex misses them — parse `AGENT_SPECS` keys including
   single-quoted keys.
-- `globalSkillsDir` is either a home-relative string (`'.cursor/skills'`) or a
+- `globalSkillsDir` is either a home-relative string (`'.example/skills'`) or a
   resolver callback receiving `{ home, configHome }` (e.g. `configHome=~/.config`,
-  `envHome('CLAUDE_CONFIG_DIR', '.claude', home)`, plus per-vendor helpers).
+  `envHome('<VENDOR_ENV>', '.example', home)`, plus per-vendor helpers).
   Resolve each to a concrete `~/…`-relative path before deriving anything.
 
 For each upstream agent read: key (`cliId`), `displayName`, `globalSkillsDir`,
@@ -65,8 +65,8 @@ upstream key set against the current `cliId` set in `AGENT_DEFINITIONS` to find
 - `scanDir` = `installDir`, **except** when `globalSkillsDir` resolves to the
   universal source `~/.agents/skills` → `scanDir` diverges to the agent's own
   home, usually `.<name>`. Check the agent's docs when its own skills dir is
-  nested: Pi keeps `.pi/agent`, because `~/.pi/agent/skills` is its user skills
-  dir and `~/.pi/skills` is not read. This is the **v0.13.0 guard**: if
+  nested (e.g. `.<name>/agent`, when `~/.<name>/agent/skills` is its user skills
+  dir and `~/.<name>/skills` is not read). This is the **v0.13.0 guard**: if
   `scanDir` aliased the source, the scanner would surface every shared source
   skill as that agent's own "valid local skill".
 
@@ -75,10 +75,9 @@ upstream key set against the current `cliId` set in `AGENT_DEFINITIONS` to find
 - An id belongs iff `skillsDir === '.agents/skills' && showInUniversalList !== false && globalReadsCanonical !== false`
   (upstream `getUniversalAgents()` ∩ `readsCanonicalGlobally()`).
 - Because this app manages **global** installs only, an agent that uses
-  `.agents/skills` in projects but sets `globalReadsCanonical: false` (e.g.
-  Antigravity / Antigravity CLI, which read only `~/.gemini/config/skills`
-  globally) must **not** be in `UNIVERSAL_AGENT_IDS`, so `InstallModal` offers
-  it as a symlink target.
+  `.agents/skills` in projects but sets `globalReadsCanonical: false` (reads
+  only its own `globalSkillsDir` outside a workspace) must **not** be in
+  `UNIVERSAL_AGENT_IDS`, so `InstallModal` offers it as a symlink target.
 - Note it keys off **`skillsDir` + `globalReadsCanonical`, not `globalSkillsDir`.**
   An agent can be universal (reads `~/.agents/skills`) yet keep its own
   `globalSkillsDir` (so **no** `scanDir` override) — that's the canonical proof
@@ -102,8 +101,7 @@ Skip an upstream agent when:
 - **Add / modify `AGENT_DEFINITIONS` entries** (`id`, `cliId`, `name`,
   `installDir`, `scanDir`). Every field is required — no silent fallback.
 - **Keep the internal `id` stable when only `cliId` changes.** `id` is the
-  Redux/checkbox state key; changing it drops persisted user state. (kimi kept
-  `id: 'kimi-cli'` while `cliId` became `kimi-code-cli`.)
+  Redux/checkbox state key; changing it drops persisted user state.
 - **Display-name-only rebrand:** change `name` only; leave `id` / `cliId` /
   `installDir` / `scanDir`. Then grep the renderer for the **old** display name
   and update any UI example/doc that hard-codes it (e.g. a `StatusBadge` JSDoc
@@ -111,9 +109,8 @@ Skip an upstream agent when:
 - Update **`UNIVERSAL_AGENT_IDS`** per Phase 3 Rule B.
 - **Do not hand-edit derived values.** `AgentId` / `AGENT_IDS` (z.enum) /
   `AgentName` / `SHARED_AGENT_PATHS` all derive from `AGENT_DEFINITIONS`
-  automatically (shared non-universal `scanDir`s like `amp`+`replit` or
-  `antigravity`+`antigravity-cli` are guarded automatically by
-  `SHARED_AGENT_PATHS`).
+  automatically (any non-universal `scanDir` shared by multiple agents is
+  guarded automatically by `SHARED_AGENT_PATHS`).
 - The app installs/removes/updates/searches skills in-process via `skillManager`
   (no CLI subprocess since ADR-0003). New upstream commands (`run` / `prompt` /
   `sync` / …) need no app change.
