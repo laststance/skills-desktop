@@ -1817,3 +1817,62 @@ describe('copySkillTree overlap guard — deep symlinked ancestors', () => {
     await rm(base, { recursive: true, force: true })
   })
 })
+
+describe('shared agent install target deduplication', () => {
+  test('links once into ~/.gemini/config/skills when both Antigravity and Antigravity CLI are selected', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('antigravity-shared')
+    const sharedGeminiSkillsDir = join(
+      sharedHome,
+      '.gemini',
+      'config',
+      'skills',
+    )
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['antigravity', 'antigravity-cli', 'zencoder'],
+    })
+
+    // Assert
+    expect(outcome).toEqual({
+      success: true,
+      results: [{ name: 'antigravity-shared', success: true }],
+    })
+    const linkPath = join(sharedGeminiSkillsDir, 'antigravity-shared')
+    expect((await lstat(linkPath)).isSymbolicLink()).toBe(true)
+    expect(await readlink(linkPath)).toBe(
+      join('..', '..', '..', '.agents', 'skills', 'antigravity-shared'),
+    )
+    // Zencoder installs to the universal source (.agents/skills), so no per-agent symlink is created.
+    await expect(
+      lstat(join(sharedHome, '.zencoder', 'skills', 'antigravity-shared')),
+    ).rejects.toThrow()
+    // Legacy per-variant Antigravity paths must not be created.
+    await expect(
+      lstat(
+        join(
+          sharedHome,
+          '.gemini',
+          'antigravity',
+          'skills',
+          'antigravity-shared',
+        ),
+      ),
+    ).rejects.toThrow()
+    await expect(
+      lstat(
+        join(
+          sharedHome,
+          '.gemini',
+          'antigravity-cli',
+          'skills',
+          'antigravity-shared',
+        ),
+      ),
+    ).rejects.toThrow()
+    await rm(join(sharedHome, '.gemini'), { recursive: true, force: true })
+  })
+})

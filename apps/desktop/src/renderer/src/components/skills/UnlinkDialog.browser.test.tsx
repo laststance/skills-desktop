@@ -249,6 +249,74 @@ describe('UnlinkDialog variant copy', () => {
       .element(screen.getByText(/target could not be verified/i))
       .toBeInTheDocument()
   })
+
+  test('names shared-folder peer agents when unlinking a valid link in a shared skills directory', async () => {
+    // Arrange
+    const skill = makeSkill({ name: toSkillName('task') })
+    const symlink = makeSymlink({
+      agentId: 'antigravity',
+      agentName: 'Antigravity',
+      linkPath: toAbsolutePath('/home/user/.gemini/config/skills/task'),
+      status: 'valid',
+    })
+
+    // Act
+    const { screen } = await renderUnlinkDialog({ skill, symlink })
+
+    // Assert
+    await expect
+      .element(
+        screen.getByText(
+          /removes the shared link used by Antigravity and Antigravity CLI/i,
+        ),
+      )
+      .toBeVisible()
+  })
+
+  test('names shared-folder peer agents when deleting a local folder in a shared skills directory', async () => {
+    // Arrange
+    const skill = makeSkill({ name: toSkillName('task') })
+    const symlink = makeSymlink({
+      agentId: 'antigravity',
+      agentName: 'Antigravity',
+      linkPath: toAbsolutePath('/home/user/.gemini/config/skills/task'),
+      isLocal: true,
+      status: 'valid',
+      filesystemIdentity: directoryIdentity,
+    })
+
+    // Act
+    const { screen } = await renderUnlinkDialog({ skill, symlink })
+
+    // Assert
+    await expect
+      .element(
+        screen.getByText(
+          /shared local skill folder used by Antigravity and Antigravity CLI/i,
+        ),
+      )
+      .toBeVisible()
+  })
+
+  test('names shared-folder peer agents when removing a broken link in a shared skills directory', async () => {
+    // Arrange
+    const skill = makeSkill({ name: toSkillName('task') })
+    const symlink = makeSymlink({
+      agentId: 'antigravity',
+      agentName: 'Antigravity',
+      linkPath: toAbsolutePath('/home/user/.gemini/config/skills/task'),
+      status: 'broken',
+      isLocal: false,
+    })
+
+    // Act
+    const { screen } = await renderUnlinkDialog({ skill, symlink })
+
+    // Assert
+    await expect
+      .element(screen.getByText(/clears the shared link for Antigravity CLI/i))
+      .toBeVisible()
+  })
 })
 
 describe('UnlinkDialog confirm action', () => {

@@ -72,7 +72,7 @@ Error without staging or installing an update. The flow records video in the tes
 
 `spec-real/real-filesystem.e2e.ts` is intentionally outside the default
 `spec/` tree. It verifies the production chain that the hermetic lane cannot:
-real `$HOME`, real GitHub download, real global lock file, real Goose symlink,
+real `$HOME`, real GitHub download, real global lock file, real Junie symlink,
 real Marketplace UI, and displayed state equal to independently measured
 filesystem truth. It is **not** part of CI or `pnpm test:e2e`.
 
@@ -85,7 +85,7 @@ env -u ELECTRON_RUN_AS_NODE E2E_REAL_HOME=1 pnpm test:e2e:real-fs
 
 The lane fail-closed skips before any mutation when the opt-in variable is
 missing, `azure-ai` already exists in the canonical source/lock/any agent path/
-app trash, or Goose is unavailable as the sacrificial non-protected target. It
+app trash, or Junie is unavailable as the sacrificial non-protected target. It
 uses a temporary Electron `userData` directory, so app settings and Chromium
 storage do not touch the real profile. `PATH` points at an empty test-created
 directory as a tripwire for PATH-resolved `npx`/Node/git/gh delegation; that is
@@ -95,7 +95,7 @@ hypothetical absolute-path subprocess.
 What may be mutated during a passing run:
 
 - `~/.agents/skills/azure-ai` (installed, then deleted)
-- `~/.config/goose/skills/azure-ai` (symlink installed, then removed)
+- `~/.junie/skills/azure-ai` (symlink installed, then removed)
 - the real skills lock entry for `azure-ai` (added, then pruned after the app's
   15-second undo window)
 

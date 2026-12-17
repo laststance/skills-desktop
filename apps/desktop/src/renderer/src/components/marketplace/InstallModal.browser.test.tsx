@@ -320,7 +320,7 @@ describe('InstallModal target selection', () => {
     // Arrange
     const { screen } = await renderInstallModal({
       skill: makeSkill(),
-      agents: [makeAgent({ id: 'goose', name: 'Goose' })],
+      agents: [makeAgent({ id: 'junie', name: 'Junie' })],
     })
 
     // Assert
@@ -332,7 +332,7 @@ describe('InstallModal target selection', () => {
       .toBeInTheDocument()
 
     // Act
-    await screen.getByRole('checkbox', { name: 'Goose' }).click()
+    await screen.getByRole('checkbox', { name: 'Junie' }).click()
     await screen.getByRole('button', { name: 'Install' }).click()
 
     // Assert
@@ -340,7 +340,7 @@ describe('InstallModal target selection', () => {
     expect(mockInstall).toHaveBeenCalledWith({
       repo: repositoryId('vercel-labs/skills'),
       global: true,
-      agents: ['goose'],
+      agents: ['junie'],
       skills: ['task'],
     })
   })
@@ -351,12 +351,12 @@ describe('InstallModal target selection', () => {
       skill: makeSkill(),
       agents: [
         makeAgent({ id: 'claude-code', name: 'Claude Code' }),
-        makeAgent({ id: 'goose', name: 'Goose' }),
+        makeAgent({ id: 'junie', name: 'Junie' }),
       ],
     })
 
     // Act
-    await screen.getByRole('checkbox', { name: 'Goose' }).click()
+    await screen.getByRole('checkbox', { name: 'Junie' }).click()
     await screen.getByRole('button', { name: 'Install' }).click()
 
     // Assert
@@ -364,9 +364,32 @@ describe('InstallModal target selection', () => {
     expect(mockInstall).toHaveBeenCalledWith({
       repo: repositoryId('vercel-labs/skills'),
       global: true,
-      agents: ['claude-code', 'goose'],
+      agents: ['claude-code', 'junie'],
       skills: ['task'],
     })
+  })
+
+  test('offers Antigravity as a global symlink target while treating Goose and Zencoder as universal', async () => {
+    // Arrange
+    const { screen } = await renderInstallModal({
+      skill: makeSkill(),
+      agents: [
+        makeAgent({ id: 'antigravity', name: 'Antigravity' }),
+        makeAgent({ id: 'goose', name: 'Goose' }),
+        makeAgent({ id: 'zencoder', name: 'Zencoder' }),
+      ],
+    })
+
+    // Assert
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Antigravity' }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Goose' }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Zencoder' }))
+      .not.toBeInTheDocument()
   })
 
   test.each([

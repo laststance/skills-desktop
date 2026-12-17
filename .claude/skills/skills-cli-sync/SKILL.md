@@ -1,14 +1,15 @@
 ---
 name: skills-cli-sync
-description: Sync skills-desktop's AGENT_DEFINITIONS and UNIVERSAL_AGENT_IDS with the upstream vercel-labs/skills CLI, then update docs and validate. Use when bumping SKILLS_CLI_VERSION, mirroring a new upstream skills-CLI release, or when the agent list / universal set drifts from upstream agents.ts.
+description: Sync skills-desktop's AGENT_DEFINITIONS and UNIVERSAL_AGENT_IDS with the upstream vercel-labs/skills CLI, then update docs and validate. Use when mirroring a new upstream skills-CLI release, or when the agent list / universal set drifts from upstream src/agents/definitions.ts.
 ---
 
 # Skills CLI sync (AGENT_DEFINITIONS)
 
 This app mirrors the agent list of the upstream [`vercel-labs/skills`](https://github.com/vercel-labs/skills)
-CLI. When upstream ships a release, `AGENT_DEFINITIONS`, `UNIVERSAL_AGENT_IDS`,
-and `SKILLS_CLI_VERSION` in `apps/desktop/src/shared/constants.ts` must be re-synced, the
-docs refreshed, and the gates re-run. This skill encodes that procedure.
+CLI. When upstream ships a release, `AGENT_DEFINITIONS` and
+`UNIVERSAL_AGENT_IDS` in `apps/desktop/src/shared/constants.ts` must be
+re-synced, the docs refreshed, and the gates re-run. This skill encodes that
+procedure.
 
 > The steps below are **invariant** — they hold for any version bump. Concrete
 > counts and agent names belong only to the **"Latest run"** section at the
@@ -16,47 +17,45 @@ docs refreshed, and the gates re-run. This skill encodes that procedure.
 
 ## Source of truth
 
-- **Upstream:** `src/agents.ts` (agent list) and `src/types.ts` (the `Agent`
-  shape + home-dir helpers) in `vercel-labs/skills`.
-- **This app:** the JSDoc on `AGENT_DEFINITIONS`, `UNIVERSAL_AGENT_IDS`, and
-  `SKILLS_CLI_VERSION` in `apps/desktop/src/shared/constants.ts` is authoritative — read it
-  before editing. `AGENTS.md` → **Domain Concepts → Skills CLI** lists the same
+- **Upstream:** `src/agents/definitions.ts` (agent list, moved from
+  `src/agents.ts` in v1.11.0) and `src/types.ts` (the `AgentConfig` shape) in
+  `vercel-labs/skills`.
+- **This app:** the JSDoc on `AGENT_DEFINITIONS` and `UNIVERSAL_AGENT_IDS` in
+  `apps/desktop/src/shared/constants.ts` is authoritative — read it before
+  editing. `AGENTS.md` → **Domain Concepts → Skills CLI** lists the same
   pointers. Don't duplicate those rules here; this skill is the _procedure_.
 
 ## Phase 1 — Fetch the upstream agent list (no local clone)
 
-Tags are **`v`-prefixed** (`v1.5.10`; bare `1.5.10` 404s). Fetch the two source
+Tags are **`v`-prefixed** (`v1.11.0`; bare `1.11.0` 404s). Fetch the two source
 files at the version you're syncing to — reproducible on any machine:
 
 ```bash
-NEW=1.5.11   # the upstream version you are syncing to
+NEW=1.11.0   # the upstream version you are syncing to
 BASE="https://raw.githubusercontent.com/vercel-labs/skills/v${NEW}"
-curl -fsSL "$BASE/src/agents.ts" -o /tmp/agents.ts
-curl -fsSL "$BASE/src/types.ts"  -o /tmp/types.ts
+curl -fsSL "$BASE/src/agents/definitions.ts" -o /tmp/agents.ts
+curl -fsSL "$BASE/src/types.ts"              -o /tmp/types.ts
 ```
 
 Use `…/main/…` instead of `v${NEW}` to preview the latest unreleased list.
 
 ## Phase 2 — Extraction rules (getting these wrong breaks the sync silently)
 
-- **Join on the upstream `name:` field** — it equals the `--agent` flag value
-  and this app's `cliId`. **Not `displayName`.** Display names can match while
-  ids diverge (the kimi trap).
-- `name:` keys can be **quoted / hyphenated** (`'kimi-code-cli'`, `'kiro-cli'`).
-  A naive `^\s+\w+: {` regex misses them — extract with `grep "name: '"`.
-- `globalSkillsDir` / `skillsDir` are usually **computed** from home-dir helper
-  constants at the top of `agents.ts` (e.g. `configHome=~/.config`,
-  `codexHome=~/.codex`, `claudeHome=~/.claude`, plus per-vendor homes). Resolve
-  each to a concrete `~/…`-relative path before deriving anything.
+- **Join on the upstream `AGENT_SPECS` key** (materialized as `AgentConfig.name`
+  at runtime) — it equals the `--agent` flag value and this app's `cliId`. **Not
+  `displayName`.** Display names can match while ids diverge.
+- Keys can be **quoted / hyphenated** (e.g. `'example-code-cli'`). A
+  naive `^\s+\w+: {` regex misses them — parse `AGENT_SPECS` keys including
+  single-quoted keys.
+- `globalSkillsDir` is either a home-relative string (`'.example/skills'`) or a
+  resolver callback receiving `{ home, configHome }` (e.g. `configHome=~/.config`,
+  `envHome('<VENDOR_ENV>', '.example', home)`, plus per-vendor helpers).
+  Resolve each to a concrete `~/…`-relative path before deriving anything.
 
-```bash
-grep -nE "name: '" /tmp/agents.ts   # the upstream agent identifiers (= cliId)
-```
-
-For each upstream agent read: `name`, `displayName`, `globalSkillsDir`,
-`skillsDir`, `showInUniversalList`. Then diff the upstream `name:` set against
-the current `cliId` set in `AGENT_DEFINITIONS` to find **additions, removals,
-and cliId renames**.
+For each upstream agent read: key (`cliId`), `displayName`, `globalSkillsDir`,
+`skillsDir`, `showInUniversalList`, and `globalReadsCanonical`. Then diff the
+upstream key set against the current `cliId` set in `AGENT_DEFINITIONS` to find
+**additions, removals, and cliId renames**.
 
 ## Phase 3 — The two INDEPENDENT derivation rules (do not conflate)
 
@@ -66,18 +65,24 @@ and cliId renames**.
 - `scanDir` = `installDir`, **except** when `globalSkillsDir` resolves to the
   universal source `~/.agents/skills` → `scanDir` diverges to the agent's own
   home, usually `.<name>`. Check the agent's docs when its own skills dir is
-  nested: Pi keeps `.pi/agent`, because `~/.pi/agent/skills` is its user skills
-  dir and `~/.pi/skills` is not read. This is the **v0.13.0 guard**: if
+  nested (e.g. `.<name>/agent`, when `~/.<name>/agent/skills` is its user skills
+  dir and `~/.<name>/skills` is not read). This is the **v0.13.0 guard**: if
   `scanDir` aliased the source, the scanner would surface every shared source
   skill as that agent's own "valid local skill".
 
-**Rule B — `UNIVERSAL_AGENT_IDS`** (from `skillsDir`):
+**Rule B — `UNIVERSAL_AGENT_IDS`** (from `skillsDir` + global canonical read):
 
-- An id belongs iff `skillsDir === '.agents/skills' && showInUniversalList !== false`.
-- Note it keys off **`skillsDir`, not `globalSkillsDir`.** An agent can be
-  universal (reads `~/.agents/skills`) yet keep its own `globalSkillsDir` (so
-  **no** `scanDir` override) — that's the canonical proof the two rules are
-  independent. Don't assume "universal ⇒ scanDir diverges" or vice-versa.
+- An id belongs iff `skillsDir === '.agents/skills' && showInUniversalList !== false && globalReadsCanonical !== false`
+  (upstream `getUniversalAgents()` ∩ `readsCanonicalGlobally()`).
+- Because this app manages **global** installs only, an agent that uses
+  `.agents/skills` in projects but sets `globalReadsCanonical: false` (reads
+  only its own `globalSkillsDir` outside a workspace) must **not** be in
+  `UNIVERSAL_AGENT_IDS`, so `InstallModal` offers it as a symlink target.
+- Note it keys off **`skillsDir` + `globalReadsCanonical`, not `globalSkillsDir`.**
+  An agent can be universal (reads `~/.agents/skills`) yet keep its own
+  `globalSkillsDir` (so **no** `scanDir` override) — that's the canonical proof
+  the two rules are independent. Don't assume "universal ⇒ scanDir diverges" or
+  vice-versa.
 
 ## Phase 4 — Exclusions
 
@@ -96,23 +101,24 @@ Skip an upstream agent when:
 - **Add / modify `AGENT_DEFINITIONS` entries** (`id`, `cliId`, `name`,
   `installDir`, `scanDir`). Every field is required — no silent fallback.
 - **Keep the internal `id` stable when only `cliId` changes.** `id` is the
-  Redux/checkbox state key; changing it drops persisted user state. (kimi kept
-  `id: 'kimi-cli'` while `cliId` became `kimi-code-cli`.)
+  Redux/checkbox state key; changing it drops persisted user state.
 - **Display-name-only rebrand:** change `name` only; leave `id` / `cliId` /
   `installDir` / `scanDir`. Then grep the renderer for the **old** display name
   and update any UI example/doc that hard-codes it (e.g. a `StatusBadge` JSDoc
   `@example`).
 - Update **`UNIVERSAL_AGENT_IDS`** per Phase 3 Rule B.
-- Bump **`SKILLS_CLI_VERSION`**.
 - **Do not hand-edit derived values.** `AgentId` / `AGENT_IDS` (z.enum) /
-  `AgentName` / `AGENT_ID_TO_CLI_NAME` / `SHARED_AGENT_PATHS` all derive from
-  `AGENT_DEFINITIONS` automatically.
-- The app's only CLI surface is **`find` + `add`** (`skillsCliService`). New
-  upstream commands (`run` / `prompt` / `sync` / …) need no app change.
+  `AgentName` / `SHARED_AGENT_PATHS` all derive from `AGENT_DEFINITIONS`
+  automatically (any non-universal `scanDir` shared by multiple agents is
+  guarded automatically by `SHARED_AGENT_PATHS`).
+- The app installs/removes/updates/searches skills in-process via `skillManager`
+  (no CLI subprocess since ADR-0003). New upstream commands (`run` / `prompt` /
+  `sync` / …) need no app change.
 
 ## Phase 6 — Update the docs
 
-- **AGENTS.md** — `SKILLS_CLI_VERSION` in the _Domain Concepts → Skills CLI_ table.
+- **AGENTS.md / CLAUDE.md** — synced version and universal count in the
+  _Domain Concepts → Skills CLI_ table.
 - **README.md** — the "N AI Agents Supported" count, any renamed display name,
   and the "…and X more" tail.
 - **SPEC.md** — the agent table (add new rows, fix renames), every agent-count
@@ -151,6 +157,41 @@ Do not bump `package.json` `version` — releases are owned solely by
 ---
 
 ## Latest run (example — point-in-time, NOT part of the procedure)
+
+**2026-12-16 · v1.7.4 → v1.11.0** (Antigravity global path + `globalReadsCanonical`, Goose/Zencoder universal)
+
+- **No agent-list change:** the upstream `AGENT_SPECS` key set (79, moved from
+  `src/agents.ts` to `src/agents/definitions.ts`) minus the app `cliId` set (75)
+  is still the same 4 standing exclusions. Zero app orphans, no id/cliId
+  migrations, no display-name rebrands.
+- **Install & scan path moves (Rule A):**
+  - `antigravity` and `antigravity-cli`: upstream moved `globalSkillsDir` to
+    `~/.gemini/config/skills` (`installDir` and `scanDir` → `.gemini/config`).
+    Because both share `~/.gemini/config/skills`, `SHARED_AGENT_PATHS` guards it
+    automatically, and `skillManager/install.ts` deduplicates `nonUniversalTargets`
+    by `skillsDir`.
+  - `zencoder`: upstream moved `globalSkillsDir` to `~/.agents/skills`, so
+    `installDir` → `.agents` while `scanDir` stays `.zencoder` (v0.13.0 guard).
+- **Universal delta (Rule B, net 21 → 21):**
+  - Removed `antigravity`, `antigravity-cli` — upstream added
+    `globalReadsCanonical: false` (they do not read `~/.agents/skills` globally),
+    so `InstallModal` now offers them as global symlink targets.
+  - Added `goose` (kept `installDir = scanDir = '.config/goose'`) and `zencoder`
+    — both moved `skillsDir` to `.agents/skills` with `globalReadsCanonical !== false`.
+- **Excluded at this version:** `eve` and `promptscript`
+  (`globalSkillsDir: undefined`), `universal` (`showInUniversalList: false`),
+  `zenflow` (`globalSkillsDir` `~/.zencoder/skills` still collides with
+  zencoder's `scanDir`).
+- **Edits:** updated `apps/desktop/src/shared/constants.ts`, deduplicated
+  `nonUniversalTargets` in `apps/desktop/src/main/services/skillManager/install.ts`,
+  updated `constants.test.ts` (shared + main), `install.test.ts`, switched
+  non-universal test fixtures from Goose to Junie in
+  `InstallModal.browser.test.tsx`, `marketplace-install-regression.e2e.ts`,
+  `real-home.ts`, `real-filesystem.e2e.ts`, and `e2e/README.md`, updated
+  `CLAUDE.md` (`AGENTS.md` symlink), `SPEC.md`, and this skill.
+- Gates: `reconcile-agents.mjs` clean (75/75), prettier clean, `pnpm validate`
+  green (244 files / 3652 desktop tests), `pnpm test:e2e` green (111 passed,
+  7 skipped).
 
 **2026-10-28 · v1.7.0 → v1.7.4** (3 agents moved to the universal source)
 

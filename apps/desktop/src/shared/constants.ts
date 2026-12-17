@@ -272,7 +272,7 @@ export const THEME_PRESETS = {
 
 /**
  * Agent definitions synced with vercel-labs/skills CLI
- * Source: https://github.com/vercel-labs/skills/blob/main/src/agents.ts
+ * Source: https://github.com/vercel-labs/skills/blob/main/src/agents/definitions.ts
  *
  * - `id`: Internal ID used in this app (used for state, checkbox values)
  * - `cliId`: Skills CLI agent identifier (used for --agent flag)
@@ -430,7 +430,9 @@ export const AGENT_DEFINITIONS = [
     id: 'zencoder',
     cliId: 'zencoder',
     name: 'Zencoder',
-    installDir: '.zencoder',
+    // CLI 1.11.0 installs Zencoder skills into the universal source.
+    installDir: '.agents',
+    // Keep the universal source out of this agent's local skill scan.
     scanDir: '.zencoder',
   },
   {
@@ -476,8 +478,10 @@ export const AGENT_DEFINITIONS = [
     id: 'antigravity',
     cliId: 'antigravity',
     name: 'Antigravity',
-    installDir: '.gemini/antigravity',
-    scanDir: '.gemini/antigravity',
+    // CLI 1.11.0 installs Antigravity global skills into ~/.gemini/config/skills
+    // (shared with antigravity-cli; does not read ~/.agents/skills globally).
+    installDir: '.gemini/config',
+    scanDir: '.gemini/config',
   },
   {
     id: 'augment',
@@ -689,8 +693,10 @@ export const AGENT_DEFINITIONS = [
     id: 'antigravity-cli',
     cliId: 'antigravity-cli',
     name: 'Antigravity CLI',
-    installDir: '.gemini/antigravity-cli',
-    scanDir: '.gemini/antigravity-cli',
+    // CLI 1.11.0 installs Antigravity CLI global skills into ~/.gemini/config/skills
+    // (shared with antigravity; does not read ~/.agents/skills globally).
+    installDir: '.gemini/config',
+    scanDir: '.gemini/config',
   },
   {
     id: 'astrbot',
@@ -941,10 +947,10 @@ export const RENDERER_PREFERENCES_STORAGE_KEY =
   'skills-desktop-renderer-preferences'
 
 /**
- * Agent IDs that use ~/.agents/skills/ directly (no symlinks needed).
- * Derived from skills CLI: agents where skillsDir === '.agents/skills'
- * and showInUniversalList !== false.
- * Source: https://github.com/vercel-labs/skills/blob/main/src/agents.ts
+ * Agent IDs that use ~/.agents/skills/ directly for global installs (no symlinks needed).
+ * Derived from skills CLI: agents where skillsDir === '.agents/skills',
+ * showInUniversalList !== false, and globalReadsCanonical !== false.
+ * Source: https://github.com/vercel-labs/skills/blob/main/src/agents/definitions.ts
  *
  * @example
  * // Universal agents read ~/.agents/skills directly, so no per-agent symlink is made:
@@ -952,8 +958,6 @@ export const RENDERER_PREFERENCES_STORAGE_KEY =
  */
 export const UNIVERSAL_AGENT_IDS = [
   'amp',
-  'antigravity',
-  'antigravity-cli',
   'cline',
   'codex',
   'cursor',
@@ -964,6 +968,7 @@ export const UNIVERSAL_AGENT_IDS = [
   'fx',
   'gemini-cli',
   'github-copilot',
+  'goose',
   'kilo',
   'kimi-cli',
   'loaf',
@@ -972,6 +977,7 @@ export const UNIVERSAL_AGENT_IDS = [
   'sarvam-code',
   'warp',
   'zed',
+  'zencoder',
 ] as const satisfies readonly AgentId[]
 
 /**
