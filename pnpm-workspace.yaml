@@ -130,20 +130,24 @@ supportedArchitectures:
 
 # Dependabot cannot lift these vulnerable build-tool transitives until their parent packages update.
 overrides:
-  '@electron/get@5>undici': 7.29.1
-  'ajv@8>fast-uri': 3.1.8
+  '@electron/get@5>undici': 7.30.5
+  'ajv@8>fast-uri': 3.1.9
   # Fallow's optional type-aware sidecar pins TypeScript 7; this repo uses its Rust-native gates and keeps TypeScript 6.
   'fallow>fallow-type-aware': '-'
   http-cache-semantics: 4.3.0
-  js-yaml: 4.3.2
+  js-yaml: 4.3.3
   # Keep build-tool glob matchers outside the affected Dependabot ranges.
-  'glob@13': 14.0.6
-  'minimatch@9 || 10': 11.0.8
-  'minimatch@3>brace-expansion': 1.1.21
-  'minimatch@5>brace-expansion': 2.1.7
-  'node-gyp@12>undici': 6.28.1
-  tar: 7.5.21
-  'vite@8>postcss': 8.5.23
+  'glob@13': 14.0.9
+  'minimatch@9 || 10': 11.0.21
+  'minimatch@3>brace-expansion': 1.1.22
+  'minimatch@5>brace-expansion': 2.1.8
+  # node-gyp 12 cannot unpack the Electron headers with tar 8; 13 can.
+  'node-gyp@12': 13.2.0
+  # The packaging tools (electron-builder, node-gyp) still ask for the affected plist 3, semver 7.7 and tar 7.
+  'plist@<5.0.1': 6.0.1
+  'semver@7': 7.8.6
+  tar: 8.0.2
+  'vite@8>postcss': 8.5.35
 
 # Supply-chain security (migrated from .npmrc 2026-04-22)
 minimumReleaseAge: 1440
