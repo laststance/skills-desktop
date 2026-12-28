@@ -38,6 +38,7 @@ function stageHome(home: string): void {
   writeFileSync(
     join(home, '.agents', '.skill-lock.json'),
     JSON.stringify({
+      version: 3,
       skills: Object.fromEntries(
         recorded.map(({ name, source }) => [
           name,

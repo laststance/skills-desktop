@@ -56,7 +56,11 @@ function stageSkillLock(home: string): void {
     ]),
   )
 
-  writeFileSync(lockPath, JSON.stringify({ skills }, null, 2), 'utf8')
+  writeFileSync(
+    lockPath,
+    JSON.stringify({ version: 3, skills }, null, 2),
+    'utf8',
+  )
 }
 
 /**
