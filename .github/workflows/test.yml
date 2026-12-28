@@ -43,7 +43,7 @@ jobs:
         run: pnpm --filter skills-desktop exec playwright install-deps chromium
 
       - name: Test (with coverage)
-        # Two workers measured fastest on the 4-core runner: 1 took 175s, 2 took 85s, 4 took 97s.
+        # Two workers measured fastest on the 4-core runner: 1 took about 175s, 2 took 85-128s.
         env:
           VITEST_MAX_WORKERS: '2'
         run: pnpm test:coverage

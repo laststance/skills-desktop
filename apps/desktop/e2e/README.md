@@ -31,8 +31,8 @@ pnpm test:e2e          # build + run (uses the committed fixture, hermetic)
 pnpm test:e2e:headed   # same, headed
 ```
 
-CI splits the suite over two macOS jobs with `--shard=1/2` and `--shard=2/2`, two
-workers each. `fullyParallel` is off, so Playwright assigns whole spec files to a
+CI splits the suite over two macOS jobs with `--shard=1/2` and `--shard=2/2`, one
+worker each. `fullyParallel` is off, so Playwright assigns whole spec files to a
 shard and splits by test count, not by time. Do not start several Playwright
 processes in one checkout: they overwrite each other's `.snapshot/info.json`.
 

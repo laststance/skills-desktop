@@ -58,9 +58,10 @@ jobs:
         if: matrix.shard == 2
         run: pnpm --filter skills-desktop exec vitest run --project node src/main/services/skillManager/lockFile.recovery.test.ts
 
-      # A third worker overloads the 3-core runner and makes background-gallery flaky.
+      # Keep the default single worker. With 2 or 3 workers on this 3-core runner,
+      # background-gallery missed its 5s limit and passed only on retry.
       - name: Run E2E tests
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/2 --workers=2
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
 
       # Reuses the build above. Deletes a seeded skill in a throwaway HOME.
       # Runs in shard 2 because shard 1 holds the slowest specs.
