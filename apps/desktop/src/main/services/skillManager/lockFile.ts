@@ -1103,10 +1103,15 @@ async function reconcilePublicationToProposal(
     initialInputs.displacedBytes !== undefined &&
     parseSkillLockContent(initialInputs.displacedBytes).kind === 'valid'
   ) {
-    const lastRecord = (journal.generations ?? []).at(-1)
+    // It is recorded first, so a retry finds it there. Looking at the last record
+    // instead added another copy on every retry.
+    const firstRecord = (journal.generations ?? []).at(0)
     const alreadyJournaled =
-      lastRecord?.bytes !== undefined &&
-      lockBytesSemanticallyEqual(lastRecord.bytes, initialInputs.displacedBytes)
+      firstRecord?.bytes !== undefined &&
+      lockBytesSemanticallyEqual(
+        firstRecord.bytes,
+        initialInputs.displacedBytes,
+      )
     if (!alreadyJournaled) {
       const withDisplaced: PublicationGenerationRecord[] = [
         { bytes: initialInputs.displacedBytes },

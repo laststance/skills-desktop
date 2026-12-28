@@ -953,19 +953,34 @@ describe('finishing an update whose skill folder was deleted', () => {
   })
 })
 
-test('leaves a lock of a newer skills CLI as it is, also when an old update is unfinished', async () => {
-  // Arrange
-  const { before } = await interruptUpdate('deleted-later')
+test('leaves a lock of a newer skills CLI as it is, however often the app tries', async () => {
+  // Arrange — an earlier recovery already moved one lock aside
+  const { before, proposed } = await interruptUpdate('deleted-later')
+  await writeJournal(
+    'deleted-later',
+    proposed.skills['deleted-later'],
+    before,
+    [`${lockPath}.occupant-earlier`],
+  )
   await rm(join(sourceDir, 'deleted-later'), { recursive: true })
   const newer = JSON.stringify({ ...before, version: 4, registries: ['acme'] })
   await writeFile(lockPath, newer, 'utf-8')
+  const journal = await readFile(journalPath, 'utf-8')
   const { removeSkillFromLock } = await lockFileModule
 
-  // Act / Assert
-  await expect(removeSkillFromLock('retired-skill')).rejects.toThrow(
-    'newer skills CLI',
-  )
+  // Act
+  const attempts = [
+    await removeSkillFromLock('retired-skill').catch(String),
+    await removeSkillFromLock('retired-skill').catch(String),
+  ]
+
+  // Assert — nothing was rewritten, and the journal did not grow
+  expect(attempts).toEqual([
+    'Error: Skill lock was written by a newer skills CLI',
+    'Error: Skill lock was written by a newer skills CLI',
+  ])
   expect(await readFile(lockPath, 'utf-8')).toBe(newer)
+  expect(await readFile(journalPath, 'utf-8')).toBe(journal)
 })
 
 test('a read that loses the side file of a finished update starts again', async () => {
