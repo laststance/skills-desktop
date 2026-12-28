@@ -869,50 +869,24 @@ describe('ticked skills behind the repository filter during a refresh', () => {
     },
   )
 
-  test('an exclusion follows a GitHub repository that a refresh spells differently', async () => {
-    // Arrange
-    const store = await arrangeStore('exclude', [HIDE])
+  test('a tick never moves to a repository whose name differs only in case', async () => {
+    // Arrange — on some Git hosts these are two repositories
+    const store = await arrangeStore('include', [KEEP])
 
-    // Act
+    // Act — keep/repo is gone, and Keep/Repo was never ticked
     store.dispatch(
       fetchSkills.fulfilled(
         [
-          skillFrom('shown', KEEP),
-          skillFrom('hidden', repositoryId('Hide/Repo')),
+          skillFrom('shown', repositoryId('Keep/Repo')),
+          skillFrom('hidden', HIDE),
         ],
-        'refresh-respelled',
+        'refresh-other-case',
       ),
     )
 
-    // Assert — the repository stays hidden, under its new name
-    const { selectVisibleSkillNames } = await import('./selectors')
-    expect(store.getState().ui.selectedSources).toEqual(['Hide/Repo'])
-    expect(selectVisibleSkillNames(store.getState())).toEqual(['shown'])
-  })
-
-  test('a tick does not move to a repository on another host that differs only in case', async () => {
-    // Arrange — such a host can keep both names apart
-    const removed = repositoryId('https://git.example.org/Team/Skills.git')
-    const other = repositoryId('https://git.example.org/team/skills.git')
-    const store = await arrangeStore('include', [KEEP])
-    store.dispatch(
-      fetchSkills.fulfilled(
-        [skillFrom('shown', KEEP), skillFrom('team', removed)],
-        'refresh-two-hosts',
-      ),
-    )
-    store.dispatch(setSelectedSources([KEEP, removed]))
-
-    // Act
-    store.dispatch(
-      fetchSkills.fulfilled(
-        [skillFrom('shown', KEEP), skillFrom('other-team', other)],
-        'refresh-removed',
-      ),
-    )
-
-    // Assert
-    expect(store.getState().ui.selectedSources).toEqual([KEEP])
+    // Assert — the filter ends, and the hidden skill comes back without its tick
+    expect(store.getState().ui.selectedSources).toEqual([])
+    expect(store.getState().skills.selectedSkillNames).toEqual(['shown'])
   })
 
   test('a refresh that changes no repository keeps every tick', async () => {
