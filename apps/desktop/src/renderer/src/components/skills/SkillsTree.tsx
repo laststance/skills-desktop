@@ -34,6 +34,7 @@ import {
   selectSkill,
   toggleSelection,
 } from '@/renderer/src/redux/slices/skillsSlice'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { AbsolutePath, Skill } from '@/shared/types'
 
 import { selectCategoryForSkill } from '../../redux/slices/bookmarkSlice'
@@ -648,11 +649,14 @@ function TreeRowLabel({
   const root = node.kind === 'root'
   const Icon =
     root || node.kind === 'directory' ? (expanded ? FolderOpen : Folder) : File
+  const linkedAgentCount = node.skill.symlinks.filter(
+    (link) => link.status === 'valid',
+  ).length
   const status = node.skill.isOrphan
     ? 'Source missing'
     : node.skill.isUnreadable
       ? 'Unreadable'
-      : `${node.skill.symlinks.filter((link) => link.status === 'valid').length} linked agents`
+      : `${linkedAgentCount} linked ${pluralize(linkedAgentCount, 'agent')}`
   return (
     <>
       <Icon
