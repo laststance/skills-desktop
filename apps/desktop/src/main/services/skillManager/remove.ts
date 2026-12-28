@@ -5,7 +5,7 @@ import { SOURCE_DIR } from '@/main/constants'
 import { extractErrorMessage } from '@/main/utils/errors'
 
 import { agentInstallTargets, formerAgentSkillsDirs } from './agentSkillsDirs'
-import { sanitizeName, unlinkLinkTo } from './copyLayout'
+import { DisplacedEntryError, sanitizeName, unlinkLinkTo } from './copyLayout'
 import { readSkillLockForMutation, removeSkillFromLock } from './lockFile'
 
 /**
@@ -98,6 +98,7 @@ async function scanCanonicalFolderNames(): Promise<string[]> {
  * cleanup is logged and skipped, matching the CLI: it never fails the removal.
  * @param sanitized - On-disk skill directory/link name.
  * @returns Promise that resolves once every folder was tried.
+ * @throws DisplacedEntryError when a newer entry could not be put back.
  * @example await removeAgentSlots('old-skill')
  */
 async function removeAgentSlots(sanitized: string): Promise<void> {
@@ -122,6 +123,8 @@ async function removeAgentSlots(sanitized: string): Promise<void> {
     try {
       await clean(path)
     } catch (error) {
+      // The user's own file now has another name, so they must be told where.
+      if (error instanceof DisplacedEntryError) throw error
       console.warn(
         `skillManager: could not remove ${path}: ${extractErrorMessage(error)}`,
       )

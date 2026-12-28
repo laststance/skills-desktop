@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from 'node:fs'
+import { chmodSync, mkdtempSync, realpathSync } from 'node:fs'
 import type { PathLike } from 'node:fs'
 import type * as NodeFsPromises from 'node:fs/promises'
 import {
@@ -261,6 +261,7 @@ const managerModule = import('./index')
 beforeEach(async () => {
   await rm(join(sharedHome, '.agents'), { recursive: true, force: true })
   await rm(join(sharedHome, '.claude'), { recursive: true, force: true })
+  await rm(join(sharedHome, '.cursor'), { recursive: true, force: true })
   await rm(join(sharedHome, 'local-source'), { recursive: true, force: true })
   await mkdir(sourceDir, { recursive: true })
   delete process.env.XDG_STATE_HOME
@@ -1770,6 +1771,42 @@ describe('agent link fallback', () => {
     expect((await lstat(linkPath)).isDirectory()).toBe(true)
   })
 
+  test('installs again after a full copy stopped halfway', async () => {
+    // Arrange — links never work here, and the source file turns unreadable
+    // once the shared copy exists, so the copy into the agent folder fails.
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('half-copy')
+    const skillFile = join(source, 'skills', 'half-copy', 'SKILL.md')
+    fsControl.failSymlink = true
+    const failed = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+      onProgress: ({ phase }) => {
+        if (phase === 'linking') chmodSync(skillFile, 0o000)
+      },
+    })
+    const leftovers = await readdir(claudeSkillsDir)
+    chmodSync(skillFile, 0o644)
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert — the failed copy left nothing that blocks the next install.
+    expect(failed.success).toBe(false)
+    expect(leftovers).toEqual([])
+    expect(outcome).toEqual({
+      success: true,
+      results: [{ name: 'half-copy', success: true }],
+    })
+    expect(await readdir(claudeSkillsDir)).toEqual(['half-copy'])
+    expect(await readdir(join(claudeSkillsDir, 'half-copy'))).toEqual([
+      'SKILL.md',
+    ])
+  })
+
   test('keeps a folder another process creates at the moment the link is written', async () => {
     // Arrange — the slot is empty at every check, then filled right before the
     // symlink call. The copy fallback must not clear it.
@@ -1917,6 +1954,39 @@ describe('agent link fallback', () => {
     expect(await readlink(linkPath)).toBe(
       join('..', '..', '.agents', 'skills', 'realpath-broken'),
     )
+  })
+})
+
+describe('removal from folders installs no longer use', () => {
+  test('stops and names the place when a swapped-in file cannot be moved back', async () => {
+    // Arrange — Cursor's old link becomes an unreadable file of the user's
+    // right before removal renames it, so it cannot be copied back.
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('unreadable-removal')
+    await skillManager.install({ source, agents: [] })
+    const cursorSkillsDir = join(sharedHome, '.cursor', 'skills')
+    const slot = join(cursorSkillsDir, 'unreadable-removal')
+    await mkdir(cursorSkillsDir, { recursive: true })
+    await symlink(join(sourceDir, 'unreadable-removal'), slot)
+    fsControl.beforeLinkCleanupOnce = async (): Promise<void> => {
+      await rm(slot)
+      await writeFile(slot, 'my own file\n', { mode: 0o000 })
+    }
+
+    // Act
+    const outcome = await skillManager.remove(['unreadable-removal'])
+
+    // Assert — the message leads to the file, and the skill is still installed.
+    const [keptName] = await readdir(cursorSkillsDir)
+    expect(keptName).toMatch(/^\.cleanup-/)
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toBe(
+      `"unreadable-removal" could not be removed: ${slot} could not be moved back. It is kept at ${join(cursorSkillsDir, keptName)}.`,
+    )
+    expect(await readdir(join(sourceDir, 'unreadable-removal'))).toEqual([
+      'SKILL.md',
+    ])
+    expect(await readFile(lockPath, 'utf-8')).toContain('unreadable-removal')
   })
 })
 

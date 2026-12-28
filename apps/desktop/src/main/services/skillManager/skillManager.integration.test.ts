@@ -689,6 +689,33 @@ describe('install from a GitHub tarball', () => {
     ).toBe(ALPHA_SKILL_MD)
   })
 
+  test('fails when the link from the agent folder to the shared source is replaced during the install', async () => {
+    // Arrange — the agent folder is another name for the shared source, so it
+    // needs no link of its own, until something turns it into a plain folder.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    const claudeSkills = join(sharedHome, '.claude', 'skills')
+    await mkdir(join(sharedHome, '.claude'), { recursive: true })
+    await symlink(sourceDir, claudeSkills)
+
+    // Act
+    const outcome = await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+      onProgress: ({ phase }) => {
+        if (phase !== 'linking') return
+        rmSync(claudeSkills)
+        mkdirSync(claudeSkills)
+      },
+    })
+
+    // Assert — Claude Code cannot see the skill, so this is no success.
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toContain(
+      `Install verification failed; missing: ${join(claudeSkills, 'alpha-skill')}`,
+    )
+  })
+
   test('wipes stale files out of the canonical tree on reinstall and keeps installedAt', async () => {
     // Arrange — v1 ships a file the v2 fixture drops.
     const { skillManager } = await managerModule
@@ -1653,6 +1680,27 @@ describe('agent slot replacement', () => {
     )
     // The stale directory itself was left alone — only the link was replaced.
     expect((await stat(staleTarget)).isDirectory()).toBe(true)
+  })
+
+  test('repairs a link that names the shared copy through a missing folder', async () => {
+    // Arrange — as plain text `missing/..` folds away and the link looks right,
+    // but the OS cannot follow it, so the agent never loads the skill.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    const claudeSkills = join(sharedHome, '.claude', 'skills')
+    const slot = join(claudeSkills, 'alpha-skill')
+    await mkdir(claudeSkills, { recursive: true })
+    await symlink('../../missing/../.agents/skills/alpha-skill', slot)
+
+    // Act
+    const outcome = await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    expect(await readFile(join(slot, 'SKILL.md'), 'utf-8')).toBe(ALPHA_SKILL_MD)
   })
 
   test('fails the skill when neither the symlink nor the copy fallback can be written', async () => {

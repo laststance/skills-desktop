@@ -15,11 +15,7 @@ import type {
   SkillInstallOutcome,
 } from '@/shared/types'
 
-import {
-  agentInstallTargets,
-  isSourceDirAlias,
-  type AgentInstallTarget,
-} from './agentSkillsDirs'
+import { agentInstallTargets, isSourceDirAlias } from './agentSkillsDirs'
 import {
   assertPathsDoNotOverlap,
   copySkillTree,
@@ -122,19 +118,16 @@ export async function writeEntriesToTempDir(
 }
 
 /**
- * Resolve the folders one install links into from the agents picked in the
- * install dialog.
- * @param agents - App agent ids; universal agents need no link and drop out.
- * @returns One target per folder, without any that is the shared source itself.
- * @example await selectedInstallTargets(['claude-code', 'cursor'])
+ * Drop the agent folders that are only another name for the shared source.
+ * Called by a normal install before it links into the picked folders.
+ * @param targets - Folders of the picked agents.
+ * @returns The folders that need a link of their own.
+ * @example await withoutSourceDirAliases(agentInstallTargets())
  * // => [{ installDir: '.claude', skillsDir: '/Users/me/.claude/skills' }]
  */
-async function selectedInstallTargets(
-  agents: readonly AgentId[],
-): Promise<AgentInstallTarget[]> {
-  const targets = agentInstallTargets(
-    AGENT_DEFINITIONS.filter((definition) => agents.includes(definition.id)),
-  )
+async function withoutSourceDirAliases<Target extends { skillsDir: string }>(
+  targets: readonly Target[],
+): Promise<Target[]> {
   const aliases = await Promise.all(
     targets.map(async (target) => isSourceDirAlias(target.skillsDir)),
   )
@@ -623,9 +616,13 @@ export async function installOneSkill(
       }
     }
     const isUpdate = safety.preserveRealAgentEntries === true
+    // An update brings only folders that already hold a link of their own.
+    const linkTargets = isUpdate
+      ? agentTargets
+      : await withoutSourceDirAliases(agentTargets)
     // The usual case, a folder that was already there, stops before any write.
     await assertAgentSlotsAreReplaceable(
-      agentTargets,
+      linkTargets,
       sanitized,
       skill.name,
       isUpdate,
@@ -651,7 +648,7 @@ export async function installOneSkill(
       // short absent window, and placement below re-checks without deleting.
       throwIfAborted(signal)
       await assertAgentSlotsAreReplaceable(
-        agentTargets,
+        linkTargets,
         sanitized,
         skill.name,
         isUpdate,
@@ -679,11 +676,13 @@ export async function installOneSkill(
     await placeSkillInAgents(
       skill,
       canonicalDir,
-      agentTargets,
+      linkTargets,
       sanitized,
       safety.preserveRealAgentEntries === true,
     )
 
+    // Every picked folder, also one that got no link because it was the shared
+    // source: it may have been replaced since.
     const verification = await verifyInstall(
       canonicalDir,
       agentTargets,
@@ -874,7 +873,11 @@ export async function installSkills(
     // On a first install the shared folder is still missing, and an agent folder
     // linked to it can only be recognized once it exists.
     await fs.mkdir(SOURCE_DIR, { recursive: true })
-    const agentTargets = await selectedInstallTargets(options.agents)
+    const agentTargets = agentInstallTargets(
+      AGENT_DEFINITIONS.filter((definition) =>
+        options.agents.includes(definition.id),
+      ),
+    )
     const results: SkillInstallItemResult[] = []
     for (const skill of selected) {
       throwIfAborted(signal)

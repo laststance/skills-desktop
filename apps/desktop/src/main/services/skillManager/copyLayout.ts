@@ -207,8 +207,10 @@ export async function copySkillTree(
 
 /**
  * Copy a skill tree into an agent slot that must be empty. Called when a link
- * cannot be written there. Unlike {@link copySkillTree} it never deletes: the
- * plain mkdir claims the slot and fails when anything, even a link, is in it.
+ * cannot be written there. Unlike {@link copySkillTree} it never deletes what is
+ * in the slot: the plain mkdir claims it and fails when anything, even a link,
+ * is there. The copy is built beside the slot and renamed in when complete, so
+ * one that stops halfway leaves nothing that would block the next install.
  * @param srcDir - Source tree (extracted repo subdir or local skill dir).
  * @param destDir - Agent slot, e.g. `~/.claude/skills/<name>`.
  * @throws Error when the slot is taken or cannot be written.
@@ -221,15 +223,27 @@ export async function copySkillTreeIntoEmptySlot(
   await assertPathsDoNotOverlap(srcDir, destDir)
   await fs.mkdir(dirname(destDir), { recursive: true })
   await fs.mkdir(destDir)
-  await copyDirectory(srcDir, destDir)
+  // Hidden, so no scan lists it, and in the same folder, so rename can move it.
+  const stagingDir = join(dirname(destDir), `.incoming-${randomUUID()}`)
+  try {
+    await copySkillTree(srcDir, stagingDir)
+    // Replaces the claimed folder only while it is still empty.
+    await fs.rename(stagingDir, destDir)
+  } catch (error) {
+    // Only this call uses the random name, so nothing of the user's is in it.
+    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {})
+    // rmdir refuses a folder that another process has filled meanwhile.
+    await fs.rmdir(destDir).catch(() => {})
+    throw error
+  }
 }
 
 /**
  * An entry was renamed aside and could not be moved back. Its own class because
- * install must stop here: carrying on would fill the slot with a copy and leave
- * the user's entry under a name nobody told them about.
+ * install and removal must stop here: carrying on would leave the user's entry
+ * under a name nobody told them about.
  */
-class DisplacedEntryError extends Error {}
+export class DisplacedEntryError extends Error {}
 
 /**
  * Remove one link only if it is still the reviewed one. The link is renamed
@@ -363,7 +377,7 @@ async function writeRelativeSymlink(
  * @param target - Absolute canonical skill directory the link points at.
  * @param linkPath - Absolute agent-side path to create.
  * @returns
- * - `'linked'`: the link exists and points at `target`
+ * - `'linked'`: the link exists and opens `target`
  * - `'occupied'`: a real file or folder is there and was left alone
  * - `'failed'`: the link could not be written
  * @throws DisplacedEntryError when a newer entry could not be put back.
@@ -374,18 +388,13 @@ export async function createRelativeSymlink(
   linkPath: string,
 ): Promise<'linked' | 'occupied' | 'failed'> {
   try {
-    const stats = await fs.lstat(linkPath).catch((error: unknown) => {
-      // Nothing there is the normal case; anything else is a failed placement.
-      if (isMissingPathError(error)) return null
-      throw error
-    })
-    if (stats && !stats.isSymbolicLink()) return 'occupied'
-    if (stats) {
-      // Already-correct links short-circuit before anything is deleted.
-      const current = await fs.readlink(linkPath)
-      if (resolve(dirname(linkPath), current) === resolve(target)) {
-        return 'linked'
-      }
+    // Read before the check, so the link removed below is the one checked here.
+    const current = await readLinkText(linkPath)
+    const occupant = await classifyUpdateSymlink(target, linkPath)
+    // Already-correct links short-circuit before anything is deleted.
+    if (occupant === 'correct') return 'linked'
+    if (occupant === 'occupied' || occupant === 'failed') return occupant
+    if (occupant === 'incorrect') {
       const isRemoved = await unlinkReviewedLink(
         linkPath,
         async (path) => (await readLinkText(path)) === current,
@@ -421,12 +430,13 @@ export async function unlinkLinkTo(
 }
 
 /**
- * Classify an update symlink without mutating it. Targets are compared after
- * realpath resolution so a symlinked agent parent cannot make a correct link
- * look incorrect merely because its text is lexically different.
+ * Classify an agent-side symlink without mutating it, for updates and normal
+ * installs. Targets are compared after realpath resolution so a symlinked agent
+ * parent cannot make a correct link look incorrect merely because its text is
+ * lexically different.
  * @param target - Canonical skill directory the link should point at.
  * @param linkPath - Agent-side path to inspect.
- * @returns The occupant shape relevant to safe update placement.
+ * @returns The occupant shape relevant to safe placement.
  * @example await classifyUpdateSymlink('/canon/a', '/home/.claude/skills/a')
  */
 export async function classifyUpdateSymlink(
