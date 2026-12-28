@@ -524,6 +524,9 @@ Rules:
   `Showing skills except … · N hidden`, with `Clear`. The names truncate; the
   hidden count and `Clear` never do. Below 24rem of the pill's own width the
   names become `sr-only`.
+- Every other `FilterPill` drops the words `Showing skills` to `sr-only` below
+  the same width, so what the filter is about, such as `for Claude Code`, stays
+  readable. Text that repeats gives way before a name does.
 - A menu whose list can outgrow the window takes
   `max-h-(--radix-dropdown-menu-content-available-height)` with `flex flex-col`.
   Only the list part scrolls (`min-h-0 overflow-y-auto`), so modes and actions
@@ -1036,4 +1039,4 @@ Use a separate 36px view strip above the existing 36px bulk header. Place the co
 
 Tree roots are flat 44px rows; directories, files and status rows are 36px. Use 13px system-font labels, 12px supporting text, 12px indentation per level and a 28px checkbox gutter with at least a 24px pointer target. Preserve the 264px pane floor with truncation and no horizontal scrolling.
 
-Keep inspected-root accent, checked-root background/checkbox, current-file highlight and keyboard-focus ring independent. The tree has one keyboard tab stop; the active descendant must scroll into view. Root actions are available through a 24px overflow button and Shift-F10. Descendants expose navigation and preview only. Status copy must distinguish loading, successful empty discovery and failures without implying a complete file count for limited listings.
+Keep inspected-root accent, checked-root background/checkbox, current-file highlight and keyboard-focus ring independent. No state moves the content of a row: reserve the width of the accent on every row. Row states are tints of `primary` over the pane: hover 5%, inspected and current file 10%, checked 15%. Do not fill a row with `accent`: in the neutral themes it is a mid gray, and names must keep 4.5:1 on every row, most of all on the rows a Delete takes. The tree has one keyboard tab stop; the active descendant must scroll into view. Root actions are available through a 24px overflow button and Shift-F10. Descendants expose navigation and preview only. Status copy must distinguish loading, successful empty discovery and failures without implying a complete file count for limited listings.

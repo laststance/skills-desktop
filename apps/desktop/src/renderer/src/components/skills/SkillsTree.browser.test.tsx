@@ -1,7 +1,8 @@
 import { configureStore } from '@reduxjs/toolkit'
+import { blend, type Color, parse, wcagContrast } from 'culori'
 import { StrictMode, useState } from 'react'
 import { Provider } from 'react-redux'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
@@ -618,4 +619,75 @@ test('marks an open file only under the link it was opened from', async () => {
   // Assert
   await expect.element(files.nth(1)).toHaveAttribute('aria-selected', 'true')
   await expect.element(files.nth(0)).toHaveAttribute('aria-selected', 'false')
+})
+
+test('keeps the content of a row in place when the row is inspected', async () => {
+  // Arrange
+  const { screen, store } = await fixture(false)
+  const row = screen.getByRole('treeitem', { name: 'alpha', exact: true })
+  const title = row.getByText('alpha', { exact: true })
+  const leftBefore = title.element().getBoundingClientRect().left
+
+  // Act
+  await title.click()
+
+  // Assert
+  await expect.element(row).toHaveAttribute('aria-selected', 'true')
+  expect(store.getState().skills.selectedSkill?.name).toBe('alpha')
+  expect(title.element().getBoundingClientRect().left).toBe(leftBefore)
+})
+
+/**
+ * Contrast of a text against everything painted behind it.
+ * @example readContrast(row.getByText('alpha').element()) // => 15.9
+ */
+function readContrast(text: Element): number {
+  const backgrounds: Color[] = []
+  for (
+    let element: Element | null = text;
+    element !== null;
+    element = element.parentElement
+  ) {
+    const color = parse(getComputedStyle(element).backgroundColor)
+    if (color) backgrounds.unshift(color)
+  }
+  // The page itself is white under every translucent layer.
+  const surface = blend(['white', ...backgrounds])
+  return wcagContrast(getComputedStyle(text).color, surface)
+}
+
+describe('row text in the default dark theme', () => {
+  // The app paints the pane; without the palette every tint is transparent.
+  beforeEach(() => {
+    document.documentElement.classList.add('dark')
+    document.body.style.backgroundColor = 'var(--background)'
+  })
+  afterEach(() => {
+    document.documentElement.classList.remove('dark')
+    document.body.style.backgroundColor = ''
+  })
+
+  test.each(['checked', 'hovered'] as const)(
+    'keeps the name and the agent count readable on a %s row',
+    async (state) => {
+      // Arrange
+      const { screen } = await fixture(false)
+      const row = screen.getByRole('treeitem', { name: 'alpha', exact: true })
+
+      // Act
+      if (state === 'checked') await row.getByRole('checkbox').click()
+      else await row.hover()
+
+      // Assert — users read these rows before they confirm Delete
+      const name = row.getByText('alpha', { exact: true })
+      const agentCount = row.getByText(/linked agents?$/)
+      await vi.waitFor(() =>
+        expect(getComputedStyle(row.element()).backgroundColor).not.toBe(
+          'rgba(0, 0, 0, 0)',
+        ),
+      )
+      expect(readContrast(name.element())).toBeGreaterThanOrEqual(4.5)
+      expect(readContrast(agentCount.element())).toBeGreaterThanOrEqual(4.5)
+    },
+  )
 })

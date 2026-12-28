@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { wcagContrast } from 'culori'
+import { blend, wcagContrast } from 'culori'
 import { describe, expect, test } from 'vitest'
 
 import { COLOR_PRESET_CHROMA, THEME_PRESETS } from '@/shared/constants'
@@ -226,6 +226,27 @@ describe('WCAG contrast — unified OKLCH palette', () => {
             config.hue,
           )
           // Assert — 10px label text clears the WCAG AA normal-text floor
+          expect(ratio).toBeGreaterThanOrEqual(4.5)
+        })
+
+        // `bg-primary/15` marks a checked row in the Installed Tree, the
+        // strongest tint its rows get. The 12px agent count sits on it, and
+        // users read these rows before they confirm Delete.
+        test(`${mode}: keeps the agent count legible on a checked Tree row (AA 4.5:1)`, () => {
+          // Arrange
+          const checkedRow = blend([
+            tokenColor(tokens.background, config.chroma, config.hue),
+            {
+              ...tokenColor(tokens.primary, config.chroma, config.hue),
+              alpha: 0.15,
+            },
+          ])
+          // Act
+          const ratio = wcagContrast(
+            tokenColor(tokens.mutedForeground, config.chroma, config.hue),
+            checkedRow,
+          )
+          // Assert
           expect(ratio).toBeGreaterThanOrEqual(4.5)
         })
       }
