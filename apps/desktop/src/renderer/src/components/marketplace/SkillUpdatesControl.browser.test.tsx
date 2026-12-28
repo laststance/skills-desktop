@@ -214,7 +214,7 @@ describe('SkillUpdatesControl', () => {
   test('keeps the finished update open when it names an old copy that was not updated', async () => {
     // Arrange
     const oldCopyMessage =
-      'Not updated: /Users/test/.cursor/skills/alpha-skill. An agent that reads it from there can still load the old version.'
+      'This update does not change /Users/test/.cursor/skills/alpha-skill. An agent that reads it from there can still load the old version.'
     mockCheckUpdates.mockResolvedValueOnce(
       makeOutcome({
         results: [

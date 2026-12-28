@@ -401,7 +401,7 @@ async function scanExistingAgentTargets(
  * @returns The same result, with a message when old copies exist.
  * @example
  * await withFormerCopyNote({ name: 'a', status: 'updated' })
- * // => { name: 'a', status: 'updated', userMessage: 'Not updated: /Users/me/.cursor/skills/a. …' }
+ * // => { name: 'a', status: 'updated', userMessage: 'This update does not change /Users/me/.cursor/skills/a. …' }
  */
 async function withFormerCopyNote(
   result: SkillUpdateItemResult,
@@ -410,18 +410,19 @@ async function withFormerCopyNote(
   const canonicalDir = join(SOURCE_DIR, sanitized)
   const formerCopies: string[] = []
   for (const skillsDir of formerAgentSkillsDirs()) {
-    if (await isSourceDirAlias(skillsDir)) continue
     const slotPath = join(skillsDir, sanitized)
     const classification = await classifyUpdateSymlink(canonicalDir, slotPath)
     // Correct links load the updated copy, and an unreadable slot proves nothing.
-    if (classification === 'occupied' || classification === 'incorrect') {
-      formerCopies.push(slotPath)
-    }
+    if (classification !== 'occupied' && classification !== 'incorrect')
+      continue
+    // Through another name for the shared source, the entry is the shared copy.
+    if (await isSourceDirAlias(skillsDir)) continue
+    formerCopies.push(slotPath)
   }
   if (formerCopies.length === 0) return result
   return {
     ...result,
-    userMessage: `Not updated: ${formerCopies.join(', ')}. An agent that reads it from there can still load the old version.`,
+    userMessage: `This update does not change ${formerCopies.join(', ')}. An agent that reads it from there can still load the old version.`,
   }
 }
 

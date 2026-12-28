@@ -665,6 +665,30 @@ describe('install from a GitHub tarball', () => {
     ).toBe(ALPHA_SKILL_MD)
   })
 
+  test('installs for the first time through an agent folder linked to the not yet existing shared source', async () => {
+    // Arrange — a dotfiles setup made the link before any skill was installed.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await rm(sourceDir, { recursive: true })
+    await mkdir(join(sharedHome, '.claude'), { recursive: true })
+    await symlink(sourceDir, join(sharedHome, '.claude', 'skills'))
+
+    // Act
+    const outcome = await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome).toEqual({
+      success: true,
+      results: [{ name: 'alpha-skill', success: true }],
+    })
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+  })
+
   test('wipes stale files out of the canonical tree on reinstall and keeps installedAt', async () => {
     // Arrange — v1 ships a file the v2 fixture drops.
     const { skillManager } = await managerModule
@@ -3029,7 +3053,7 @@ Legacy local edit.
           : entry,
       ),
     )
-    const userMessage = `Not updated: ${oldCopy}. An agent that reads it from there can still load the old version.`
+    const userMessage = `This update does not change ${oldCopy}. An agent that reads it from there can still load the old version.`
 
     // Act
     const check = await skillManager.update({ dryRun: true })

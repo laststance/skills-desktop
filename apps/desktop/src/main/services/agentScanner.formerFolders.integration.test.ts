@@ -27,6 +27,7 @@ const scannerModule = import('./agentScanner')
 beforeEach(async () => {
   await rm(join(tempHome, '.gemini'), { recursive: true, force: true })
   await rm(join(tempHome, '.kilocode'), { recursive: true, force: true })
+  await rm(join(tempHome, '.agents'), { recursive: true, force: true })
 })
 
 afterAll(async () => {
@@ -69,6 +70,33 @@ describe('older agent folders', () => {
     // Assert
     expect(agents.filter((agent) => agent.formerFolders)).toEqual([])
   })
+
+  test.each([
+    ['the current folder', ['.gemini', 'config', 'skills']],
+    ['the shared source', ['.agents', 'skills']],
+  ])(
+    'reports nothing when the older folder is only a link to %s',
+    async (_target, segments) => {
+      // Arrange
+      const { scanAgents } = await scannerModule
+      const linkedFolder = join(tempHome, ...segments)
+      await mkdir(join(linkedFolder, 'own-skill'), { recursive: true })
+      await writeFile(join(linkedFolder, 'own-skill', 'SKILL.md'), '# Own\n')
+      await mkdir(join(tempHome, '.gemini', 'antigravity'), { recursive: true })
+      await symlink(
+        linkedFolder,
+        join(tempHome, '.gemini', 'antigravity', 'skills'),
+      )
+
+      // Act
+      const agents = await scanAgents()
+
+      // Assert
+      expect(
+        agents.find((agent) => agent.id === 'antigravity')?.formerFolders,
+      ).toBeUndefined()
+    },
+  )
 
   test('counts skills in the folder Antigravity CLI reads first as its own', async () => {
     // Arrange

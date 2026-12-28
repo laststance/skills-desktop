@@ -862,6 +862,9 @@ export async function installSkills(
     }
 
     // --- Install each skill serially: lock read-modify-write must not race itself ---
+    // On a first install the shared folder is still missing, and an agent folder
+    // linked to it can only be recognized once it exists.
+    await fs.mkdir(SOURCE_DIR, { recursive: true })
     const agentTargets = await selectedInstallTargets(options.agents)
     const results: SkillInstallItemResult[] = []
     for (const skill of selected) {
