@@ -68,11 +68,8 @@ jobs:
       - name: Run E2E tests after fast validation
         run: pnpm test:e2e
 
-      # Reuses the build above. Downloads one real skill into a throwaway HOME.
+      # Reuses the build above. Deletes a seeded skill in a throwaway HOME.
       - name: Run the real-filesystem E2E test
-        env:
-          # Hosted runners share an IP, so anonymous GitHub API calls hit the limit.
-          GITHUB_TOKEN: ${{ github.token }}
         run: pnpm --filter skills-desktop exec playwright test --config=e2e/playwright.real-fs.config.ts
 
       - name: Upload Playwright report

@@ -3,55 +3,25 @@
 Playwright drives the built Electron app against an isolated, throwaway `HOME`
 so specs never touch the developer's real `~/.claude`, `~/.cursor`, etc.
 
-## Snapshot fixture (hermetic global-setup)
+## Snapshot fixture
 
 `global-setup.ts` needs a `HOME` populated with the seven `microsoft/azure-skills`
-skills before any spec runs. Installing them live (`npx skills add`) costs ~30s of
-cold-cache network time per run and turns any registry/DNS hiccup into a failed
-run. To stay fast and offline-proof, the install is captured **once** into a
-committed tarball that setup untars instead of hitting the network.
+skills before any spec runs. It unpacks them from a committed archive, so setup
+never uses the network and never runs the skills CLI.
 
-| Artifact                                   | Purpose                                                                                                     |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `fixtures/azure-skills-snapshot.tar.gz`    | gzip tarball of the azure-\* install (symlinks normalized HOME-relative, mtimes pinned → byte-reproducible) |
-| `fixtures/azure-skills-snapshot.meta.json` | provenance sidecar: `{cliVersion, repo, skillNames}`                                                        |
-| `helpers/snapshot-fixture.ts`              | restore / capture / symlink-normalize logic                                                                 |
+| Artifact                                   | Purpose                                                                      |
+| ------------------------------------------ | ---------------------------------------------------------------------------- |
+| `fixtures/azure-skills-snapshot.tar.gz`    | gzip archive of a `HOME` with the azure-\* skills and HOME-relative symlinks |
+| `fixtures/azure-skills-snapshot.meta.json` | record of its contents: `{repo, skillNames}`                                 |
+| `helpers/snapshot-fixture.ts`              | checks the record, then unpacks the archive                                  |
 
-### Three setup paths (priority order)
-
-1. `E2E_SKIP_INSTALL=1` — empty snapshot, no skills (smoke tests).
-2. **Committed fixture matches the constants** → untar it. Fully hermetic: no
-   DNS, no `npx`. This is the default on a clean checkout, so an air-gapped box
-   still runs the azure-\* specs instead of skipping them.
-3. **Otherwise** (fixture missing, or `meta.json` no longer matches the
-   constants) → live-install via the skills CLI, then normalize symlinks so the
-   live tree behaves identically to the fixture tree.
-
-### Cache invalidation
-
-`isCommittedFixtureUsable()` deep-equals `meta.json` against the **e2e**
-constants (`SKILLS_CLI_VERSION`, `AZURE_SKILLS_REPO`, `AZURE_SKILL_NAMES` in
-`e2e/constants.ts` — these are independent of the app's runtime
-`src/shared/constants.ts` version). On any mismatch it returns `false` and setup
-falls back to a live install — so a drifted fixture is never silently served.
-
-> **Note:** the gate keys off _provenance_ (version + repo + skill list), not the
-> tarball's _contents_. If `microsoft/azure-skills` changes upstream while the
-> pinned version stays the same, regenerate manually (below).
-
-### Regenerating the fixture
-
-Run after bumping `SKILLS_CLI_VERSION` / changing `AZURE_SKILL_NAMES` in
-`e2e/constants.ts`, or to pick up upstream skill content changes:
-
-```bash
-pnpm gen:e2e-snapshot   # = E2E_GEN_SNAPSHOT=1 pnpm test:e2e
-```
-
-This does a live install, normalizes symlinks + lock timestamps + file mtimes for
-byte-reproducibility, drops the transient npm cache, writes the tarball + meta
-sidecar, then runs the full suite against the freshly-captured fixture. Commit the
-regenerated `fixtures/azure-skills-snapshot.*` pair.
+- Setup compares the record with `AZURE_SKILLS_REPO` and `AZURE_SKILL_NAMES` in
+  `e2e/constants.ts`. A missing, corrupt or mismatched fixture fails the run.
+- `E2E_SKIP_INSTALL=1` leaves the snapshot empty for smoke tests. Specs that need
+  an azure-\* skill check for its folder and skip.
+- To change the fixture, unpack the archive into an empty folder, edit the files,
+  and pack that folder again with `COPYFILE_DISABLE=1 tar -czf`. Keep every
+  symlink relative, then update the record and the constants.
 
 ## Running
 
@@ -66,66 +36,37 @@ that startup, repeated checks and live settings changes request no artifact unti
 Download is clicked. The fake ZIP then returns 404, so the spec observes Update
 Error without staging or installing an update. The flow records video in the test output.
 
+`spec/outbound-requests.e2e.ts` loads `helpers/record-outbound-requests.cjs` with Electron's `-r`, before the app's own code. It opens every dashboard page, searches, previews a skill that names outside hosts, opens a bookmark and deletes the skill, and expects no outbound request and no child process. It then sends one request through each path to show that the recorder was live. See [ADR 0004](../../../docs/adr/0004-the-app-does-not-download-skills.md).
+
 `spec/skills-tree.e2e.ts` adds two throwaway skills with three nested files under the isolated HOME. It verifies Tree-to-Inspector navigation, List/Tree continuity, temporary Files-tab intent and view preference persistence across a real Electron restart. New fixture files never overwrite hardlinked snapshot content. Manual visual QA additionally attaches `playwright-cli` to the isolated Electron CDP port and records the expand/preview/collapse flow; screenshots alone are not motion evidence.
 
 ## Real-filesystem lane
 
-`spec-real/real-filesystem.e2e.ts` is intentionally outside the default
-`spec/` tree. It verifies the production chain that the hermetic lane cannot:
-real GitHub download, real global lock file, real Continue symlink, real
-Marketplace UI, and displayed state equal to independently measured filesystem
-truth.
+`spec-real/real-filesystem.e2e.ts` runs one skill through its whole deletion on
+disk. Before launch it creates a throwaway `HOME` with the `azure-ai` folder, its
+row in `~/.agents/.skill-lock.json` and its Continue symlink. It deletes the skill
+in the UI, clicks Undo, and waits past the undo window: folder, link and lock row
+must all be back. It then deletes the skill again and lets the undo window end:
+folder, link, app trash entry and lock row must all be gone. At each step the
+displayed state must match the disk, and the other skills must be untouched.
 
 ```bash
 env -u ELECTRON_RUN_AS_NODE pnpm test:e2e:real-fs
 ```
 
-By default the test creates a throwaway `HOME`, runs there, and deletes it. It
-never skips, needs no setup, and needs network access to GitHub. CI runs it after
-`pnpm test:e2e`.
-
-### Against your real HOME
-
-To check the same chain next to your own skills, opt in. Do this only when you
-allow the app to install and then delete the throwaway `azure-ai` skill on this
-machine:
-
-```bash
-env -u ELECTRON_RUN_AS_NODE E2E_REAL_HOME=1 pnpm test:e2e:real-fs
-```
-
-This mode skips before any mutation when `azure-ai` already exists in the
-canonical source/lock/any agent path/app trash, or when `~/.continue/skills` is
-missing. A skip means nothing was tested. It
-uses a temporary Electron `userData` directory, so app settings and Chromium
-storage do not touch the real profile. `PATH` points at an empty test-created
-directory as a tripwire for PATH-resolved `npx`/Node/git/gh delegation; that is
-strong evidence for the intended dependency check, though not a proof against a
-hypothetical absolute-path subprocess.
-
-What may be mutated during a passing run:
-
-- `~/.agents/skills/azure-ai` (installed, then deleted)
-- `~/.continue/skills/azure-ai` (symlink installed, then removed)
-- the real skills lock entry for `azure-ai` (added, then pruned after the app's
-  15-second undo window)
-
-What must not be mutated: `~/.claude/skills` and `~/.cursor/skills`. The test
-snapshots their top-level entries before the run and compares them after
-install, after delete, and at final cleanup. It never selects Claude Code and
-never writes to Cursor. A transient protected write that is completely reverted
-between two comparison checkpoints cannot be detected. If a failure leaves
-`azure-ai` behind, inspect the test
-output before removing anything manually; cleanup is identity-guarded and stops
-when ownership is ambiguous.
+The test never skips, needs no setup or network, and deletes its `HOME`
+afterwards. It takes about 40 seconds because it waits for two real undo windows.
+`PATH` points at an empty directory, so a delete that needs `npx`, Node, git or gh
+from `PATH` fails; this does not detect a subprocess started by absolute path. CI
+runs it after `pnpm test:e2e`.
 
 ## QA matrix lane (hermetic, ADR-0003 endgame gate)
 
-`playwright.matrix.config.ts` runs the operation×state matrix: 614 unique
+`playwright.matrix.config.ts` runs the operation×state matrix: 434 unique
 satisfiable patterns expanded to exactly **1000 executions**, asserting after
 every operation that displayed state equals independently measured filesystem
-truth. Every worker boots its own loopback GitHub fixture server — nothing
-touches the real HOME, real GitHub, or the azure snapshot.
+truth. Every worker boots its own bare fixture HOME; nothing touches the real HOME
+or the azure snapshot, and no operation needs the network.
 
 ```bash
 # Full matrix (builds first):
@@ -138,10 +79,10 @@ pnpm test:e2e:matrix:warm
 MATRIX_LIST=1 pnpm test:e2e:matrix:warm
 
 # Replay exactly one pattern (copy-paste from any failure line):
-MATRIX_PATTERN="update/single/universal/clean/seeded" pnpm test:e2e:matrix:warm
+MATRIX_PATTERN="remove/single/universal/clean/seeded" pnpm test:e2e:matrix:warm
 
 # Run one operation family:
-MATRIX_FAMILY=update pnpm test:e2e:matrix:warm
+MATRIX_FAMILY=remove pnpm test:e2e:matrix:warm
 
 # Parallelism (default 4 — benchmarked: 1w 1.9m / 2w 1.1m / 4w 42.7s on a 125-execution shard):
 MATRIX_WORKERS=4 pnpm test:e2e:matrix:warm
@@ -178,6 +119,4 @@ repeatability, not state diversity.
 Intentionally-vacuous coordinates are excluded at enumeration, not
 executed-then-skipped: `break-symlink`/`delete-canonical` on empty populations
 (nothing exists to mutate), plus the redundancy rules documented in
-`enumerate.ts`. The lane is hermetic; a live-GitHub smoke, if ever added, must
-be a separately named opt-in command with zero credit toward the hermetic
-count.
+`enumerate.ts`.

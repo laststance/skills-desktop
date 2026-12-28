@@ -1,7 +1,7 @@
 /**
  * QA matrix scale-out runner — ADR-0003's endgame gate.
  *
- * Enumerates the operation×state space (726 unique satisfiable patterns
+ * Enumerates the operation×state space (434 unique satisfiable patterns
  * expanded to exactly 1000 executions), chunks executions across parallel
  * test groups, and asserts after every single operation that displayed
  * state equals independently measured filesystem truth.
@@ -9,7 +9,7 @@
  * CLI surface (devex review):
  *   MATRIX_LIST=1        print execution ids without booting Electron
  *   MATRIX_PATTERN=<id>  run exactly one execution id (replay command output)
- *   MATRIX_FAMILY=<op>   run one operation family (install/remove/update/…)
+ *   MATRIX_FAMILY=<op>   run one operation family (remove/copy-skill/…)
  *   MATRIX_WORKERS=n     playwright worker count (config reads it)
  * Playwright's own `--shard=k/n` partitions chunks across machines.
  *
@@ -29,7 +29,7 @@ import {
   writePatternArtifacts,
   formatFailureLine,
 } from '../helpers/matrix/report'
-import { executePattern, serveMatrixRepo } from '../helpers/matrix/runner'
+import { executePattern } from '../helpers/matrix/runner'
 
 /** Executions per test group — boot amortization vs failure granularity. */
 const CHUNK_SIZE = 25
@@ -74,7 +74,6 @@ if (process.env.MATRIX_LIST) {
       const failures: string[] = []
       let executed = 0
       try {
-        serveMatrixRepo(worker.fixture, 'v2')
         const domCheckedFamilies = new Set<string>()
         for (const entry of chunk) {
           // Stratified DOM spot checks: the first execution of each operation
@@ -87,7 +86,6 @@ if (process.env.MATRIX_LIST) {
             worker.home,
             entry.pattern,
             entry.executionId,
-            { fixture: worker.fixture },
             { domCheck },
           )
           executed += 1

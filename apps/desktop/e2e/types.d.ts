@@ -5,7 +5,6 @@
  */
 
 import type { BackgroundsApi } from '../src/shared/ipc-contract'
-import type { SkillUpdateOutcome } from '../src/shared/types'
 
 interface RecordedIpcEvent {
   channel: string
@@ -235,29 +234,6 @@ declare global {
           skipped: string[]
           failed: string[]
         }>
-      }
-      /**
-       * Skill-manager IPC used by specs that seed or mutate installation state
-       * directly before exercising the renderer surface a user sees.
-       */
-      skillsCli: {
-        install: (options: {
-          repo: string
-          global: boolean
-          agents: string[]
-          skills?: string[]
-        }) => Promise<{ success: boolean; userMessage?: string }>
-        update: (options?: {
-          skills?: string[]
-          dryRun?: boolean
-        }) => Promise<unknown>
-        /** Dry-run update check phase (SkillUpdatesControl's first step). */
-        checkUpdates: (options: { operationId: string }) => Promise<unknown>
-        /** Apply phase for a selected skill subset after checkUpdates. */
-        applyUpdates: (options: {
-          skills: string[]
-          operationId: string
-        }) => Promise<SkillUpdateOutcome>
       }
       agents: {
         getAll: () => Promise<unknown[]>

@@ -9,19 +9,12 @@ import {
 } from 'node:fs/promises'
 import { join } from 'node:path'
 
-/** Serializable identity of one directory entry used to prove ownership before cleanup. */
-export interface FilesystemEntryIdentity {
-  kind: 'directory' | 'symlink' | 'file' | 'other'
-  dev: number
-  ino: number
-  size: number
-  ctimeMs: number
-  mtimeMs: number
-}
+/** What `lstat` says one directory entry is, without following a link. */
+type EntryKind = 'directory' | 'symlink' | 'file' | 'other'
 
 interface ProtectedEntry {
   name: string
-  kind: FilesystemEntryIdentity['kind']
+  kind: EntryKind
   target: string | null
 }
 
@@ -38,9 +31,7 @@ export interface ProtectedDirectorySnapshot {
  * @returns Entry kind or `null` when the directory entry itself is absent.
  * @example await entryKind('/tmp/skill') // => 'directory'
  */
-export async function entryKind(
-  path: string,
-): Promise<FilesystemEntryIdentity['kind'] | null> {
+export async function entryKind(path: string): Promise<EntryKind | null> {
   try {
     const stats = await lstat(path)
     if (stats.isSymbolicLink()) return 'symlink'
@@ -51,58 +42,6 @@ export async function entryKind(
     if (isMissingPathError(error)) return null
     throw error
   }
-}
-
-/**
- * Copy the identity fields the app requires before a destructive delete.
- * Exists so cleanup can prove it is deleting the same entry the test created,
- * not a concurrent replacement.
- * @param path - Absolute path whose `lstat` identity is captured.
- * @returns Serializable filesystem identity.
- * @throws When the path cannot be `lstat`ed.
- * @example await filesystemIdentityForPath('/tmp/home/.agents/skills/azure-ai')
- */
-export async function filesystemIdentityForPath(
-  path: string,
-): Promise<FilesystemEntryIdentity> {
-  const stats = await lstat(path)
-  return {
-    kind: stats.isSymbolicLink()
-      ? 'symlink'
-      : stats.isDirectory()
-        ? 'directory'
-        : stats.isFile()
-          ? 'file'
-          : 'other',
-    dev: stats.dev,
-    ino: stats.ino,
-    size: stats.size,
-    ctimeMs: stats.ctimeMs,
-    mtimeMs: stats.mtimeMs,
-  }
-}
-
-/**
- * Compare two filesystem identities field-by-field.
- * Exists because object identity is lost across the test/app boundary and a
- * same-path replacement must never be treated as the test-owned entry.
- * @param left - Earlier identity snapshot.
- * @param right - Current identity snapshot.
- * @returns True only when every stable inode metadata field matches.
- * @example filesystemIdentitiesEqual(before, after)
- */
-export function filesystemIdentitiesEqual(
-  left: FilesystemEntryIdentity,
-  right: FilesystemEntryIdentity,
-): boolean {
-  return (
-    left.kind === right.kind &&
-    left.dev === right.dev &&
-    left.ino === right.ino &&
-    left.size === right.size &&
-    left.ctimeMs === right.ctimeMs &&
-    left.mtimeMs === right.mtimeMs
-  )
 }
 
 /**
@@ -121,7 +60,7 @@ export async function snapshotProtectedDirectory(
     const rows = await Promise.all(
       entries.map(async (entry) => {
         const path = join(dir, entry.name)
-        let kind: FilesystemEntryIdentity['kind'] = 'other'
+        let kind: EntryKind = 'other'
         if (entry.isSymbolicLink()) kind = 'symlink'
         else if (entry.isDirectory()) kind = 'directory'
         else if (entry.isFile()) kind = 'file'
@@ -214,44 +153,6 @@ export async function readSkillLock(lockPath: string): Promise<unknown> {
     if (isMissingPathError(error)) return null
     throw error
   }
-}
-
-/**
- * Check whether a parsed lock contains a skill key.
- * @param lock - Parsed lock JSON or `null` for a missing file.
- * @param skillName - Raw lock key to find.
- * @returns True when `skills[skillName]` is present.
- * @example lockHasSkill(lock, 'azure-ai')
- */
-export function lockHasSkill(lock: unknown, skillName: string): boolean {
-  if (!lock || typeof lock !== 'object') return false
-  const skills = (lock as { skills?: unknown }).skills
-  return Boolean(
-    skills &&
-    typeof skills === 'object' &&
-    Object.prototype.hasOwnProperty.call(skills, skillName),
-  )
-}
-
-/**
- * Serialize JSON with recursively sorted object keys.
- * Exists because atomic lock rewrites may reorder keys without changing content.
- * @param value - Parsed JSON-compatible value.
- * @returns Deterministic serialization suitable for equality assertions.
- * @example stableSerialize({ b: 1, a: { d: 2, c: 3 } })
- */
-export function stableSerialize(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => stableSerialize(item)).join(',')}]`
-  }
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableSerialize(record[key])}`)
-      .join(',')}}`
-  }
-  return JSON.stringify(value) ?? 'null'
 }
 
 /**

@@ -161,7 +161,7 @@ test('a classified bookmark reopens its original source after the skill is unins
     const source = dialog.getByRole('link', { name: 'owner/stored-origin' })
     await expect(source).toBeFocused()
     await expect(
-      dialog.getByRole('button', { name: 'Install', exact: true }),
+      dialog.getByText('Not installed', { exact: true }),
     ).toBeVisible()
 
     // Observe the exact request that arrived in the Electron main process without launching a user's browser.

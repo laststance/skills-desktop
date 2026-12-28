@@ -11,7 +11,6 @@ import {
 import { dirname, join } from 'node:path'
 
 import { test, expect } from '../fixtures/electron-app'
-import { isSnapshotOffline } from '../fixtures/isolated-home'
 import { expectIronRuleRefusal } from '../helpers/iron-rule'
 import {
   dispatchAction,
@@ -41,16 +40,15 @@ interface E2EFilesystemIdentity {
 const AZURE_AI_NAME = 'azure-ai'
 
 /**
- * Skip tests whose assertion target comes from the snapshot install.
+ * Skip tests whose assertion target comes from the snapshot fixture.
  * @param isolatedHome - E2E fixture HOME to inspect for the azure source dir.
- * @returns void; Playwright marks the current test skipped when offline.
+ * @returns void; Playwright skips the current test when it is missing.
  * @example skipWhenAzureSnapshotUnavailable('/tmp/home')
  */
 function skipWhenAzureSnapshotUnavailable(isolatedHome: string): void {
   test.skip(
-    isSnapshotOffline() ||
-      !existsSync(join(isolatedHome, '.agents', 'skills', AZURE_AI_NAME)),
-    'azure-* skills required for this test; snapshot is offline or install was skipped',
+    !existsSync(join(isolatedHome, '.agents', 'skills', AZURE_AI_NAME)),
+    'azure-* skills required for this test; the snapshot HOME is empty (E2E_SKIP_INSTALL=1)',
   )
 }
 
@@ -96,8 +94,8 @@ function filesystemIdentityForPath(path: string): E2EFilesystemIdentity {
  * Three regressions, each guarding a separate fix that
  * shipped in the recent release window:
  *
- * 1. Selection clear on tab/agent switch (commit 2f05684) — `redux/listener.ts`
- *    bridges `setActiveTab` / `selectAgent` to `clearSelection()`. Without it
+ * 1. Selection clear on agent switch (commit 2f05684) — `redux/listener.ts`
+ *    bridges `selectAgent` to `clearSelection()`. Without it
  *    the list header commits Delete/Unlink against invisible ticks the
  *    user can no longer audit.
  *
@@ -116,7 +114,7 @@ function filesystemIdentityForPath(path: string): E2EFilesystemIdentity {
  * one regression silently mask another.
  */
 
-test('selection survives no further than a tab switch or agent switch (regression 2f05684)', async ({
+test('switching agents clears the selection (regression 2f05684)', async ({
   appWindow,
   isolatedHome,
 }) => {
@@ -124,30 +122,7 @@ test('selection survives no further than a tab switch or agent switch (regressio
   skipWhenAzureSnapshotUnavailable(isolatedHome)
   await waitForInitialScan(appWindow)
 
-  // Tab-switch leg.
   // Arrange — toggle one azure-* skill into the selection.
-  await dispatchAction(appWindow, {
-    type: 'skills/toggleSelection',
-    payload: AZURE_AI_NAME,
-  })
-  await waitForSelectionCount(appWindow, 1)
-
-  // Act — flip the active tab.
-  await dispatchAction(appWindow, {
-    type: 'ui/setActiveTab',
-    payload: 'marketplace',
-  })
-  // Assert — listener middleware dispatched clearSelection.
-  await waitForSelectionCount(appWindow, 0)
-
-  // Agent-switch leg — same matcher set in listener.ts, different action.
-  // Re-tick the selection to prove the listener fires on a second action and
-  // not just once per session.
-  // Arrange
-  await dispatchAction(appWindow, {
-    type: 'ui/setActiveTab',
-    payload: 'installed',
-  })
   await dispatchAction(appWindow, {
     type: 'skills/toggleSelection',
     payload: AZURE_AI_NAME,
@@ -159,27 +134,27 @@ test('selection survives no further than a tab switch or agent switch (regressio
     type: 'ui/selectAgent',
     payload: 'cursor',
   })
-  // Assert — selection cleared again.
+  // Assert — listener middleware dispatched clearSelection.
   await waitForSelectionCount(appWindow, 0)
 })
 
 /**
  * Selection clears when `fetchSyncPreview.pending`
- * fires. This is the THIRD leg of the listener matcher
- * (`isAnyOf(setActiveTab, selectAgent, fetchSyncPreview.pending)`); the test
- * above pins the first two legs but the thunk leg has been silently uncovered.
+ * fires. This is another leg of the listener matcher
+ * (`isAnyOf(selectAgent, fetchSyncPreview.pending, fetchSkills.rejected)`);
+ * the test above pins only the `selectAgent` leg.
  *
- * Why a separate test rather than appending to the leg-1+leg-2 case: the
+ * Why a separate test rather than appending to the agent-switch case: the
  * behaviour under test diverges from the others in two ways. First, the action
  * payload comes from a thunk lifecycle (RTK auto-generates `.type`,
  * `.meta.requestStatus`, etc.) rather than a hand-rolled sync action — a
  * regression that swapped `fetchSyncPreview.pending` for the wrong action
  * creator (e.g. the `executeSyncAction.pending` thunk, which has near-identical
- * shape but does NOT belong in the matcher) would slip past leg-1+leg-2
+ * shape but does NOT belong in the matcher) would slip past agent-switch
  * coverage. Second, this leg is the pre-flight clear before a long-running
  * conflict-detection IPC; if the listener stops firing here, every conflict
  * dialog opens with stale selection state and the user's Delete/Unlink button
- * commits against the prior tab's ticks. Worth its own row.
+ * commits against the stale ticks. Worth its own row.
  *
  * Implementation note — synthetic vs. genuine thunk dispatch:
  *
@@ -191,8 +166,8 @@ test('selection survives no further than a tab switch or agent switch (regressio
  * functionally identical for the matcher contract under test.
  *
  * We pick this over a UI-driven click (e.g. `getByRole('button', { name: 'Sync' })`)
- * because the existing leg-1/leg-2 test already uses synthetic dispatch for
- * `setActiveTab` / `selectAgent` and the spec stays consistent. UI-driven would
+ * because the agent-switch test already uses synthetic dispatch for
+ * `selectAgent` and the spec stays consistent. UI-driven would
  * also bring brittleness (button visibility / disabled state during the test's
  * isolated-HOME bootstrap) that this test doesn't need to absorb.
  */
@@ -205,8 +180,6 @@ test('starting a sync preview clears the selection, but other sync thunks leave 
   await waitForInitialScan(appWindow)
 
   // Arrange — tick one azure-* skill so the listener has something to clear.
-  // Leg-1/-2 test re-ticks between dispatches; we don't need that here because
-  // there's exactly one matcher leg under test.
   await dispatchAction(appWindow, {
     type: 'skills/toggleSelection',
     payload: AZURE_AI_NAME,
@@ -422,7 +395,7 @@ test('refuses to delete a shared directory and leaves both aliased symlinks and 
   mkdirSync(sharedScanDir, { recursive: true })
 
   // Source skill the alias points at. This test owns the fixture so the safety
-  // check stays active even when the global snapshot install is offline.
+  // check stays active even when the snapshot HOME is empty.
   const aliasSkillName = 'b1-source-alias-fixture'
   const aliasTargetPath = stageSourceSkill(isolatedHome, aliasSkillName)
 
@@ -583,8 +556,7 @@ test('refuses to delete an agent dir even when SOURCE_DIR itself is a symlink (f
  * no longer exists in `~/.agents/skills/` as synthetic `Skill` records with
  * `isOrphan: true`. Pre-fix the scanner walked SOURCE_DIR only, so a dangling
  * link in an agent dir (typically left behind when the user `rm -rf`'d a
- * source skill outside the app, or when an upstream marketplace skill was
- * removed) was silently dropped from `state.skills.items`. Users would see
+ * source skill outside the app) was silently dropped from `state.skills.items`. Users would see
  * filesystem garbage that the app pretended did not exist — no row to click,
  * no way to clean up.
  *
@@ -722,7 +694,7 @@ test('broken symlinks show up as orphan skill rows in the list (regression #127)
   // `isOrphan: true` outside the orphan-scan block in scanSkills.ts) would
   // pass the orphan-row assertions above but flip every source skill into
   // `isOrphan: true`, hiding their delete/unlink buttons across the UI.
-  // This spec stages the control source itself so it remains active offline.
+  // This spec stages the control source itself so it also runs on an empty snapshot HOME.
   const sourceRecord = await getStoreState(
     appWindow,
     (state): { isOrphan: boolean; isSource: boolean } | null => {
@@ -787,7 +759,7 @@ test('broken symlinks show up as orphan skill rows in the list (regression #127)
  *      version.
  *
  * This test does not depend on the snapshot's azure-* skills — it stages one
- * minimal source so the Sidebar mounts with the SourceCard visible offline.
+ * minimal source so the Sidebar mounts with the SourceCard visible.
  */
 test('sidebar inner ScrollArea wrapper does not inflate beyond aside width (regression a541de9)', async ({
   appWindow,
@@ -876,7 +848,7 @@ test('sidebar inner ScrollArea wrapper does not inflate beyond aside width (regr
  * Test mechanism — synthetic action dispatch over UI-driven refetch:
  *
  * Rather than triggering an actual refetch via a click flow that depends on
- * an unrelated subsystem (sync, marketplace install, etc.), we dispatch the
+ * an unrelated subsystem (sync, delete, etc.), we dispatch the
  * thunk's lifecycle action directly. RTK's `createAsyncThunk('skills/fetchAll', ...)`
  * auto-generates `skills/fetchAll/pending`, and the slice's `extraReducers`
  * handler at `skillsSlice.ts:383-385` sets `state.loading = true` on it. The
@@ -912,35 +884,15 @@ test('skills list scroll position survives a background refetch (regression 5619
     'snapshot must contain skills for the SkillsList to render rows',
   ).toBeGreaterThan(0)
 
-  // Resolve the scrollable container. The wrapper around `<SkillsList />` is
-  // `<div class="flex-1 min-h-0 overflow-auto p-4">`, and react-window v2
-  // may add its own inner scroll container. Find the first descendant inside
-  // the active TabsContent panel whose
-  // `scrollHeight > clientHeight` — that's the ACTUAL scroller regardless of
-  // which layer wins. Returning a unique data-attr-tag on the resolved
-  // element lets us read it back deterministically after the dispatch
-  // without re-running the search (which could find a different overflowing
-  // element if another component happens to also overflow).
+  // Resolve the scrollable container by walking up from a skill card, so the
+  // lookup does not depend on which wrapper scrolls. The attribute set on the
+  // resolved element lets the test read the same element back after the
+  // dispatch without a second search.
   const scrolled = await appWindow.evaluate(() => {
-    // Scope the scroller hunt to the visible tabpanel only — Radix renders
-    // inactive `<TabsContent>` with `hidden` and `display: none`, but their
-    // descendants can still report `scrollHeight > clientHeight`. Picking
-    // one of those would attach `data-e2e-scroll-target` to a non-visible
-    // element and let the regression slip through.
-    const activePanel = Array.from(
-      document.querySelectorAll<HTMLElement>('[role="tabpanel"]'),
-    ).find(
-      (el) =>
-        !el.hasAttribute('hidden') &&
-        window.getComputedStyle(el).display !== 'none',
-    )
-    if (!activePanel) return null
-    const candidates = Array.from(
-      activePanel.querySelectorAll<HTMLElement>('*'),
-    )
-    const scroller = candidates.find(
-      (el) => el.scrollHeight > el.clientHeight + 1,
-    )
+    let scroller = document.querySelector('[data-skill-name]')
+    while (scroller && scroller.scrollHeight <= scroller.clientHeight + 1) {
+      scroller = scroller.parentElement
+    }
     if (!scroller) return null
     scroller.setAttribute('data-e2e-scroll-target', 'true')
     scroller.scrollTop = 200
@@ -948,7 +900,7 @@ test('skills list scroll position survives a background refetch (regression 5619
   })
   expect(
     scrolled,
-    'no overflowing scroller found inside the active TabsContent panel — ' +
+    'no overflowing scroller found around the skill cards — ' +
       'snapshot may have fewer skills than the viewport can contain. ' +
       'Adjust global-setup or the row-height constants if this is intentional.',
   ).not.toBeNull()

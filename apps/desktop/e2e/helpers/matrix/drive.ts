@@ -1,8 +1,8 @@
 /**
  * Operation drivers and display-convergence machinery for the QA matrix.
  *
- * App-driven operations go through the real preload IPC surface — the same
- * typed bridge the UI controls invoke — followed by convergence through the
+ * `remove`, the app-driven operation, goes through the real preload IPC surface
+ * — the same typed bridge the UI controls invoke — then converges through the
  * production `refreshAllData` fan-out exposed as `window.__e2eRefreshAll`
  * in E2E builds. Convergence detection is stabilization-based rather than
  * coupled to slice internals: the display projection must be byte-identical
@@ -92,49 +92,6 @@ export interface DriveResult {
 }
 
 /**
- * Install fixture skills through the production install IPC.
- *
- * @param repo - fixture owner/repo served by the worker's fixture server.
- * @param skills - skill names inside the repo (single or multi cardinality).
- */
-export async function driveInstall(
-  page: Page,
-  repo: string,
-  skills: string[],
-  scope: Scope,
-): Promise<DriveResult> {
-  const result: DriveResult = await page.evaluate(
-    async ({ repoArg, skillsArg, scopeArg }) => {
-      try {
-        const agentIds =
-          scopeArg === 'universal'
-            ? ['codex', 'cursor']
-            : (['claude-code'] as string[])
-        // Scope decides placement semantics: universal installs into the
-        // shared ~/.agents/skills source with symlinks; per-agent installs
-        // non-globally so the skill lives in the agent's own directory.
-        const outcome = await window.electron.skillsCli.install({
-          repo: repoArg,
-          global: scopeArg === 'universal',
-          agents: agentIds,
-          skills: skillsArg,
-        })
-        return { success: outcome.success !== false }
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : String(error),
-        }
-      }
-    },
-    { repoArg: repo, skillsArg: skills, scopeArg: scope },
-  )
-  await convergeDisplay(page)
-  return result
-}
-
-/** Remove skills through the production batch-delete IPC. */
-/**
  * Remove skills through the production batch-delete IPC.
  *
  * The delete schema requires reviewed items — skillName + canonical path +
@@ -213,45 +170,6 @@ export async function driveRemove(
         }
       }
       return { success: true }
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
-      }
-    }
-  }, skillNames)
-  await convergeDisplay(page)
-  return result
-}
-
-/**
- * Update skills through the production two-phase update IPC: dry-run check
- * then apply — the same sequence SkillUpdatesControl drives.
- */
-export async function driveUpdate(
-  page: Page,
-  skillNames: string[],
-): Promise<DriveResult> {
-  const result: DriveResult = await page.evaluate(async (names) => {
-    try {
-      const operationId = `matrix-${Date.now()}`
-      await window.electron.skillsCli.checkUpdates({ operationId })
-      const outcome = await window.electron.skillsCli.applyUpdates({
-        skills: names,
-        operationId: `${operationId}-apply`,
-      })
-      // SkillUpdateOutcome carries failures in userMessage/results, not an
-      // `error` field — surface them so a failing pattern names the cause.
-      const failed = (outcome.results ?? []).filter(
-        (r) => r.status === 'failed',
-      )
-      const detail =
-        outcome.userMessage ??
-        failed.map((r) => `${r.name}: ${r.userMessage ?? r.status}`).join('; ')
-      return {
-        success: outcome.success !== false,
-        error: outcome.success === false ? detail : undefined,
-      }
     } catch (error) {
       return {
         success: false,

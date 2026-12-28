@@ -20,7 +20,7 @@ const AGENTS_FETCH_ALL_FULFILLED_TYPE = 'agents/fetchAll/fulfilled'
  * @param args - Optional input passed to the selector.
  * @returns The selected value; throws with selector context on failure.
  * @example
- * const tab = await getStoreState(page, (state: any) => state.ui.activeTab)
+ * const agentId = await getStoreState(page, (state: any) => state.ui.selectedAgentId)
  * @example
  * const present = await getStoreState(
  *   page,
@@ -222,7 +222,7 @@ export async function waitForSyncSettled(
 
 /**
  * Wait until `state.skills.selectedSkillNames.length === count`. Useful after
- * tab/agent switches that should clear selection (regression 2f05684).
+ * agent switches that should clear selection (regression 2f05684).
  *
  * @example
  * await waitForSelectionCount(appWindow, 0)
