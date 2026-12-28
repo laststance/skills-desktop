@@ -194,14 +194,18 @@ manager reports them as unsupported instead of silently misbehaving.
   a removal, the live lock holds every row of the repair. The app therefore
   replaces the copy with the new lock, publishes that lock, and then deletes the
   copy. A stop before the publication leaves the row in the live lock: the
-  removal just did not happen. The cost: an `npx skills` that is
+  removal just did not happen, and only the list of moved-aside files is
+  forgotten. The cost: an `npx skills` that is
   still writing into the moved-aside file at that moment loses its rows. Its
   skill folders stay, and the next `npx skills` run records them again. File
   times are not used to decide that a writer is gone, because a suspended
   process can continue later.
 - **An interrupted v0.37.0 update whose skill folder is gone** (added
   2026-12-28): recovery finishes the journal without forcing its row, so the row
-  is merged like every other row and shows up as a stale record. When the whole
+  is merged like every other row, possibly in the version from before the update,
+  and shows up as a stale record. That also happens when `npx skills` had removed
+  the skill: a merge cannot tell that from a lost row, and pruning the stale
+  record ends it. When the whole
   `~/.agents/skills` folder is missing, for example on a volume that is not
   mounted, recovery waits.
 - **Failure semantics**: per-item structured results `{success, error}`. A

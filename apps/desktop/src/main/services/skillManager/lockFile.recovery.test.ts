@@ -73,6 +73,8 @@ const fsControl = vi.hoisted(() => ({
   afterLockPublishedOnce: null as InterferenceOnce,
   /** Run once after the app wrote its next lock, before it replaces the live one. */
   afterNextLockWrittenOnce: null as InterferenceOnce,
+  /** Run once after the app gave an open repair the lock it is about to publish. */
+  afterRecoveryCopyReplacedOnce: null as InterferenceOnce,
   /** Run once instead of the rename that replaces the live lock. */
   insteadOfLockRenameOnce: null as InterferenceOnce,
 }))
@@ -118,6 +120,16 @@ vi.mock('node:fs/promises', async () => {
         return
       }
       await actual.rename(oldPath, newPath)
+      // Repair replaces its copy too; only the one without `beta` is a removal's.
+      if (
+        String(newPath) === `${lockPath}.recovering` &&
+        fsControl.afterRecoveryCopyReplacedOnce &&
+        !(await actual.readFile(newPath, 'utf-8')).includes('"beta"')
+      ) {
+        const callback = fsControl.afterRecoveryCopyReplacedOnce
+        fsControl.afterRecoveryCopyReplacedOnce = null
+        await callback()
+      }
     },
     link: async (existingPath: PathLike, newPath: PathLike): Promise<void> => {
       await actual.link(existingPath, newPath)
@@ -147,6 +159,7 @@ afterEach(() => {
   fsControl.afterLockPublishedOnce = null
   fsControl.afterNextLockWrittenOnce = null
   fsControl.insteadOfLockRenameOnce = null
+  fsControl.afterRecoveryCopyReplacedOnce = null
 })
 
 afterAll(async () => {
@@ -856,6 +869,28 @@ describe('removing skills while the repair of a half-written lock is open', () =
     expect(Object.keys(lock.skills)).toEqual(['alpha', 'gamma'])
   })
 
+  test('a row the skills CLI records while the open repair is updated survives the removal', async () => {
+    // Arrange — the CLI saves after the app gave the repair its new lock
+    await tearLock()
+    const { removeSkillFromLock } = await lockFileModule
+    fsControl.afterRecoveryCopyReplacedOnce = async (): Promise<void> => {
+      const current = await readDiskLock()
+      current.skills['just-installed'] = structuredClone(current.skills.alpha)
+      await writeLockDocument(lockPath, current)
+    }
+
+    // Act
+    await removeSkillFromLock('beta')
+
+    // Assert
+    const lock = await readDiskLock()
+    expect(Object.keys(lock.skills).sort()).toEqual([
+      'alpha',
+      'gamma',
+      'just-installed',
+    ])
+  })
+
   test('a row the skills CLI records during a removal survives it', async () => {
     // Arrange — the CLI saves a new skill while the app writes its own copy
     await writeInstalledSkill(sharedHome, { name: 'alpha' })
@@ -891,7 +926,7 @@ test('a skill installed again during its removal keeps its new record', async ()
   const outcome = await removeSkillFromLock('beta')
 
   // Assert
-  expect(outcome).toEqual({ removed: false })
+  expect(outcome).toEqual({ removed: false, isRecordedAgain: true })
   expect((await readDiskLock()).skills.beta.source).toBe('other/repository')
 })
 

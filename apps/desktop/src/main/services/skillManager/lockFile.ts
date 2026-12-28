@@ -1800,7 +1800,9 @@ async function writeSkillLock(
     // Reconcile again right before the rename: a recovery journal that is still
     // on disk after this write would bring removed rows back later.
     await recoverPublicationJournal(lockPath)
-    if ((await readFileIfPresent(lockPath)) !== replacedBytes) {
+    const isLiveUnchanged = async (): Promise<boolean> =>
+      (await readFileIfPresent(lockPath)) === replacedBytes
+    if (!(await isLiveUnchanged())) {
       await fs.rm(tmpPath, { force: true })
       return undefined
     }
@@ -1808,6 +1810,12 @@ async function writeSkillLock(
     // must lose the removed row too. It goes first: if the app quits before the
     // rename, the live lock still has the row and the removal did not happen.
     const isRepairOpen = await replaceTornLockRecoveryCopy(lockPath, content)
+    // Replacing the copy flushes to disk several times, which is long enough for
+    // `npx skills` to save. The next attempt merges its lock with the copy.
+    if (isRepairOpen && !(await isLiveUnchanged())) {
+      await fs.rm(tmpPath, { force: true })
+      return undefined
+    }
     await fs.rename(tmpPath, lockPath)
     if (isRepairOpen) await endPublishedRepair(lockPath)
     await fsyncCommittedLockDirectory(lockPath)
@@ -1980,13 +1988,19 @@ function isValidLockEntryShape(entry: SkillLockEntry): boolean {
 /**
  * Delete one skill's lock entry. Must run inside the caller's mutex.
  * @param rawName - Raw lock key.
- * @returns Whether the entry was removed, plus exact committed bytes for the batch checkpoint.
+ * @returns
+ * - Removed: the exact committed bytes, for the batch checkpoint.
+ * - Not removed, `isRecordedAgain`: the skill was installed again meanwhile, and
+ *   its new record keeps its claim on the folder.
+ * - Not removed otherwise: there was no such record.
  * @throws Error when another program keeps changing the lock, or it cannot be read or written.
  * @example await removeSkillFromLock('tdd') // => { removed: true, committedBytes: '{ ... }' }
  */
-export async function removeSkillFromLock(
-  rawName: string,
-): Promise<{ removed: boolean; committedBytes?: string }> {
+export async function removeSkillFromLock(rawName: string): Promise<{
+  removed: boolean
+  committedBytes?: string
+  isRecordedAgain?: true
+}> {
   // `npx skills` can record a skill between the read and the write. Start again
   // from its lock, or this write would drop the new row.
   let reviewedRow: string | undefined
@@ -1996,7 +2010,7 @@ export async function removeSkillFromLock(
     const row = stableJson(lock.skills[rawName])
     reviewedRow ??= row
     // The skill was installed again meanwhile: this record is not the one to remove.
-    if (row !== reviewedRow) return { removed: false }
+    if (row !== reviewedRow) return { removed: false, isRecordedAgain: true }
     delete lock.skills[rawName]
     // The exact committed document must reach the outer batch checkpoint: a
     // deletion has to supersede recovery bytes captured earlier in the batch,

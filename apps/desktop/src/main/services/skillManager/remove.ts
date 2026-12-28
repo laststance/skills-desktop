@@ -234,9 +234,12 @@ export async function removeSkills(
         if (removal.committedBytes !== undefined) {
           await options.onLockCommit?.(removal.committedBytes)
         }
-        // Only the committed row leaves the owner set: a failed removal must
-        // keep claiming its share of any sanitization-colliding directory.
-        remainingLockKeys = remainingLockKeys.filter((other) => other !== key)
+        // Only a row that is gone leaves the owner set: a failed removal, or a
+        // skill installed again meanwhile, must keep claiming its share of any
+        // sanitization-colliding directory.
+        if (!removal.isRecordedAgain) {
+          remainingLockKeys = remainingLockKeys.filter((other) => other !== key)
+        }
       }
       results.push({ name: requested, success: true })
     } catch (error) {
