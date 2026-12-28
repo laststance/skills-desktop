@@ -7,22 +7,26 @@ import {
   UNDO_WINDOW_MS,
 } from '@/shared/constants'
 import type { Settings } from '@/shared/settings'
-import type { AgentId } from '@/shared/types'
+import type { AgentId, SkillName } from '@/shared/types'
 
-import {
-  selectSelectedVisibleNames,
-  selectVisibleSkillNames,
-} from './selectors'
+import { selectIsSourceShown, selectVisibleSkillNames } from './selectors'
 import { setSettings } from './slices/settingsSlice'
 import { fetchStaleLockEntries } from './slices/skillLockSlice'
 import {
   clearSelection,
   fetchSkills,
   narrowSelection,
+  selectSkillsItems,
 } from './slices/skillsSlice'
 import { setModePreference, setTheme, syncTheme } from './slices/themeSlice'
 import type { ThemeState } from './slices/themeSlice'
-import { fetchSyncPreview, selectAgent, setUndoToast } from './slices/uiSlice'
+import {
+  clearBulkConfirm,
+  fetchSyncPreview,
+  getSourceKey,
+  selectAgent,
+  setUndoToast,
+} from './slices/uiSlice'
 // Type only, so it is erased and closes no runtime cycle through store.ts.
 import type { RootState } from './store'
 
@@ -239,31 +243,89 @@ listenerMiddleware.startListening({
   },
 })
 
+/** What {@link reviewTicksAfterRefresh} found once a skills refresh landed. */
+interface RefreshReview {
+  /** Ticked names that may stay bulk delete targets. */
+  safeTicks: SkillName[]
+  /** True when an open Delete or Unlink dialog names a repository or a row that is gone from the view. */
+  isDialogOutdated: boolean
+}
+
 /**
- * A refresh must not put a hidden skill among the bulk delete targets.
- *
- * Ticks survive a filter: a ticked skill the repository filter hides stays
- * ticked, out of reach of Delete. But when the lock file cannot be read, the
- * scan still succeeds with no repository on any skill. The refresh then drops
- * every repository tick, the filter ends, and the hidden skills come back
- * ticked. So when a refresh drops a repository tick, or brings a ticked hidden
- * skill into view another way, only the ticks that were on screen before it stay.
+ * Decide which delete ticks, and whether an open dialog, survive a refresh. A
+ * refresh can show rows the user did not pick: a lock file that cannot be read
+ * leaves every skill without a repository, which drops every repository tick
+ * and ends the filter. The `fetchSkills.fulfilled` listener below calls it.
+ * @param before - State the user was looking at.
+ * @param after - State with the refreshed skills and pruned repository ticks.
+ * @returns
+ * - A tick on a row that was on screen stays, if it is still the same folder.
+ * - A tick on a hidden row stays only while the row stays hidden, the
+ *   repository filter still hides it, and no repository tick was dropped.
+ * @example
+ * // hidden/skill was ticked, then excluded; the refresh lost every repository
+ * reviewTicksAfterRefresh(before, after) // => { safeTicks: [], isDialogOutdated: false }
+ */
+function reviewTicksAfterRefresh(
+  before: RootState,
+  after: RootState,
+): RefreshReview {
+  const skillsBefore = new Map(
+    selectSkillsItems(before).map((skill) => [skill.name, skill]),
+  )
+  const skillsAfter = new Map(
+    selectSkillsItems(after).map((skill) => [skill.name, skill]),
+  )
+  const visibleBefore = new Set(selectVisibleSkillNames(before))
+  const visibleAfter = new Set(selectVisibleSkillNames(after))
+  const isSourceShownBefore = selectIsSourceShown(before)
+  const isSourceShownAfter = selectIsSourceShown(after)
+  const didDropSourceTick =
+    after.ui.selectedSources.length < before.ui.selectedSources.length
+
+  const isTickSafe = (name: SkillName): boolean => {
+    const skillBefore = skillsBefore.get(name)
+    const skillAfter = skillsAfter.get(name)
+    // When a folder goes, the scanner can give its name to another folder.
+    if (!skillBefore || skillBefore.path !== skillAfter?.path) return false
+    if (visibleBefore.has(name)) return true
+    // Search text can hide a row the repository filter has just let go.
+    const didSourceFilterRelease =
+      !isSourceShownBefore(getSourceKey(skillBefore)) &&
+      isSourceShownAfter(getSourceKey(skillAfter))
+    return (
+      !didDropSourceTick && !didSourceFilterRelease && !visibleAfter.has(name)
+    )
+  }
+
+  const dialogNames = after.ui.bulkConfirm?.skillNames ?? []
+  return {
+    safeTicks: after.skills.selectedSkillNames.filter(isTickSafe),
+    isDialogOutdated:
+      didDropSourceTick ||
+      dialogNames.some((name) => !isTickSafe(name) || !visibleAfter.has(name)),
+  }
+}
+
+/**
+ * A refresh must not add a skill the user has not seen to the bulk delete
+ * targets, nor leave a dialog open that promises something else than it does.
+ * Ticks survive a filter, so {@link reviewTicksAfterRefresh} checks each one.
  */
 listenerMiddleware.startListening({
   actionCreator: fetchSkills.fulfilled,
   effect: (_action, listenerApi) => {
     const before = listenerApi.getOriginalState() as RootState
     const after = listenerApi.getState() as RootState
-    const visibleBefore = selectVisibleSkillNames(before)
-    const visibleBeforeSet = new Set(visibleBefore)
-    const didDropSourceTick =
-      after.ui.selectedSources.length < before.ui.selectedSources.length
-    const didRevealTickedSkill = selectSelectedVisibleNames(after).some(
-      (name) => !visibleBeforeSet.has(name),
+    const { safeTicks, isDialogOutdated } = reviewTicksAfterRefresh(
+      before,
+      after,
     )
-    if (didDropSourceTick || didRevealTickedSkill) {
-      listenerApi.dispatch(narrowSelection(visibleBefore))
+    if (safeTicks.length < after.skills.selectedSkillNames.length) {
+      listenerApi.dispatch(narrowSelection(safeTicks))
     }
+    // Like a failed refresh, which closes the dialog for the same reason.
+    if (isDialogOutdated) listenerApi.dispatch(clearBulkConfirm())
   },
 })
 

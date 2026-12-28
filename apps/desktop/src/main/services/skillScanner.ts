@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 import { AGENTS, SOURCE_DIR } from '@/main/constants'
 import { isMissingPathError } from '@/main/utils/errorCode'
+import { LOCAL_SOURCE_LABEL } from '@/shared/constants'
 import { formatBytes } from '@/shared/fileTypes'
 import {
   repositoryId,
@@ -42,7 +43,12 @@ import {
 // Validate provenance one record at a time so a damaged sibling cannot take down Installed.
 const lockEnvelope = z.object({ skills: z.record(z.string(), z.unknown()) })
 const lockSource = z.object({
-  source: z.string().trim().min(1),
+  // The repository filter keeps this name for skills with no recorded repository.
+  source: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((source) => source !== LOCAL_SOURCE_LABEL),
   sourceType: z.string().optional(),
   sourceUrl: z.string().catch(''),
 })

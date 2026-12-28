@@ -25,6 +25,7 @@ import type { SourceFilterMode, SourceKey } from './slices/uiSlice'
 import {
   clearSelectedSources,
   selectAgent,
+  setBulkConfirm,
   setSearchQuery,
   setSelectedSources,
   setSourceFilterMode,
@@ -350,6 +351,8 @@ describe('store wiring (singleton assembly)', () => {
       isSource: true,
       isOrphan: false,
     }
+    store.dispatch(selectAgent(null))
+    store.dispatch(fetchSkills.fulfilled([retrySkill], 'first-load'))
     store.dispatch(clearSelection())
     store.dispatch(toggleSelection(retrySkill.name))
 
@@ -735,6 +738,106 @@ describe('ticked skills behind the repository filter during a refresh', () => {
     expect(store.getState().ui.selectedSources).toEqual([HIDE])
     expect(store.getState().skills.selectedSkillNames).toEqual(['shown'])
   })
+
+  test('a hidden skill that leaves the excluded repository during a search loses its tick', async () => {
+    // Arrange — the search text hides the ticked skill as well
+    const store = await arrangeStore('exclude', [HIDE])
+    store.dispatch(setSearchQuery(toSearchQuery('shown')))
+
+    // Act
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [
+          skillFrom('shown', KEEP),
+          skillFrom('hidden', KEEP),
+          skillFrom('other', HIDE),
+        ],
+        'refresh-moved-during-search',
+      ),
+    )
+    store.dispatch(setSearchQuery(toSearchQuery('')))
+
+    // Assert — clearing the search brings the row back without its tick
+    expect(store.getState().skills.selectedSkillNames).toEqual(['shown'])
+  })
+
+  test('a tick does not move to another folder that takes over the skill name', async () => {
+    // Arrange
+    const store = await arrangeStore('include', [KEEP])
+
+    // Act — the ticked folder is gone and a hidden one now shows under its name
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [
+          {
+            ...skillFrom('shown', HIDE),
+            path: toAbsolutePath('/home/user/.agents/skills/other-folder'),
+          },
+        ],
+        'refresh-renamed',
+      ),
+    )
+
+    // Assert
+    expect(store.getState().skills.selectedSkillNames).toEqual([])
+  })
+
+  test.each<{
+    result: string
+    mode: SourceFilterMode
+    ticks: SourceKey[]
+    refreshed: Skill[]
+    isOpen: boolean
+  }>([
+    {
+      result: 'closes when its skill moves to the excluded repository',
+      mode: 'exclude',
+      ticks: [HIDE],
+      refreshed: [skillFrom('shown', HIDE), skillFrom('hidden', HIDE)],
+      isOpen: false,
+    },
+    {
+      result: 'closes when the only included repository it names is gone',
+      mode: 'include',
+      ticks: [KEEP],
+      refreshed: [skillFrom('shown', HIDE), skillFrom('hidden', HIDE)],
+      isOpen: false,
+    },
+    {
+      result: 'stays open when the refresh changes nothing',
+      mode: 'exclude',
+      ticks: [HIDE],
+      refreshed: [skillFrom('shown', KEEP), skillFrom('hidden', HIDE)],
+      isOpen: true,
+    },
+  ])(
+    'an open Delete dialog $result',
+    async ({ mode, ticks, refreshed, isOpen }) => {
+      // Arrange
+      const store = await arrangeStore(mode, ticks)
+      store.dispatch(
+        setBulkConfirm({
+          kind: 'delete',
+          origin: 'selection',
+          skillNames: [toSkillName('shown')],
+          agentId: null,
+          agentName: null,
+          sourceSummary: null,
+          deleteTargets: [],
+          orphanRecords: [],
+          staleDeleteErrors: [],
+          orphanErrors: [],
+          protectedErrors: [],
+        }),
+      )
+
+      // Act
+      store.dispatch(fetchSkills.fulfilled(refreshed, 'refresh-under-dialog'))
+
+      // Assert
+      expect(store.getState().ui.bulkConfirm !== null).toBe(isOpen)
+    },
+  )
 
   test('a refresh that changes no repository keeps every tick', async () => {
     // Arrange

@@ -149,6 +149,19 @@ test('an invalid repository field leaves only that skill local while a separatel
   )
 })
 
+test('a recorded source named Local cannot pose as the filter row for skills without a repository', async () => {
+  // Arrange
+  installFixture(source, 'posing', 'posing')
+  writeLock({ posing: { source: 'Local', sourceType: 'git' } })
+
+  // Act
+  const [skill] = await scanSkills()
+
+  // Assert
+  expect(skill.name).toBe('posing')
+  expect(skill.source).toBeUndefined()
+})
+
 test('a directory shared by two normalized lock keys never inherits a guessed repository', async () => {
   // Arrange
   installFixture(source, 'code-review', 'code-review')

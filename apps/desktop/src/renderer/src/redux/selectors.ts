@@ -243,8 +243,8 @@ const selectSearchMatches = createSelector(
 
 /**
  * The one rule of the repository filter: does a source stay in the list?
- * Rows, hidden counts and search suggestions all call it, so they cannot
- * disagree. With no ticks everything stays. Orphan mode (source view +
+ * Rows, hidden counts, search suggestions and the refresh listener all call it,
+ * so they cannot disagree. With no ticks everything stays. Orphan mode (source view +
  * 'orphan' toggle) pauses the filter: orphans carry no repo provenance users
  * ticked, so it would zero the list. Ticks and mode stay in state and resume
  * on toggle-off.
@@ -252,7 +252,7 @@ const selectSearchMatches = createSelector(
  * @example
  * selectIsSourceShown(state)('Local') // => false while Local is excluded
  */
-const selectIsSourceShown = createSelector(
+export const selectIsSourceShown = createSelector(
   [
     selectSelectedSources,
     selectSourceFilterMode,
