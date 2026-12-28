@@ -207,6 +207,18 @@ const selectVisibleByAgentAndType = createSelector(
   applyAgentAndTypeFilters,
 )
 
+/**
+ * Order sources for the repository menu and the search suggestions: repositories
+ * A to Z, then `Local`, which is not a repository.
+ * @example
+ * ['Local', repositoryId('b/b'), repositoryId('a/a')].sort(compareSourceKeys) // => ['a/a', 'b/b', 'Local']
+ */
+function compareSourceKeys(a: SourceKey, b: SourceKey): number {
+  if (a === LOCAL_SOURCE_LABEL) return 1
+  if (b === LOCAL_SOURCE_LABEL) return -1
+  return a.localeCompare(b)
+}
+
 /** The agent/type view narrowed to the active Installed category. */
 const selectVisibleInCategory = createSelector(
   [
@@ -381,28 +393,25 @@ const selectVisibleLocalCount = createSelector(
 )
 
 /**
- * Repository suggestions for the Installed search field: repos in view (plus "Local"
- * when a skill with no recorded repository is in view) that contain the typed query.
- * Sources the repository filter hides are left out, because picking one would find nothing.
+ * Repository suggestions for the Installed search field: every source with a
+ * skill in the current agent, type and category view that contains the typed
+ * query, and `Local` for skills with no recorded repository. Sources the
+ * repository filter hides are left out, because picking one would find nothing.
  * @returns Case-insensitive matches, repos A→Z with {@link LOCAL_SOURCE_LABEL} last
  * @example
  * useAppSelector(selectRepoSearchSuggestions) // query "micro" => ['microsoft/azure-skills', 'microsoft/webwright']
  */
 export const selectRepoSearchSuggestions = createSelector(
-  [
-    selectRepoFacetOptions,
-    selectVisibleLocalCount,
-    selectIsSourceShown,
-    selectSearchQuery,
-  ],
-  (facetOptions, localCount, isSourceShown, searchQuery): SourceKey[] => {
+  [selectVisibleInCategory, selectIsSourceShown, selectSearchQuery],
+  (visibleInCategory, isSourceShown, searchQuery): SourceKey[] => {
     // Same normalization as the row filter so a suggestion and its rows agree.
     const query = searchQuery.trim().toLowerCase()
-    const sources: SourceKey[] = facetOptions.map((option) => option.source)
-    if (localCount > 0) sources.push(LOCAL_SOURCE_LABEL)
-    return sources.filter(
-      (source) => isSourceShown(source) && source.toLowerCase().includes(query),
-    )
+    return [...new Set(visibleInCategory.map(getSourceKey))]
+      .filter(
+        (source) =>
+          isSourceShown(source) && source.toLowerCase().includes(query),
+      )
+      .sort(compareSourceKeys)
   },
 )
 
@@ -558,12 +567,7 @@ export const selectSourceFilterViewModel = createSelector(
     const dropdownRows: SourceFilterRow[] = [
       ...new Set([...countBySource.keys(), ...selectedSources]),
     ]
-      .sort((a, b) => {
-        // Local is not a repository, so it closes the list in every language.
-        if (a === LOCAL_SOURCE_LABEL) return 1
-        if (b === LOCAL_SOURCE_LABEL) return -1
-        return a.localeCompare(b)
-      })
+      .sort(compareSourceKeys)
       .map((source) => ({
         source,
         count: countBySource.get(source) ?? toSkillCount(0),

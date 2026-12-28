@@ -555,7 +555,9 @@ export const SkillItem = function SkillItem({
   const selectedSkill = useAppSelector((state) => state.skills.selectedSkill)
   const { selectedAgentId } = useAppSelector((state) => state.ui)
   const { items: agents } = useAppSelector((state) => state.agents)
-  const isSelected = selectedSkill?.path === skill.path
+  // Two agent links to one folder are two skills with the same path.
+  const isSelected =
+    selectedSkill?.path === skill.path && selectedSkill.name === skill.name
   const isBookmarked = useAppSelector((state) =>
     selectIsBookmarked(state, skill.name),
   )
