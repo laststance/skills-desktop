@@ -270,6 +270,41 @@ test.each([
   },
 )
 
+/** Skills CLI 1.5.10 and older recorded `owner/repo` for every HTTPS host. */
+test.each([
+  {
+    host: 'GitHub',
+    address: 'https://github.com/Team/Skills.git',
+    expected: ['Team/Skills', 'Team/Skills'],
+  },
+  {
+    host: 'another Git host',
+    address: 'https://git.example.org/Team/Skills.git',
+    expected: ['Team/Skills', 'team/skills'],
+  },
+])(
+  'two spellings in old records from $host give $expected',
+  async ({ address, expected }) => {
+    // Arrange
+    installFixture(source, 'first', 'first')
+    installFixture(source, 'second', 'second')
+    writeLock({
+      first: { source: 'Team/Skills', sourceType: 'git', sourceUrl: address },
+      second: {
+        source: 'team/skills',
+        sourceType: 'git',
+        sourceUrl: address.toLowerCase(),
+      },
+    })
+
+    // Act
+    const skills = await scanSkills()
+
+    // Assert
+    expect(skills.map((skill) => skill.source)).toEqual(expected)
+  },
+)
+
 test('a record with a damaged type still names its repository', async () => {
   // Arrange
   installFixture(source, 'recorded', 'recorded')
