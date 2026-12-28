@@ -196,6 +196,7 @@ export async function removeSkills(
         })
         continue
       }
+      const recordedAgain: string[] = []
       for (const key of targets) {
         const sanitized = sanitizeName(key)
         const canonicalDir = join(SOURCE_DIR, sanitized)
@@ -237,9 +238,16 @@ export async function removeSkills(
         // Only a row that is gone leaves the owner set: a failed removal, or a
         // skill installed again meanwhile, must keep claiming its share of any
         // sanitization-colliding directory.
-        if (!removal.isRecordedAgain) {
+        if (removal.isRecordedAgain) {
+          recordedAgain.push(key)
+        } else {
           remainingLockKeys = remainingLockKeys.filter((other) => other !== key)
         }
+      }
+      if (recordedAgain.length > 0) {
+        throw new Error(
+          `another program recorded ${recordedAgain.join(', ')} again during the removal`,
+        )
       }
       results.push({ name: requested, success: true })
     } catch (error) {
