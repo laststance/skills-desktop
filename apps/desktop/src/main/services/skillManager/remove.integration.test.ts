@@ -155,6 +155,38 @@ describe('remove', () => {
     expect(lock.skills['Beta Skill']).toBeUndefined()
   })
 
+  test('reports a skill that another program recorded again during its removal', async () => {
+    // Arrange — `npx skills` saves a new record while the app clears the links
+    const { skillManager } = await managerModule
+    await writeInstalledSkill(sharedHome, {
+      name: 'beta',
+      agentSkillsDirs: ['.cursor/skills'],
+    })
+    fsControl.beforeLinkCleanupOnce = async (): Promise<void> => {
+      const lock = await readLock()
+      lock.skills.beta.source = 'other/repository'
+      await writeFile(lockPath, JSON.stringify(lock, null, 2), 'utf-8')
+    }
+
+    // Act
+    const outcome = await skillManager.remove(['beta'])
+
+    // Assert
+    expect(outcome).toEqual({
+      success: false,
+      results: [
+        {
+          name: 'beta',
+          success: false,
+          error: 'another program recorded beta again during the removal',
+          userMessage:
+            '"beta" could not be removed: another program recorded beta again during the removal',
+        },
+      ],
+    })
+    expect((await readLock()).skills.beta.source).toBe('other/repository')
+  })
+
   test('preserves the canonical tree a sibling row still claims when removal collides', async () => {
     // Arrange — 'Foo Bar' and 'foo-bar' sanitize onto one canonical directory:
     // removing either row must not strand the sibling's record and tree.

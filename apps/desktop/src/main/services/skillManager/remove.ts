@@ -196,6 +196,7 @@ export async function removeSkills(
         })
         continue
       }
+      const recordedAgain: string[] = []
       for (const key of targets) {
         const sanitized = sanitizeName(key)
         const canonicalDir = join(SOURCE_DIR, sanitized)
@@ -230,13 +231,23 @@ export async function removeSkills(
         //    record pointing at whatever cleanup did not finish. The exact
         //    committed document advances the batch checkpoint so a later tear
         //    cannot resurrect this removed row.
-        const removal = await removeSkillFromLock(key)
+        const removal = await removeSkillFromLock(key, lock.skills[key])
         if (removal.committedBytes !== undefined) {
           await options.onLockCommit?.(removal.committedBytes)
         }
-        // Only the committed row leaves the owner set: a failed removal must
-        // keep claiming its share of any sanitization-colliding directory.
-        remainingLockKeys = remainingLockKeys.filter((other) => other !== key)
+        // Only a row that is gone leaves the owner set: a failed removal, or a
+        // skill installed again meanwhile, must keep claiming its share of any
+        // sanitization-colliding directory.
+        if (removal.isRecordedAgain) {
+          recordedAgain.push(key)
+        } else {
+          remainingLockKeys = remainingLockKeys.filter((other) => other !== key)
+        }
+      }
+      if (recordedAgain.length > 0) {
+        throw new Error(
+          `another program recorded ${recordedAgain.join(', ')} again during the removal`,
+        )
       }
       results.push({ name: requested, success: true })
     } catch (error) {

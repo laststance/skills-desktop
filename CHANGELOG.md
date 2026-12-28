@@ -43,6 +43,9 @@
 
 ### Fixed
 
+- A skill you deleted no longer returns to the skill lock file after `npx skills` was stopped while it wrote that file. Before, `npx skills update` could install the deleted skill again.
+- The app reads the skill lock file again when v0.37.0 quit during a skill update and that skill's folder was deleted afterwards.
+- A skill that `npx skills` records while the app deletes another one stays in the skill lock file, unless both write at the very same moment.
 - Tree shows every skill that List shows. Before, two links of one agent to the same folder were one row in Tree, while Select all and Unlink acted on both.
 - The search field suggests only repositories with a skill in the active category.
 - The whole search field is visible in the smallest window.

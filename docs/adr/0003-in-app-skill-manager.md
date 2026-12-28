@@ -187,6 +187,27 @@ manager reports them as unsupported instead of silently misbehaving.
   cancellation is scoped separately from install cancellation, and update
   progress carries a caller-supplied operation id so concurrent
   checks/applies cannot repaint the wrong UI.
+- **A removal ends an open lock repair** (added 2026-12-28): a repair keeps its
+  `.recovering` copy while a file it moved aside could still be completed by a
+  slow writer. Merging that copy again after a removal brought the removed row
+  back, because a merge cannot express a deletion. By the time the app publishes
+  a removal, the live lock holds every row of the repair. The app therefore
+  replaces the copy with the new lock, publishes that lock, and then deletes the
+  copy. A stop before the publication leaves the row in the live lock: the
+  removal just did not happen, and only the list of moved-aside files is
+  forgotten. The cost: an `npx skills` that is
+  still writing into the moved-aside file at that moment loses its rows. Its
+  skill folders stay, and installing those skills again records them. File
+  times are not used to decide that a writer is gone, because a suspended
+  process can continue later.
+- **An interrupted v0.37.0 update whose skill folder is gone** (added
+  2026-12-28): recovery finishes the journal without forcing its row, so the row
+  is merged like every other row, possibly in the version from before the update,
+  and shows up as a stale record. That also happens when `npx skills` had removed
+  the skill: a merge cannot tell that from a lost row, and pruning the stale
+  record ends it. When the whole
+  `~/.agents/skills` folder is missing, for example on a volume that is not
+  mounted, recovery waits.
 - **Failure semantics**: per-item structured results `{success, error}`. A
   mutation either leaves the expected filesystem state or reports failure;
   install verifies its own writes before reporting success.
