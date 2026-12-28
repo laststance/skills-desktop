@@ -4,9 +4,8 @@
  * `remove`, the app-driven operation, goes through the real preload IPC surface
  * — the same typed bridge the UI controls invoke — then converges through the
  * production `refreshAllData` fan-out exposed as `window.__e2eRefreshAll`
- * in E2E builds. Convergence detection is stabilization-based rather than
- * coupled to slice internals: the display projection must be byte-identical
- * across a quiet window before truth assertion runs (eng review ENG-5).
+ * in E2E builds. Truth is asserted only after the loading flags of that refresh
+ * have cleared: a display that merely looks stable can still be the old one.
  *
  * Out-of-band mutations are pure filesystem operations. The app has NO
  * skills-directory watcher, so the documented promise is correctness after
@@ -21,67 +20,71 @@ import type { Page } from '@playwright/test'
 import type { OobMutation, Scope } from './enumerate'
 import { agentsForScope, skillMdText, SOURCE_REL } from './seed'
 
-/** Signature of the display projection used for stabilization detection. */
-async function displaySignature(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const store = window.__store__ ?? window.__store
-    if (!store) return 'no-store'
-    const state = store.getState() as {
-      skills?: { items?: Array<{ name: string; symlinks?: unknown[] }> }
-      agents?: { items?: Array<{ id: string; skillCount?: number }> }
-      ui?: { sourceStats?: { skillCount?: number } | null }
-    }
-    return JSON.stringify({
-      names: state.skills?.items?.map((skill) => skill.name),
-      links: state.skills?.items?.map((skill) => skill.symlinks?.length ?? -1),
-      counts: state.agents?.items?.map((agent) => agent.skillCount ?? -1),
-      source: state.ui?.sourceStats?.skillCount ?? null,
-    })
-  })
+/**
+ * Wait until no scan is running and the agents are loaded, which a bare HOME
+ * reaches too. {@link convergeDisplay} calls it after each refresh, and the
+ * launch calls it once: the first refresh would otherwise take the end of the
+ * app's own start-up scan for its own.
+ * @param page - Renderer page of the running matrix app.
+ * @throws Error when a scan does not finish in time.
+ * @example await waitForScansToEnd(page)
+ */
+export async function waitForScansToEnd(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => {
+      const state = window.__store__?.getState() as
+        | {
+            skills: { loading: boolean }
+            agents: { loading: boolean; items: unknown[] }
+            ui: { isRefreshing: boolean }
+          }
+        | undefined
+      return (
+        state !== undefined &&
+        state.agents.items.length > 0 &&
+        !state.skills.loading &&
+        !state.agents.loading &&
+        !state.ui.isRefreshing
+      )
+    },
+    undefined,
+    { timeout: 10_000, polling: 25 },
+  )
 }
 
 /**
- * Trigger the production refresh fan-out and wait until the display
- * projection is stable: identical signatures across `quietPolls`
- * consecutive 100ms polls, bounded by `timeoutMs`.
+ * Trigger the production refresh and wait until every part of it has landed.
  *
- * @throws Error naming the last observed signature when the deadline passes.
+ * The three thunks set their loading flags in the same tick as the dispatch, so
+ * cleared flags after the call mean that this refresh finished. The stale record
+ * scan has no flag; {@link readStaleLockNames} asks the main process instead.
+ * @param page - Renderer page of the running matrix app.
+ * @throws Error when the refresh does not finish in time.
+ * @example await convergeDisplay(page)
  */
-export async function convergeDisplay(
-  page: Page,
-  { timeoutMs = 10_000, quietPolls = 3 } = {},
-): Promise<void> {
+export async function convergeDisplay(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const refresh = (window as unknown as { __e2eRefreshAll?: () => void })
-      .__e2eRefreshAll
-    if (!refresh) {
+    if (!window.__e2eRefreshAll) {
       throw new Error(
         'window.__e2eRefreshAll is not exposed — build with E2E_BUILD=1',
       )
     }
-    refresh()
+    window.__e2eRefreshAll()
   })
-  const startedAt = Date.now()
-  let lastSignature = await displaySignature(page)
-  let quiet = 0
-  while (Date.now() - startedAt < timeoutMs) {
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    const signature = await displaySignature(page)
-    if (signature === lastSignature) {
-      quiet += 1
-      // Minimum-elapsed guard against the stale-pass race: refreshAllData is
-      // fire-and-forget, so three identical 100ms polls can complete before
-      // the first IPC roundtrip lands. 500ms covers realistic roundtrips;
-      // anything slower still resolves through the change-detection path.
-      if (quiet >= quietPolls && Date.now() - startedAt >= 500) return
-    } else {
-      quiet = 0
-      lastSignature = signature
-    }
-  }
-  throw new Error(
-    `display did not converge within ${timeoutMs}ms; last signature: ${lastSignature}`,
-  )
+  await waitForScansToEnd(page)
+}
+
+/**
+ * Ask the app which lock records it calls stale, as the dashboard does. The scan
+ * first writes removals that are still queued, so read the disk after it.
+ * @returns Sorted record names, or null when the app cannot compare.
+ * @example await readStaleLockNames(page) // => ['stale-ghost']
+ */
+export async function readStaleLockNames(page: Page): Promise<string[] | null> {
+  return page.evaluate(async () => {
+    const scan = await window.electron.skills.scanStaleLockEntries()
+    return scan.status === 'ok' ? [...scan.names].sort() : null
+  })
 }
 
 // ── App-driven operations ────────────────────────────────────────────────

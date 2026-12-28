@@ -68,7 +68,7 @@ runs it after `pnpm test:e2e` in shard 2.
 
 ## QA matrix lane (hermetic, ADR-0003 endgame gate)
 
-`playwright.matrix.config.ts` runs the operation×state matrix: 434 unique
+`playwright.matrix.config.ts` runs the operation×state matrix: 464 unique
 satisfiable patterns expanded to exactly **1000 executions**, asserting after
 every operation that displayed state equals independently measured filesystem
 truth. Every worker boots its own bare fixture HOME; nothing touches the real HOME
@@ -90,7 +90,7 @@ MATRIX_PATTERN="remove/single/universal/clean/seeded" pnpm test:e2e:matrix:warm
 # Run one operation family:
 MATRIX_FAMILY=remove pnpm test:e2e:matrix:warm
 
-# Parallelism (default 4 — benchmarked: 1w 1.9m / 2w 1.1m / 4w 42.7s on a 125-execution shard):
+# Parallelism (default 4; the full matrix takes about 30 seconds on an M-series Mac):
 MATRIX_WORKERS=4 pnpm test:e2e:matrix:warm
 
 # CI/machine sharding uses playwright's own flag:
@@ -103,24 +103,27 @@ and a per-pattern artifact directory (`e2e/matrix-artifacts/<id>/`) holding
 the discrepancy list, the filesystem-truth measurement, and the Redux display
 snapshot — all captured before teardown.
 
-CI status: the lane is **not** wired into CI yet — it is a maintainer-machine
-gate. Measured runtime data for the inclusion decision lives in the follow-up
-issue linked from the matrix tracking issue (#430); a reduced `--shard` smoke
-is the likely shape if included, since the full run measures minutes even on
-fast hardware.
+CI runs the full matrix with 2 workers after the other specs in shard 2 of the
+E2E workflow, and uploads the artifact directory when it fails.
+
+What is compared after every operation:
+
+- the skill names, and the description of every source skill;
+- every slot of the three agents: valid or broken link, where the link points,
+  or a real folder of the agent;
+- the source count, and the linked and local count of each agent;
+- the lock records the app calls stale, against the folders and the app trash;
+- on the first execution of each operation per worker: the cards the Installed
+  list draws.
 
 Counting semantics: the 1000 floor counts **executions** (ADR-0003's wording),
 reported separately from unique satisfiable patterns. Skips and retries never
 count toward the floor.
 
-Seeded variants are honest fuzz diversity for **seeded** populations: a
-deterministic PRNG keyed off the pattern seed varies auxiliary files and
-background noise skills, so `#vN` executions measure genuinely different
-filesystem states — never byte-identical re-runs. Empty-population coordinates
-are the exception: `seedPopulation` creates no skills for them, so their
-variants start from the same empty state and re-run the same transition. They
-count toward the executions floor per the ADR's wording, but they measure
-repeatability, not state diversity.
+Seeded variants (`#vN`) start from different files: a deterministic PRNG keyed
+off the pattern seed varies auxiliary files and background noise skills. A
+pattern with an empty population seeds nothing, so a variant of it would repeat
+the same run. Those patterns run once.
 
 Intentionally-vacuous coordinates are excluded at enumeration, not
 executed-then-skipped: `break-symlink`/`delete-canonical` on empty populations

@@ -137,6 +137,21 @@ async function getPresentSkillNames(
  * snapshot.
  */
 
+/**
+ * Wait until a copied file holds its full text. A file exists before its bytes
+ * are written, so waiting only for the file reads an empty one on a busy disk.
+ * @param path - Copied file the test reads next.
+ * @param content - Text the finished copy must hold.
+ * @example await waitForContent('/tmp/home/.cursor/skills/task/SKILL.md', '# task\n')
+ */
+async function waitForContent(path: string, content: string): Promise<void> {
+  await expect
+    .poll(() => (existsSync(path) ? readFileSync(path, 'utf-8') : null), {
+      timeout: 10_000,
+    })
+    .toBe(content)
+}
+
 test('the bulk Copy-to-Agents modal copies every selected skill into every ticked agent', async ({
   appWindow,
   isolatedHome,
@@ -200,9 +215,7 @@ test('the bulk Copy-to-Agents modal copies every selected skill into every ticke
   // ticked agents in order; the last serial write is the second skill into the
   // second agent. Poll that one, then read all four destinations synchronously.
   const lastWritten = join(targetAgents[1].path, skillNames[1], 'SKILL.md')
-  await expect
-    .poll(() => existsSync(lastWritten), { timeout: 10_000 })
-    .toBe(true)
+  await waitForContent(lastWritten, sourceMarkerFor(skillNames[1]))
 
   // Every selected skill landed in every ticked agent, with the right bytes.
   for (const agent of targetAgents) {
@@ -272,9 +285,7 @@ test('a bulk copy keeps copying the rest when one skill already exists in one ag
 
   // Assert — last serial write is beta→free; poll it, then read the matrix.
   const lastWritten = join(freeAgent.path, betaName, 'SKILL.md')
-  await expect
-    .poll(() => existsSync(lastWritten), { timeout: 10_000 })
-    .toBe(true)
+  await waitForContent(lastWritten, sourceMarkerFor(betaName))
 
   // 1) Collision did NOT overwrite — the sentinel survives byte-for-byte. A
   //    regression that swapped `lstat` for `cp -f` shows up here as a mismatch.
@@ -293,7 +304,4 @@ test('a bulk copy keeps copying the rest when one skill already exists in one ag
   const alphaInFree = join(freeAgent.path, alphaName, 'SKILL.md')
   expect(existsSync(alphaInFree)).toBe(true)
   expect(readFileSync(alphaInFree, 'utf-8')).toBe(sourceMarkerFor(alphaName))
-
-  // 4) The free agent received both skills.
-  expect(readFileSync(lastWritten, 'utf-8')).toBe(sourceMarkerFor(betaName))
 })
