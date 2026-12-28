@@ -1,6 +1,14 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
@@ -8,6 +16,7 @@ import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import rendererPreferencesReducer from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 // These tests measure what fits in a narrow pane, so load the app stylesheet.
 import '@/renderer/src/styles/globals.css'
+import { paintDarkPage, readContrast } from '@/renderer/src/test-utils/contrast'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Skill } from '@/shared/types'
 import {
@@ -676,4 +685,79 @@ test('the smallest window shows the whole search field with its focus ring', asy
   expect(right).toBeLessThanOrEqual(
     SMALLEST_PANE.left + SMALLEST_PANE.width - 16,
   )
+})
+
+/** Make a skill whose folder is gone, so that only its link to Cursor is left. */
+function makeOrphan(name: string): Skill {
+  const skill = makeSkill(name)
+  return {
+    ...skill,
+    isSource: false,
+    isOrphan: true,
+    symlinks: skill.symlinks.map((link) => ({ ...link, status: 'broken' })),
+  }
+}
+
+test.each([
+  /^Filter by source repository|^All repos/,
+  /^Skill type filter/,
+  /^Orphan view/,
+])('the filter button %s stays readable under the pointer', async (name) => {
+  // Arrange — the type menu shows in an agent view, the Orphan button does not
+  onTestFinished(paintDarkPage())
+  const { screen, selectCursor } = await renderPane([
+    makeSkill('tdd', 'mattpocock/skills'),
+    makeOrphan('gone'),
+  ])
+  if (name.source.includes('type')) selectCursor()
+  const button = screen.getByRole('button', { name })
+
+  // Act
+  await button.hover()
+  await vi.waitFor(() => expect(button.element().matches(':hover')).toBe(true))
+
+  // Assert
+  expect(await readContrast(button.element())).toBeGreaterThanOrEqual(4.5)
+})
+
+test('the Orphan button counts an orphan that a refresh finds while its view is open', async () => {
+  // Arrange
+  const { screen, store, skillsSlice } = await renderPane([makeOrphan('gone')])
+  await screen
+    .getByRole('button', { name: 'Orphan view, show 1 orphaned skill' })
+    .click()
+
+  // Act
+  store.dispatch(
+    skillsSlice.fetchSkills.fulfilled(
+      [makeOrphan('gone'), makeOrphan('lost')],
+      'refresh',
+    ),
+  )
+
+  // Assert
+  await expect
+    .element(
+      screen.getByRole('button', {
+        name: 'Orphan view on, showing 2 orphans — show source skills',
+      }),
+    )
+    .toBeVisible()
+})
+
+test('the skill type button names the type the user switches to', async () => {
+  // Arrange
+  const { screen, store, ui, selectCursor } = await renderPane([
+    makeSkill('tdd', 'mattpocock/skills'),
+  ])
+  selectCursor()
+  store.dispatch(ui.setSkillTypeFilter('symlinked'))
+  const button = screen.getByRole('button', { name: /^Skill type filter/ })
+  await expect.element(button).toMatchTextContent('Symlinked')
+
+  // Act
+  store.dispatch(ui.setSkillTypeFilter('local'))
+
+  // Assert
+  await expect.element(button).toMatchTextContent('Local')
 })

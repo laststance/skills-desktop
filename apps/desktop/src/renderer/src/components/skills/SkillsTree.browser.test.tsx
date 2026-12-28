@@ -1,8 +1,15 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { blend, type Color, parse, wcagContrast } from 'culori'
 import { StrictMode, useState } from 'react'
 import { Provider } from 'react-redux'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
@@ -18,6 +25,7 @@ import ui, {
   selectAgent,
   toggleSortOrder,
 } from '@/renderer/src/redux/slices/uiSlice'
+import { paintDarkPage, readContrast } from '@/renderer/src/test-utils/contrast'
 import type { SkillFilesListing } from '@/shared/skillFiles'
 import {
   toAbsolutePath,
@@ -637,40 +645,12 @@ test('keeps the content of a row in place when the row is inspected', async () =
   expect(title.element().getBoundingClientRect().left).toBe(leftBefore)
 })
 
-/**
- * Contrast of a text against everything painted behind it.
- * @example readContrast(row.getByText('alpha').element()) // => 15.9
- */
-function readContrast(text: Element): number {
-  const backgrounds: Color[] = []
-  for (
-    let element: Element | null = text;
-    element !== null;
-    element = element.parentElement
-  ) {
-    const color = parse(getComputedStyle(element).backgroundColor)
-    if (color) backgrounds.unshift(color)
-  }
-  // The page itself is white under every translucent layer.
-  const surface = blend(['white', ...backgrounds])
-  return wcagContrast(getComputedStyle(text).color, surface)
-}
-
 describe('row text in the default dark theme', () => {
-  // The app paints the pane; without the palette every tint is transparent.
-  beforeEach(() => {
-    document.documentElement.classList.add('dark')
-    document.body.style.backgroundColor = 'var(--background)'
-  })
-  afterEach(() => {
-    document.documentElement.classList.remove('dark')
-    document.body.style.backgroundColor = ''
-  })
-
   test.each(['checked', 'hovered'] as const)(
     'keeps the name and the agent count readable on a %s row',
     async (state) => {
       // Arrange
+      onTestFinished(paintDarkPage())
       const { screen } = await fixture(false)
       const row = screen.getByRole('treeitem', { name: 'alpha', exact: true })
 
@@ -686,8 +666,10 @@ describe('row text in the default dark theme', () => {
           'rgba(0, 0, 0, 0)',
         ),
       )
-      expect(readContrast(name.element())).toBeGreaterThanOrEqual(4.5)
-      expect(readContrast(agentCount.element())).toBeGreaterThanOrEqual(4.5)
+      expect(await readContrast(name.element())).toBeGreaterThanOrEqual(4.5)
+      expect(await readContrast(agentCount.element())).toBeGreaterThanOrEqual(
+        4.5,
+      )
     },
   )
 })
