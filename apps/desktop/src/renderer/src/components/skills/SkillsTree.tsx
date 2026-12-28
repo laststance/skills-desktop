@@ -133,8 +133,9 @@ function SkillTreeRow({
       data-tree-kind={node.kind}
       data-focused={row.isFocused || undefined}
       className={cn(
-        'group flex min-w-0 items-center gap-1 overflow-hidden rounded-sm pr-1 text-[13px] hover:bg-accent/60',
-        inspected && 'bg-primary/10 border-l-2 border-primary',
+        // Every row keeps the accent's 2px, so inspecting one does not move its content.
+        'group flex min-w-0 items-center gap-1 overflow-hidden rounded-sm border-l-2 border-transparent pr-1 text-[13px] hover:bg-accent/60',
+        inspected && 'bg-primary/10 border-primary',
         isChecked && 'bg-accent',
         current && 'text-foreground bg-primary/10',
         row.isFocused && 'tree-row-focused',

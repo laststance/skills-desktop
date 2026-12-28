@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
+import '@/renderer/src/styles/globals.css'
+
 import { FilterPill } from './FilterPill'
 
 /**
@@ -60,5 +62,48 @@ describe('FilterPill', () => {
     await expect
       .element(screen.getByTitle('Showing skills except a/one · 61 hidden'))
       .toBeInTheDocument()
+  })
+
+  test('keeps the agent name readable in the narrowest list pane', async () => {
+    // Arrange / Act — 264px is the narrowest the panes get
+    const screen = await render(
+      <div style={{ width: 264 }}>
+        <FilterPill
+          label={
+            <>
+              for <strong>Claude Code</strong>
+            </>
+          }
+          onClear={vi.fn()}
+          testId="strip"
+        />
+      </div>,
+    )
+
+    // Assert — the whole name ends before Clear, and the sentence is still read out
+    const strip = screen.getByTestId('strip')
+    const name = strip.getByText('Claude Code', { exact: true }).element()
+    const clear = strip.getByRole('button', { name: 'Clear' }).element()
+    const label = name.parentElement
+    expect(label?.scrollWidth).toBeLessThanOrEqual(label?.clientWidth ?? 0)
+    expect(name.getBoundingClientRect().right).toBeLessThan(
+      clear.getBoundingClientRect().left,
+    )
+    await expect
+      .element(strip)
+      .toMatchTextContent('Showing skills for Claude Code')
+  })
+
+  test('shows the whole sentence when the pane has room for it', async () => {
+    // Arrange / Act
+    const screen = await render(
+      <div style={{ width: 464 }}>
+        <FilterPill label="for Claude Code" onClear={vi.fn()} testId="strip" />
+      </div>,
+    )
+
+    // Assert
+    const prefix = screen.getByText('Showing skills', { exact: true }).element()
+    expect(prefix.getBoundingClientRect().width).toBeGreaterThan(80)
   })
 })

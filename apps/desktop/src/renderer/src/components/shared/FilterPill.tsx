@@ -2,7 +2,6 @@ import { X } from 'lucide-react'
 import type React from 'react'
 
 import { Button } from '@/renderer/src/components/ui/button'
-import { cn } from '@/renderer/src/lib/utils'
 import { MIN_TOUCH_TARGET_PX } from '@/shared/constants'
 
 const filterPillButtonStyle = {
@@ -38,6 +37,9 @@ interface FilterPillProps {
  * pill are orthogonal so both can render at once. The exclusion strip is one
  * pill with a `count`: how many skills the exclusion hides.
  *
+ * In a narrow pane the words that repeat give way first: "Showing skills " is
+ * then for screen readers only, so the name the filter is about stays readable.
+ *
  * @example
  *   <FilterPill
  *     label={<>for <strong className="text-primary">{agent.name}</strong></>}
@@ -55,15 +57,16 @@ export const FilterPill = function FilterPill({
   return (
     <div
       data-testid={testId}
-      className={cn(
-        'px-4 py-2 border-b border-border bg-primary/5 flex items-center justify-between gap-3 shrink-0',
-        // The label gives way by the pill's own width, which the panes set.
-        count !== undefined && '@container',
-      )}
+      // The text gives way by the pill's own width, which the panes set.
+      className="@container px-4 py-2 border-b border-border bg-primary/5 flex items-center justify-between gap-3 shrink-0"
     >
       {count === undefined ? (
-        <span className="min-w-0 flex-1 truncate text-sm" title={title}>
-          Showing skills {label}
+        <span
+          className="relative min-w-0 flex-1 truncate text-sm"
+          title={title}
+        >
+          <span className="@max-sm:sr-only">Showing skills </span>
+          {label}
         </span>
       ) : (
         <span className="relative flex min-w-0 flex-1 text-sm" title={title}>

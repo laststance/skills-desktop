@@ -43,6 +43,8 @@
 
 ### Fixed
 
+- In the smallest window, the strip above the list keeps the name of the agent or repository readable.
+- Selecting a skill in Tree no longer moves the content of its row.
 - A skill you deleted no longer returns to the skill lock file after `npx skills` was stopped while it wrote that file. Before, `npx skills update` could install the deleted skill again.
 - The app reads the skill lock file again when v0.37.0 quit during a skill update and that skill's folder was deleted afterwards.
 - A skill that `npx skills` records while the app deletes another one stays in the skill lock file, unless both write at the very same moment.

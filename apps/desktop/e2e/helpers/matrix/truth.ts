@@ -394,7 +394,11 @@ function diffSkillNames(
   const missing = [...expected].filter(
     (name) => !display.skillNames.includes(name),
   )
-  const extra = display.skillNames.filter((name) => !expected.has(name))
+  // A second row for one skill is extra too.
+  const extra = display.skillNames.filter(
+    (name, index, names) =>
+      !expected.has(name) || names.indexOf(name) !== index,
+  )
   if (missing.length === 0 && extra.length === 0) return []
   return [
     {

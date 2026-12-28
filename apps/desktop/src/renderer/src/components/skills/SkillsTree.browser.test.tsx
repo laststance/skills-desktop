@@ -619,3 +619,19 @@ test('marks an open file only under the link it was opened from', async () => {
   await expect.element(files.nth(1)).toHaveAttribute('aria-selected', 'true')
   await expect.element(files.nth(0)).toHaveAttribute('aria-selected', 'false')
 })
+
+test('keeps the content of a row in place when the row is inspected', async () => {
+  // Arrange
+  const { screen, store } = await fixture(false)
+  const row = screen.getByRole('treeitem', { name: 'alpha', exact: true })
+  const title = row.getByText('alpha', { exact: true })
+  const leftBefore = title.element().getBoundingClientRect().left
+
+  // Act
+  await title.click()
+
+  // Assert
+  await expect.element(row).toHaveAttribute('aria-selected', 'true')
+  expect(store.getState().skills.selectedSkill?.name).toBe('alpha')
+  expect(title.element().getBoundingClientRect().left).toBe(leftBefore)
+})
