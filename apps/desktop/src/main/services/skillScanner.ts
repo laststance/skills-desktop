@@ -50,7 +50,8 @@ const lockSource = z.object({
     .trim()
     .min(1)
     .refine((source) => source !== LOCAL_SOURCE_LABEL),
-  sourceType: z.string().optional(),
+  // A damaged type must not hide a repository name that is still readable.
+  sourceType: z.string().optional().catch(undefined),
   sourceUrl: z.string().catch(''),
 })
 
@@ -198,8 +199,10 @@ async function readSkillLock(): Promise<SkillLockReading> {
 function isGitHubSource(entry: z.infer<typeof lockSource>): boolean {
   return (
     entry.sourceType === 'github' ||
-    // `https://github.com/a/b`, `ssh://git@github.com/a/b` and `git@github.com:a/b`
-    /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?github\.com[/:]/i.test(entry.sourceUrl)
+    // `https://github.com/a/b`, `git@github.com:a/b`, `ssh://git@ssh.github.com:443/a/b`
+    /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?(?:www\.|ssh\.)?github\.com[/:]/i.test(
+      entry.sourceUrl,
+    )
   )
 }
 

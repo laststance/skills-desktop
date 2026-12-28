@@ -185,11 +185,7 @@ test('one GitHub repository recorded in two spellings is one repository in Insta
   installFixture(source, 'second', 'second')
   writeLock({
     first: { source: 'Vercel-Labs/skills', sourceType: 'github' },
-    second: {
-      source: 'vercel-labs/skills',
-      sourceType: 'git',
-      sourceUrl: 'git@github.com:vercel-labs/skills.git',
-    },
+    second: { source: 'vercel-labs/skills', sourceType: 'github' },
   })
 
   // Act
@@ -224,6 +220,45 @@ test('a machine without a lock file has local skills, not unreadable ones', asyn
 
   // Assert
   expect(skill.source).toBeUndefined()
+  expect(skill.isSourceUnreadable).toBeUndefined()
+})
+
+test.each([
+  'https://github.com/vercel-labs/skills.git',
+  'git@github.com:vercel-labs/skills.git',
+  'ssh://git@ssh.github.com:443/vercel-labs/skills.git',
+])(
+  'a GitHub repository cloned from %s is the one the app installed',
+  async (sourceUrl) => {
+    // Arrange — `git` is what the skills CLI records for an SSH address
+    installFixture(source, 'first', 'first')
+    installFixture(source, 'second', 'second')
+    writeLock({
+      first: { source: 'Vercel-Labs/skills', sourceType: 'github' },
+      second: { source: 'vercel-labs/skills', sourceType: 'git', sourceUrl },
+    })
+
+    // Act
+    const skills = await scanSkills()
+
+    // Assert
+    expect(skills.map((skill) => skill.source)).toEqual([
+      'Vercel-Labs/skills',
+      'Vercel-Labs/skills',
+    ])
+  },
+)
+
+test('a record with a damaged type still names its repository', async () => {
+  // Arrange
+  installFixture(source, 'recorded', 'recorded')
+  writeLock({ recorded: { source: 'vercel-labs/skills', sourceType: null } })
+
+  // Act
+  const [skill] = await scanSkills()
+
+  // Assert
+  expect(skill.source).toBe('vercel-labs/skills')
   expect(skill.isSourceUnreadable).toBeUndefined()
 })
 
@@ -302,7 +337,7 @@ test('a damaged record marks only its own skill, so Local is not taken as proof'
   // Arrange
   installFixture(source, 'damaged', 'damaged')
   installFixture(source, 'handmade', 'handmade')
-  writeLock({ damaged: { source: 'vercel-labs/skills', sourceType: null } })
+  writeLock({ damaged: { source: null, sourceType: 'github' } })
 
   // Act
   const skills = await scanSkills()
