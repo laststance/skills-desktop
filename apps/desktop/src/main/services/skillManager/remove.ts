@@ -230,7 +230,7 @@ export async function removeSkills(
         //    record pointing at whatever cleanup did not finish. The exact
         //    committed document advances the batch checkpoint so a later tear
         //    cannot resurrect this removed row.
-        const removal = await removeSkillFromLock(key)
+        const removal = await removeSkillFromLock(key, lock.skills[key])
         if (removal.committedBytes !== undefined) {
           await options.onLockCommit?.(removal.committedBytes)
         }

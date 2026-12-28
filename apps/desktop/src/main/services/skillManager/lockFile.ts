@@ -1810,9 +1810,10 @@ async function writeSkillLock(
     // must lose the removed row too. It goes first: if the app quits before the
     // rename, the live lock still has the row and the removal did not happen.
     const isRepairOpen = await replaceTornLockRecoveryCopy(lockPath, content)
-    // Replacing the copy flushes to disk several times, which is long enough for
-    // `npx skills` to save. The next attempt merges its lock with the copy.
-    if (isRepairOpen && !(await isLiveUnchanged())) {
+    // Compare as late as possible: replacing the copy flushes to disk several
+    // times, which is long enough for `npx skills` to save. The next attempt
+    // merges its lock with the copy.
+    if (!(await isLiveUnchanged())) {
       await fs.rm(tmpPath, { force: true })
       return undefined
     }
@@ -1988,6 +1989,8 @@ function isValidLockEntryShape(entry: SkillLockEntry): boolean {
 /**
  * Delete one skill's lock entry. Must run inside the caller's mutex.
  * @param rawName - Raw lock key.
+ * @param reviewedEntry - Record the caller decided to remove, when it read the
+ *   lock earlier. Without it the first read here decides.
  * @returns
  * - Removed: the exact committed bytes, for the batch checkpoint.
  * - Not removed, `isRecordedAgain`: the skill was installed again meanwhile, and
@@ -1996,14 +1999,17 @@ function isValidLockEntryShape(entry: SkillLockEntry): boolean {
  * @throws Error when another program keeps changing the lock, or it cannot be read or written.
  * @example await removeSkillFromLock('tdd') // => { removed: true, committedBytes: '{ ... }' }
  */
-export async function removeSkillFromLock(rawName: string): Promise<{
+export async function removeSkillFromLock(
+  rawName: string,
+  reviewedEntry?: SkillLockEntry,
+): Promise<{
   removed: boolean
   committedBytes?: string
   isRecordedAgain?: true
 }> {
   // `npx skills` can record a skill between the read and the write. Start again
   // from its lock, or this write would drop the new row.
-  let reviewedRow: string | undefined
+  let reviewedRow = reviewedEntry && stableJson(reviewedEntry)
   for (let attempt = 0; attempt < LOCK_REMOVAL_ATTEMPTS; attempt += 1) {
     const { lock, liveBytes } = await readLiveSkillLock()
     if (!(rawName in lock.skills)) return { removed: false }

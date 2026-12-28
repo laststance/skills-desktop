@@ -930,6 +930,23 @@ test('a skill installed again during its removal keeps its new record', async ()
   expect((await readDiskLock()).skills.beta.source).toBe('other/repository')
 })
 
+test('a skill installed again after the removal was decided keeps its new record', async () => {
+  // Arrange — the folder was deleted from the record the app had read before
+  await writeInstalledSkill(sharedHome, { name: 'beta' })
+  const { removeSkillFromLock } = await lockFileModule
+  const { beta } = (await readDiskLock()).skills
+  const current = await readDiskLock()
+  current.skills.beta.source = 'other/repository'
+  await writeLockDocument(lockPath, current)
+
+  // Act
+  const outcome = await removeSkillFromLock('beta', beta)
+
+  // Assert
+  expect(outcome).toEqual({ removed: false, isRecordedAgain: true })
+  expect((await readDiskLock()).skills.beta.source).toBe('other/repository')
+})
+
 /** Only v0.37.0 leaves a journal, and its skill folder can be gone by now. */
 describe('finishing an update whose skill folder was deleted', () => {
   test('keeps the row as a stale record and unblocks the lock', async () => {
