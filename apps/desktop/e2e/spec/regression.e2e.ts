@@ -3,6 +3,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   renameSync,
   symlinkSync,
   writeFileSync,
@@ -105,10 +106,11 @@ function filesystemIdentityForPath(path: string): E2EFilesystemIdentity {
  *    under cline/warp. Post-fix `scanDir` diverges to `.cline` / `.warp` so the
  *    scanner reads each agent's own home dir, not the universal source.
  *
- * 3. IRON RULE on a symlinked source — deleting an agent folder must be refused
- *    even when `~/.agents/skills` is itself a symlink (`isSharedAgentPath`
- *    stage 3). The rule for a folder two agents scan has no shipped pair to
- *    stage here; `skills.removeAllFromAgent.integration.test.ts` covers it.
+ * 3. IRON RULE multi-agent path collision — `SHARED_AGENT_PATHS` adds any
+ *    `agent.path` that ≥2 agents read (antigravity scans `.gemini/config/skills`
+ *    and antigravity-cli reads it too). `isSharedAgentPath` stage 1 catches
+ *    this without realpath, distinct from the symlink-alias path covered in
+ *    `unlink-agent.e2e.ts` Test 3 (stages 2/3).
  *
  * Each test runs in a fresh isolated HOME so cross-test pollution can't make
  * one regression silently mask another.
@@ -343,6 +345,127 @@ test('cline/warp do NOT report universal source skills as their own local skills
     return root.skills.items.some((skill) => skill.name === 'azure-ai')
   })
   expect(stillPresent).toBe(true)
+})
+
+test('refuses to delete every skill from a directory shared by multiple agents (.gemini/config/skills)', async ({
+  appWindow,
+  isolatedHome,
+}) => {
+  // Arrange — pre-stage the shared scanDir as a real directory with a sentinel
+  // entry. antigravity scans this path and antigravity-cli reads it too, so
+  // SHARED_AGENT_PATHS in main/constants.ts includes it.
+  // No symlinking required: stage 1 (`SHARED_AGENT_PATHS.has(resolved)`) of
+  // `isSharedAgentPath` short-circuits before any realpath fallback runs.
+  const sharedScanDir = join(isolatedHome, '.gemini', 'config', 'skills')
+  mkdirSync(sharedScanDir, { recursive: true })
+  const sentinelPath = join(sharedScanDir, 'iron-rule-sentinel.md')
+  writeFileSync(sentinelPath, '# sentinel\n')
+
+  await appWindow.waitForFunction(() =>
+    Boolean(window.electron?.skills?.removeAllFromAgent),
+  )
+
+  // Act — ask the IPC handler to remove all skills from the shared dir.
+  const result = await appWindow.evaluate(
+    async (args: {
+      agentId: string
+      agentPath: string
+      filesystemIdentity: E2EFilesystemIdentity
+    }) => window.electron.skills.removeAllFromAgent(args),
+    {
+      agentId: 'antigravity',
+      agentPath: sharedScanDir,
+      filesystemIdentity: filesystemIdentityForPath(sharedScanDir),
+    },
+  )
+
+  // Assert — the IRON RULE refused and the directory + sentinel survived.
+  expectIronRuleRefusal(result)
+
+  // FS — the sentinel still exists. If the IRON RULE check ever migrates to
+  // run AFTER `shell.trashItem`, this assertion fails immediately because the
+  // dir would be in macOS Trash. Keeps the order-of-operations contract
+  // verifiable without inspecting the OS Trash bin.
+  expect(existsSync(sharedScanDir)).toBe(true)
+  expect(existsSync(sentinelPath)).toBe(true)
+})
+
+/**
+ * IRON RULE refusal preserves BOTH symlink aliases
+ * and legitimate per-agent local skills inside a shared scanDir.
+ *
+ * The previous test verifies the refusal copy + the trivial sentinel survives.
+ * This one extends the layout to the realistic case a user might hit: an
+ * agent dir that mixes
+ *
+ *   - a symlink alias to `~/.agents/skills/<name>` (universal source bytes)
+ *   - a real local-skill directory with its own SKILL.md (per-agent bytes)
+ *
+ * The contract: refusal is *all-or-nothing*. The handler must NOT selectively
+ * unlink aliases while keeping local skills, NOR rm the local skill while
+ * sparing aliases. A regression that introduced "smart" partial-cleanup logic
+ * would break this — and a regression that moved `isSharedAgentPath` after
+ * `shell.trashItem` would silently trash the entire mixed directory.
+ *
+ * The shared scanDir is `.gemini/config/skills/` (multi-agent collision via
+ * `SHARED_AGENT_PATHS`). Stage 1 of `isSharedAgentPath` short-circuits before
+ * any realpath fallback runs, so this test specifically covers the
+ * "non-aliased shared path with rich contents" axis — distinct from
+ * `unlink-agent.e2e.ts` Test 3 (stage 2/3 via symlink-alias scanDir).
+ */
+test('refuses to delete a shared directory and leaves both aliased symlinks and local skill bytes untouched', async ({
+  appWindow,
+  isolatedHome,
+}) => {
+  // Arrange — stage the shared scanDir.
+  const sharedScanDir = join(isolatedHome, '.gemini', 'config', 'skills')
+  mkdirSync(sharedScanDir, { recursive: true })
+
+  // Source skill the alias points at. This test owns the fixture so the safety
+  // check stays active even when the global snapshot install is offline.
+  const aliasSkillName = 'b1-source-alias-fixture'
+  const aliasTargetPath = stageSourceSkill(isolatedHome, aliasSkillName)
+
+  // Arrange — pre-stage mixed contents inside the shared dir (one alias symlink
+  // plus one real local-only skill dir).
+  const aliasLinkPath = join(sharedScanDir, 'b1-azure-alias')
+  symlinkSync(aliasTargetPath, aliasLinkPath)
+
+  const localSkillDirPath = join(sharedScanDir, 'b1-local-only')
+  mkdirSync(localSkillDirPath, { recursive: true })
+  const localSkillContents = '# b1-local-only\n\nLocal-only fixture skill.\n'
+  writeFileSync(join(localSkillDirPath, 'SKILL.md'), localSkillContents)
+
+  await waitForInitialScan(appWindow)
+
+  // Act — ask the IPC handler to remove all skills from the shared dir.
+  const result = await appWindow.evaluate(
+    async (args: {
+      agentId: string
+      agentPath: string
+      filesystemIdentity: E2EFilesystemIdentity
+    }) => window.electron.skills.removeAllFromAgent(args),
+    {
+      agentId: 'antigravity',
+      agentPath: sharedScanDir,
+      filesystemIdentity: filesystemIdentityForPath(sharedScanDir),
+    },
+  )
+
+  // Assert — the IRON RULE refused; nothing in the mixed directory was touched.
+  expectIronRuleRefusal(result)
+
+  // FS — the alias still resolves to the source target, the local skill is
+  // byte-for-byte intact, and the source target itself is unchanged. Reading
+  // the local SKILL.md back is the load-bearing assertion: a regression that
+  // truncated, renamed, or trash-routed the local dir would surface here.
+  expect(lstatSync(aliasLinkPath).isSymbolicLink()).toBe(true)
+  expect(existsSync(aliasTargetPath)).toBe(true)
+  expect(existsSync(localSkillDirPath)).toBe(true)
+  expect(existsSync(join(localSkillDirPath, 'SKILL.md'))).toBe(true)
+  expect(readFileSync(join(localSkillDirPath, 'SKILL.md'), 'utf-8')).toBe(
+    localSkillContents,
+  )
 })
 
 /**

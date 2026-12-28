@@ -92,6 +92,8 @@ upstream key set against the current `cliId` set in `AGENT_DEFINITIONS` to find
 - When `scanDir` changes, or an agent has older folders it still reads, list the
   folder that no row scans any more in `FORMER_AGENT_DIRS`. The sidebar tooltip,
   Skill Updates and removal then still cover it.
+- When an agent also uses another row's folder as its own, list it in
+  `SHARED_READ_DIRS`, so deleting that folder stays blocked for both.
 
 ## Phase 4 — Exclusions
 
@@ -121,8 +123,8 @@ Skip an upstream agent when:
   a repository, so it also needs the folders of agents Phase 4 excludes.
 - **Do not hand-edit derived values.** `AgentId` / `AGENT_IDS` (z.enum) /
   `AgentName` / `SHARED_AGENT_PATHS` all derive from `AGENT_DEFINITIONS`
-  automatically (any non-universal `scanDir` shared by multiple agents is
-  guarded automatically by `SHARED_AGENT_PATHS`).
+  automatically (`SHARED_AGENT_PATHS` guards any folder that several agents read,
+  through `scanDir` or `SHARED_READ_DIRS`).
 - The app installs/removes/updates/searches skills in-process via `skillManager`
   (no CLI subprocess since ADR-0003). New upstream commands (`run` / `prompt` /
   `sync` / …) need no app change.
@@ -188,7 +190,8 @@ Do not bump `package.json` `version` — releases are owned solely by
   `.gemini/antigravity-cli`. The first pass kept `.gemini/config`, which hid the
   folder this CLI reads ahead of all others
   (<https://antigravity.google/docs/customization-discovery?tab=cli>); fixed with
-  issue #442. No two agents share a scan dir now.
+  issue #442. It also reads Antigravity's `.gemini/config`, so that folder is in
+  `SHARED_READ_DIRS` and stays guarded.
 - **Discovery folders (issue #447):** `AGENT_PROJECT_SKILL_DIRS` had drifted to 30
   missing folders and 1 extra. Now 59, checked by `check-discovery-dirs.mjs`.
 - **Universal delta (Rule B, 21 → 50):** upstream widened
@@ -198,8 +201,8 @@ Do not bump `package.json` `version` — releases are owned solely by
   (`globalSkillsDir: undefined`), `universal` (`showInUniversalList: false`),
   `zenflow` (would share zencoder's `~/.zencoder/skills` scan dir).
 - **Test fixtures:** the non-universal stand-in is now Continue (Junie turned
-  universal); shared-folder unit tests mock an Antigravity + Antigravity CLI
-  pair, because no shipped pair shares a folder.
+  universal); shared-folder tests use Antigravity + Antigravity CLI instead of
+  Amp + Replit.
 - Gates: `reconcile-agents.mjs` clean (73/73), prettier clean, all 13
   `pnpm validate` gates green (244 files / 3658 desktop tests), e2e green
   (118 tests).

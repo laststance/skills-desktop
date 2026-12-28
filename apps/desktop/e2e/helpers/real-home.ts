@@ -21,7 +21,7 @@ import {
 
 import type { ElectronApplication } from '@playwright/test'
 
-import { AGENT_DEFINITIONS } from '@/shared/constants'
+import { AGENT_DEFINITIONS, FORMER_AGENT_DIRS } from '@/shared/constants'
 
 import { launchIsolatedElectron } from '../fixtures/electron-app'
 
@@ -187,6 +187,10 @@ export async function preflightRealHome(
   for (const agent of AGENT_DEFINITIONS) {
     agentDirs.add(join(home, agent.scanDir, 'skills'))
     agentDirs.add(join(home, agent.installDir, 'skills'))
+    // Removing azure-ai also clears links to it here.
+    for (const formerDir of FORMER_AGENT_DIRS[agent.id] ?? []) {
+      agentDirs.add(join(home, formerDir, 'skills'))
+    }
   }
   for (const dir of agentDirs) {
     if (await entryKind(join(dir, 'azure-ai'))) {

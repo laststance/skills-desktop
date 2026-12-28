@@ -3,7 +3,6 @@ import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
-import type * as SharedConstants from '@/shared/constants'
 import type {
   FilesystemEntryIdentity,
   Skill,
@@ -31,20 +30,6 @@ vi.mock('sonner', () => ({
     warning: (...args: unknown[]) => mockToastWarning(...args),
   },
 }))
-
-// No two shipped agents scan the same folder today, but an upstream sync can make
-// that true again. Pin one pair so the shared-folder rules stay covered.
-vi.mock('@/shared/constants', async (importOriginal) => {
-  const actual = await importOriginal<typeof SharedConstants>()
-  return {
-    ...actual,
-    AGENT_DEFINITIONS: actual.AGENT_DEFINITIONS.map((definition) =>
-      definition.id === 'antigravity-cli'
-        ? { ...definition, scanDir: '.gemini/config' }
-        : definition,
-    ),
-  }
-})
 
 const directoryIdentity: FilesystemEntryIdentity = {
   kind: 'directory',

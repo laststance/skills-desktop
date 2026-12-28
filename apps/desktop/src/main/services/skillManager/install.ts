@@ -23,6 +23,7 @@ import {
 import {
   assertPathsDoNotOverlap,
   copySkillTree,
+  copySkillTreeIntoEmptySlot,
   classifyUpdateSymlink,
   createRelativeSymlink,
   placeUpdateSymlink,
@@ -239,9 +240,9 @@ function occupiedSlotError(
 }
 
 /**
- * Stop before the first write when a real file or folder sits in an agent slot:
- * it may be the user's only copy. Runs ahead of the canonical absent window.
- * Symlinks are rechecked later by non-destructive placement.
+ * Stop when a real file or folder sits in an agent slot: it may be the user's
+ * only copy. Runs before the first write and again ahead of the canonical absent
+ * window. Symlinks are rechecked later by non-destructive placement.
  * @param agentTargets - Agent slots selected for this skill.
  * @param sanitized - Canonical directory basename.
  * @param skillName - Raw skill name used in the user-facing error.
@@ -466,10 +467,10 @@ async function placeSkillInAgents(
       throw occupiedSlotError(linkPath, skill.name, false)
     }
     if (placement === 'failed') {
-      // Symlink failed — fall back to a full copy, exactly like the CLI. Once
-      // canonical replacement has started this row must finish.
+      // Symlink failed — fall back to a full copy like the CLI, but only into an
+      // empty slot: a folder that appeared meanwhile is one reason links fail.
       try {
-        await copySkillTree(skill.path, linkPath)
+        await copySkillTreeIntoEmptySlot(skill.path, linkPath)
       } catch {
         linkFailures.push(target.installDir)
       }
@@ -621,6 +622,14 @@ export async function installOneSkill(
         userMessage: `"${skill.name}" cannot be installed because the existing lock entry "${collidingLockKey}" uses the same on-disk directory.`,
       }
     }
+    const isUpdate = safety.preserveRealAgentEntries === true
+    // The usual case, a folder that was already there, stops before any write.
+    await assertAgentSlotsAreReplaceable(
+      agentTargets,
+      sanitized,
+      skill.name,
+      isUpdate,
+    )
     onProgress?.({ phase: 'copying', message: `Installing ${skill.name}...` })
     // This is the first destructive filesystem operation; a cancellation that
     // arrived during pre-write verification must not cross this boundary.
@@ -638,14 +647,14 @@ export async function installOneSkill(
     try {
       await copySkillTree(skill.path, stagingDir, signal)
       canonicalCopyHash = await computeCanonicalCopyHash(stagingDir, signal)
-      // Agent occupants are checked before the canonical path enters its
+      // Agent occupants are checked again before the canonical path enters its
       // short absent window, and placement below re-checks without deleting.
       throwIfAborted(signal)
       await assertAgentSlotsAreReplaceable(
         agentTargets,
         sanitized,
         skill.name,
-        safety.preserveRealAgentEntries === true,
+        isUpdate,
       )
 
       // While the canonical path is absent, writes through agent symlinks

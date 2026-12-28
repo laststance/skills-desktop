@@ -676,7 +676,7 @@ export const AGENT_DEFINITIONS = [
     name: 'Antigravity CLI',
     installDir: '.agents',
     // The CLI's own folder, which it reads ahead of every shared one, so a copy
-    // here wins. It also reads ~/.gemini/config/skills, the Antigravity row's folder.
+    // here wins. SHARED_READ_DIRS holds the folder it shares with Antigravity.
     // Source: https://antigravity.google/docs/customization-discovery?tab=cli
     scanDir: '.gemini/antigravity-cli',
   },
@@ -878,6 +878,19 @@ export const AGENT_IDS = _AGENT_IDS as unknown as readonly [
   AgentId,
   ...AgentId[],
 ]
+
+/**
+ * Another agent's folder that an agent also uses as its own, as home subpaths.
+ * Exists because a row scans one folder: without this, deleting that folder from
+ * the other agent's row would silently take this agent's skills too. List only
+ * folders the agent's docs name as a main user folder, not compatibility reads.
+ * Read through {@link getAgentsReadingDir}.
+ * @example
+ * SHARED_READ_DIRS['antigravity-cli'] // => ['.gemini/config']
+ */
+export const SHARED_READ_DIRS: Partial<Record<AgentId, readonly string[]>> = {
+  'antigravity-cli': ['.gemini/config'],
+}
 
 /**
  * Folders an agent used before its current `scanDir`, as home subpaths.

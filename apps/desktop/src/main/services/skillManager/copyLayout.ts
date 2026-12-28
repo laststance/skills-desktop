@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import {
   basename,
@@ -10,6 +11,8 @@ import {
 } from 'node:path'
 
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
+import { restoreQuarantinedPath } from '@/main/utils/restoreQuarantinedPath'
+import { toAbsolutePath } from '@/shared/types'
 
 /**
  * Filesystem layout primitives for the skill manager: the wipe-and-recopy
@@ -203,6 +206,95 @@ export async function copySkillTree(
 }
 
 /**
+ * Copy a skill tree into an agent slot that must be empty. Called when a link
+ * cannot be written there. Unlike {@link copySkillTree} it never deletes: the
+ * plain mkdir claims the slot and fails when anything, even a link, is in it.
+ * @param srcDir - Source tree (extracted repo subdir or local skill dir).
+ * @param destDir - Agent slot, e.g. `~/.claude/skills/<name>`.
+ * @throws Error when the slot is taken or cannot be written.
+ * @example await copySkillTreeIntoEmptySlot('/tmp/src/a', '/home/.claude/skills/a')
+ */
+export async function copySkillTreeIntoEmptySlot(
+  srcDir: string,
+  destDir: string,
+): Promise<void> {
+  await assertPathsDoNotOverlap(srcDir, destDir)
+  await fs.mkdir(dirname(destDir), { recursive: true })
+  await fs.mkdir(destDir)
+  await copyDirectory(srcDir, destDir)
+}
+
+/**
+ * Remove one link only if it is still the reviewed one. The link is renamed
+ * aside and checked again before the unlink, so an entry another process put
+ * there in between is moved back instead of deleted. `trashService` removes
+ * reviewed links the same way.
+ * @param linkPath - Link that already passed `isReviewedLink` once.
+ * @param isReviewedLink - Repeats that check on the renamed path.
+ * @returns true when the link was removed; false when a newer entry was kept.
+ * @throws Error when a newer entry could not be moved back; names where it is.
+ * @example await unlinkReviewedLink('/home/.cursor/skills/a', async (path) => linkNames(path, '/canon/a'))
+ */
+async function unlinkReviewedLink(
+  linkPath: string,
+  isReviewedLink: (path: string) => Promise<boolean>,
+): Promise<boolean> {
+  const asidePath = `${linkPath}.cleanup-${randomUUID()}`
+  await fs.rename(linkPath, asidePath)
+  if (await isReviewedLink(asidePath)) {
+    await fs.unlink(asidePath)
+    return true
+  }
+  const isRestored = await restoreQuarantinedPath(
+    toAbsolutePath(asidePath),
+    toAbsolutePath(linkPath),
+  )
+  if (!isRestored) {
+    throw new Error(
+      `${linkPath} changed meanwhile and was kept at ${asidePath}`,
+    )
+  }
+  return false
+}
+
+/**
+ * Read a link's text without failing on anything that is not a readable link.
+ * @param path - Path that may hold a symlink.
+ * @returns The link text, or null for a missing path, a real entry, or an error.
+ * @example await readLinkText('/home/.cursor/skills/a') // => '../../.agents/skills/a'
+ */
+async function readLinkText(path: string): Promise<string | null> {
+  return fs.readlink(path).catch(() => null)
+}
+
+/**
+ * True when a symlink's own text names `target`, even when `target` is gone.
+ * The folder part goes through realpath, which follows `..` and nested links the
+ * way the OS does; plain text math would misread `/shared/jump/../a`.
+ * @param linkPath - Path that may hold a symlink.
+ * @param target - Absolute path the link has to name.
+ * @returns false when it is no link, names something else, or cannot be resolved.
+ * @example await linkNames('/home/.cursor/skills/a', '/home/.agents/skills/a') // => true
+ */
+async function linkNames(linkPath: string, target: string): Promise<boolean> {
+  const linkText = await readLinkText(linkPath)
+  if (linkText === null || basename(linkText) !== basename(target)) return false
+  // Joined as plain text on purpose: `join` would already fold the `..` away.
+  const linkedFolder = isAbsolute(linkText)
+    ? dirname(linkText)
+    : `${dirname(linkPath)}${sep}${dirname(linkText)}`
+  try {
+    const [linkedReal, targetReal] = await Promise.all([
+      fs.realpath(linkedFolder),
+      fs.realpath(dirname(target)),
+    ])
+    return linkedReal === targetReal
+  } catch {
+    return false
+  }
+}
+
+/**
  * Resolve the physical directory that will contain a new symlink. Prefer the
  * final directory's realpath; if that fails, resolve its parent and fall back
  * to the lexical path only when even that is unavailable.
@@ -269,8 +361,11 @@ export async function createRelativeSymlink(
       if (resolve(dirname(linkPath), current) === resolve(target)) {
         return 'linked'
       }
-      // unlink, not a recursive rm: it refuses a folder that appears meanwhile.
-      await fs.unlink(linkPath)
+      const isRemoved = await unlinkReviewedLink(
+        linkPath,
+        async (path) => (await readLinkText(path)) === current,
+      )
+      if (!isRemoved) return 'occupied'
     }
     await writeRelativeSymlink(target, linkPath)
     return 'linked'
@@ -280,41 +375,23 @@ export async function createRelativeSymlink(
 }
 
 /**
- * Remove `linkPath` only when it is a symlink whose text names `target`. Called
- * by removal for folders installs no longer write to, where a link to the removed
- * skill would dangle. Compares the link text, not its realpath: `target` may be
- * gone already, and a link that reaches the same files another way still works.
+ * Remove `linkPath` only when it is a symlink that names `target`. Called by
+ * removal for folders installs no longer write to, where a link to the removed
+ * skill would dangle. Compares what the link names, not where it ends: `target`
+ * may be gone already, and a link that reaches the same files another way still
+ * works afterwards.
  * @param target - Absolute canonical skill directory being removed.
  * @param linkPath - Agent-side path that may hold a leftover link.
  * @returns true when a link was removed; false when nothing there names `target`.
- * @throws Error when a matching link cannot be read or removed.
+ * @throws Error when a matching link cannot be removed.
  * @example await unlinkLinkTo('/canon/a', '/home/.cursor/skills/a') // => true
  */
 export async function unlinkLinkTo(
   target: string,
   linkPath: string,
 ): Promise<boolean> {
-  const stats = await fs.lstat(linkPath).catch((error: unknown) => {
-    if (isMissingPathError(error)) return null
-    throw error
-  })
-  if (!stats?.isSymbolicLink()) return false
-  const linkDir = await resolvePhysicalLinkDir(dirname(linkPath))
-  const linkedPath = resolve(linkDir, await fs.readlink(linkPath))
-  // Only the parents are resolved, so `/var` vs `/private/var` cannot hide a
-  // match while the entry itself is still compared by name.
-  const [linkedParent, targetParent] = await Promise.all([
-    realpathLenient(dirname(linkedPath)),
-    realpathLenient(dirname(target)),
-  ])
-  if (
-    join(linkedParent, basename(linkedPath)) !==
-    join(targetParent, basename(target))
-  ) {
-    return false
-  }
-  await fs.unlink(linkPath)
-  return true
+  if (!(await linkNames(linkPath, target))) return false
+  return unlinkReviewedLink(linkPath, async (path) => linkNames(path, target))
 }
 
 /**

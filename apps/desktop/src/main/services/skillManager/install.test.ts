@@ -70,6 +70,10 @@ const fsControl = vi.hoisted(() => ({
   failRealpath: false,
   /** symlink() always rejects with EACCES. */
   failSymlink: false,
+  /** Run once right before the next symlink() call, as another process would. */
+  beforeSymlinkOnce: null as null | (() => Promise<void>),
+  /** Run once right before the next reviewed link is renamed aside. */
+  beforeLinkCleanupOnce: null as null | (() => Promise<void>),
   /**
    * After this many matching realpath calls, replace the symlink with a
    * dangling one before resolving it. Null disables the race injection.
@@ -169,6 +173,11 @@ vi.mock('node:fs/promises', async () => {
       return actual.realpath(path)
     },
     rename: async (oldPath: PathLike, newPath: PathLike): Promise<void> => {
+      if (String(newPath).includes('.cleanup-')) {
+        const callback = fsControl.beforeLinkCleanupOnce
+        fsControl.beforeLinkCleanupOnce = null
+        await callback?.()
+      }
       const isLockVacatingRename =
         String(oldPath) === lockPath &&
         String(newPath).includes('.skill-lock.json.displaced-')
@@ -226,6 +235,9 @@ vi.mock('node:fs/promises', async () => {
     },
     symlink: async (target: PathLike, path: PathLike): Promise<void> => {
       if (fsControl.failSymlink) throw armedError()
+      const callback = fsControl.beforeSymlinkOnce
+      fsControl.beforeSymlinkOnce = null
+      await callback?.()
       return actual.symlink(target, path)
     },
   }
@@ -248,6 +260,8 @@ afterEach(() => {
   fsControl.failLstatFor = null
   fsControl.failRealpath = false
   fsControl.failSymlink = false
+  fsControl.beforeSymlinkOnce = null
+  fsControl.beforeLinkCleanupOnce = null
   fsControl.breakLinkAfterRealpathUses = null
   fsControl.replaceLockBeforeRename = null
   fsControl.atomicReplaceLockAfterVacate = null
@@ -1740,6 +1754,59 @@ describe('agent link fallback', () => {
     const linkPath = join(claudeSkillsDir, 'copy-fallback')
     expect((await lstat(linkPath)).isSymbolicLink()).toBe(false)
     expect((await lstat(linkPath)).isDirectory()).toBe(true)
+  })
+
+  test('keeps a folder another process creates at the moment the link is written', async () => {
+    // Arrange — the slot is empty at every check, then filled right before the
+    // symlink call. The copy fallback must not clear it.
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('late-folder')
+    const slot = join(claudeSkillsDir, 'late-folder')
+    fsControl.beforeSymlinkOnce = async (): Promise<void> => {
+      await mkdir(slot, { recursive: true })
+      await writeFile(join(slot, 'MINE.md'), 'my own notes\n', 'utf-8')
+    }
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toContain(
+      '"late-folder" could not be installed: Could not place the skill in: .claude',
+    )
+    expect(await readFile(join(slot, 'MINE.md'), 'utf-8')).toBe(
+      'my own notes\n',
+    )
+  })
+
+  test('keeps a file that replaces an outdated link at the moment install removes it', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('swapped-link')
+    const slot = join(claudeSkillsDir, 'swapped-link')
+    await mkdir(claudeSkillsDir, { recursive: true })
+    await symlink(join(sharedHome, 'elsewhere'), slot)
+    fsControl.beforeLinkCleanupOnce = async (): Promise<void> => {
+      await rm(slot)
+      await writeFile(slot, 'my own file\n', 'utf-8')
+    }
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toContain(
+      `${slot} is a real file or folder, and installing would delete it.`,
+    )
+    expect(await readFile(slot, 'utf-8')).toBe('my own file\n')
   })
 
   test('computes the relative symlink lexically when the parent realpath cannot resolve', async () => {

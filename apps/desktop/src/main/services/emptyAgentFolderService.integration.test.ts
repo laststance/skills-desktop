@@ -269,10 +269,9 @@ describe('not-installed agent empty folder cleanup', () => {
     expect(trashItemMock).not.toHaveBeenCalled()
   })
 
-  test('excludes the parent of other agents’ folders and aliases from cleanup', async () => {
+  test('excludes empty shared roots and aliases from cleanup', async () => {
     // Arrange
-    // Gemini CLI's own parent also holds both Antigravity folders.
-    await mkdir(join(tempHome, '.gemini'))
+    await mkdir(join(tempHome, '.gemini', 'config'), { recursive: true })
     await mkdir(join(tempHome, '.agents'))
     await mkdir(join(tempHome, 'external'))
     await symlink(join(tempHome, 'external'), join(tempHome, '.cline'))
@@ -283,7 +282,10 @@ describe('not-installed agent empty folder cleanup', () => {
 
     // Assert
     expect(
-      agents.find((agent) => agent.id === 'gemini-cli')?.emptyParentFolder,
+      agents.find((agent) => agent.id === 'antigravity')?.emptyParentFolder,
+    ).toBeUndefined()
+    expect(
+      agents.find((agent) => agent.id === 'antigravity-cli')?.emptyParentFolder,
     ).toBeUndefined()
     expect(
       agents.find((agent) => agent.id === 'cline')?.emptyParentFolder,

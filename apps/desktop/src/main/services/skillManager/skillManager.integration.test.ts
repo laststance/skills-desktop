@@ -1208,6 +1208,30 @@ describe('remove', () => {
     expect(await readlink(geminiLink)).toBe(ownProject)
   })
 
+  test('keeps a link whose text passes through another link to a different folder', async () => {
+    // Arrange — read as plain text, `<shared>/jump/../alpha-skill` looks like
+    // the removed skill. On disk, `jump` leads into the user's project, so the
+    // link opens the project's own alpha-skill.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const project = join(sharedHome, 'local-source')
+    await mkdir(join(project, 'sub'), { recursive: true })
+    await mkdir(join(project, 'alpha-skill'), { recursive: true })
+    await symlink(join(project, 'sub'), join(sourceDir, 'jump'))
+    const cursorLink = join(sharedHome, '.cursor', 'skills', 'alpha-skill')
+    await mkdir(join(sharedHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(`${sourceDir}/jump/../alpha-skill`, cursorLink)
+
+    // Act
+    const outcome = await skillManager.remove(['alpha-skill'])
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    // `.native` asks the OS; the plain version folds `jump/..` as text.
+    expect(realpathSync.native(cursorLink)).toBe(join(project, 'alpha-skill'))
+  })
+
   test('keeps a link that reaches the same files without going through the removed skill', async () => {
     // Arrange — the shared entry is itself a link to the user's project, and
     // Cursor links to that project directly. Removing the shared entry leaves

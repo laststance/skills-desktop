@@ -4,6 +4,7 @@ import { join, resolve } from 'path'
 
 import { AGENT_DEFINITIONS } from '@/shared/constants'
 import { toAbsolutePath } from '@/shared/types'
+import { getAgentsReadingDir } from '@/shared/utils/getAgentsReadingDir'
 
 /**
  * Source directory for all skills
@@ -70,8 +71,8 @@ export const AGENTS = AGENT_DEFINITIONS.map((agent) => ({
 /**
  * Paths where a "delete everything under this agent" op would destroy data
  * that belongs to more than just that agent — either the Universal source
- * itself, or a directory that multiple agent rows point at on disk. No shipped
- * pair shares one today, but earlier syncs did and a later one can again.
+ * itself, or a directory that multiple agents read ({@link getAgentsReadingDir},
+ * e.g. `~/.gemini/config/skills`, shared by antigravity/antigravity-cli).
  *
  * Mental model: each agent has its OWN dedicated skills dir (`AGENTS.path`,
  * derived from `scanDir`) AND additionally reads from the universal source
@@ -87,15 +88,12 @@ export const AGENTS = AGENT_DEFINITIONS.map((agent) => ({
  * last-line guard; the sidebar does NOT filter on this set — visibility of
  * every agent is load-bearing for Cursor-style direct-file workflows.
  */
-export const SHARED_AGENT_PATHS: ReadonlySet<string> = (() => {
-  const counts = new Map<string, number>()
-  for (const a of AGENTS) counts.set(a.path, (counts.get(a.path) ?? 0) + 1)
-  const shared = new Set<string>([SOURCE_DIR])
-  for (const [path, count] of counts) {
-    if (count > 1) shared.add(path)
-  }
-  return shared
-})()
+export const SHARED_AGENT_PATHS: ReadonlySet<string> = new Set<string>([
+  SOURCE_DIR,
+  ...AGENT_DEFINITIONS.filter(
+    (agent) => getAgentsReadingDir(agent.scanDir).length > 1,
+  ).map((agent) => resolveAgentSkillsPath(agent.scanDir)),
+])
 
 /**
  * Returns true if this path is SOURCE_DIR or a dir that multiple agent

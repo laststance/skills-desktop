@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { filesystemIdentityFromStats } from '@/main/services/filesystemIdentity'
-import type * as SharedConstants from '@/shared/constants'
 import type { FilesystemEntryIdentity } from '@/shared/types'
 
 const handleMock = vi.fn()
@@ -422,56 +421,5 @@ describe('skills:removeAllFromAgent handler', () => {
     expect(result.success).toBe(false)
     expect(result.error).toMatch(/shared skills folder/)
     expect(trashItemMock).not.toHaveBeenCalled()
-  })
-
-  // Covers the folder-per-agent-pair rule, which no shipped pair triggers today.
-  // The refusal is all or nothing: a partial cleanup would still take skills
-  // away from the other agent.
-  test('refuses to trash a folder two agents scan and keeps its links and real skills', async () => {
-    // Arrange
-    vi.doMock('@/shared/constants', async (importOriginal) => {
-      const actual = await importOriginal<typeof SharedConstants>()
-      return {
-        ...actual,
-        AGENT_DEFINITIONS: actual.AGENT_DEFINITIONS.map((definition) =>
-          definition.id === 'antigravity-cli'
-            ? { ...definition, scanDir: '.gemini/config' }
-            : definition,
-        ),
-      }
-    })
-    const sourceSkill = join(tempHome, '.agents', 'skills', 'shared-task')
-    const sharedDir = join(tempHome, '.gemini', 'config', 'skills')
-    await mkdir(sourceSkill, { recursive: true })
-    await mkdir(join(sharedDir, 'local-only'), { recursive: true })
-    await symlink(sourceSkill, join(sharedDir, 'shared-task'))
-
-    try {
-      const { registerSkillsHandlers } = await import('./skills')
-      registerSkillsHandlers()
-
-      // Act
-      const handler = getRegisteredHandler('skills:removeAllFromAgent')
-      const result = await handler(
-        {},
-        {
-          agentId: 'antigravity',
-          agentPath: sharedDir,
-          filesystemIdentity: await reviewedIdentity(sharedDir),
-        },
-      )
-
-      // Assert
-      expect(result.success).toBe(false)
-      expect(result.removedCount).toBe(0)
-      expect(result.error).toMatch(/shared skills folder/)
-      expect(trashItemMock).not.toHaveBeenCalled()
-      expect((await readdir(sharedDir)).sort()).toEqual([
-        'local-only',
-        'shared-task',
-      ])
-    } finally {
-      vi.doUnmock('@/shared/constants')
-    }
   })
 })
