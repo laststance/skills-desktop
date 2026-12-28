@@ -835,10 +835,14 @@ const skillsSlice = createSlice({
         state.loading = false
         // Refresh the inspected root identity or clear navigation after its removal.
         if (state.selectedSkill) {
+          const { name, path } = state.selectedSkill
+          // Skills can share a folder, so the name decides between them. A new
+          // title changes the name, and then the folder alone still matches.
+          const sameFolder = state.items.filter((skill) => skill.path === path)
           state.selectedSkill =
-            state.items.find(
-              (skill) => skill.path === state.selectedSkill?.path,
-            ) ?? null
+            sameFolder.find((skill) => skill.name === name) ??
+            sameFolder[0] ??
+            null
           if (!state.selectedSkill) {
             state.inspectedFile = null
             state.inspectorTabOverride = null

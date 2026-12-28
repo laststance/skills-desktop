@@ -11,7 +11,7 @@ import {
   type Skill,
 } from '@/shared/types'
 
-import { buildSkillTree } from './skillTreeModel'
+import { buildSkillTree, getSkillTreeKey } from './skillTreeModel'
 
 const skill: Skill = {
   name: toSkillName('fixture'),
@@ -22,7 +22,7 @@ const skill: Skill = {
   isSource: true,
   isOrphan: false,
 }
-const ids = new Map([[skill.path, 'r0/']])
+const ids = new Map([[getSkillTreeKey(skill), 'r0/']])
 
 test.each([
   ['missing', 'Skill folder is missing · Rescan'],

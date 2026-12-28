@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events'
+
 import type { BrowserWindow } from 'electron'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -29,6 +31,7 @@ function makeWindowStub() {
       setWindowOpenHandler: vi.fn((handler: WindowOpenHandler) => {
         capturedHandler = handler
       }),
+      on: vi.fn(),
     },
   } as unknown as BrowserWindow
   // Throwing narrows the return type to the handler so tests skip non-null `!`.
@@ -119,5 +122,66 @@ describe('attachExternalLinkHandler', () => {
     // Assert
     expect(mockOpenExternal).not.toHaveBeenCalled()
     expect(result).toEqual({ action: 'deny' })
+  })
+})
+
+/**
+ * Guards the page lock: the preload API must never be in reach of another page.
+ */
+describe('attachExternalLinkHandler page lock', () => {
+  /** Attach the handler to a window on `currentUrl`, then ask to go to `targetUrl`. */
+  function navigate(currentUrl: string, targetUrl: string): boolean {
+    const emitter = new EventEmitter()
+    const webContents = Object.assign(emitter, {
+      setWindowOpenHandler: vi.fn(),
+      getURL: () => currentUrl,
+    })
+    attachExternalLinkHandler({ webContents } as unknown as BrowserWindow)
+    const preventDefault = vi.fn()
+    emitter.emit('will-navigate', { url: targetUrl, preventDefault })
+    return preventDefault.mock.calls.length === 0
+  }
+
+  test.each([
+    {
+      target: 'a remote page from the packaged app',
+      currentUrl: 'file:///Applications/App.app/renderer/index.html',
+      targetUrl: 'https://example.com/',
+    },
+    {
+      target: 'a local file dropped on the window',
+      currentUrl: 'file:///Applications/App.app/renderer/index.html',
+      targetUrl: 'file:///Users/me/Downloads/page.html',
+    },
+    {
+      target: 'another host with the same path in development',
+      currentUrl: 'http://localhost:5173/',
+      targetUrl: 'http://example.com/',
+    },
+    {
+      target: 'an address that is not a URL',
+      currentUrl: 'file:///Applications/App.app/renderer/index.html',
+      targetUrl: 'not a url',
+    },
+  ])(
+    'keeps the window on its page instead of opening $target',
+    ({ currentUrl, targetUrl }) => {
+      // Act
+      const didNavigate = navigate(currentUrl, targetUrl)
+
+      // Assert
+      expect(didNavigate).toBe(false)
+    },
+  )
+
+  test('lets the page reload itself, as Vite does in development', () => {
+    // Act
+    const didNavigate = navigate(
+      'http://localhost:5173/settings/index.html',
+      'http://localhost:5173/settings/index.html#about',
+    )
+
+    // Assert
+    expect(didNavigate).toBe(true)
   })
 })

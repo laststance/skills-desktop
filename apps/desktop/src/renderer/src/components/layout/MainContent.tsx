@@ -1298,7 +1298,7 @@ const InstalledToolbar = function InstalledToolbar({
 }: InstalledToolbarProps): React.ReactElement {
   return (
     <div className="p-4 border-b border-border shrink-0 flex flex-wrap items-center gap-2">
-      <div className="min-w-64 flex-[1_1_20rem]">
+      <div className="min-w-[min(16rem,100%)] flex-[1_1_20rem]">
         <SearchBox />
       </div>
 

@@ -546,3 +546,73 @@ test('disclosure and checkbox clicks keep arrow navigation on the tree', async (
   await userEvent.keyboard('{ArrowUp}')
   expect(store.getState().skills.selectedSkillNames).toEqual(['beta'])
 })
+
+/**
+ * Two Cursor links with other names that point at the alpha folder. The scanner
+ * gives both the path of that folder, and the Cursor view lists both.
+ */
+function linksToOneFolder(): Skill[] {
+  return ['first-link', 'second-link'].map((name) => ({
+    ...alpha,
+    name: toSkillName(name),
+    isSource: false,
+    symlinkCount: toSymlinkCount(1),
+    symlinks: [
+      {
+        agentId: 'cursor',
+        agentName: 'Cursor',
+        status: 'valid',
+        linkPath: toAbsolutePath(`/home/user/.cursor/skills/${name}`),
+        targetPath: alpha.path,
+        isLocal: false,
+      },
+    ],
+  }))
+}
+
+test('shows one row per skill when two links of an agent share one folder', async () => {
+  // Arrange
+  const { screen, store } = await fixture(false, linksToOneFolder())
+  store.dispatch(selectAgent('cursor'))
+
+  // Act
+  await screen
+    .getByRole('treeitem', { name: 'second-link', exact: true })
+    .click()
+
+  // Assert — both links have a row, and only the clicked one is marked
+  await expect
+    .element(screen.getByRole('treeitem', { name: 'first-link', exact: true }))
+    .toHaveAttribute('aria-selected', 'false')
+  await expect
+    .element(screen.getByRole('treeitem', { name: 'second-link', exact: true }))
+    .toHaveAttribute('aria-selected', 'true')
+  expect(store.getState().skills.selectedSkill?.name).toBe('second-link')
+})
+
+test('marks an open file only under the link it was opened from', async () => {
+  // Arrange — the same file is listed under both links
+  const { screen, store } = await fixture(false, linksToOneFolder())
+  store.dispatch(selectAgent('cursor'))
+  const guides = screen.getByRole('treeitem', { name: 'guides', exact: true })
+  const files = screen.getByRole('treeitem', {
+    name: 'a\\b%.md',
+    exact: true,
+  })
+  for (const name of ['first-link', 'second-link']) {
+    await screen
+      .getByRole('button', { name: `Expand ${name}`, exact: true })
+      .click()
+  }
+  await vi.waitFor(() => expect(guides.all()).toHaveLength(2))
+  await guides.nth(1).click()
+  await guides.nth(0).click()
+  await vi.waitFor(() => expect(files.all()).toHaveLength(2))
+
+  // Act
+  await files.nth(1).click()
+
+  // Assert
+  await expect.element(files.nth(1)).toHaveAttribute('aria-selected', 'true')
+  await expect.element(files.nth(0)).toHaveAttribute('aria-selected', 'false')
+})

@@ -61,6 +61,7 @@ Out of scope:
 Skills Desktop is an Electron app that manages local skills directories. The app
 keeps renderer filesystem access behind preload IPC, runs BrowserWindows with
 sandboxing and context isolation, disables Node.js integration in renderers,
+keeps every window on its own app page,
 validates IPC arguments in the main process, validates filesystem paths against
 allowed skills locations, restricts external links to http(s), and notarizes
 macOS release builds with the hardened runtime enabled.

@@ -15,7 +15,20 @@ export function skillTreeFileId(root: string, file: SkillFile): string {
   return root + file.relativePath.split('/').map(encodeURIComponent).join('/')
 }
 
+/**
+ * Identifies one skill row in Tree. Two agent links to one folder are two skills
+ * with the same path, and List shows both, so the path alone is not enough.
+ * {@link SkillsTree} and {@link buildSkillTree} call it for every row.
+ * @returns The path and the name in one string.
+ * @example
+ * getSkillTreeKey(linkSkill) === getSkillTreeKey(otherLinkToTheSameFolder) // => false
+ */
+export function getSkillTreeKey(skill: Pick<Skill, 'name' | 'path'>): string {
+  return `${skill.path}\n${skill.name}`
+}
+
 /** Builds input for Pierre's hierarchy model without maintaining a second expansion engine.
+ * Every skill gets its own root row, as in List, also when two skills share one folder.
  * Root order follows the filtered skill list; notices are read-only descendants, never bulk targets.
  * @example const input = buildSkillTree(skills, ids, listings)
  */
@@ -30,9 +43,7 @@ export function buildSkillTree(
   const nodes = new Map<string, SkillTreeNode>()
   const paths: string[] = []
   for (const skill of skills) {
-    const root = ids.get(skill.path)!
-    // Duplicate scanner paths still identify one directory and must not duplicate model nodes.
-    if (nodes.has(root)) continue
+    const root = ids.get(getSkillTreeKey(skill))!
     nodes.set(root, { kind: 'root', skill, label: skill.name })
     paths.push(root)
     const listing = listings.get(skill.path)

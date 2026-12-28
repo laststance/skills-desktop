@@ -19,6 +19,7 @@
 
 ### Changed
 
+- Both app windows stay on their own page. A plain link, a script or a dropped file can no longer open another page inside the app.
 - Skills already on your Mac stay where they are. Copies that v0.37.0 kept before an update are still in `~/.agents/skills/.skill-backups/`; the app never deletes that folder.
 - Bookmark details say when the installed skill comes from another repository or from an unknown one. Bookmarks that opened a skills.sh page now open the GitHub repository.
 - The skill list and the dashboard fill the window without a tab bar.
@@ -42,6 +43,10 @@
 
 ### Fixed
 
+- Tree shows every skill that List shows. Before, two links of one agent to the same folder were one row in Tree, while Select all and Unlink acted on both.
+- The search field suggests only repositories with a skill in the active category.
+- The whole search field is visible in the smallest window.
+- The source card says "1 skill" for one skill.
 - A refresh no longer leaves a Delete dialog open, or a skill selected for Delete, Unlink or orphan cleanup, when the folder or link behind it is no longer the one you saw.
 - Two spellings of one GitHub repository in the skill lock file, such as `Vercel-Labs/skills` and `vercel-labs/skills`, are now one repository everywhere in the app.
 - The repository menu no longer runs past the bottom of the window when you have many repositories.

@@ -2571,6 +2571,33 @@ describe('selectRepoSearchSuggestions', () => {
     ])
   })
 
+  test('suggests only repositories with a skill in the active category', () => {
+    // Arrange — the Design category holds one of the three skills
+    const state = buildState({
+      skills: [
+        makeSkill('design-polish', 'cursor', false, 'pbakaus/impeccable'),
+        makeSkill('task', 'cursor', false, 'vercel-labs/skills'),
+        makeSkill('handmade', 'cursor'),
+      ],
+      bookmarks: [
+        {
+          name: toSkillName('design-polish'),
+          repo: repositoryId('pbakaus/impeccable'),
+          url: toHttpUrl('https://github.com/pbakaus/impeccable'),
+          bookmarkedAt: toIsoTimestamp('2026-01-01T00:00:00.000Z'),
+          categoryId: 'frontend-design',
+        },
+      ],
+      installedCategoryFilter: 'frontend-design',
+    })
+
+    // Act
+    const suggestions = selectRepoSearchSuggestions(state as never)
+
+    // Assert — a pick from the other two would find nothing
+    expect(suggestions).toEqual(['pbakaus/impeccable'])
+  })
+
   test('omits Local when every skill in view has a source repo', () => {
     // Arrange
     const skills = [makeSkill('task', 'cursor', false, 'vercel-labs/skills')]
