@@ -582,16 +582,22 @@ export const selectSourceFilterViewModel = createSelector(
     const sourcesInView = selectedSources.filter((source) =>
       countBySource.has(source),
     )
-    const hasSummary = sourcesInView.length > 0 || localHiddenCount > 0
+    let summary: SourceFilterSummary | null = null
+    if (isInclude && (sourcesInView.length > 0 || localHiddenCount > 0)) {
+      summary = { mode: 'include', sources: sourcesInView, localHiddenCount }
+    } else if (!isInclude && sourcesInView.length > 0) {
+      summary = { mode: 'exclude', sources: sourcesInView }
+    }
+    // Zero in include, where the pills and the hidden-local hint speak instead.
+    const excludedCount = isInclude
+      ? 0
+      : visibleInCategory.filter((skill) => !isSourceShown(getSourceKey(skill)))
+          .length
 
     return {
       selectedSources,
       mode,
-      summary: !hasSummary
-        ? null
-        : isInclude
-          ? { mode: 'include', sources: sourcesInView, localHiddenCount }
-          : { mode: 'exclude', sources: sourcesInView },
+      summary,
       dropdownRows,
       triggerLabel: formatSourceFilterTriggerLabel(selectedSources, mode),
       triggerAriaLabel: formatSourceFilterAriaLabel(selectedSources, mode),
@@ -599,13 +605,7 @@ export const selectSourceFilterViewModel = createSelector(
         !isInclude ||
         facetOptions.every((option) => selectedSet.has(option.source)),
       localHiddenCount,
-      excludedCount: toSkillCount(
-        isInclude
-          ? 0
-          : visibleInCategory.filter(
-              (skill) => !isSourceShown(getSourceKey(skill)),
-            ).length,
-      ),
+      excludedCount: toSkillCount(excludedCount),
     }
   },
 )

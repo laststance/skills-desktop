@@ -23,6 +23,7 @@ import {
 import { setModePreference, setTheme, syncTheme } from './slices/themeSlice'
 import type { ThemeState } from './slices/themeSlice'
 import { fetchSyncPreview, selectAgent, setUndoToast } from './slices/uiSlice'
+// Type only, so it is erased and closes no runtime cycle through store.ts.
 import type { RootState } from './store'
 
 export const listenerMiddleware = createListenerMiddleware()
