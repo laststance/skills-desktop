@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, stat } from 'fs/promises'
+import { lstat, readdir, stat } from 'fs/promises'
 import { basename, join } from 'path'
 
 import { z } from 'zod'
@@ -31,8 +31,8 @@ import type {
 import { listSourceSkillDirs } from './dirScanner'
 import { filesystemIdentityFromStats } from './filesystemIdentity'
 import { parseSkillMetadata } from './metadataParser'
-import { buildUniqueDirNameIndex, getSkillLockPath } from './skillLockService'
-import { readJournalFallback } from './skillManager/lockFile'
+import { buildUniqueDirNameIndex } from './skillLockService'
+import { readRecordedSkills } from './skillManager/lockFile'
 import { sanitizeName } from './skillManager/skillLayout'
 import { isValidSkillDir } from './skillValidation'
 import {
@@ -43,7 +43,6 @@ import {
 } from './symlinkChecker'
 
 // Validate provenance one record at a time so a damaged sibling cannot take down Installed.
-const lockEnvelope = z.object({ skills: z.record(z.string(), z.unknown()) })
 const lockSource = z.object({
   // The repository filter keeps this name for skills with no recorded repository.
   source: z
@@ -169,53 +168,25 @@ interface SkillLockReading {
 }
 
 /**
- * Read the global skill lock file to get source info for installed skills.
- * {@link scanSkills} calls it once per scan.
+ * Read the global skill lock to get source info for installed skills. It uses
+ * the reader that also sees an interrupted repair, so the list and a delete
+ * agree on which repository a skill belongs to. {@link scanSkills} calls it once.
  * @returns
- * - Lock file read: every row by skill name.
- * - Lock file moved away by an interrupted repair: the rows of its recovery copy.
- * - No lock file: no rows, `isUnreadable: false`.
- * - Damaged or unreadable lock file: no rows, `isUnreadable: true`.
+ * - Lock read, or never written: every row by skill name, `isUnreadable: false`.
+ * - Damaged or unreadable lock: no rows, `isUnreadable: true`.
  * @example
  * readSkillLock()
  * // => { entries: Map { 'frontend-design' => { source: 'pbakaus/impeccable', sourceUrl: '...' } }, isUnreadable: false }
  */
 async function readSkillLock(): Promise<SkillLockReading> {
-  try {
-    // Shared resolver, not a hardcoded path: `XDG_STATE_HOME` moves the lock,
-    // and display attribution has to read the same file prune writes to.
-    const content = await readLockOrRecoveryCopy(getSkillLockPath())
-    if (content === null) return { entries: new Map(), isUnreadable: false }
-    const parsed = lockEnvelope.parse(JSON.parse(content))
-    const entries = new Map(
-      Object.entries(parsed.skills).map(([name, entry]) => [
-        toSkillName(name),
-        entry,
-      ]),
-    )
-    return { entries, isUnreadable: false }
-  } catch {
-    return { entries: new Map(), isUnreadable: true }
-  }
-}
-
-/**
- * Read the lock file, or the recovery copy that stands in for it while an
- * interrupted repair has moved the lock file away.
- * @param lockPath - Live lock file.
- * @returns The lock text, or null when no lock was ever written.
- * @throws When a lock or its recovery files exist but cannot be read.
- * @example await readLockOrRecoveryCopy('/Users/me/.agents/.skill-lock.json')
- */
-async function readLockOrRecoveryCopy(
-  lockPath: string,
-): Promise<string | null> {
-  try {
-    return await readFile(lockPath, 'utf-8')
-  } catch (error) {
-    if (!isMissingPathError(error)) throw error
-    return readJournalFallback(lockPath)
-  }
+  const records = await readRecordedSkills().catch(() => null)
+  const entries = new Map(
+    Object.entries(records ?? {}).map(([name, entry]) => [
+      toSkillName(name),
+      entry,
+    ]),
+  )
+  return { entries, isUnreadable: records === null }
 }
 
 /**
@@ -226,7 +197,9 @@ async function readLockOrRecoveryCopy(
  */
 function isGitHubSource(entry: z.infer<typeof lockSource>): boolean {
   return (
-    entry.sourceType === 'github' || /\bgithub\.com[/:]/i.test(entry.sourceUrl)
+    entry.sourceType === 'github' ||
+    // `https://github.com/a/b`, `ssh://git@github.com/a/b` and `git@github.com:a/b`
+    /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?github\.com[/:]/i.test(entry.sourceUrl)
   )
 }
 
@@ -387,7 +360,7 @@ function applyInstalledNamesAndSources(
       uniqueOwners.get(slot) ??
       (lockEntries.has(skill.name) ? uniqueOwners.get(skill.name) : undefined)
     // Two records can claim one folder, and then none of them owns it.
-    if (!owner && !recordedDirectories.has(directory)) continue
+    if (!owner && !recordedDirectories.has(sanitizeName(directory))) continue
     const entry = lockSource.safeParse(owner && lockEntries.get(owner))
     if (!entry.success) {
       skill.isSourceUnreadable = true
