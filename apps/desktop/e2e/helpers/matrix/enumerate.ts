@@ -61,6 +61,7 @@ export const DRIFT_STATES = [
   'symlink-chain',
   'case-variant-name',
   'foreign-dir',
+  'agent-local-folder',
 ] as const
 export type DriftState = (typeof DRIFT_STATES)[number]
 
@@ -177,8 +178,9 @@ export const EXECUTION_FLOOR = 1000
  * When unique satisfiable patterns fall short of the 1000-execution floor,
  * the plan repeats them with distinct seeds. Each round starts with `remove`,
  * the only operation that runs app code instead of a plain filesystem change,
- * so a partial last round always includes it. Every repetition is reported
- * separately per the review's green-count semantics.
+ * so a partial last round always includes it. Patterns with an empty population
+ * run once: the seed changes nothing there, so a repetition would be the same
+ * run again. Every repetition is reported separately.
  *
  * @param patterns - Unique patterns from {@link enumerateMatrixPatterns}.
  * @returns execution entries — pattern plus variant index (0 = base).
@@ -196,9 +198,10 @@ export function buildExecutionPlan(
   if (plan.length >= EXECUTION_FLOOR) return plan
   // Fill the floor with seeded variants: `remove` first, then the filesystem
   // mutations in table order.
+  const seeded = patterns.filter((pattern) => pattern.population === 'seeded')
   const removeFirst = [
-    ...patterns.filter((pattern) => pattern.operation === 'remove'),
-    ...patterns.filter((pattern) => pattern.operation !== 'remove'),
+    ...seeded.filter((pattern) => pattern.operation === 'remove'),
+    ...seeded.filter((pattern) => pattern.operation !== 'remove'),
   ]
   let variantRound = 1
   while (plan.length < EXECUTION_FLOOR) {

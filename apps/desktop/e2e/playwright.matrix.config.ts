@@ -9,9 +9,8 @@ const e2eRoot = __dirname
  * own bare fixture HOME; nothing touches the real HOME or the committed azure
  * snapshot, and no operation needs the network.
  *
- * Worker count: benchmarked on the maintainer machine (M-series) over a
- * 125-execution shard — 1 worker 1.9m / 2 workers 1.1m / 4 workers 42.7s,
- * green at every level. 4 is the default; MATRIX_WORKERS overrides.
+ * Worker count: 4 workers run all 1000 executions in about 30 seconds on an
+ * M-series Mac. CI sets MATRIX_WORKERS=2 for its 3-core runner.
  */
 export default defineConfig({
   testDir: resolve(e2eRoot, 'spec-matrix'),

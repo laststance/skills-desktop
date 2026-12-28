@@ -12,6 +12,8 @@ import type { ElectronApplication, Page } from '@playwright/test'
 
 import { launchIsolatedElectron } from '../../fixtures/electron-app'
 
+import { waitForScansToEnd } from './drive'
+
 export interface MatrixWorker {
   app: ElectronApplication
   page: Page
@@ -33,22 +35,22 @@ export interface MatrixWorker {
 export async function startMatrixWorker(): Promise<MatrixWorker> {
   const home = await mkdtemp(join(tmpdir(), 'matrix-home-'))
   const userData = await mkdtemp(join(tmpdir(), 'matrix-userdata-'))
-  const app = await launchIsolatedElectron(home, {
-    E2E_USERDATA_DIR: userData,
-  })
-  const page = await app.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  return {
-    app,
-    page,
-    home,
-    userData,
-    cleanup: async (): Promise<void> => {
-      await app.close().catch(() => undefined)
-      await rm(home, { recursive: true, force: true }).catch(() => undefined)
-      await rm(userData, { recursive: true, force: true }).catch(
-        () => undefined,
-      )
-    },
+  let app: ElectronApplication | undefined
+  const cleanup = async (): Promise<void> => {
+    await app?.close().catch(() => undefined)
+    for (const folder of [home, userData]) {
+      await rm(folder, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+  try {
+    app = await launchIsolatedElectron(home, { E2E_USERDATA_DIR: userData })
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    await waitForScansToEnd(page)
+    return { app, page, home, userData, cleanup }
+  } catch (error) {
+    // The caller never gets `cleanup` when the launch fails.
+    await cleanup()
+    throw error
   }
 }

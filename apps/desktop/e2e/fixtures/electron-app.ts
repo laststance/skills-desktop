@@ -13,6 +13,8 @@ interface ElectronFixtures {
   electronApp: ElectronApplication
   appWindow: Page
   isolatedHome: string
+  /** Start the app after the test prepared `isolatedHome`, and return its window. */
+  launchApp: () => Promise<Page>
 }
 
 /**
@@ -78,6 +80,7 @@ export async function launchIsolatedElectron(
  *   - a fresh tempdir HOME (hardlinked from global-setup snapshot when present)
  *   - the Electron app launched with that HOME + `E2E_DISABLE_UPDATE=1`
  *   - the first window pre-resolved as `appWindow`
+ *   - or `launchApp`, when the test must prepare the HOME before the app starts
  *
  * Tests can use `page.evaluate(() => window.__store__?.getState())` for
  * Redux assertions and `page.evaluate(() => window.__ipcEvents__?.list())`
@@ -102,6 +105,21 @@ export const test = baseTest.extend<ElectronFixtures>({
     // react-doctor-disable-next-line react-hooks/rules-of-hooks
     await use(app)
     await app.close()
+  },
+  // For a state the app must find at start: the scan that runs when the window
+  // opens would otherwise read, and may repair, a file the test then replaces.
+  launchApp: async ({ isolatedHome }, use) => {
+    const apps: ElectronApplication[] = []
+    // Playwright's fixture callback is named `use`; this is not a React Hook.
+    // react-doctor-disable-next-line react-hooks/rules-of-hooks
+    await use(async () => {
+      const app = await launchIsolatedElectron(isolatedHome)
+      apps.push(app)
+      const window = await app.firstWindow()
+      await window.waitForLoadState('domcontentloaded')
+      return window
+    })
+    for (const app of apps) await app.close()
   },
   appWindow: async ({ electronApp }, use) => {
     const window = await electronApp.firstWindow()
