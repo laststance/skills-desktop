@@ -6,15 +6,35 @@ import {
   LOCK_RESCAN_GRACE_MS,
   UNDO_WINDOW_MS,
 } from '@/shared/constants'
+import { isSameFilesystemEntryIdentity } from '@/shared/filesystemIdentity'
 import type { Settings } from '@/shared/settings'
-import type { AgentId } from '@/shared/types'
+import type {
+  AgentId,
+  FilesystemEntryIdentity,
+  Skill,
+  SkillName,
+} from '@/shared/types'
 
+import { selectVisibleSkillNames } from './selectors'
 import { setSettings } from './slices/settingsSlice'
 import { fetchStaleLockEntries } from './slices/skillLockSlice'
-import { clearSelection, fetchSkills } from './slices/skillsSlice'
+import {
+  clearSelection,
+  fetchSkills,
+  narrowSelection,
+  selectSkillsItems,
+} from './slices/skillsSlice'
 import { setModePreference, setTheme, syncTheme } from './slices/themeSlice'
 import type { ThemeState } from './slices/themeSlice'
-import { fetchSyncPreview, selectAgent, setUndoToast } from './slices/uiSlice'
+import {
+  clearBulkConfirm,
+  fetchSyncPreview,
+  getSourceKey,
+  selectAgent,
+  setUndoToast,
+} from './slices/uiSlice'
+// Type only, so it is erased and closes no runtime cycle through store.ts.
+import type { RootState } from './store'
 
 export const listenerMiddleware = createListenerMiddleware()
 
@@ -226,6 +246,172 @@ listenerMiddleware.startListening({
   matcher: isAnyOf(selectAgent, fetchSyncPreview.pending, fetchSkills.rejected),
   effect: (_action, listenerApi) => {
     listenerApi.dispatch(clearSelection())
+  },
+})
+
+/** What identifies one folder or link on disk between two scans. */
+interface ReviewedEntry {
+  path: string
+  targetPath?: string
+  identity?: FilesystemEntryIdentity
+}
+
+/** True while a path still holds what the user saw: the same folder, or a link to the same target. */
+function isSameEntry(before: ReviewedEntry, after: ReviewedEntry): boolean {
+  const isSameIdentity =
+    before.identity && after.identity
+      ? isSameFilesystemEntryIdentity(after.identity, before.identity)
+      : before.identity === after.identity
+  return (
+    before.path === after.path &&
+    before.targetPath === after.targetPath &&
+    isSameIdentity
+  )
+}
+
+/**
+ * Tell whether a ticked row still stands for what the user ticked. Delete,
+ * Unlink and orphan cleanup read the row again when the user presses the
+ * button, so without this check they would accept a folder or link that took
+ * the place of the reviewed one. {@link reviewTicksAfterRefresh} calls it.
+ * @param before - Row the user ticked.
+ * @param after - Row with the same name after the refresh.
+ * @param selectedAgentId - Agent whose links Unlink removes; null in the source view.
+ * @returns
+ * - Orphan: true when cleanup would remove no link that was not listed before.
+ * - Source view: true for the same folder. Its links may differ, Undo restores them.
+ * - Agent view: true for the same folder and the same link of that agent.
+ * @example
+ * // ~/.agents/skills/task was deleted and created again
+ * isSameBulkTarget(before, after, null) // => false
+ */
+function isSameBulkTarget(
+  before: Skill,
+  after: Skill,
+  selectedAgentId: AgentId | null,
+): boolean {
+  const listLinks = (
+    skill: Skill,
+    agentId: AgentId | null = null,
+  ): ReviewedEntry[] =>
+    skill.symlinks
+      .filter(
+        (link) =>
+          link.status !== 'missing' && (!agentId || link.agentId === agentId),
+      )
+      .map((link) => ({
+        path: link.linkPath,
+        targetPath: link.targetPath,
+        identity: link.filesystemIdentity,
+      }))
+
+  if (before.isOrphan || after.isOrphan) {
+    const linksBefore = listLinks(before)
+    return (
+      before.isOrphan === after.isOrphan &&
+      listLinks(after).every((link) =>
+        linksBefore.some((seen) => isSameEntry(seen, link)),
+      )
+    )
+  }
+
+  const isSameFolder = isSameEntry(
+    { path: before.path, identity: before.filesystemIdentity },
+    { path: after.path, identity: after.filesystemIdentity },
+  )
+  if (!isSameFolder || selectedAgentId === null) return isSameFolder
+  const [linkBefore] = listLinks(before, selectedAgentId)
+  const [linkAfter] = listLinks(after, selectedAgentId)
+  return Boolean(linkBefore && linkAfter && isSameEntry(linkBefore, linkAfter))
+}
+
+/** What {@link reviewTicksAfterRefresh} found once a skills refresh landed. */
+interface RefreshReview {
+  /** Ticked names that may stay bulk delete targets. */
+  safeTicks: SkillName[]
+  /** True when an open Delete or Unlink dialog names a repository or a row that is gone from the view. */
+  isDialogOutdated: boolean
+}
+
+/**
+ * Decide which delete ticks, and whether an open dialog, survive a refresh. A
+ * refresh can show rows the user did not pick: a lock file that cannot be read
+ * leaves every skill without a repository, which drops every repository tick
+ * and ends the filter. The `fetchSkills.fulfilled` listener below calls it.
+ * @param before - State the user was looking at.
+ * @param after - State with the refreshed skills and pruned repository ticks.
+ * @returns
+ * - A tick on a row that was on screen stays, if {@link isSameBulkTarget}.
+ * - A tick on a hidden row also needs the row to stay hidden, to keep its
+ *   repository, and no repository tick to be dropped.
+ * @example
+ * // hidden/skill was ticked, then excluded; the refresh lost every repository
+ * reviewTicksAfterRefresh(before, after) // => { safeTicks: [], isDialogOutdated: false }
+ */
+function reviewTicksAfterRefresh(
+  before: RootState,
+  after: RootState,
+): RefreshReview {
+  const skillsBefore = new Map(
+    selectSkillsItems(before).map((skill) => [skill.name, skill]),
+  )
+  const skillsAfter = new Map(
+    selectSkillsItems(after).map((skill) => [skill.name, skill]),
+  )
+  const visibleBefore = new Set(selectVisibleSkillNames(before))
+  const visibleAfter = new Set(selectVisibleSkillNames(after))
+  const didDropSourceTick =
+    after.ui.selectedSources.length < before.ui.selectedSources.length
+
+  const isTickSafe = (name: SkillName): boolean => {
+    const skillBefore = skillsBefore.get(name)
+    const skillAfter = skillsAfter.get(name)
+    // When a folder goes, the scanner can give its name to another folder.
+    if (
+      !skillBefore ||
+      !skillAfter ||
+      !isSameBulkTarget(skillBefore, skillAfter, after.ui.selectedAgentId)
+    ) {
+      return false
+    }
+    if (visibleBefore.has(name)) return true
+    // Search text or the orphan view can hide a row that the repository filter
+    // would now let go, so a new repository alone ends the tick.
+    return (
+      !didDropSourceTick &&
+      getSourceKey(skillBefore) === getSourceKey(skillAfter) &&
+      !visibleAfter.has(name)
+    )
+  }
+
+  const dialogNames = after.ui.bulkConfirm?.skillNames ?? []
+  return {
+    safeTicks: after.skills.selectedSkillNames.filter(isTickSafe),
+    isDialogOutdated:
+      didDropSourceTick ||
+      dialogNames.some((name) => !isTickSafe(name) || !visibleAfter.has(name)),
+  }
+}
+
+/**
+ * A refresh must not add a skill the user has not seen to the bulk delete
+ * targets, nor leave a dialog open that promises something else than it does.
+ * Ticks survive a filter, so {@link reviewTicksAfterRefresh} checks each one.
+ */
+listenerMiddleware.startListening({
+  actionCreator: fetchSkills.fulfilled,
+  effect: (_action, listenerApi) => {
+    const before = listenerApi.getOriginalState() as RootState
+    const after = listenerApi.getState() as RootState
+    const { safeTicks, isDialogOutdated } = reviewTicksAfterRefresh(
+      before,
+      after,
+    )
+    if (safeTicks.length < after.skills.selectedSkillNames.length) {
+      listenerApi.dispatch(narrowSelection(safeTicks))
+    }
+    // Like a failed refresh, which closes the dialog for the same reason.
+    if (isDialogOutdated) listenerApi.dispatch(clearBulkConfirm())
   },
 })
 

@@ -7,6 +7,7 @@ import type {
   BackgroundCatalogItem,
   BackgroundImageDescriptor,
 } from '@/shared/backgrounds'
+import { LOCAL_SOURCE_LABEL } from '@/shared/constants'
 import type {
   Agent,
   AgentId,
@@ -17,6 +18,7 @@ import type {
   IsoTimestamp,
   RepositoryId,
   SearchQuery,
+  Skill,
   SkillCount,
   SkillName,
   SourceStats,
@@ -85,6 +87,15 @@ export type SkillTypeFilter =
 /** SkillTypeFilter minus `'all'` — the type modes that can be subtracted as excludes. */
 export type ExcludableSkillTypeFilter = Exclude<SkillTypeFilter, 'all'>
 /**
+ * One row of the repository filter: a repository, or `Local` for the skills
+ * with no recorded repository. This `Local` is not the skill type menu's
+ * `Local`, which means a real folder inside the agent directory.
+ * @example LOCAL_SOURCE_LABEL // => 'Local'
+ */
+export type SourceKey = RepositoryId | typeof LOCAL_SOURCE_LABEL
+/** Whether the ticked repository filter rows are the only ones shown, or the ones hidden. */
+export type SourceFilterMode = 'include' | 'exclude'
+/**
  * Shape used by the sonner-rendered UndoToast for bulk delete/unlink.
  * - `id`: sonner toast id (string | number); stored so we can imperatively dismiss
  *   from the slice when another competing surface claims the notification real estate.
@@ -105,19 +116,21 @@ interface UndoToastState {
 }
 
 /**
- * Snapshot of the active repository include-filter, captured the instant a
- * bulk delete/unlink is confirmed. Carried inside `BulkConfirmState` so the
- * dialog copy can state the scope the user is acting within even if the live
- * `ui` filter changes before they click confirm.
- * - `repositoryIds`: the *visible* included repos (selectedSources ∩ facet
- *   options) — stale ids that no longer match any skill are excluded.
- * - `localHiddenCount`: source-less local skills suppressed by the active
- *   include filter, surfaced as the "N local skills hidden" caveat.
+ * Snapshot of the active repository filter, captured the instant a bulk
+ * delete/unlink is confirmed. Carried inside `BulkConfirmState` so the dialog
+ * copy can state the scope the user is acting within even if the live `ui`
+ * filter changes before they click confirm.
+ * - `sources`: the ticked sources that back at least one row of the current
+ *   view. The batch is drawn from them (include) or leaves them alone (exclude).
+ * - `localHiddenCount`: skills with no recorded repository that an include
+ *   filter hides, surfaced as the "N local skills hidden" caveat.
+ * - `hasUnreadableSource`: set when a skill in the list has a lock record that
+ *   cannot be read. It counts as `Local`, whatever repository it came from.
  */
-export interface SourceFilterSummary {
-  repositoryIds: RepositoryId[]
-  localHiddenCount: SkillCount
-}
+export type SourceFilterSummary = (
+  | { mode: 'include'; sources: SourceKey[]; localHiddenCount: SkillCount }
+  | { mode: 'exclude'; sources: SourceKey[] }
+) & { hasUnreadableSource?: true }
 
 /**
  * Pending bulk confirmation payload. Populated by the InstalledListHeader's
@@ -173,13 +186,13 @@ export type BulkConfirmState =
 interface UiState {
   searchQuery: SearchQuery
   /**
-   * Repository include-filter. Empty = show all repos (and local skills).
-   * Non-empty = show only skills whose `source` is in this set, hiding
-   * source-less local skills (surfaced via the "N local skills hidden" hint).
-   * Built up by ticking repos in the toolbar dropdown or clicking a SourceLink.
-   * Orthogonal to the agent filter — both can be active simultaneously.
+   * Ticked rows of the repository filter. Empty = show every skill, in both
+   * modes. Built up by ticking rows in the toolbar dropdown or clicking a
+   * SourceLink. Orthogonal to the agent filter — both can be active at once.
    */
-  selectedSources: RepositoryId[]
+  selectedSources: SourceKey[]
+  /** `include` shows only the ticked sources; `exclude` hides them. */
+  sourceFilterMode: SourceFilterMode
   sourceStats: SourceStats | null
   isRefreshing: boolean
   /** Currently selected agent filter (null = global/all-agents view). */
@@ -257,6 +270,7 @@ interface UiState {
 const initialState: UiState = {
   searchQuery: toSearchQuery(''),
   selectedSources: [],
+  sourceFilterMode: 'include',
   sourceStats: null,
   isRefreshing: false,
   selectedAgentId: null,
@@ -366,6 +380,19 @@ export function isSourceOrphanMode(
   return selectedAgentId === null && skillTypeFilter === 'orphan'
 }
 
+/**
+ * Name the repository filter row a skill belongs to. The refresh prune below
+ * and every filter selector call it, so ticks and rows cannot disagree.
+ * @param skill - Installed skill from the scanner.
+ * @returns The recorded repository, or `Local` when none is recorded.
+ * @example
+ * getSourceKey({ source: repositoryId('vercel-labs/skills') }) // => 'vercel-labs/skills'
+ * getSourceKey({}) // => 'Local'
+ */
+export function getSourceKey(skill: Pick<Skill, 'source'>): SourceKey {
+  return skill.source ?? LOCAL_SOURCE_LABEL
+}
+
 const uiSlice = createSlice({
   name: 'ui',
   initialState,
@@ -374,38 +401,62 @@ const uiSlice = createSlice({
       state.searchQuery = action.payload
     },
     /**
-     * Toggle one repository in the include-filter (single-id additive writer).
-     * Dispatched per-checkbox in the toolbar dropdown and when the user clicks
-     * a SourceLink's repo text. Adds the id if absent, removes it if already
-     * ticked — mirrors `toggleExcludedSkillTypeFilter`, minus the availability
-     * guard since repo ids are free-form (not a fixed enum).
+     * Tick or untick one row of the repository filter; the mode stays.
+     * Dispatched per checkbox in the toolbar dropdown and by the pill of one
+     * included source.
      */
-    toggleSource: (state, action: PayloadAction<RepositoryId>) => {
+    toggleSource: (state, action: PayloadAction<SourceKey>) => {
       const currentIndex = state.selectedSources.indexOf(action.payload)
-      // Already ticked → untick (drop from the include set).
+      // Already ticked → untick.
       if (currentIndex >= 0) {
         state.selectedSources.splice(currentIndex, 1)
         return
       }
-      // Not yet present → add to the include set.
       state.selectedSources.push(action.payload)
     },
     /**
-     * Replace the entire include-filter in one shot (bulk writer). Wired to the
-     * dropdown's "Select all repos" action, which passes every facet repo id.
-     * Distinct from `toggleSource`: that mutates a single id additively, this
-     * overwrites the whole set.
+     * Replace every tick in one shot; the mode stays. Wired to the dropdown's
+     * "Select all repos" action, which passes every listed repository.
      */
-    setSelectedSources: (state, action: PayloadAction<RepositoryId[]>) => {
+    setSelectedSources: (state, action: PayloadAction<SourceKey[]>) => {
       state.selectedSources = action.payload
     },
     /**
-     * Clear the include-filter back to "show all repos". Wired to the
-     * dropdown's "Show all repos" action and each FilterPill's "Clear" button.
-     * Preserves the current search query.
+     * Turn the repository filter off: no ticks, and back to include so the next
+     * tick means "show only this". Wired to "Show all repos", "Clear", the
+     * empty list's "Show it" and the sidebar source card. Keeps the search query.
      */
     clearSelectedSources: (state) => {
       state.selectedSources = []
+      state.sourceFilterMode = 'include'
+    },
+    /** Switch between showing and hiding the ticked sources; the ticks stay. */
+    setSourceFilterMode: (state, action: PayloadAction<SourceFilterMode>) => {
+      state.sourceFilterMode = action.payload
+    },
+    /** Show one repository and nothing else, whatever the filter was. Dispatched by a click on a repository name. */
+    showOnlySource: (state, action: PayloadAction<RepositoryId>) => {
+      state.selectedSources = [action.payload]
+      state.sourceFilterMode = 'include'
+    },
+    /**
+     * Take one repository out of the results. Dispatched by an Option-click on
+     * a repository name.
+     * - Exclude: it joins the excluded sources.
+     * - Include with other ticks: it is unticked, which already hides it.
+     * - Include with no other tick: unticking would show everything, so the
+     *   filter becomes "exclude this one".
+     */
+    excludeSource: (state, action: PayloadAction<RepositoryId>) => {
+      const otherSources = state.selectedSources.filter(
+        (source) => source !== action.payload,
+      )
+      if (state.sourceFilterMode === 'include' && otherSources.length > 0) {
+        state.selectedSources = otherSources
+        return
+      }
+      state.sourceFilterMode = 'exclude'
+      state.selectedSources = [...otherSources, action.payload]
     },
     selectAgent: (state, action: PayloadAction<AgentId | null>) => {
       state.selectedAgentId = action.payload
@@ -732,21 +783,20 @@ const uiSlice = createSlice({
         /* v8 ignore next -- normal app flow rejects via IPC with an Error carrying a message; fallback only reachable through a messageless/non-Error rejection no app path produces (ui.error has no selector — dead read) */
         state.error = action.error.message ?? 'Sync failed'
       })
-      // ── Prune stale repo filter ids when the skill inventory reloads ─────
-      // After a refetch (delete, sync, manual refresh) a previously-ticked repo
-      // may no longer back any skill. Drop those ids from `selectedSources` so
+      // ── Prune stale repo filter ticks when the skill inventory reloads ───
+      // After a refetch (delete, sync, manual refresh) a previously-ticked
+      // source may no longer back any skill. Drop it from `selectedSources` so
       // trigger counts, pills, and the bulk-confirm snapshot never reference a
-      // repo the user can no longer see. Prune against the RAW payload sources
-      // (the full inventory across all agents), not the agent/type-gated facet
-      // — an id valid under a different agent must survive an agent switch.
+      // source the user can no longer see. Prune against the RAW payload (the
+      // full inventory across all agents), not the agent/type-gated rows — a
+      // tick valid under a different agent must survive an agent switch. The
+      // mode stays, even when the last tick goes.
       .addCase(fetchSkills.fulfilled, (state, action) => {
-        const survivingSources = new Set(
-          action.payload
-            .map((skill) => skill.source)
-            .filter((source): source is RepositoryId => Boolean(source)),
-        )
-        state.selectedSources = state.selectedSources.filter((id) =>
-          survivingSources.has(id),
+        // Exact names only. A tick could otherwise move to another repository:
+        // older skills CLI versions recorded `owner/repo` for every Git host.
+        const survivingSources = new Set(action.payload.map(getSourceKey))
+        state.selectedSources = state.selectedSources.filter((source) =>
+          survivingSources.has(source),
         )
       })
       // A failed refresh leaves the list drawing only its error text, and the
@@ -782,6 +832,9 @@ export const {
   toggleSource,
   setSelectedSources,
   clearSelectedSources,
+  setSourceFilterMode,
+  showOnlySource,
+  excludeSource,
   selectAgent,
   toggleSortOrder,
   setSkillTypeFilter,
@@ -814,8 +867,10 @@ export default uiSlice.reducer
 // --- Named selectors ---
 export const selectSearchQuery = (state: RootState): SearchQuery =>
   state.ui.searchQuery
-export const selectSelectedSources = (state: RootState): RepositoryId[] =>
+export const selectSelectedSources = (state: RootState): SourceKey[] =>
   state.ui.selectedSources
+export const selectSourceFilterMode = (state: RootState): SourceFilterMode =>
+  state.ui.sourceFilterMode
 export const selectSelectedAgentId = (state: RootState): AgentId | null =>
   state.ui.selectedAgentId
 export const selectIsRefreshing = (state: RootState): boolean =>

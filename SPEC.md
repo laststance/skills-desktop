@@ -847,9 +847,16 @@ When no skills are installed and the Installed filter is set to **All categories
 
 ### Search Miss
 
-Installed search matches the name, repository, or frontmatter description, ignoring case and surrounding whitespace. An exact skill name leads the results in either sort direction. The repository filter further narrows these results in both List and Tree.
+Installed search matches the name, repository, or frontmatter description, ignoring case and surrounding whitespace. An exact skill name leads the results in either sort direction. The repository filter further narrows these results in both List and Tree: **Include** shows only the ticked sources, **Exclude** hides them, and `Local` stands for the skills with no recorded repository. The filter lasts until the app closes. Option-click on a repository name excludes that repository.
 
-When the Installed list has an active category filter and no matches, it offers **Clear category filter**. Clearing the category keeps the search and other filters in place.
+When the list is empty and turning the repository filter off would bring rows back, it says so before any other cause:
+
+- With a search query: `No skills match "{searchQuery}"`, then `1 match is hidden by the repository filter`, with **Show it** and **Clear search**
+- Without one: `23 skills are hidden by the repository filter`, with **Show them**
+
+**Show it** / **Show them** turns the repository filter off and keeps the search, agent, type and category.
+
+Otherwise, when the Installed list has an active category filter and no matches, it offers **Clear category filter**. Clearing the category keeps the search and other filters in place.
 
 When **All categories** is selected and a nonblank search query yields no results:
 

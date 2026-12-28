@@ -2,7 +2,12 @@ import { createSelector } from '@reduxjs/toolkit'
 import { match } from 'ts-pattern'
 
 import { formatRepositoryFacetLabel } from '@/renderer/src/utils/formatRepositoryFacetLabel'
+import {
+  formatSourceNames,
+  getRepositories,
+} from '@/renderer/src/utils/formatSourceNames'
 import { isGStackManagedForAgent } from '@/renderer/src/utils/gstackSkill'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import {
   LOCAL_SOURCE_LABEL,
   SOURCE_FILTER_MAX_VISIBLE_REPOS,
@@ -30,6 +35,7 @@ import {
   selectSkillsItems,
 } from './slices/skillsSlice'
 import {
+  getSourceKey,
   isSourceOrphanMode,
   selectExcludedSkillTypeFilters,
   selectSearchQuery,
@@ -38,11 +44,15 @@ import {
   selectSelectedSources,
   selectSkillTypeFilter,
   selectSortOrder,
+  selectSourceFilterMode,
 } from './slices/uiSlice'
 import type {
   BookmarkInstallStatus,
   ExcludableSkillTypeFilter,
   SkillTypeFilter,
+  SourceFilterMode,
+  SourceFilterSummary,
+  SourceKey,
 } from './slices/uiSlice'
 import type { RootState } from './store'
 
@@ -50,9 +60,6 @@ export interface RepoFacetOption {
   source: RepositoryId
   count: SkillCount
 }
-
-/** A repository or the Local entry offered by the Installed search field. */
-export type RepoSearchSuggestion = RepositoryId | typeof LOCAL_SOURCE_LABEL
 
 /**
  * Detect whether one scanner slot belongs to the active agent list.
@@ -200,86 +207,114 @@ const selectVisibleByAgentAndType = createSelector(
   applyAgentAndTypeFilters,
 )
 
-/**
- * Filter Installed rows by agent, type, selected repositories and search text.
- * A single query matches the name, repository, or description. An exact name
- * leads the results in either sort direction. The full {@link LOCAL_SOURCE_LABEL}
- * keyword also finds skills without a recorded repository.
- * The repository filter pauses in source-view orphan mode and resumes on exit.
- * @returns Filtered + sorted skills array
- * @example
- * const filteredSkills = useAppSelector(selectFilteredSkills)
- */
-const selectSortedSkills = createSelector(
+/** The agent/type view narrowed to the active Installed category. */
+const selectVisibleInCategory = createSelector(
   [
     selectVisibleByAgentAndType,
-    selectSearchQuery,
-    selectSelectedSources,
-    selectSortOrder,
-    selectSelectedAgentId,
-    selectSkillTypeFilter,
-  ],
-  (
-    visibleSkills,
-    searchQuery,
-    selectedSources,
-    sortOrder,
-    selectedAgentId,
-    skillTypeFilter,
-  ) => {
-    let result = visibleSkills
-
-    // Source-repo include filter — keep only ticked repos. An empty set is a
-    // no-op. Local skills (source undefined) can never be in the set, so they
-    // drop out implicitly whenever the filter is active.
-    // Orphan mode (source view + 'orphan' toggle): the narrowing is suppressed
-    // — orphans carry no repo provenance users ticked, so the facet would
-    // zero the list while its pills still claimed an active filter. The ticked
-    // ids stay in state and resume on toggle-off.
-    const orphanMode = isSourceOrphanMode(selectedAgentId, skillTypeFilter)
-    if (selectedSources.length > 0 && !orphanMode) {
-      const includedSources = new Set(selectedSources)
-      result = result.filter(
-        (skill) =>
-          skill.source !== undefined && includedSources.has(skill.source),
-      )
-    }
-
-    const query = searchQuery.trim().toLowerCase()
-    if (query) {
-      // Match the Local suggestion only when the whole label was entered.
-      result = result.filter(
-        (skill) =>
-          skill.name.toLowerCase().includes(query) ||
-          skill.description.toLowerCase().includes(query) ||
-          (skill.source
-            ? skill.source.toLowerCase().includes(query)
-            : query === LOCAL_SOURCE_LABEL.toLowerCase()),
-      )
-    }
-
-    return [...result].sort((a, b) => {
-      // Give a directly named skill priority in both list and tree views.
-      if (query) {
-        const aExact = a.name.toLowerCase() === query
-        const bExact = b.name.toLowerCase() === query
-        if (aExact !== bExact) return aExact ? -1 : 1
-      }
-      const cmp = a.name.localeCompare(b.name)
-      return sortOrder === 'asc' ? cmp : -cmp
-    })
-  },
-)
-
-/** Apply the Installed category to the existing sorted results shared by List, Tree, counts and bulk selection. */
-export const selectFilteredSkills = createSelector(
-  [
-    selectSortedSkills,
     (state: RootState) =>
       selectCategoryMemberNames(state, state.ui.installedCategoryFilter),
   ],
   (skills, included) =>
     included ? skills.filter((skill) => included.has(skill.name)) : skills,
+)
+
+/**
+ * Rows of the current view that match the search text, before the repository
+ * filter and the sort. A single query matches the name, repository, or
+ * description. The full {@link LOCAL_SOURCE_LABEL} keyword also finds skills
+ * without a recorded repository.
+ */
+const selectSearchMatches = createSelector(
+  [selectVisibleInCategory, selectSearchQuery],
+  (skills, searchQuery) => {
+    const query = searchQuery.trim().toLowerCase()
+    if (!query) return skills
+    return skills.filter(
+      (skill) =>
+        skill.name.toLowerCase().includes(query) ||
+        skill.description.toLowerCase().includes(query) ||
+        // Match the Local suggestion only when the whole label was entered.
+        (skill.source
+          ? skill.source.toLowerCase().includes(query)
+          : query === LOCAL_SOURCE_LABEL.toLowerCase()),
+    )
+  },
+)
+
+/**
+ * The one rule of the repository filter: does a source stay in the list?
+ * Rows, hidden counts and search suggestions all call it, so they cannot disagree. With no ticks everything stays. Orphan mode (source view +
+ * 'orphan' toggle) pauses the filter: orphans carry no repo provenance users
+ * ticked, so it would zero the list. Ticks and mode stay in state and resume
+ * on toggle-off.
+ * @returns Predicate over a source key.
+ * @example
+ * selectIsSourceShown(state)('Local') // => false while Local is excluded
+ */
+const selectIsSourceShown = createSelector(
+  [
+    selectSelectedSources,
+    selectSourceFilterMode,
+    selectSelectedAgentId,
+    selectSkillTypeFilter,
+  ],
+  (selectedSources, mode, selectedAgentId, skillTypeFilter) => {
+    if (
+      selectedSources.length === 0 ||
+      isSourceOrphanMode(selectedAgentId, skillTypeFilter)
+    ) {
+      return (): boolean => true
+    }
+    const ticked = new Set(selectedSources)
+    return mode === 'include'
+      ? (source: SourceKey): boolean => ticked.has(source)
+      : (source: SourceKey): boolean => !ticked.has(source)
+  },
+)
+
+/**
+ * Installed rows after agent, type, category, search text and repository
+ * filter, shared by List, Tree, counts and bulk selection. An exact name leads
+ * the results in either sort direction.
+ * @returns Filtered + sorted skills array
+ * @example
+ * const filteredSkills = useAppSelector(selectFilteredSkills)
+ */
+export const selectFilteredSkills = createSelector(
+  [
+    selectSearchMatches,
+    selectIsSourceShown,
+    selectSearchQuery,
+    selectSortOrder,
+  ],
+  (matches, isSourceShown, searchQuery, sortOrder) => {
+    const query = searchQuery.trim().toLowerCase()
+    return matches
+      .filter((skill) => isSourceShown(getSourceKey(skill)))
+      .sort((a, b) => {
+        // Give a directly named skill priority in both list and tree views.
+        if (query) {
+          const aExact = a.name.toLowerCase() === query
+          const bExact = b.name.toLowerCase() === query
+          if (aExact !== bExact) return aExact ? -1 : 1
+        }
+        const cmp = a.name.localeCompare(b.name)
+        return sortOrder === 'asc' ? cmp : -cmp
+      })
+  },
+)
+
+/**
+ * Count the rows that only the repository filter keeps out of the list. The
+ * empty list announces it beside `Show it`, which turns that filter off and
+ * brings back exactly this many rows.
+ * @returns Hidden rows of the current agent, type, category and search text.
+ * @example
+ * useAppSelector(selectSourceHiddenMatchCount) // => 1 → "1 match is hidden by the repository filter"
+ */
+export const selectSourceHiddenMatchCount = createSelector(
+  [selectSearchMatches, selectFilteredSkills],
+  (matches, filteredSkills): number => matches.length - filteredSkills.length,
 )
 
 /**
@@ -310,9 +345,9 @@ export const selectOrphanCount = createSelector(
 
 /**
  * Exact repo choices for the Installed toolbar. It shares the agent/type gates
- * with `selectFilteredSkills`, but intentionally ignores the active source
- * include filter and text query so users can recover from an over-narrowed
- * filter.
+ * with `selectFilteredSkills`, but intentionally ignores the active repository
+ * filter and text query so users can recover from an over-narrowed filter.
+ * `Local` is not a repository; {@link selectSourceFilterViewModel} adds its row.
  * @returns Sorted source options with matching row counts.
  * @example
  * const repoOptions = useAppSelector(selectRepoFacetOptions)
@@ -334,10 +369,21 @@ export const selectRepoFacetOptions = createSelector(
   },
 )
 
+/** Skills of the agent/type view with no recorded repository: the menu's `Local` row and the include filter's hidden-local hint. */
+const selectVisibleLocalCount = createSelector(
+  [selectVisibleByAgentAndType],
+  (visibleSkills): SkillCount =>
+    toSkillCount(
+      visibleSkills.filter(
+        (skill) => getSourceKey(skill) === LOCAL_SOURCE_LABEL,
+      ).length,
+    ),
+)
+
 /**
  * Repository suggestions for the Installed search field: repos in view (plus "Local"
- * when a source-less skill is in view) that contain the typed query. Shares
- * {@link selectFilteredSkills}'s population, so a picked entry never yields 0 rows.
+ * when a skill with no recorded repository is in view) that contain the typed query.
+ * Sources the repository filter hides are left out, because picking one would find nothing.
  * @returns Case-insensitive matches, repos A→Z with {@link LOCAL_SOURCE_LABEL} last
  * @example
  * useAppSelector(selectRepoSearchSuggestions) // query "micro" => ['microsoft/azure-skills', 'microsoft/webwright']
@@ -345,189 +391,234 @@ export const selectRepoFacetOptions = createSelector(
 export const selectRepoSearchSuggestions = createSelector(
   [
     selectRepoFacetOptions,
-    selectVisibleByAgentAndType,
-    selectSelectedSources,
+    selectVisibleLocalCount,
+    selectIsSourceShown,
     selectSearchQuery,
-    selectSelectedAgentId,
-    selectSkillTypeFilter,
   ],
-  (
-    facetOptions,
-    visibleSkills,
-    selectedSources,
-    searchQuery,
-    selectedAgentId,
-    skillTypeFilter,
-  ): RepoSearchSuggestion[] => {
+  (facetOptions, localCount, isSourceShown, searchQuery): SourceKey[] => {
     // Same normalization as the row filter so a suggestion and its rows agree.
     const query = searchQuery.trim().toLowerCase()
-    const matchesQuery = (candidate: string): boolean =>
-      candidate.toLowerCase().includes(query)
-    const repos = facetOptions.map((option) => option.source)
-
-    // An active repo include filter hides every other repo AND all Local rows
-    // (see selectFilteredSkills), so only the ticked repos can still match.
-    // Orphan mode suppresses that narrowing — mask the ticks here too, or the
-    // suggestion list would silently narrow on a filter that isn't running.
-    if (
-      selectedSources.length > 0 &&
-      !isSourceOrphanMode(selectedAgentId, skillTypeFilter)
-    ) {
-      const includedSources = new Set(selectedSources)
-      return repos.filter(
-        (repo) => includedSources.has(repo) && matchesQuery(repo),
-      )
-    }
-
-    const suggestions: RepoSearchSuggestion[] = repos.filter(matchesQuery)
-    // Offer "Local" only when a source-less skill is actually in view.
-    const hasLocalSkill = visibleSkills.some((skill) => !skill.source)
-    if (hasLocalSkill && matchesQuery(LOCAL_SOURCE_LABEL)) {
-      suggestions.push(LOCAL_SOURCE_LABEL)
-    }
-    return suggestions
+    const sources: SourceKey[] = facetOptions.map((option) => option.source)
+    if (localCount > 0) sources.push(LOCAL_SOURCE_LABEL)
+    return sources.filter(
+      (source) => isSourceShown(source) && source.toLowerCase().includes(query),
+    )
   },
 )
 
 interface SourceFilterRow {
-  source: RepositoryId
+  source: SourceKey
   count: SkillCount
-  /** True when this repo is in `selectedSources` (drives the checkbox tick). */
+  /** True when this row is in `selectedSources` (drives the checkbox tick). */
   checked: boolean
 }
 
 /**
- * Everything the toolbar's source-repo filter UI needs, derived once so the
- * trigger, dropdown, pills, hint, and bulk-confirm snapshot read from one
- * consistent shape (no per-component recomputation or drift).
- * - `selectedSources`: active include set (already pruned of dead ids at fetch
+ * Everything the toolbar's repository filter UI needs, derived once so the
+ * trigger, dropdown, pills, strip, hint, and bulk-confirm snapshot read from
+ * one consistent shape (no per-component recomputation or drift).
+ * - `selectedSources`: ticked sources (already pruned of dead ones at fetch
  *   time); drives pills, the trigger count, and checkbox ticks.
- * - `validRepoIds`: ticked ids that still back ≥1 visible row — snapshotted
- *   into the bulk-confirm dialog so it states only scope the user can see.
- * - `dropdownRows`: facet repos ∪ ticked repos, alpha-sorted; a ticked repo
- *   narrowed to 0 rows by the type filter still renders (count 0, checked) so
- *   the user can untick it.
- * - `triggerLabel` / `triggerAriaLabel`: compact button text vs spelled SR copy.
- * - `isSelectAllDisabled`: every facet repo already ticked (nothing to add).
- * - `hasNoRepositories`: facet is empty → dropdown shows an empty state.
- * - `localHiddenCount`: source-less Local skills suppressed by an active
- *   include filter (drives the "N local skills hidden" hint); 0 when inactive.
- *   Ignores the search query.
+ * - `mode`: whether the ticked sources are the ones shown or the ones hidden.
+ * - `summary`: ticked sources that still back ≥1 visible row, snapshotted into
+ *   the bulk-confirm dialog so it states only scope the user can see. Null
+ *   when the filter has nothing to say about the current view.
+ * - `dropdownRows`: facet repos ∪ ticked repos, alpha-sorted, then `Local`; a
+ *   ticked source narrowed to 0 rows by the type filter still renders (count
+ *   0, checked) so the user can untick it. Empty → the menu's empty state.
+ * - `triggerLabel` / `triggerAriaLabel`: compact button text, and the same text
+ *   followed by the spelled scope for screen readers.
+ * - `isSelectAllDisabled`: every facet repo already ticked, or exclude mode,
+ *   where ticking all would hide them all.
+ * - `localHiddenCount`: skills with no recorded repository that an include
+ *   filter hides (drives the "N local skills hidden" hint); 0 otherwise.
+ *   Ignores the search query and the category.
+ * - `excludedCount`: rows of the current agent, type and category view that an
+ *   exclude filter hides; 0 in include. Ignores the search query, so with an
+ *   empty search box it is the number of rows that `Clear` brings back.
  */
 export interface SourceFilterViewModel {
-  selectedSources: RepositoryId[]
-  validRepoIds: RepositoryId[]
+  selectedSources: SourceKey[]
+  mode: SourceFilterMode
+  summary: SourceFilterSummary | null
   dropdownRows: SourceFilterRow[]
   triggerLabel: string
   triggerAriaLabel: string
   isSelectAllDisabled: boolean
-  hasNoRepositories: boolean
   localHiddenCount: SkillCount
+  excludedCount: SkillCount
 }
 
 /**
- * Build the spelled aria-label for the source-repo filter trigger, naming up
- * to `SOURCE_FILTER_MAX_VISIBLE_REPOS` repos then summarizing the remainder so
- * screen-reader users hear the active scope without an unbounded list.
- * @param selectedSources - The active repository include-filter.
+ * Build the trigger's compact text (CSS truncates further).
+ * `Local` is not a repository, so it is named beside the count, never in it.
+ * @example
+ * formatSourceFilterTriggerLabel([], 'exclude') // => 'All repos'
+ * formatSourceFilterTriggerLabel([repositoryId('a/b'), 'Local'], 'include') // => '1 repo + Local'
+ * formatSourceFilterTriggerLabel([repositoryId('a/b'), 'Local'], 'exclude') // => '2 excluded'
+ */
+function formatSourceFilterTriggerLabel(
+  selectedSources: SourceKey[],
+  mode: SourceFilterMode,
+): string {
+  if (selectedSources.length === 0) return 'All repos'
+  if (mode === 'exclude') return `${selectedSources.length} excluded`
+  const repositories = getRepositories(selectedSources)
+  if (repositories.length === 0) return LOCAL_SOURCE_LABEL
+  const repositoryCount = `${repositories.length} ${pluralize(repositories.length, 'repo')}`
+  if (repositories.length < selectedSources.length) {
+    return `${repositoryCount} + ${LOCAL_SOURCE_LABEL}`
+  }
+  return repositories.length === 1
+    ? formatRepositoryFacetLabel(repositories[0])
+    : repositoryCount
+}
+
+/**
+ * Spell out the scope for the aria-label of the repository filter trigger, naming up
+ * to `SOURCE_FILTER_MAX_VISIBLE_REPOS` sources then summarizing the remainder
+ * so screen-reader users hear the active scope without an unbounded list. The view
+ * model puts the visible label before it.
+ * @param selectedSources - The ticked sources.
+ * @param mode - Whether the ticked sources are shown or hidden.
  * @returns
  * - `[]` → "Filter by source repository"
- * - 1 → "Filtering by source repository owner/repo"
- * - ≤cap → "Filtering by N source repositories: a, b, c"
- * - >cap → "Filtering by N source repositories: a, b, c, and M more"
+ * - Exclude → "Excluding skills from a and Local", or "... from 4 repos and Local"
+ * - Include, only Local → "Filtering by skills with no recorded repository"
+ * - Include, 1 repo → "Filtering by source repository owner/repo"
+ * - Include, ≤cap → "Filtering by N source repositories: a, b, c"
+ * - Include, >cap → "Filtering by N source repositories: a, b, c, and M more"
+ * - Include, repos and Local → the text for the repos, then ", and Local"
  * @example
- * formatSourceFilterAriaLabel([]) // => "Filter by source repository"
+ * formatSourceFilterAriaLabel([], 'include') // => "Filter by source repository"
  */
-function formatSourceFilterAriaLabel(selectedSources: RepositoryId[]): string {
+function formatSourceFilterAriaLabel(
+  selectedSources: SourceKey[],
+  mode: SourceFilterMode,
+): string {
   if (selectedSources.length === 0) return 'Filter by source repository'
-  if (selectedSources.length === 1) {
-    return `Filtering by source repository ${selectedSources[0]}`
+  if (mode === 'exclude') {
+    return `Excluding skills from ${formatSourceNames(selectedSources)}`
   }
-  const spelled = selectedSources
+  const repositories = getRepositories(selectedSources)
+  if (repositories.length === 0) {
+    return 'Filtering by skills with no recorded repository'
+  }
+  const localSuffix =
+    repositories.length < selectedSources.length
+      ? `, and ${LOCAL_SOURCE_LABEL}`
+      : ''
+  if (repositories.length === 1) {
+    return `Filtering by source repository ${repositories[0]}${localSuffix}`
+  }
+  const spelled = repositories
     .slice(0, SOURCE_FILTER_MAX_VISIBLE_REPOS)
     .join(', ')
-  const remainder = selectedSources.length - SOURCE_FILTER_MAX_VISIBLE_REPOS
-  const suffix = remainder > 0 ? `, and ${remainder} more` : ''
-  return `Filtering by ${selectedSources.length} source repositories: ${spelled}${suffix}`
+  const remainder = repositories.length - SOURCE_FILTER_MAX_VISIBLE_REPOS
+  const remainderSuffix = remainder > 0 ? `, and ${remainder} more` : ''
+  return `Filtering by ${repositories.length} source repositories: ${spelled}${remainderSuffix}${localSuffix}`
 }
 
 /**
- * Consolidated view-model for the Installed toolbar's source-repo include
- * filter. Folds the active selection, the (agent/type-gated) facet options,
- * and the hidden-local count into one memoized shape — see
- * `SourceFilterViewModel` for field semantics. Reads the shared agent/type
- * population ({@link selectVisibleByAgentAndType}) for `localHiddenCount`
- * rather than coupling {@link selectRepoFacetOptions} to that concern.
+ * Consolidated view-model for the Installed toolbar's repository filter. Folds
+ * the ticks, the mode, the (agent/type-gated) facet options, and both hidden
+ * counts into one memoized shape — see `SourceFilterViewModel` for field
+ * semantics.
  * @returns SourceFilterViewModel
  * @example
  * const sourceFilter = useAppSelector(selectSourceFilterViewModel)
  * // sourceFilter.triggerLabel === '2 repos'
  */
 export const selectSourceFilterViewModel = createSelector(
-  [selectVisibleByAgentAndType, selectSelectedSources, selectRepoFacetOptions],
-  (visibleSkills, selectedSources, facetOptions): SourceFilterViewModel => {
-    const facetSourceSet = new Set(facetOptions.map((option) => option.source))
-    const countBySource = new Map<RepositoryId, SkillCount>(
-      facetOptions.map((option): [RepositoryId, SkillCount] => [
-        option.source,
-        option.count,
-      ]),
+  [
+    selectSelectedSources,
+    selectSourceFilterMode,
+    selectRepoFacetOptions,
+    selectVisibleLocalCount,
+    selectVisibleInCategory,
+    selectIsSourceShown,
+  ],
+  (
+    selectedSources,
+    mode,
+    facetOptions,
+    localCount,
+    visibleInCategory,
+    isSourceShown,
+  ): SourceFilterViewModel => {
+    const countBySource = new Map<SourceKey, SkillCount>(
+      facetOptions.map((option) => [option.source, option.count]),
     )
+    if (localCount > 0) countBySource.set(LOCAL_SOURCE_LABEL, localCount)
     const selectedSet = new Set(selectedSources)
 
-    // Dropdown render set = facet repos ∪ ticked repos. A repo the user ticked
-    // then narrowed to 0 rows via the type filter must still render (checked)
-    // so they can untick it — otherwise the include filter is stuck on.
-    const dropdownSourceSet = new Set<RepositoryId>([
-      ...facetSourceSet,
-      ...selectedSources,
-    ])
-    const dropdownRows: SourceFilterRow[] = [...dropdownSourceSet]
-      .sort((a, b) => a.localeCompare(b))
+    // Dropdown render set = sources in view ∪ ticked sources. A source the user
+    // ticked then narrowed to 0 rows via the type filter must still render
+    // (checked) so they can untick it — otherwise the filter is stuck on.
+    const dropdownRows: SourceFilterRow[] = [
+      ...new Set([...countBySource.keys(), ...selectedSources]),
+    ]
+      .sort((a, b) => {
+        // Local is not a repository, so it closes the list in every language.
+        if (a === LOCAL_SOURCE_LABEL) return 1
+        if (b === LOCAL_SOURCE_LABEL) return -1
+        return a.localeCompare(b)
+      })
       .map((source) => ({
         source,
         count: countBySource.get(source) ?? toSkillCount(0),
         checked: selectedSet.has(source),
       }))
 
-    // Ticked ids that still back ≥1 facet row. Snapshotted into the
-    // bulk-confirm dialog so it reflects only the scope the user can see.
-    const validRepoIds = selectedSources.filter((id) => facetSourceSet.has(id))
+    const isInclude = mode === 'include'
+    const localHiddenCount =
+      isInclude &&
+      selectedSources.length > 0 &&
+      !selectedSet.has(LOCAL_SOURCE_LABEL)
+        ? localCount
+        : toSkillCount(0)
 
-    // Count source-less Local skills suppressed by an active include filter.
-    // Uses the SAME agent/type gate as the facet (ignores the search query) so
-    // it answers "how many local skills did the repo filter hide?".
-    let localHiddenCount = 0
-    if (selectedSources.length > 0) {
-      for (const skill of visibleSkills) {
-        if (!skill.source) localHiddenCount += 1
+    // Ticked sources that still back ≥1 row. Snapshotted into the bulk-confirm
+    // dialog so it reflects only the scope the user can see.
+    const sourcesInView = selectedSources.filter((source) =>
+      countBySource.has(source),
+    )
+    const hasUnreadableSource = visibleInCategory.some(
+      (skill) => skill.isSourceUnreadable && isSourceShown(getSourceKey(skill)),
+    )
+    const caveat = hasUnreadableSource ? { hasUnreadableSource } : {}
+    let summary: SourceFilterSummary | null = null
+    if (isInclude && (sourcesInView.length > 0 || localHiddenCount > 0)) {
+      summary = {
+        mode: 'include',
+        sources: sourcesInView,
+        localHiddenCount,
+        ...caveat,
       }
+    } else if (!isInclude && sourcesInView.length > 0) {
+      summary = { mode: 'exclude', sources: sourcesInView, ...caveat }
     }
+    // Zero in include, where the pills and the hidden-local hint speak instead.
+    const excludedCount = isInclude
+      ? 0
+      : visibleInCategory.filter((skill) => !isSourceShown(getSourceKey(skill)))
+          .length
 
-    // Trigger text: compact for the button (CSS truncates further). 2-3 cases
-    // → plain branches per the ts-pattern threshold.
-    let triggerLabel: string
-    if (selectedSources.length === 0) {
-      triggerLabel = 'All repos'
-    } else if (selectedSources.length === 1) {
-      triggerLabel = formatRepositoryFacetLabel(selectedSources[0])
-    } else {
-      triggerLabel = `${selectedSources.length} repos`
-    }
+    const triggerLabel = formatSourceFilterTriggerLabel(selectedSources, mode)
 
     return {
       selectedSources,
-      validRepoIds,
+      mode,
+      summary,
       dropdownRows,
       triggerLabel,
-      triggerAriaLabel: formatSourceFilterAriaLabel(selectedSources),
-      // "Select all" is pointless once every facet repo is ticked; the empty
-      // facet case is handled by `hasNoRepositories` in the component.
+      // Voice control finds the button by its visible text, so that comes first.
+      triggerAriaLabel: `${triggerLabel}. ${formatSourceFilterAriaLabel(selectedSources, mode)}`,
       isSelectAllDisabled:
-        facetOptions.length > 0 &&
+        !isInclude ||
         facetOptions.every((option) => selectedSet.has(option.source)),
-      hasNoRepositories: facetOptions.length === 0,
-      localHiddenCount: toSkillCount(localHiddenCount),
+      localHiddenCount,
+      excludedCount: toSkillCount(excludedCount),
     }
   },
 )

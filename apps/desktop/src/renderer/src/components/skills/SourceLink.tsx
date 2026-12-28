@@ -4,10 +4,11 @@ import { match } from 'ts-pattern'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
+  excludeSource,
   isSourceOrphanMode,
   selectSelectedAgentId,
   selectSkillTypeFilter,
-  setSelectedSources,
+  showOnlySource,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { LOCAL_SOURCE_LABEL } from '@/shared/constants'
 import type { HttpUrl, RepositoryId } from '@/shared/types'
@@ -17,6 +18,20 @@ import { getSourceLinkModel } from './sourceLinkHelpers'
 interface SourceLinkProps {
   source?: RepositoryId
   sourceUrl?: HttpUrl
+  /**
+   * Runs the exclusion for a list whose card is about to leave, so the list can
+   * move focus to a card that stays. Omitted where the button stays in place.
+   */
+  onExclude?: (change: () => void) => void
+}
+
+/**
+ * Keep Return and Space on a control inside a card. In an agent view the card
+ * is a menu trigger that cancels both keys, so neither control would activate.
+ * Other keys still bubble to the list's shortcuts.
+ */
+function keepActivationKeys(event: React.KeyboardEvent): void {
+  if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
 }
 
 /**
@@ -24,9 +39,9 @@ interface SourceLinkProps {
  * - `local` — "Local" label, no interactive affordance.
  * - `text`  — source identifier, plain text (no URL to link to).
  * - `link`  — split affordances: a `<button>` that filters the skill list by
- *             repository (dispatches `setSelectedSources([source])`, replacing
- *             any active repo filter) and a separate `<a target="_blank">`
- *             whose icon opens the repository on GitHub.
+ *             repository (a click shows only that repository, an Option-click
+ *             excludes it) and a separate `<a target="_blank">` whose icon
+ *             opens the repository on GitHub.
  *
  * Why split the `link` mode? Mixing a Redux-dispatch action and an external
  * navigation under one `<a>` was ambiguous — clicking the repo text used to
@@ -41,6 +56,7 @@ interface SourceLinkProps {
  *
  * @param source - Short source identifier, e.g. "pbakaus/impeccable"
  * @param sourceUrl - Full URL to repository, e.g. "https://github.com/pbakaus/impeccable.git"
+ * @param onExclude - Wraps the exclusion when the button itself will leave the screen.
  * @example
  * <SourceLink source={repositoryId('pbakaus/impeccable')} sourceUrl="https://github.com/pbakaus/impeccable.git" />
  * // => filter button (repo text) + external-link icon (anchor)
@@ -50,6 +66,7 @@ interface SourceLinkProps {
 export const SourceLink = function SourceLink({
   source,
   sourceUrl,
+  onExclude,
 }: SourceLinkProps): React.ReactElement {
   const dispatch = useAppDispatch()
   const model = getSourceLinkModel(source, sourceUrl)
@@ -86,9 +103,17 @@ export const SourceLink = function SourceLink({
         event: React.MouseEvent<HTMLButtonElement>,
       ): void => {
         event.stopPropagation()
+        if (event.altKey) {
+          const exclude = (): void => {
+            dispatch(excludeSource(source))
+          }
+          if (onExclude) onExclude(exclude)
+          else exclude()
+          return
+        }
         // Replace active repo filters with this focused "show me this repo"
         // jump, rather than adding another filter to the existing selection.
-        dispatch(setSelectedSources([source]))
+        dispatch(showOnlySource(source))
       }
 
       const handleExternalClick = (
@@ -113,8 +138,10 @@ export const SourceLink = function SourceLink({
             <button
               type="button"
               onClick={handleFilterClick}
+              onKeyDown={keepActivationKeys}
+              data-source-filter
               aria-label={`Filter skills by repository ${source}`}
-              title={source}
+              title={`${source}\nOption-click to exclude`}
               className="min-w-0 truncate text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
               {source}
@@ -125,6 +152,7 @@ export const SourceLink = function SourceLink({
             target="_blank"
             rel="noreferrer"
             onClick={handleExternalClick}
+            onKeyDown={keepActivationKeys}
             aria-label={`Open ${source} on GitHub`}
             className="shrink-0 text-muted-foreground hover:text-foreground transition-colors inline-flex items-center rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >

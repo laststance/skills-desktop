@@ -10,6 +10,7 @@
 
 ### Added
 
+- Exclude repositories from the Installed list and search. The repository menu now has Include and Exclude modes and a `Local` row for skills with no recorded repository, and Option-click on a repository name excludes it. When the filter hides what you search for, the empty list says so and offers "Show it".
 - Hover an agent in the sidebar to see how many skills are left in a folder that agent used before.
 - Optional Installed Tree view with lazy skill folders, nested file previews, keyboard navigation, shared file discovery and persistent List/Tree preference.
 
@@ -41,6 +42,10 @@
 
 ### Fixed
 
+- A refresh no longer leaves a Delete dialog open, or a skill selected for Delete, Unlink or orphan cleanup, when the folder or link behind it is no longer the one you saw.
+- Two spellings of one GitHub repository in the skill lock file, such as `Vercel-Labs/skills` and `vercel-labs/skills`, are now one repository everywhere in the app.
+- The repository menu no longer runs past the bottom of the window when you have many repositories.
+- Return and Space now work on a card's repository name and GitHub link in an agent view.
 - Removing a skill now also clears links to it that older installs left in agent folders.
 - Antigravity CLI now lists the skills in its own `~/.gemini/antigravity-cli/skills/` folder.
 - A crafted `.skill-lock.json` carrying a non-http(s) `sourceUrl` (e.g. `javascript:`) can no longer reach a rendered link: the URL is dropped at scan time and the skill still lists its source name.

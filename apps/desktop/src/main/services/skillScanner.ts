@@ -1,10 +1,11 @@
-import { lstat, readdir, readFile, stat } from 'fs/promises'
+import { lstat, readdir, stat } from 'fs/promises'
 import { basename, join } from 'path'
 
 import { z } from 'zod'
 
 import { AGENTS, SOURCE_DIR } from '@/main/constants'
 import { isMissingPathError } from '@/main/utils/errorCode'
+import { LOCAL_SOURCE_LABEL } from '@/shared/constants'
 import { formatBytes } from '@/shared/fileTypes'
 import {
   repositoryId,
@@ -30,7 +31,9 @@ import type {
 import { listSourceSkillDirs } from './dirScanner'
 import { filesystemIdentityFromStats } from './filesystemIdentity'
 import { parseSkillMetadata } from './metadataParser'
-import { buildUniqueDirNameIndex, getSkillLockPath } from './skillLockService'
+import { buildUniqueDirNameIndex } from './skillLockService'
+import { readRecordedSkills } from './skillManager/lockFile'
+import { sanitizeName } from './skillManager/skillLayout'
 import { isValidSkillDir } from './skillValidation'
 import {
   checkSkillSymlinks,
@@ -40,10 +43,15 @@ import {
 } from './symlinkChecker'
 
 // Validate provenance one record at a time so a damaged sibling cannot take down Installed.
-const lockEnvelope = z.object({ skills: z.record(z.string(), z.unknown()) })
 const lockSource = z.object({
-  source: z.string().trim().min(1),
-  sourceType: z.string().optional(),
+  // The repository filter keeps this name for skills with no recorded repository.
+  source: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((source) => source !== LOCAL_SOURCE_LABEL),
+  // A damaged type must not hide a repository name that is still readable.
+  sourceType: z.string().optional().catch(undefined),
   sourceUrl: z.string().catch(''),
 })
 
@@ -154,28 +162,77 @@ async function scanAgentSymlinkStatusHits(
   return hits.flat()
 }
 
+/** The lock rows, and whether a recorded lock could not be read. */
+interface SkillLockReading {
+  entries: Map<SkillName, unknown>
+  isUnreadable: boolean
+}
+
 /**
- * Read the global skill lock file to get source info for installed skills
- * @returns Map of skill name to lock entry
+ * Read the global skill lock to get source info for installed skills. It uses
+ * the reader that also sees an interrupted repair, so the list and a delete
+ * agree on which repository a skill belongs to. {@link scanSkills} calls it once.
+ * @returns
+ * - Lock read, or never written: every row by skill name, `isUnreadable: false`.
+ * - Damaged or unreadable lock: no rows, `isUnreadable: true`.
  * @example
  * readSkillLock()
- * // => Map { 'frontend-design' => { source: 'pbakaus/impeccable', sourceUrl: '...' } }
+ * // => { entries: Map { 'frontend-design' => { source: 'pbakaus/impeccable', sourceUrl: '...' } }, isUnreadable: false }
  */
-async function readSkillLock(): Promise<Map<SkillName, unknown>> {
-  try {
-    // Shared resolver, not a hardcoded path: `XDG_STATE_HOME` moves the lock,
-    // and display attribution has to read the same file prune writes to.
-    const content = await readFile(getSkillLockPath(), 'utf-8')
-    const parsed = lockEnvelope.parse(JSON.parse(content))
-    return new Map(
-      Object.entries(parsed.skills).map(([name, entry]) => [
-        toSkillName(name),
-        entry,
-      ]),
+async function readSkillLock(): Promise<SkillLockReading> {
+  const records = await readRecordedSkills().catch(() => null)
+  const entries = new Map(
+    Object.entries(records ?? {}).map(([name, entry]) => [
+      toSkillName(name),
+      entry,
+    ]),
+  )
+  return { entries, isUnreadable: records === null }
+}
+
+/**
+ * Tell whether a lock row names a GitHub repository. GitHub ignores upper and
+ * lower case in names; another Git host may keep two such names apart.
+ * @example
+ * isGitHubSource({ source: 'a/b', sourceType: 'git', sourceUrl: 'git@github.com:a/b.git' }) // => true
+ */
+function isGitHubSource(entry: z.infer<typeof lockSource>): boolean {
+  return (
+    entry.sourceType === 'github' ||
+    // `https://github.com/a/b`, `git@github.com:a/b`, `ssh://git@ssh.github.com:443/a/b`
+    /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?(?:www\.|ssh\.)?github\.com[/:]/i.test(
+      entry.sourceUrl,
     )
-  } catch {
-    return new Map()
+  )
+}
+
+/**
+ * Pick one spelling for each GitHub repository the lock file names, so that
+ * `Vercel-Labs/skills` and `vercel-labs/skills` are one row in the repository
+ * filter. {@link applyInstalledNamesAndSources} calls it once per scan.
+ * @param lockEntries - Every lock row, installed or not, so that the spelling
+ *   does not change when one skill is deleted.
+ * @returns Lowercase name to the spelling every skill gets.
+ * @example
+ * pickGitHubSpellings(new Map([['a', { source: 'Vercel-Labs/skills', sourceType: 'github' }], ['b', { source: 'vercel-labs/skills', sourceType: 'github' }]]))
+ * // => Map { 'vercel-labs/skills' => 'Vercel-Labs/skills' }
+ */
+function pickGitHubSpellings(
+  lockEntries: ReadonlyMap<SkillName, unknown>,
+): Map<string, string> {
+  const sources = [...lockEntries.values()].flatMap((entry) => {
+    const parsed = lockSource.safeParse(entry)
+    return parsed.success && isGitHubSource(parsed.data)
+      ? [parsed.data.source]
+      : []
+  })
+  const spellings = new Map<string, string>()
+  // Sorted, so the order of the rows in the file does not matter.
+  for (const source of sources.sort()) {
+    const key = source.toLowerCase()
+    if (!spellings.has(key)) spellings.set(key, source)
   }
+  return spellings
 }
 
 /**
@@ -215,7 +272,7 @@ export async function scanSkills(): Promise<Skill[]> {
     sourceSkills,
     localSkills,
     linkedAgentSkills,
-    lockEntries,
+    skillLock,
     orphanSkills,
   ] = await Promise.all([
     sourceSkillsPromise,
@@ -266,12 +323,16 @@ export async function scanSkills(): Promise<Skill[]> {
     /* v8 ignore next -- on a name collision the surviving `existing` record is always a non-orphan (orphans merge last & are name-deduped), so existing.isOrphan is always false and skill.isOrphan is never evaluated */
     existing.isOrphan = existing.isOrphan && skill.isOrphan
   }
-  applyInstalledNamesAndSources(bySlot, lockEntries)
+  applyInstalledNamesAndSources(bySlot, skillLock.entries)
+  if (skillLock.isUnreadable) {
+    for (const skill of bySlot.values()) skill.isSourceUnreadable = true
+  }
   return [...bySlot.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /**
- * Give each installed slot a unique display name and its independently validated lock source.
+ * Give each installed slot a unique display name and its independently validated lock source,
+ * spelled the same for every skill of one repository.
  * Called after {@link scanSkills} merges observations from the source and agent directories.
  * @example applyInstalledNamesAndSources(installedBySlot, lockEntries)
  */
@@ -282,6 +343,8 @@ function applyInstalledNamesAndSources(
   const uniqueOwners = buildUniqueDirNameIndex([...lockEntries.keys()])
   // Older installs can retain the raw directory or manifest spelling. Only unambiguous keys may supply either alias.
   for (const owner of [...uniqueOwners.values()]) uniqueOwners.set(owner, owner)
+  const recordedDirectories = new Set([...lockEntries.keys()].map(sanitizeName))
+  const spellings = pickGitHubSpellings(lockEntries)
   const titleCounts = new Map<SkillName, number>()
   for (const skill of bySlot.values()) {
     titleCounts.set(skill.name, (titleCounts.get(skill.name) ?? 0) + 1)
@@ -299,10 +362,19 @@ function applyInstalledNamesAndSources(
       uniqueOwners.get(directory) ??
       uniqueOwners.get(slot) ??
       (lockEntries.has(skill.name) ? uniqueOwners.get(skill.name) : undefined)
-    if (!owner) continue
-    const entry = lockSource.safeParse(lockEntries.get(owner))
-    if (!entry.success || entry.data.sourceType === 'local') continue
-    skill.source = repositoryId(entry.data.source)
+    // Two records can claim one folder, and then none of them owns it.
+    if (!owner && !recordedDirectories.has(sanitizeName(directory))) continue
+    const entry = lockSource.safeParse(owner && lockEntries.get(owner))
+    if (!entry.success) {
+      skill.isSourceUnreadable = true
+      continue
+    }
+    if (entry.data.sourceType === 'local') continue
+    const { source } = entry.data
+    const spelling = isGitHubSource(entry.data)
+      ? spellings.get(source.toLowerCase())
+      : source
+    skill.source = repositoryId(spelling ?? source)
     skill.sourceUrl = tryHttpUrl(entry.data.sourceUrl)
   }
 }

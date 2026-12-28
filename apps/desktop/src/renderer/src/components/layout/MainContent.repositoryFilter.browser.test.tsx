@@ -1,0 +1,661 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { Provider } from 'react-redux'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { render } from 'vitest-browser-react'
+
+import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
+import rendererPreferencesReducer from '@/renderer/src/redux/slices/rendererPreferencesSlice'
+// These tests measure what fits in a narrow pane, so load the app stylesheet.
+import '@/renderer/src/styles/globals.css'
+import { DEFAULT_SETTINGS } from '@/shared/settings'
+import type { Skill } from '@/shared/types'
+import {
+  repositoryId,
+  toAbsolutePath,
+  toHttpUrl,
+  toSearchQuery,
+  toSkillCount,
+  toSkillName,
+  toSymlinkCount,
+} from '@/shared/types'
+
+/** Installed pane in the smallest window: (800 - 272px sidebar) / 2, at x = 272. */
+const SMALLEST_PANE = { width: 264, left: 272 }
+/** Installed pane in a 1200px window, where the exclusion strip shows names. */
+const DEFAULT_PANE = { width: 464, left: 272 }
+
+beforeEach(async () => {
+  await page.viewport(800, 600)
+  vi.stubGlobal('electron', {
+    skills: {
+      // Never settles: each test loads its own skills through the reducer.
+      getAll: vi.fn(async () => new Promise(() => {})),
+      onDeleteProgress: vi.fn(() => (): void => {}),
+    },
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.documentElement.classList.remove('dark')
+})
+
+/**
+ * Build a skill linked to Cursor, visible in the source view and in Cursor's.
+ * @param name - Skill name.
+ * @param source - `owner/repo`, or omitted for a skill with no recorded repository.
+ * @param hasUrl - False for a repository shown as plain text, with no button.
+ * @example makeSkill('tdd', 'mattpocock/skills')
+ */
+function makeSkill(name: string, source?: string, hasUrl = true): Skill {
+  const path = toAbsolutePath(`/Users/test/.agents/skills/${name}`)
+  return {
+    name: toSkillName(name),
+    description: '',
+    path,
+    symlinkCount: toSymlinkCount(1),
+    symlinks: [
+      {
+        agentId: 'cursor',
+        agentName: 'Cursor',
+        status: 'valid',
+        linkPath: toAbsolutePath(`/Users/test/.cursor/skills/${name}`),
+        targetPath: path,
+        isLocal: false,
+      },
+    ],
+    isSource: true,
+    isOrphan: false,
+    ...(source ? { source: repositoryId(source) } : {}),
+    ...(source && hasUrl
+      ? { sourceUrl: toHttpUrl(`https://github.com/${source}.git`) }
+      : {}),
+  }
+}
+
+/**
+ * Render the whole Installed pane, with the real list, at a given size.
+ * @param skills - Installed skills.
+ * @param pane - Pane width and left offset inside the 800×600 window.
+ * @returns Screen, store and the slice modules the tests dispatch from.
+ */
+async function renderPane(skills: Skill[], pane = DEFAULT_PANE) {
+  const [
+    ui,
+    skillsSlice,
+    agentsSlice,
+    { default: skillLockReducer },
+    { default: bookmarksReducer },
+    { default: settingsReducer },
+    { default: protectReducer },
+    { listenerMiddleware },
+    { MainContent },
+  ] = await Promise.all([
+    import('@/renderer/src/redux/slices/uiSlice'),
+    import('@/renderer/src/redux/slices/skillsSlice'),
+    import('@/renderer/src/redux/slices/agentsSlice'),
+    import('@/renderer/src/redux/slices/skillLockSlice'),
+    import('@/renderer/src/redux/slices/bookmarkSlice'),
+    import('@/renderer/src/redux/slices/settingsSlice'),
+    import('@/renderer/src/redux/slices/protectSlice'),
+    import('@/renderer/src/redux/listener'),
+    import('./MainContent'),
+  ])
+  const store = configureStore({
+    reducer: {
+      rendererPreferences: rendererPreferencesReducer,
+      ui: ui.default,
+      skills: skillsSlice.default,
+      skillLock: skillLockReducer,
+      agents: agentsSlice.default,
+      bookmarks: bookmarksReducer,
+      settings: settingsReducer,
+      protect: protectReducer,
+    },
+    preloadedState: { settings: { ...DEFAULT_SETTINGS } },
+    middleware: (getDefaultMiddleware) =>
+      getDefaultMiddleware().prepend(listenerMiddleware.middleware),
+  })
+  const screen = await render(
+    <Provider store={store}>
+      <TooltipProvider>
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            height: 600,
+            width: pane.width,
+            left: pane.left,
+          }}
+        >
+          <MainContent />
+        </div>
+      </TooltipProvider>
+    </Provider>,
+  )
+  store.dispatch(skillsSlice.fetchSkills.fulfilled(skills, 'skills'))
+  const selectCursor = (): void => {
+    store.dispatch(
+      agentsSlice.fetchAgents.fulfilled(
+        [
+          {
+            id: 'cursor',
+            name: 'Cursor',
+            path: toAbsolutePath('/Users/test/.cursor/skills'),
+            exists: true,
+            skillCount: toSkillCount(skills.length),
+            localSkillCount: toSkillCount(0),
+          },
+        ],
+        'agents',
+      ),
+    )
+    store.dispatch(ui.selectAgent('cursor'))
+  }
+  return { screen, store, ui, skillsSlice, selectCursor }
+}
+
+/** Names of the cards on screen, top to bottom. */
+function getCardNames(): string[] {
+  return [...document.querySelectorAll('[data-skill-name]')].map(
+    (card) => card.getAttribute('data-skill-name') ?? '',
+  )
+}
+
+/** Name of the card that holds the keyboard focus, or the focused element's id. */
+function getFocusOwner(): string | undefined {
+  const active = document.activeElement
+  return (
+    active?.closest('[data-skill-name]')?.getAttribute('data-skill-name') ??
+    active?.id
+  )
+}
+
+/** Whether an element's whole box lies inside another's, to the pixel. */
+function isInside(element: Element, container: Element): boolean {
+  const inner = element.getBoundingClientRect()
+  const outer = container.getBoundingClientRect()
+  return (
+    inner.width > 0 &&
+    inner.left >= outer.left - 1 &&
+    inner.right <= outer.right + 1 &&
+    inner.top >= outer.top - 1 &&
+    inner.bottom <= outer.bottom + 1
+  )
+}
+
+describe('repository menu', () => {
+  test('Exclude and a repository can be picked with the keyboard while the menu stays open', async () => {
+    // Arrange
+    const { screen, store } = await renderPane([
+      makeSkill('polish', 'pbakaus/impeccable'),
+      makeSkill('find-skills', 'vercel-labs/skills'),
+      makeSkill('handmade'),
+    ])
+    const trigger = screen.getByRole('button', {
+      name: 'Filter by source repository',
+    })
+    ;(trigger.element() as HTMLElement).focus()
+
+    // Act — each step waits for the menu to move its focus before Return
+    const steps = [
+      { key: '{Enter}', role: 'menuitemradio', name: /^Include/ },
+      { key: '{ArrowDown}', role: 'menuitemradio', name: /^Exclude/ },
+      { key: '{End}', role: 'menuitemcheckbox', name: /^Local/ },
+      { key: '{ArrowUp}', role: 'menuitemcheckbox', name: /^vercel-labs/ },
+    ]
+    for (const { key, role, name } of steps) {
+      await userEvent.keyboard(key)
+      await expect.element(screen.getByRole(role, { name })).toHaveFocus()
+      await userEvent.keyboard('{Enter}')
+    }
+
+    // Assert
+    expect(store.getState().ui.sourceFilterMode).toBe('exclude')
+    expect(store.getState().ui.selectedSources).toEqual([
+      'Local',
+      'vercel-labs/skills',
+    ])
+    await expect
+      .element(screen.getByRole('menuitemradio', { name: /^Exclude/ }))
+      .toBeChecked()
+    await expect.poll(getCardNames).toEqual(['polish'])
+    await userEvent.keyboard('{Escape}')
+    await expect
+      .element(
+        screen.getByRole('button', {
+          name: 'Excluding skills from vercel-labs/skills and Local',
+        }),
+      )
+      .toMatchTextContent('2 excluded')
+  })
+
+  test('with 25 repositories in the smallest window, Local can be reached while the mode stays on screen', async () => {
+    // Arrange
+    const repositorySkills = Array.from({ length: 25 }, (_, index) =>
+      makeSkill(
+        `skill-${index}`,
+        `owner-${String(index).padStart(2, '0')}/repo`,
+      ),
+    )
+    const { screen, store } = await renderPane(
+      [...repositorySkills, makeSkill('handmade')],
+      SMALLEST_PANE,
+    )
+
+    // Act
+    await screen
+      .getByRole('button', { name: 'Filter by source repository' })
+      .click()
+    const menu = screen.getByRole('menu')
+    await expect.element(menu).toBeVisible()
+    await userEvent.keyboard('{End}')
+
+    // Assert — poll: the menu scales in
+    const local = screen.getByRole('menuitemcheckbox', {
+      name: 'Local, 1 skill',
+    })
+    await expect.element(local).toHaveFocus()
+    await expect
+      .poll(() => isInside(local.element(), menu.element()))
+      .toBe(true)
+    await expect
+      .poll(() => isInside(menu.element(), document.documentElement))
+      .toBe(true)
+    expect(menu.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      window.innerHeight,
+    )
+    for (const name of [/^Include/, /^Exclude/]) {
+      const mode = screen.getByRole('menuitemradio', { name }).element()
+      expect(isInside(mode, menu.element())).toBe(true)
+    }
+    await userEvent.keyboard('{Enter}')
+    expect(store.getState().ui.selectedSources).toEqual(['Local'])
+  })
+
+  test('"Select all repos" is unavailable in Exclude, where it would hide every repository', async () => {
+    // Arrange
+    const { screen, store, ui } = await renderPane([
+      makeSkill('polish', 'pbakaus/impeccable'),
+    ])
+    store.dispatch(ui.setSourceFilterMode('exclude'))
+
+    // Act
+    await screen
+      .getByRole('button', { name: 'Filter by source repository' })
+      .click()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Select all repos' }))
+      .toBeDisabled()
+  })
+
+  test('the hint and the count stay as readable as the row name on the highlighted row', async () => {
+    // Arrange — the color tokens exist only under a theme class
+    document.documentElement.classList.add('dark')
+    const { screen } = await renderPane([makeSkill('tdd', 'mattpocock/skills')])
+    await screen
+      .getByRole('button', { name: 'Filter by source repository' })
+      .click()
+
+    for (const [row, rightText] of [
+      [screen.getByRole('menuitemradio', { name: /^Exclude/ }), 'hide ticked'],
+      [
+        screen.getByRole('menuitemcheckbox', {
+          name: 'mattpocock/skills, 1 skill',
+        }),
+        '1',
+      ],
+    ] as const) {
+      // Act
+      await row.hover()
+
+      // Assert — the row color fades in, so wait until both agree
+      await expect.element(row).toHaveAttribute('data-highlighted')
+      await expect
+        .poll(
+          () =>
+            getComputedStyle(
+              row.getByText(rightText, { exact: true }).element(),
+            ).color,
+        )
+        .toBe('oklch(0.12 0 0)')
+      await expect
+        .poll(() => getComputedStyle(row.element()).color)
+        .toBe('oklch(0.12 0 0)')
+    }
+  })
+})
+
+describe('exclusion strip', () => {
+  test('names the excluded sources, counts the hidden skills, and Clear brings them back', async () => {
+    // Arrange
+    const { screen, store, ui } = await renderPane([
+      makeSkill('polish', 'pbakaus/impeccable'),
+      makeSkill('find-skills', 'vercel-labs/skills'),
+      makeSkill('handmade'),
+    ])
+
+    // Act
+    store.dispatch(ui.setSourceFilterMode('exclude'))
+    store.dispatch(
+      ui.setSelectedSources(['Local', repositoryId('pbakaus/impeccable')]),
+    )
+
+    // Assert
+    const strip = screen.getByTestId('source-exclusion-strip')
+    await expect
+      .element(strip)
+      .toMatchTextContent(
+        'Showing skills except pbakaus/impeccable and Local · 2 hidden',
+      )
+    await expect.poll(getCardNames).toEqual(['find-skills'])
+
+    // Act
+    await strip.getByRole('button', { name: 'Clear' }).click()
+
+    // Assert
+    await expect
+      .poll(getCardNames)
+      .toEqual(['find-skills', 'handmade', 'polish'])
+    expect(store.getState().ui.sourceFilterMode).toBe('include')
+    expect(screen.getByTestId('source-exclusion-strip').query()).toBeNull()
+  })
+
+  test('in the smallest pane, three long repository names never push out the count or Clear', async () => {
+    // Arrange
+    const longNames = [
+      'a-very-long-organization/an-extremely-long-repository-name',
+      'another-long-organization/another-extremely-long-repository',
+      'third-long-organization/the-longest-repository-name-of-all',
+    ]
+    const { screen, store, ui } = await renderPane(
+      longNames.map((name, index) => makeSkill(`skill-${index}`, name)),
+      SMALLEST_PANE,
+    )
+
+    // Act
+    store.dispatch(ui.setSourceFilterMode('exclude'))
+    store.dispatch(ui.setSelectedSources(longNames.map(repositoryId)))
+
+    // Assert
+    const strip = screen.getByTestId('source-exclusion-strip')
+    await expect.element(strip).toBeVisible()
+    const count = strip.getByText('3 hidden').element()
+    const clear = strip.getByRole('button', { name: 'Clear' }).element()
+    expect(isInside(count, strip.element())).toBe(true)
+    expect(count.scrollWidth).toBeLessThanOrEqual(count.clientWidth)
+    expect(isInside(clear, strip.element())).toBe(true)
+    // One line of text: the names are for screen readers here, not wrapped.
+    expect(count.getBoundingClientRect().height).toBeLessThan(25)
+    await expect
+      .element(strip)
+      .toMatchTextContent('Showing skills except a-very-long-organization')
+  })
+
+  test('keeps one pill for more than three included sources and names Local in it', async () => {
+    // Arrange
+    const names = ['a/one', 'b/two', 'c/three']
+    const { screen, store, ui } = await renderPane([
+      ...names.map((name, index) => makeSkill(`skill-${index}`, name)),
+      makeSkill('handmade'),
+    ])
+
+    // Act
+    store.dispatch(ui.setSelectedSources([...names.map(repositoryId), 'Local']))
+
+    // Assert
+    await expect
+      .element(screen.getByTestId('source-filter-pill'))
+      .toMatchTextContent('Showing skills from 3 repos and Local')
+  })
+})
+
+describe('Option-click on a repository name', () => {
+  const repositoryButton = (name: string) =>
+    page.getByRole('button', { name: `Filter skills by repository ${name}` })
+
+  test('hides that repository and moves focus to the next card with a repository button', async () => {
+    // Arrange — "c-text" has a repository without a URL, so no button
+    const { store } = await renderPane([
+      makeSkill('a-first', 'stay/repo'),
+      makeSkill('b-leaves', 'noisy/repo'),
+      makeSkill('c-text', 'plain/repo', false),
+      makeSkill('d-next', 'stay/repo'),
+    ])
+
+    // Act
+    await repositoryButton('noisy/repo').click({ modifiers: ['Alt'] })
+
+    // Assert
+    await expect.poll(getFocusOwner).toBe('d-next')
+    expect(document.activeElement).toHaveAttribute('data-source-filter')
+    expect(getCardNames()).toEqual(['a-first', 'c-text', 'd-next'])
+    expect(store.getState().ui.sourceFilterMode).toBe('exclude')
+    // The card itself was not opened or ticked.
+    expect(store.getState().skills.selectedSkill).toBeNull()
+  })
+
+  test('moves focus back to the previous card when the last one leaves', async () => {
+    // Arrange
+    await renderPane([
+      makeSkill('a-first', 'stay/repo'),
+      makeSkill('b-leaves', 'noisy/repo'),
+    ])
+
+    // Act
+    await repositoryButton('noisy/repo').click({ modifiers: ['Alt'] })
+
+    // Assert
+    await expect.poll(getFocusOwner).toBe('a-first')
+  })
+
+  test('scrolls to the next card with a repository button when it is off screen', async () => {
+    // Arrange — twenty skills with no repository sit between the two buttons
+    const between = Array.from({ length: 20 }, (_, index) =>
+      makeSkill(`b-${String(index).padStart(2, '0')}`),
+    )
+    await renderPane([
+      makeSkill('a-leaves', 'noisy/repo'),
+      ...between,
+      makeSkill('c-far', 'stay/repo'),
+    ])
+    expect(getCardNames()).not.toContain('c-far')
+
+    // Act
+    await repositoryButton('noisy/repo').click({ modifiers: ['Alt'] })
+
+    // Assert
+    await expect.poll(getFocusOwner).toBe('c-far')
+  })
+
+  test('moves focus to the pane when no remaining card has a repository button', async () => {
+    // Arrange
+    await renderPane([
+      makeSkill('a-leaves', 'noisy/repo'),
+      makeSkill('handmade'),
+    ])
+
+    // Act
+    await repositoryButton('noisy/repo').click({ modifiers: ['Alt'] })
+
+    // Assert
+    await expect.poll(getFocusOwner).toBe('main-content')
+  })
+
+  test('moves focus to "Show it" when the list becomes empty', async () => {
+    // Arrange
+    const { screen } = await renderPane([makeSkill('only', 'noisy/repo')])
+
+    // Act
+    await repositoryButton('noisy/repo').click({ modifiers: ['Alt'] })
+
+    // Assert
+    await expect
+      .element(screen.getByRole('button', { name: 'Show it' }))
+      .toHaveFocus()
+  })
+})
+
+describe('empty list behind the repository filter', () => {
+  test('"Show it" brings back the announced match, keeps the search text and the keyboard', async () => {
+    // Arrange
+    const { screen, store, ui } = await renderPane([
+      makeSkill('tdd', 'mattpocock/skills'),
+      makeSkill('polish', 'pbakaus/impeccable'),
+    ])
+    store.dispatch(ui.excludeSource(repositoryId('mattpocock/skills')))
+    store.dispatch(ui.setSearchQuery(toSearchQuery('tdd')))
+    await expect
+      .element(screen.getByText('No skills match “tdd”'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('1 match is hidden by the repository filter'))
+      .toBeVisible()
+
+    // Act
+    await screen.getByRole('button', { name: 'Show it' }).click()
+
+    // Assert
+    await expect.poll(getCardNames).toEqual(['tdd'])
+    expect(store.getState().ui.searchQuery).toBe('tdd')
+    expect(getFocusOwner()).toBe('main-content')
+  })
+
+  test('without search text it counts the hidden skills and offers only "Show them"', async () => {
+    // Arrange
+    const { screen, store, ui } = await renderPane([
+      makeSkill('polish', 'pbakaus/impeccable'),
+      makeSkill('critique', 'pbakaus/impeccable'),
+    ])
+
+    // Act
+    store.dispatch(ui.excludeSource(repositoryId('pbakaus/impeccable')))
+
+    // Assert
+    await expect
+      .element(screen.getByText('2 skills are hidden by the repository filter'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: 'Show them' }))
+      .toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Clear search' }).query(),
+    ).toBeNull()
+  })
+
+  test('offers "Show it" instead of blaming the category when the exclusion hides the only match', async () => {
+    // Arrange
+    const { screen, store, ui } = await renderPane([
+      makeSkill('polish', 'pbakaus/impeccable'),
+      makeSkill('handmade'),
+    ])
+    const { addBookmark, assignBookmarkCategory } =
+      await import('@/renderer/src/redux/slices/bookmarkSlice')
+    store.dispatch(
+      addBookmark({
+        name: toSkillName('polish'),
+        repo: repositoryId('pbakaus/impeccable'),
+        url: toHttpUrl('https://github.com/pbakaus/impeccable'),
+      }),
+    )
+    store.dispatch(
+      assignBookmarkCategory({
+        name: toSkillName('polish'),
+        categoryId: 'frontend-design',
+      }),
+    )
+    store.dispatch(
+      ui.setBookmarkCategoryFilter({
+        surface: 'installed',
+        id: 'frontend-design',
+      }),
+    )
+
+    // Act
+    store.dispatch(ui.excludeSource(repositoryId('pbakaus/impeccable')))
+
+    // Assert
+    await expect
+      .element(screen.getByText('1 skill is hidden by the repository filter'))
+      .toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Clear category filter' }).query(),
+    ).toBeNull()
+  })
+
+  test('a search miss the repository filter did not cause never mentions that filter', async () => {
+    // Arrange
+    const { screen, store, ui } = await renderPane([
+      makeSkill('polish', 'pbakaus/impeccable'),
+      makeSkill('handmade'),
+    ])
+    store.dispatch(ui.excludeSource(repositoryId('pbakaus/impeccable')))
+
+    // Act
+    store.dispatch(ui.setSearchQuery(toSearchQuery('no such skill')))
+
+    // Assert
+    await expect
+      .element(screen.getByRole('button', { name: 'Clear search' }))
+      .toBeVisible()
+    expect(screen.getByText(/repository filter/).query()).toBeNull()
+  })
+
+  test('both buttons can be scrolled to in the smallest window under an agent and three repository pills', async () => {
+    // Arrange
+    const names = ['a/one', 'b/two', 'c/three']
+    const { screen, store, ui, selectCursor } = await renderPane(
+      [
+        ...names.map((name, index) => makeSkill(`skill-${index}`, name)),
+        makeSkill('handmade'),
+      ],
+      SMALLEST_PANE,
+    )
+    selectCursor()
+    store.dispatch(ui.setSelectedSources(names.map(repositoryId)))
+    store.dispatch(ui.setSearchQuery(toSearchQuery('handmade')))
+
+    for (const name of ['Show it', 'Clear search']) {
+      const button = screen.getByRole('button', { name })
+      await expect.element(button).toBeInTheDocument()
+
+      // Act — only a scroll container can move it
+      button.element().scrollIntoView({ block: 'nearest' })
+
+      // Assert
+      const scroller = button.element().closest('.overflow-y-auto')!
+      await expect.poll(() => isInside(button.element(), scroller)).toBe(true)
+      expect(scroller.getBoundingClientRect().bottom).toBeLessThanOrEqual(600)
+    }
+    expect(document.getElementById('main-content')!.scrollTop).toBe(0)
+  })
+})
+
+test('the bulk delete dialog names the excluded sources and leaves their ticked skills out', async () => {
+  // Arrange — both rows are ticked, then one is excluded
+  const { screen, store, ui, skillsSlice } = await renderPane([
+    makeSkill('polish', 'pbakaus/impeccable'),
+    makeSkill('find-skills', 'vercel-labs/skills'),
+  ])
+  store.dispatch(
+    skillsSlice.selectAll([toSkillName('polish'), toSkillName('find-skills')]),
+  )
+  store.dispatch(ui.excludeSource(repositoryId('pbakaus/impeccable')))
+
+  // Act
+  await screen
+    .getByRole('button', { name: /^Move .* skill to app trash$/ })
+    .click()
+
+  // Assert
+  const dialog = screen.getByRole('dialog')
+  await expect
+    .element(dialog)
+    .toMatchTextContent(
+      'Skills from pbakaus/impeccable are excluded and not affected.',
+    )
+  expect(store.getState().ui.bulkConfirm?.skillNames).toEqual(['find-skills'])
+})

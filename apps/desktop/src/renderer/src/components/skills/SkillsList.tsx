@@ -14,7 +14,10 @@ import {
   useAppSelector,
   useAppStore,
 } from '@/renderer/src/redux/hooks'
-import { selectFilteredSkills } from '@/renderer/src/redux/selectors'
+import {
+  selectFilteredSkills,
+  selectSourceHiddenMatchCount,
+} from '@/renderer/src/redux/selectors'
 import {
   fetchSkills,
   selectSkillsError,
@@ -22,21 +25,27 @@ import {
   selectSkillsLoading,
 } from '@/renderer/src/redux/slices/skillsSlice'
 import {
+  clearSelectedSources,
   selectExcludedSkillTypeFilters,
   selectSearchQuery,
   selectSelectedAgentId,
-  selectSelectedSources,
   selectSkillTypeFilter,
   setSearchQuery,
 } from '@/renderer/src/redux/slices/uiSlice'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { Skill, SkillName } from '@/shared/types'
 import { toSearchQuery } from '@/shared/types'
 
 import { ALL_CATEGORIES } from '../../redux/bookmarkCategories'
 import { EmptyCategoryFilter } from '../bookmarks/BookmarkCategoryFilter'
 
-import { SkillItem } from './SkillItem'
+import {
+  type FilteredEditControl,
+  type FilteredEditHandler,
+  SkillItem,
+} from './SkillItem'
 import { getEmptyListMessage } from './skillsListHelpers'
+import { getSourceLinkModel } from './sourceLinkHelpers'
 
 /** Base height: padding (32) + title (24) + source link (20) + source-link mb-2 (8) + row gap pb-3 (12) + border (2) + font metrics (3) */
 const ROW_HEIGHT_BASE = 101
@@ -48,7 +57,128 @@ const ROW_HEIGHT_BADGES = 34
 /** Props passed to SkillRow via rowProps */
 interface SkillRowProps {
   data: Skill[]
-  onFilteredBookmarkEdit: (name: SkillName, change: () => void) => void
+  onFilteredEdit: FilteredEditHandler
+}
+
+/** Where focus goes once an edit has removed the card that held it. */
+interface PendingFocus {
+  /** Card to scroll to and search in; null looks in the whole document. */
+  rowName: SkillName | null
+  selector: string
+}
+
+const SHOW_HIDDEN_MATCHES_ID = 'show-hidden-matches'
+
+/**
+ * Pick the focus target after an edit removed a card: the same control on the
+ * card that stays (`next`), or a control outside the cards when none has it.
+ * @param control - Card control the user was on.
+ * @param next - Card that takes over, if any.
+ * @param isListEmpty - The edit removed the last row.
+ * @returns Target for {@link SkillsList}'s focus pass.
+ * @example
+ * getPendingFocus('source', undefined, true) // => the empty list's "Show it" button
+ */
+function getPendingFocus(
+  control: FilteredEditControl,
+  next: Skill | undefined,
+  isListEmpty: boolean,
+): PendingFocus {
+  if (control === 'category') {
+    return next
+      ? {
+          rowName: next.name,
+          selector: `[data-category-for="${CSS.escape(next.name)}"]`,
+        }
+      : { rowName: null, selector: '#installed-bookmark-category-filter' }
+  }
+  if (next) {
+    return {
+      rowName: next.name,
+      selector: `[data-skill-name="${CSS.escape(next.name)}"] [data-source-filter]`,
+    }
+  }
+  return {
+    rowName: null,
+    selector: isListEmpty ? `#${SHOW_HIDDEN_MATCHES_ID}` : '#main-content',
+  }
+}
+
+/**
+ * Frame for the messages that replace the rows. It scrolls, because in a short
+ * window the filter pills can leave less height than the message needs.
+ */
+function EmptyList({
+  children,
+}: {
+  children: React.ReactNode
+}): React.ReactElement {
+  return <div className="h-full overflow-y-auto">{children}</div>
+}
+
+/**
+ * Tells how many rows only the repository filter hides, and offers to show
+ * them. {@link SkillsList} renders it before any other empty message, because
+ * it is the one that names the real cause.
+ * @param hiddenMatchCount - Rows the button brings back; at least 1.
+ * @param searchQuery - Trimmed search text; empty when the search is not involved.
+ * @param onClearSearch - Clears the search text and keeps the repository filter.
+ * @example
+ * <HiddenMatches hiddenMatchCount={1} searchQuery="tdd" onClearSearch={clear} />
+ */
+function HiddenMatches({
+  hiddenMatchCount,
+  searchQuery,
+  onClearSearch,
+}: {
+  hiddenMatchCount: number
+  searchQuery: string
+  onClearSearch: () => void
+}): React.ReactElement {
+  const dispatch = useAppDispatch()
+  const hasSearch = searchQuery.length > 0
+  const noun = hasSearch
+    ? pluralize(hiddenMatchCount, 'match', 'matches')
+    : pluralize(hiddenMatchCount, 'skill')
+
+  const handleShowHidden = (): void => {
+    dispatch(clearSelectedSources())
+    // This button leaves with the empty list; keep the keyboard in the pane.
+    document.getElementById('main-content')?.focus()
+  }
+
+  return (
+    <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
+      <SearchX
+        className="h-8 w-8 text-muted-foreground/40"
+        aria-hidden="true"
+      />
+      {hasSearch ? (
+        <p className="text-sm text-muted-foreground">
+          No skills match &ldquo;{searchQuery}&rdquo;
+        </p>
+      ) : null}
+      <p className="text-sm text-muted-foreground">
+        {hiddenMatchCount} {noun} {pluralize(hiddenMatchCount, 'is', 'are')}{' '}
+        hidden by the repository filter
+      </p>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <Button
+          id={SHOW_HIDDEN_MATCHES_ID}
+          variant="ghost"
+          size="sm"
+          onClick={handleShowHidden}
+        >
+          Show {pluralize(hiddenMatchCount, 'it', 'them')}
+        </Button>
+        {hasSearch ? (
+          <Button variant="ghost" size="sm" onClick={onClearSearch}>
+            Clear search
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -63,15 +193,12 @@ function SkillRow({
   index,
   style,
   data,
-  onFilteredBookmarkEdit,
+  onFilteredEdit,
 }: RowComponentProps<SkillRowProps>): React.ReactElement {
   return (
     <div style={style}>
       <div className="pb-3 pr-[5px]">
-        <SkillItem
-          skill={data[index]}
-          onFilteredBookmarkEdit={onFilteredBookmarkEdit}
-        />
+        <SkillItem skill={data[index]} onFilteredEdit={onFilteredEdit} />
       </div>
     </div>
   )
@@ -108,53 +235,53 @@ export const SkillsList = function SkillsList({
   const selectedAgentId = useAppSelector(selectSelectedAgentId)
   const skillTypeFilter = useAppSelector(selectSkillTypeFilter)
   const searchQuery = useAppSelector(selectSearchQuery).trim()
-  const selectedSources = useAppSelector(selectSelectedSources)
   const excludedSkillTypeFilters = useAppSelector(
     selectExcludedSkillTypeFilters,
   )
   const filteredSkills = useAppSelector(selectFilteredSkills)
+  const hiddenMatchCount = useAppSelector(selectSourceHiddenMatchCount)
   const filter = useAppSelector((state) => state.ui.installedCategoryFilter)
   const store = useAppStore()
   const list = useRef<ListImperativeAPI | null>(null)
-  const pendingFocus = useRef<SkillName | null | undefined>(undefined)
+  const pendingFocus = useRef<PendingFocus | undefined>(undefined)
 
   // Remember the pre-edit order. Only relocate focus if this edit actually removes the row.
-  function editBookmark(name: SkillName, change: () => void): void {
+  function editFilteredRow(
+    name: SkillName,
+    control: FilteredEditControl,
+    change: () => void,
+  ): void {
     change()
-    if (filter === ALL_CATEGORIES) return
     const remaining = new Set(
       selectFilteredSkills(store.getState()).map((skill) => skill.name),
     )
     if (remaining.has(name)) return
+    // A card without the control the user was on cannot take the focus over.
+    const canTakeFocus = (skill: Skill): boolean =>
+      remaining.has(skill.name) &&
+      (control === 'category' ||
+        getSourceLinkModel(skill.source, skill.sourceUrl).kind === 'link')
     const index = filteredSkills.findIndex((skill) => skill.name === name)
     const next =
-      filteredSkills
-        .slice(index + 1)
-        .find((skill) => remaining.has(skill.name)) ??
-      filteredSkills
-        .slice(0, index)
-        .reverse()
-        .find((skill) => remaining.has(skill.name))
-    pendingFocus.current = next?.name ?? null
+      filteredSkills.slice(index + 1).find(canTakeFocus) ??
+      filteredSkills.slice(0, index).reverse().find(canTakeFocus)
+    pendingFocus.current = getPendingFocus(control, next, remaining.size === 0)
   }
   function focusRenderedCard(): void {
-    const name = pendingFocus.current
-    if (name === undefined) return
-    const button =
-      name === null
-        ? document.getElementById('installed-bookmark-category-filter')
-        : list.current?.element?.querySelector<HTMLButtonElement>(
-            `[data-category-for="${CSS.escape(name)}"]`,
-          )
-    if (button) {
-      button.focus()
+    if (pendingFocus.current === undefined) return
+    const { rowName, selector } = pendingFocus.current
+    // The Inspector repeats some card controls, so a card's is sought in the list only.
+    const scope = rowName === null ? document : list.current?.element
+    const control = scope?.querySelector<HTMLElement>(selector)
+    if (control) {
+      control.focus()
       pendingFocus.current = undefined
     }
   }
   useLayoutEffect(() => {
-    const target = pendingFocus.current
-    if (target === undefined) return
-    const index = filteredSkills.findIndex((skill) => skill.name === target)
+    if (pendingFocus.current === undefined) return
+    const { rowName } = pendingFocus.current
+    const index = filteredSkills.findIndex((skill) => skill.name === rowName)
     if (index >= 0) list.current?.scrollToRow({ index, align: 'auto' })
     const frame = requestAnimationFrame(focusRenderedCard)
     return (): void => cancelAnimationFrame(frame)
@@ -184,7 +311,7 @@ export const SkillsList = function SkillsList({
 
   const rowProps = {
     data: filteredSkills,
-    onFilteredBookmarkEdit: editBookmark,
+    onFilteredEdit: editFilteredRow,
   }
   const listStyle = {
     width: '100%',
@@ -208,53 +335,77 @@ export const SkillsList = function SkillsList({
     )
   }
 
-  if (filteredSkills.length === 0 && filter !== ALL_CATEGORIES)
-    return <EmptyCategoryFilter surface="installed" />
+  // Before the category check: with a category active, the repository filter
+  // can still be the only thing between the user and the row.
+  if (filteredSkills.length === 0 && hiddenMatchCount > 0) {
+    return (
+      <EmptyList>
+        <HiddenMatches
+          hiddenMatchCount={hiddenMatchCount}
+          searchQuery={searchQuery}
+          onClearSearch={handleClearSearch}
+        />
+      </EmptyList>
+    )
+  }
+
+  if (filteredSkills.length === 0 && filter !== ALL_CATEGORIES) {
+    return (
+      <EmptyList>
+        <EmptyCategoryFilter surface="installed" />
+      </EmptyList>
+    )
+  }
 
   if (skills.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-12 text-center">
-        <p className="text-lg font-medium mb-2">No skills installed</p>
-        <p className="text-sm text-muted-foreground mb-4">
-          Add a skill folder here, then refresh the list.
-        </p>
-        <code className="px-3 py-2 bg-muted rounded-md text-sm font-mono">
-          ~/.agents/skills
-        </code>
-      </div>
+      <EmptyList>
+        <div className="flex flex-col items-center justify-center py-12 text-center">
+          <p className="text-lg font-medium mb-2">No skills installed</p>
+          <p className="text-sm text-muted-foreground mb-4">
+            Add a skill folder here, then refresh the list.
+          </p>
+          <code className="px-3 py-2 bg-muted rounded-md text-sm font-mono">
+            ~/.agents/skills
+          </code>
+        </div>
+      </EmptyList>
     )
   }
 
   if (filteredSkills.length === 0 && searchQuery.length > 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
-        <SearchX
-          className="h-8 w-8 text-muted-foreground/40"
-          aria-hidden="true"
-        />
+      <EmptyList>
+        <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
+          <SearchX
+            className="h-8 w-8 text-muted-foreground/40"
+            aria-hidden="true"
+          />
 
-        <p className="text-sm text-muted-foreground">
-          No skills match &ldquo;{searchQuery}&rdquo;
-        </p>
-        <Button variant="ghost" size="sm" onClick={handleClearSearch}>
-          Clear search
-        </Button>
-      </div>
+          <p className="text-sm text-muted-foreground">
+            No skills match &ldquo;{searchQuery}&rdquo;
+          </p>
+          <Button variant="ghost" size="sm" onClick={handleClearSearch}>
+            Clear search
+          </Button>
+        </div>
+      </EmptyList>
     )
   }
 
   if (filteredSkills.length === 0) {
     const emptyMessage = getEmptyListMessage({
       searchQuery,
-      selectedSources,
       selectedAgentId,
       skillTypeFilter,
       excludedSkillTypeFilters,
     })
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-muted-foreground">{emptyMessage}</div>
-      </div>
+      <EmptyList>
+        <div className="flex items-center justify-center py-12">
+          <div className="text-muted-foreground">{emptyMessage}</div>
+        </div>
+      </EmptyList>
     )
   }
 

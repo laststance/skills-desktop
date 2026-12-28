@@ -2,7 +2,72 @@ import type React from 'react'
 import { match } from 'ts-pattern'
 
 import type { SourceFilterSummary } from '@/renderer/src/redux/slices/uiSlice'
+import {
+  formatSourceNames,
+  getRepositories,
+} from '@/renderer/src/utils/formatSourceNames'
 import { pluralize } from '@/renderer/src/utils/pluralize'
+import { SOURCE_FILTER_MAX_VISIBLE_REPOS } from '@/shared/constants'
+
+/**
+ * Say what the repository filter means for this batch, for
+ * {@link renderBulkDeleteDescription}. This is a destructive confirm, so few
+ * sources are spelled in full (NOT the truncated trigger label); many
+ * repositories collapse to a count.
+ * @param summary - Filter snapshot captured when the dialog opened.
+ * @returns Zero to two sentences, in reading order.
+ * @example
+ * getSourceScopeSentences({ mode: 'exclude', sources: ['Local'] })
+ * // => ['Local skills are excluded and not affected.']
+ */
+function getSourceScopeSentences(summary: SourceFilterSummary): string[] {
+  const { sources, hasUnreadableSource } = summary
+  const repositories = getRepositories(sources)
+  const isOnlyLocal = sources.length > 0 && repositories.length === 0
+
+  if (summary.mode === 'exclude') {
+    const excluded = isOnlyLocal
+      ? 'Local skills'
+      : `Skills from ${formatSourceNames(
+          sources,
+          (count) => `the ${count} excluded repositories`,
+        )}`
+    // One of them may be in the batch under Local, so promise nothing.
+    if (hasUnreadableSource) {
+      return [
+        `${excluded} are excluded, except skills whose lock record cannot be read.`,
+      ]
+    }
+    return sources.length <= SOURCE_FILTER_MAX_VISIBLE_REPOS
+      ? [`${excluded} are excluded and not affected.`]
+      : [`${excluded} are not affected.`]
+  }
+
+  const sentences: string[] = []
+  const unreadableScope = hasUnreadableSource
+    ? ', including skills whose lock record cannot be read'
+    : ''
+  if (isOnlyLocal) {
+    sentences.push(`Only Local skills are in scope${unreadableScope}.`)
+  } else if (repositories.length > 0) {
+    const repoScope =
+      repositories.length === 1
+        ? repositories[0]
+        : `the ${repositories.length} selected repositories`
+    const localScope = repositories.length < sources.length ? ' and Local' : ''
+    sentences.push(
+      `Only skills from ${repoScope}${localScope} are in scope${unreadableScope}.`,
+    )
+  }
+  // Reassure that source-less local skills the filter hides stay untouched.
+  const { localHiddenCount } = summary
+  if (localHiddenCount > 0) {
+    sentences.push(
+      `${localHiddenCount} local ${pluralize(localHiddenCount, 'skill')} hidden by the source filter ${pluralize(localHiddenCount, 'is', 'are')} not affected.`,
+    )
+  }
+  return sentences
+}
 
 /**
  * Render the DialogDescription body for the bulk-delete confirm dialog.
@@ -10,9 +75,9 @@ import { pluralize } from '@/renderer/src/utils/pluralize'
  * Source-backed skills are trashed with a 15s undo window; orphan rows remove
  * reviewed dangling symlinks directly and therefore have no undo toast.
  *
- * When a source-repo include filter is active, `sourceSummary` appends a scope
- * clause: which repositories the batch is drawn from, and how many source-less
- * local skills the filter is hiding (so the user knows those stay untouched).
+ * When the repository filter is active, `sourceSummary` appends a scope clause:
+ * which sources the batch is drawn from and how many source-less local skills
+ * the filter is hiding (include), or which sources stay untouched (exclude).
  *
  * Extracted out of the JSX so the dialog render stays readable and so the
  * copy stays testable without mounting the full MainContent tree.
@@ -22,13 +87,15 @@ import { pluralize } from '@/renderer/src/utils/pluralize'
  * @param orphanCleanupCount - Orphan rows cleaned as dangling symlinks only.
  * @param staleDeleteCount - Source/local rows that need a fresh scan before delete.
  * @param orphanRescanCount - Stale orphan rows that need a fresh scan first.
- * @param sourceSummary - Active repo-filter scope snapshot, or null when no
- *   repo filter is active and no local skills are hidden.
+ * @param sourceSummary - Active repo-filter scope snapshot, or null when the
+ *   repo filter has nothing to say about the current view.
  * @returns
  * - Trash + undo sentence for source rows, or no-undo cleanup copy for orphan rows.
  * - `+ " Only skills from <repo> are in scope."` when ≥1 repo is in scope.
  * - `+ " N local skills hidden by the source filter are not affected."` when
  *   the filter suppresses source-less local skills.
+ * - `+ " Skills from <repo> are excluded and not affected."` when the filter
+ *   excludes sources.
  * @example
  * renderBulkDeleteDescription({ totalCount: 3, sourceSummary: null })
  * // => "This moves the skills to the app trash ... from the notification."
@@ -36,7 +103,8 @@ import { pluralize } from '@/renderer/src/utils/pluralize'
  * renderBulkDeleteDescription({
  *   totalCount: 2,
  *   sourceSummary: {
- *     repositoryIds: [repositoryId('vercel-labs/skills')],
+ *     mode: 'include',
+ *     sources: [repositoryId('vercel-labs/skills')],
  *     localHiddenCount: 1,
  *   },
  * })
@@ -137,23 +205,7 @@ export const renderBulkDeleteDescription = ({
     )
   }
   if (sourceSummary !== null) {
-    // Name the repositories the batch is drawn from. A single repo is spelled in
-    // full (NOT the truncated trigger label) — this is a destructive confirm, so
-    // the user must see the exact source; many repos collapse to a count.
-    if (sourceSummary.repositoryIds.length > 0) {
-      const repoScope =
-        sourceSummary.repositoryIds.length === 1
-          ? sourceSummary.repositoryIds[0]
-          : `the ${sourceSummary.repositoryIds.length} selected repositories`
-      scopeSentences.push(`Only skills from ${repoScope} are in scope.`)
-    }
-    // Reassure that source-less local skills the filter hides stay untouched.
-    if (sourceSummary.localHiddenCount > 0) {
-      const { localHiddenCount } = sourceSummary
-      scopeSentences.push(
-        `${localHiddenCount} local ${pluralize(localHiddenCount, 'skill')} hidden by the source filter ${pluralize(localHiddenCount, 'is', 'are')} not affected.`,
-      )
-    }
+    scopeSentences.push(...getSourceScopeSentences(sourceSummary))
   }
 
   if (scopeSentences.length === 0) return base
