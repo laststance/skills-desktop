@@ -225,6 +225,13 @@ export async function copySkillTreeIntoEmptySlot(
 }
 
 /**
+ * An entry was renamed aside and could not be moved back. Its own class because
+ * install must stop here: carrying on would fill the slot with a copy and leave
+ * the user's entry under a name nobody told them about.
+ */
+class DisplacedEntryError extends Error {}
+
+/**
  * Remove one link only if it is still the reviewed one. The link is renamed
  * aside and checked again before the unlink, so an entry another process put
  * there in between is moved back instead of deleted. A link that cannot be
@@ -232,46 +239,54 @@ export async function copySkillTreeIntoEmptySlot(
  * @param linkPath - Link that already passed `isReviewedLink` once.
  * @param isReviewedLink - Repeats that check on the renamed path.
  * @returns true when the link was removed; false when a newer entry was kept.
- * @throws Error when the unlink fails, or when an entry could not be moved back;
- * the latter names where it is.
+ * @throws Error when the check or unlink fails, or {@link DisplacedEntryError}
+ * naming where the entry is when it could not be moved back.
  * @example await unlinkReviewedLink('/home/.cursor/skills/a', async (path) => linkNames(path, '/canon/a'))
  */
 async function unlinkReviewedLink(
   linkPath: string,
   isReviewedLink: (path: string) => Promise<boolean>,
 ): Promise<boolean> {
-  const asidePath = `${linkPath}.cleanup-${randomUUID()}`
+  // Leaves the skill name out: a long one plus a suffix can pass the name limit.
+  const asidePath = join(dirname(linkPath), `.cleanup-${randomUUID()}`)
   await fs.rename(linkPath, asidePath)
-  let unlinkError: unknown
-  if (await isReviewedLink(asidePath)) {
-    try {
+  let cleanupError: unknown
+  try {
+    if (await isReviewedLink(asidePath)) {
       await fs.unlink(asidePath)
       return true
-    } catch (error) {
-      unlinkError = error
     }
+  } catch (error) {
+    cleanupError = error
   }
   const isRestored = await restoreQuarantinedPath(
     toAbsolutePath(asidePath),
     toAbsolutePath(linkPath),
   )
   if (!isRestored) {
-    throw new Error(
-      `${linkPath} could not be moved back and was kept at ${asidePath}`,
+    throw new DisplacedEntryError(
+      `${linkPath} could not be moved back. It is kept at ${asidePath}.`,
     )
   }
-  if (unlinkError) throw unlinkError
+  if (cleanupError) throw cleanupError
   return false
 }
 
 /**
- * Read a link's text without failing on anything that is not a readable link.
+ * Read a link's text, treating "nothing there" and "not a link" as normal.
  * @param path - Path that may hold a symlink.
- * @returns The link text, or null for a missing path, a real entry, or an error.
+ * @returns The link text, or null for a missing path or a real file or folder.
+ * @throws Error when the path cannot be inspected, e.g. for lack of permission.
  * @example await readLinkText('/home/.cursor/skills/a') // => '../../.agents/skills/a'
  */
 async function readLinkText(path: string): Promise<string | null> {
-  return fs.readlink(path).catch(() => null)
+  try {
+    return await fs.readlink(path)
+  } catch (error) {
+    // EINVAL is how readlink reports an entry that is not a link.
+    if (isMissingPathError(error) || errorCode(error) === 'EINVAL') return null
+    throw error
+  }
 }
 
 /**
@@ -280,7 +295,8 @@ async function readLinkText(path: string): Promise<string | null> {
  * way the OS does; plain text math would misread `/shared/jump/../a`.
  * @param linkPath - Path that may hold a symlink.
  * @param target - Absolute path the link has to name.
- * @returns false when it is no link, names something else, or cannot be resolved.
+ * @returns false when it is no link, names something else, or its folder is gone.
+ * @throws Error when the link or its folder cannot be inspected.
  * @example await linkNames('/home/.cursor/skills/a', '/home/.agents/skills/a') // => true
  */
 async function linkNames(linkPath: string, target: string): Promise<boolean> {
@@ -296,8 +312,9 @@ async function linkNames(linkPath: string, target: string): Promise<boolean> {
       fs.realpath(dirname(target)),
     ])
     return linkedReal === targetReal
-  } catch {
-    return false
+  } catch (error) {
+    if (isMissingPathError(error)) return false
+    throw error
   }
 }
 
@@ -349,6 +366,7 @@ async function writeRelativeSymlink(
  * - `'linked'`: the link exists and points at `target`
  * - `'occupied'`: a real file or folder is there and was left alone
  * - `'failed'`: the link could not be written
+ * @throws DisplacedEntryError when a newer entry could not be put back.
  * @example await createRelativeSymlink('/canon/a', '/home/.claude/skills/a') // => 'linked'
  */
 export async function createRelativeSymlink(
@@ -376,7 +394,8 @@ export async function createRelativeSymlink(
     }
     await writeRelativeSymlink(target, linkPath)
     return 'linked'
-  } catch {
+  } catch (error) {
+    if (error instanceof DisplacedEntryError) throw error
     return 'failed'
   }
 }
@@ -390,7 +409,7 @@ export async function createRelativeSymlink(
  * @param target - Absolute canonical skill directory being removed.
  * @param linkPath - Agent-side path that may hold a leftover link.
  * @returns true when a link was removed; false when nothing there names `target`.
- * @throws Error when a matching link cannot be removed.
+ * @throws Error when the slot cannot be inspected or a matching link removed.
  * @example await unlinkLinkTo('/canon/a', '/home/.cursor/skills/a') // => true
  */
 export async function unlinkLinkTo(

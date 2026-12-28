@@ -1844,6 +1844,56 @@ describe('agent link fallback', () => {
     expect(await readdir(claudeSkillsDir)).toEqual(['stuck-link'])
   })
 
+  test('stops and names the place when a swapped-in file cannot be moved back', async () => {
+    // Arrange — the new file can be renamed but not read, so the copy that
+    // moves it back fails and the slot stays empty.
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('unreadable-swap')
+    const slot = join(claudeSkillsDir, 'unreadable-swap')
+    await mkdir(claudeSkillsDir, { recursive: true })
+    await symlink('/somewhere/else', slot)
+    fsControl.beforeLinkCleanupOnce = async (): Promise<void> => {
+      await rm(slot)
+      await writeFile(slot, 'my own file\n', { mode: 0o000 })
+    }
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert — nothing took the slot, and the message leads to the file.
+    const [keptName] = await readdir(claudeSkillsDir)
+    expect(keptName).toMatch(/^\.cleanup-/)
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toContain(
+      `${slot} could not be moved back. It is kept at ${join(claudeSkillsDir, keptName)}.`,
+    )
+  })
+
+  test('replaces an outdated link for a skill whose name is close to the file name limit', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    const longName = 'a'.repeat(240)
+    const source = await stageLocalSkill(longName)
+    const slot = join(claudeSkillsDir, longName)
+    await mkdir(claudeSkillsDir, { recursive: true })
+    await symlink('/somewhere/else', slot)
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    expect(await readlink(slot)).toBe(
+      join('..', '..', '.agents', 'skills', longName),
+    )
+  })
+
   test('computes the relative symlink lexically when the parent realpath cannot resolve', async () => {
     // Arrange — realpath() is broken wholesale; link creation must degrade
     // to the lexical parent path rather than failing the install.
