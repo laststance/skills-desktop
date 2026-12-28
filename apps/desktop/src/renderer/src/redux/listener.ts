@@ -6,6 +6,7 @@ import {
   LOCK_RESCAN_GRACE_MS,
   UNDO_WINDOW_MS,
 } from '@/shared/constants'
+import { isSameFilesystemEntryIdentity } from '@/shared/filesystemIdentity'
 import type { Settings } from '@/shared/settings'
 import type {
   AgentId,
@@ -255,13 +256,16 @@ interface ReviewedEntry {
   identity?: FilesystemEntryIdentity
 }
 
-/** True while a path still holds the entry the user saw: same target, same inode. */
+/** True while a path still holds what the user saw: the same folder, or a link to the same target. */
 function isSameEntry(before: ReviewedEntry, after: ReviewedEntry): boolean {
+  const isSameIdentity =
+    before.identity && after.identity
+      ? isSameFilesystemEntryIdentity(after.identity, before.identity)
+      : before.identity === after.identity
   return (
     before.path === after.path &&
     before.targetPath === after.targetPath &&
-    before.identity?.dev === after.identity?.dev &&
-    before.identity?.ino === after.identity?.ino
+    isSameIdentity
   )
 }
 

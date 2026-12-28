@@ -186,7 +186,7 @@ selectors.ts    agent + type ─▶ category ─▶ search ─▶ repo filter �
 - `utils/formatSourceNames.ts` (new) owns one rule: names up to `SOURCE_FILTER_MAX_VISIBLE_REPOS`, then a count, with `Local` always last and never counted as a repo. The strip, the Exclude `aria-label`, the Include pill above 3 sources and the Exclude sentence of the delete dialog call it. Reuse the English `Intl.ListFormat` in `skillsListHelpers.ts` instead of adding a third one.
 - `SkillsList.tsx`: `pendingFocus` holds which control to focus (category or repo name) as well as which card. For the repo name it skips cards that have no such button.
 - `listener.ts`: on a successful refresh, if it dropped a tick from `selectedSources`, keep only the delete ticks that were visible before it. The file already clears the selection on an agent change and on a failed refresh, for the same reason. Added after review: a tick also ends when its row now stands for another folder or link, or when a hidden row changes repository.
-- `skillScanner.ts`, added after review: every skill of one repository gets one spelling of its name, and a lock file that cannot be read is marked, so the delete dialog does not promise that only `Local` skills are in scope.
+- `skillScanner.ts`, added after review: every skill of one GitHub repository gets one spelling of its name, and a skill whose lock record cannot be read is marked, so the delete dialog does not promise that only `Local` skills are in scope.
 - `SearchBox.tsx` changes only its type import.
 
 ## Tests

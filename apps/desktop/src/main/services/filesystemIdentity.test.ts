@@ -2,13 +2,13 @@ import type { Stats } from 'node:fs'
 
 import { describe, expect, test } from 'vitest'
 
+import { isSameFilesystemEntryIdentity } from '@/shared/filesystemIdentity'
 import type { FilesystemEntryIdentity } from '@/shared/types'
 import { toFileSizeBytes } from '@/shared/types'
 
 import {
   filesystemIdentityFromStats,
   isReviewedEntryUnchangedIdentity,
-  isSameFilesystemEntryIdentity,
 } from './filesystemIdentity'
 
 /**

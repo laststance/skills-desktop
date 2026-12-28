@@ -329,13 +329,30 @@ describe('renderBulkDeleteDescription', () => {
         mode: 'include',
         sources: ['Local'],
         localHiddenCount: toSkillCount(0),
-        isLockUnreadable: true,
+        hasUnreadableSource: true,
       },
     })
 
     // Assert
     expect(description).toBe(
-      `${BASE_PLURAL} Only Local skills are in scope. The skill lock file cannot be read, so skills from a repository count as Local too.`,
+      `${BASE_PLURAL} Only Local skills are in scope. Some skill lock records cannot be read, so skills from a repository can count as Local too.`,
+    )
+  })
+
+  test('does not promise that an excluded repository is untouched while a record cannot be read', () => {
+    // Arrange / Act
+    const description = renderBulkDeleteDescription({
+      totalCount: 2,
+      sourceSummary: {
+        mode: 'exclude',
+        sources: [repositoryId('vercel-labs/skills')],
+        hasUnreadableSource: true,
+      },
+    })
+
+    // Assert
+    expect(description).toBe(
+      `${BASE_PLURAL} Skills from vercel-labs/skills are excluded and not affected. Some skill lock records cannot be read, so skills from a repository can count as Local too.`,
     )
   })
 
