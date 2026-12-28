@@ -190,7 +190,7 @@ function SkillTreeRow({
         tabIndex={-1}
         aria-label={`${row.isExpanded ? 'Collapse' : 'Expand'} ${node.label}`}
         className={cn(
-          'flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent',
+          'flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-foreground/10',
           row.kind !== 'directory' && 'invisible',
         )}
         onClick={(event) => {

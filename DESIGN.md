@@ -61,7 +61,7 @@ The app uses OKLCH CSS variables, driven by `THEME_PRESETS` in
 | `--border`       | Structural boundaries                                                |
 | `--ring`         | Focus ring and active control outline                                |
 | `--success`      | Theme-invariant linked/valid status                                  |
-| `--destructive`  | Theme-invariant destructive/error status                             |
+| `--destructive`  | Destructive/error status; text uses `--destructive-text-l`           |
 | `--gstack`       | Theme-axis skill type accent                                         |
 
 Status colors must remain semantically stable:
@@ -747,6 +747,21 @@ text-muted-foreground/40`), one `text-sm text-muted-foreground` line echoing
 - The empty list scrolls (`h-full overflow-y-auto`): in a short window the
   filter pills can leave less height than the message needs.
 
+### Hover And Focus Fills
+
+`accent` is a mid gray in the neutral themes. Only `accent-foreground` can be read
+on it: `foreground` falls to 2.5:1 and `muted-foreground` to 1.2:1.
+
+- `bg-accent` always comes with `text-accent-foreground` for the same state. The
+  ghost and outline `Button` and the menu items bring both. Do not override their
+  hover or focus text; set `text-muted-foreground` for rest only.
+- Rows, tabs and swatches: `hover:bg-muted`.
+- Small buttons on a row or card that has a tint of its own:
+  `hover:bg-foreground/10 hover:text-foreground`. It shows on every surface.
+- Destructive menu items: `focus:bg-destructive focus:text-destructive-foreground`.
+
+`accentFill.test.ts` checks the first rule over all components.
+
 ### Keyboard Shortcut Hints
 
 Inline `<kbd>` badges communicate keyboard shortcuts without changing behavior.
@@ -1039,4 +1054,4 @@ Use a separate 36px view strip above the existing 36px bulk header. Place the co
 
 Tree roots are flat 44px rows; directories, files and status rows are 36px. Use 13px system-font labels, 12px supporting text, 12px indentation per level and a 28px checkbox gutter with at least a 24px pointer target. Preserve the 264px pane floor with truncation and no horizontal scrolling.
 
-Keep inspected-root accent, checked-root background/checkbox, current-file highlight and keyboard-focus ring independent. No state moves the content of a row: reserve the width of the accent on every row. Row states are tints of `primary` over the pane: hover 5%, inspected and current file 10%, checked 15%. Do not fill a row with `accent`: in the neutral themes it is a mid gray, and names must keep 4.5:1 on every row, most of all on the rows a Delete takes. The tree has one keyboard tab stop; the active descendant must scroll into view. Root actions are available through a 24px overflow button and Shift-F10. Descendants expose navigation and preview only. Status copy must distinguish loading, successful empty discovery and failures without implying a complete file count for limited listings.
+Keep inspected-root accent, checked-root background/checkbox, current-file highlight and keyboard-focus ring independent. No state moves the content of a row: reserve the width of the accent on every row. Row states are tints of `primary` over the pane: hover 5%, inspected and current file 10%, checked 15%. A row with a bookmark category keeps one 5% overlay for all three: 10% over the wash drops the agent count below 4.5:1 in some themes, so the filled checkbox and the 2px accent tell its states apart. Names keep 4.5:1 on every row, most of all on the rows a Delete takes. The tree has one keyboard tab stop; the active descendant must scroll into view. Root actions are available through a 24px overflow button and Shift-F10. Descendants expose navigation and preview only. Status copy must distinguish loading, successful empty discovery and failures without implying a complete file count for limited listings.

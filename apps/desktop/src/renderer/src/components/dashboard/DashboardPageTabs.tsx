@@ -137,7 +137,7 @@ export const DashboardPageTabs =
             title="Add page"
             className="
               min-h-7 min-w-7 inline-flex items-center justify-center
-              rounded-md text-muted-foreground hover:text-foreground hover:bg-accent
+              rounded-md text-muted-foreground hover:text-foreground hover:bg-muted
               transition-colors focus-visible:outline-none
               focus-visible:ring-2 focus-visible:ring-ring
             "
@@ -276,7 +276,7 @@ const PageTab = function PageTab({
           'min-h-8 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
           isActive
             ? 'bg-primary/10 text-primary'
-            : 'text-muted-foreground hover:text-foreground hover:bg-accent',
+            : 'text-muted-foreground hover:text-foreground hover:bg-muted',
         )}
       >
         {page.name}
@@ -289,7 +289,7 @@ const PageTab = function PageTab({
               aria-label={`Options for ${page.name}`}
               className="
                 min-h-7 min-w-7 ml-0.5 inline-flex items-center justify-center
-                rounded-md text-muted-foreground hover:text-foreground hover:bg-accent
+                rounded-md text-muted-foreground hover:text-foreground hover:bg-muted
                 transition-colors focus-visible:outline-none
                 focus-visible:ring-2 focus-visible:ring-ring
               "
@@ -307,7 +307,7 @@ const PageTab = function PageTab({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={handleRequestDelete}
-                  className="text-destructive focus:text-destructive"
+                  className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Delete

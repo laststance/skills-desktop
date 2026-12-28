@@ -1,6 +1,9 @@
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
+import '@/renderer/src/styles/globals.css'
+
+import { paintDarkPage, readContrast } from '@/renderer/src/test-utils/contrast'
 import type { AgentId } from '@/shared/types'
 
 import { AgentSelectionOption } from './AgentSelectionOption'
@@ -14,7 +17,6 @@ interface RenderOptions {
   checked?: boolean
   disabled?: boolean
   secondaryLabel?: string
-  hoverClassName?: string
   onToggle?: (agentId: AgentId) => void
 }
 
@@ -33,7 +35,6 @@ async function renderAgentSelectionOption(options: RenderOptions = {}) {
       checked={options.checked ?? false}
       disabled={options.disabled ?? false}
       secondaryLabel={options.secondaryLabel}
-      hoverClassName={options.hoverClassName ?? 'hover:bg-muted'}
       onToggle={onToggle}
     />,
   )
@@ -111,4 +112,22 @@ describe('AgentSelectionOption row selection', () => {
       .element(screen.getByText('already installed'))
       .toBeInTheDocument()
   })
+})
+
+test('keeps the agent name and the empty checkbox visible on the hovered row', async () => {
+  // Arrange
+  onTestFinished(paintDarkPage())
+  const { screen } = await renderAgentSelectionOption({ name: 'Codex' })
+  const name = screen.getByText('Codex')
+  const checkbox = screen.getByRole('checkbox', { name: 'Codex' })
+
+  // Act
+  await name.hover()
+  await vi.waitFor(() => expect(name.element().matches(':hover')).toBe(true))
+
+  // Assert
+  expect(await readContrast(name.element())).toBeGreaterThanOrEqual(4.5)
+  expect(
+    await readContrast(checkbox.element(), 'borderColor'),
+  ).toBeGreaterThanOrEqual(3)
 })

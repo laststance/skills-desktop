@@ -51,7 +51,7 @@ export function AgentFoldersMenu({
               ref={triggerRef}
               variant="ghost"
               size="icon"
-              className="absolute right-0 top-0 size-6 text-muted-foreground hover:text-foreground"
+              className="absolute right-0 top-0 size-6 text-muted-foreground"
               aria-label={
                 isUnused
                   ? 'Not installed agent actions'
@@ -75,7 +75,7 @@ export function AgentFoldersMenu({
                 deletion.openReview()
               }}
               disabled={!deletion.canDelete}
-              className="text-destructive focus:text-destructive"
+              className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
               title={
                 deletion.canDelete
                   ? undefined

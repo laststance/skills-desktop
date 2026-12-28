@@ -336,3 +336,95 @@ describe('WCAG contrast — globals.css drift guard', () => {
     })
   }
 })
+
+/** Red of `--destructive`, and the lightness its text gets, per mode in globals.css. */
+const DESTRUCTIVE = {
+  dark: { fill: { l: 0.55, c: 0.2 }, textL: 0.65 },
+  light: { fill: { l: 0.55, c: 0.22 }, textL: 0.52 },
+} as const
+
+describe('destructive actions', () => {
+  test.each([
+    { mode: 'dark', palettes: [DARK_TOKENS, DARK_TINTED_TOKENS] },
+    { mode: 'light', palettes: [LIGHT_TOKENS, LIGHT_TINTED_TOKENS] },
+  ] as const)(
+    '$mode: red text and the label on a red fill stay legible (AA 4.5:1)',
+    ({ mode, palettes }) => {
+      // Arrange
+      const { fill, textL } = DESTRUCTIVE[mode]
+      const css = readFileSync(resolve(__dirname, 'globals.css'), 'utf-8')
+      const red = { mode: 'oklch', ...fill, h: 25 } as const
+      const surfaces = palettes.flatMap(({ background, card }) => [
+        background,
+        card,
+      ])
+
+      // Act
+      const textRatios = surfaces.map((surface) =>
+        wcagContrast({ ...red, l: textL }, tokenColor(surface, 0, 0)),
+      )
+      const labelRatio = wcagContrast(
+        { mode: 'oklch', l: 0.98, c: 0.01, h: 25 },
+        red,
+      )
+
+      // Assert — the values above are the ones the app uses
+      expect(css).toContain(`--destructive: oklch(${fill.l} ${fill.c} 25);`)
+      expect(css).toContain(`--destructive-text-l: ${textL};`)
+      expect(Math.min(...textRatios)).toBeGreaterThanOrEqual(4.5)
+      expect(labelRatio).toBeGreaterThanOrEqual(4.5)
+    },
+  )
+})
+
+/** A category pigment as `globals.css` mixes it over the card, per mode. */
+const CATEGORY_WASH = {
+  dark: { pigmentL: 0.28, share: 0.2 },
+  light: { pigmentL: 0.65, share: 0.08 },
+} as const
+
+describe('bookmark category rows', () => {
+  const presets = Object.entries(THEME_PRESETS)
+  const categoryHues = presets
+    .filter(([, { chroma }]) => chroma === COLOR_PRESET_CHROMA)
+    .map(([, { hue }]) => hue)
+
+  // Hovered, inspected and checked rows get 5% of `primary` over the wash. A
+  // 10% overlay fails for some themes, so it must not grow with the state.
+  test.each(presets)(
+    'the agent count stays legible on every category color in the "%s" theme (AA 4.5:1)',
+    (_name, preset) => {
+      // Arrange
+      const isTinted = isTintedNeutral(preset.chroma)
+      const palettes = {
+        dark: isTinted ? DARK_TINTED_TOKENS : DARK_TOKENS,
+        light: isTinted ? LIGHT_TINTED_TOKENS : LIGHT_TOKENS,
+      }
+      const modes: Array<'dark' | 'light'> =
+        'mode' in preset ? [preset.mode] : ['dark', 'light']
+
+      // Act
+      const ratios = modes.flatMap((mode) => {
+        const tokens = palettes[mode]
+        const { pigmentL, share } = CATEGORY_WASH[mode]
+        return categoryHues.map((hue) => {
+          const row = blend([
+            tokenColor(tokens.card, preset.chroma, preset.hue),
+            { mode: 'oklch', l: pigmentL, c: 0.16, h: hue, alpha: share },
+            {
+              ...tokenColor(tokens.primary, preset.chroma, preset.hue),
+              alpha: 0.05,
+            },
+          ])
+          return wcagContrast(
+            tokenColor(tokens.mutedForeground, preset.chroma, preset.hue),
+            row,
+          )
+        })
+      })
+
+      // Assert
+      expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5)
+    },
+  )
+})

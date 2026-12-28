@@ -92,7 +92,7 @@ export function SkillTreeActions({
             type="button"
             tabIndex={-1}
             aria-label={`Actions for ${skill.name}`}
-            className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <MoreHorizontal className="size-4" />
           </button>

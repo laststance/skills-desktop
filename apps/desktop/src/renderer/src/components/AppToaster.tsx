@@ -38,7 +38,7 @@ const toastClassNames = {
   // inherits the popover surface in both light/dark modes — sonner's default
   // light/dark borders look pasted-on against our OKLCH background.
   closeButton:
-    'bg-popover text-muted-foreground border-border hover:bg-accent hover:text-foreground',
+    'bg-popover text-muted-foreground border-border hover:bg-muted hover:text-foreground',
 } as const
 
 const toastOptions = {
