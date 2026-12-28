@@ -588,6 +588,9 @@ test('shows one row per skill when two links of an agent share one folder', asyn
     .element(screen.getByRole('treeitem', { name: 'second-link', exact: true }))
     .toHaveAttribute('aria-selected', 'true')
   expect(store.getState().skills.selectedSkill?.name).toBe('second-link')
+  await expect
+    .element(screen.getByText('1 linked agent', { exact: true }).first())
+    .toBeVisible()
 })
 
 test('marks an open file only under the link it was opened from', async () => {

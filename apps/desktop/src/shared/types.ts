@@ -535,9 +535,10 @@ export interface Skill {
   /** Short source identifier in owner/repo format. @example "vercel-labs/skills" */
   source?: RepositoryId
   /**
-   * `true` when the skill lock file exists but cannot be read, so a missing
-   * `source` does not prove that the skill came from no repository. The bulk
-   * delete dialog says so. Set by `scanSkills()` in
+   * `true` when the lock has a record of this skill that cannot be read, or the
+   * whole lock file cannot be read, so a missing `source` does not prove that
+   * the skill came from no repository. The bulk delete dialog says so. Set by
+   * `scanSkills()` in
    * `src/main/services/skillScanner.ts`.
    */
   isSourceUnreadable?: boolean

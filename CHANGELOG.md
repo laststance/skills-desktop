@@ -46,7 +46,8 @@
 - Tree shows every skill that List shows. Before, two links of one agent to the same folder were one row in Tree, while Select all and Unlink acted on both.
 - The search field suggests only repositories with a skill in the active category.
 - The whole search field is visible in the smallest window.
-- The source card says "1 skill" for one skill.
+- A skill installed from GitHub over SSH shows its repository as `owner/repo`, together with the skills installed over HTTPS.
+- The source card says "1 skill" for one skill, and Tree says "1 linked agent" for one agent.
 - A refresh no longer leaves a Delete dialog open, or a skill selected for Delete, Unlink or orphan cleanup, when the folder or link behind it is no longer the one you saw.
 - Two spellings of one GitHub repository in the skill lock file, such as `Vercel-Labs/skills` and `vercel-labs/skills`, are now one repository everywhere in the app.
 - The repository menu no longer runs past the bottom of the window when you have many repositories.

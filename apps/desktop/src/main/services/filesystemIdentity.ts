@@ -1,5 +1,6 @@
 import type { Stats } from 'node:fs'
 
+import { isSameFilesystemEntryIdentity } from '@/shared/filesystemIdentity'
 import type { FilesystemEntryIdentity } from '@/shared/types'
 import { toFileSizeBytes } from '@/shared/types'
 
@@ -46,43 +47,6 @@ export function isSameFilesystemIdentity(
 ): boolean {
   const currentIdentity = filesystemIdentityFromStats(current)
   return isSameFilesystemEntryIdentity(currentIdentity, reviewed)
-}
-
-/**
- * Serialized-identity form of {@link isSameFilesystemIdentity} (rename-stable,
- * dev+ino). See that function for when to use the lenient vs strict check.
- * @param current - Current serialized filesystem identity.
- * @param reviewed - Reviewed serialized filesystem identity.
- * @returns True when both records describe the same filesystem entry.
- * @example isSameFilesystemEntryIdentity(currentIdentity, reviewedIdentity)
- */
-export function isSameFilesystemEntryIdentity(
-  currentIdentity: FilesystemEntryIdentity,
-  reviewed: FilesystemEntryIdentity,
-): boolean {
-  if (currentIdentity.kind !== reviewed.kind) return false
-
-  // Only trust the dev+ino fast path when BOTH sides carry a real inode. A
-  // 0/0 sentinel means inode info was unavailable at capture; comparing it
-  // would spuriously fail (or pass) so fall back to the stat heuristic below.
-  if (
-    currentIdentity.dev !== 0 &&
-    currentIdentity.ino !== 0 &&
-    reviewed.dev !== 0 &&
-    reviewed.ino !== 0
-  ) {
-    return (
-      currentIdentity.dev === reviewed.dev &&
-      currentIdentity.ino === reviewed.ino
-    )
-  }
-
-  return (
-    currentIdentity.dev === reviewed.dev &&
-    currentIdentity.size === reviewed.size &&
-    currentIdentity.ctimeMs === reviewed.ctimeMs &&
-    currentIdentity.mtimeMs === reviewed.mtimeMs
-  )
 }
 
 /**
