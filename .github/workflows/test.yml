@@ -43,9 +43,9 @@ jobs:
         run: pnpm --filter skills-desktop exec playwright install-deps chromium
 
       - name: Test (with coverage)
-        # Bound worker startup and instrumentation contention like the macOS validation job.
+        # Two workers measured fastest on the 4-core runner: 1 took 175s, 2 took 85s, 4 took 97s.
         env:
-          VITEST_MAX_WORKERS: '1'
+          VITEST_MAX_WORKERS: '2'
         run: pnpm test:coverage
 
       - name: Test shared contract
