@@ -124,9 +124,16 @@ interface UndoToastState {
  *   view. The batch is drawn from them (include) or leaves them alone (exclude).
  * - `localHiddenCount`: skills with no recorded repository that an include
  *   filter hides, surfaced as the "N local skills hidden" caveat.
+ * - `isLockUnreadable`: set when `Local` is included while the lock file cannot
+ *   be read, because skills from a repository then count as `Local` too.
  */
 export type SourceFilterSummary =
-  | { mode: 'include'; sources: SourceKey[]; localHiddenCount: SkillCount }
+  | {
+      mode: 'include'
+      sources: SourceKey[]
+      localHiddenCount: SkillCount
+      isLockUnreadable?: true
+    }
   | { mode: 'exclude'; sources: SourceKey[] }
 
 /**

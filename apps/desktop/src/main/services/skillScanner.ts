@@ -160,28 +160,67 @@ async function scanAgentSymlinkStatusHits(
   return hits.flat()
 }
 
+/** The lock rows, and whether a lock file that exists could not be read. */
+interface SkillLockReading {
+  entries: Map<SkillName, unknown>
+  isUnreadable: boolean
+}
+
 /**
- * Read the global skill lock file to get source info for installed skills
- * @returns Map of skill name to lock entry
+ * Read the global skill lock file to get source info for installed skills.
+ * {@link scanSkills} calls it once per scan.
+ * @returns
+ * - Lock file read: every row by skill name.
+ * - No lock file: no rows, `isUnreadable: false`.
+ * - Damaged or unreadable lock file: no rows, `isUnreadable: true`.
  * @example
  * readSkillLock()
- * // => Map { 'frontend-design' => { source: 'pbakaus/impeccable', sourceUrl: '...' } }
+ * // => { entries: Map { 'frontend-design' => { source: 'pbakaus/impeccable', sourceUrl: '...' } }, isUnreadable: false }
  */
-async function readSkillLock(): Promise<Map<SkillName, unknown>> {
+async function readSkillLock(): Promise<SkillLockReading> {
   try {
     // Shared resolver, not a hardcoded path: `XDG_STATE_HOME` moves the lock,
     // and display attribution has to read the same file prune writes to.
     const content = await readFile(getSkillLockPath(), 'utf-8')
     const parsed = lockEnvelope.parse(JSON.parse(content))
-    return new Map(
+    const entries = new Map(
       Object.entries(parsed.skills).map(([name, entry]) => [
         toSkillName(name),
         entry,
       ]),
     )
-  } catch {
-    return new Map()
+    return { entries, isUnreadable: false }
+  } catch (error) {
+    return { entries: new Map(), isUnreadable: !isMissingPathError(error) }
   }
+}
+
+/**
+ * Pick one spelling for each repository the lock file names. Repository hosts
+ * ignore upper and lower case, so `Vercel-Labs/skills` and `vercel-labs/skills`
+ * are one repository, and the repository filter must show it as one row.
+ * @param lockEntries - Every lock row, installed or not, so that the spelling
+ *   does not change when one skill is deleted.
+ * @returns Lowercase name to the spelling every skill gets.
+ * @example
+ * pickRepositorySpellings(new Map([['a', { source: 'Vercel-Labs/skills' }], ['b', { source: 'vercel-labs/skills' }]]))
+ * // => Map { 'vercel-labs/skills' => 'Vercel-Labs/skills' }
+ */
+function pickRepositorySpellings(
+  lockEntries: ReadonlyMap<SkillName, unknown>,
+): Map<string, string> {
+  const sources = [...lockEntries.values()].flatMap((entry) => {
+    const parsed = lockSource.safeParse(entry)
+    const isRepository = parsed.success && parsed.data.sourceType !== 'local'
+    return isRepository ? [parsed.data.source] : []
+  })
+  const spellings = new Map<string, string>()
+  // Sorted, so the order of the rows in the file does not matter.
+  for (const source of sources.sort()) {
+    const key = source.toLowerCase()
+    if (!spellings.has(key)) spellings.set(key, source)
+  }
+  return spellings
 }
 
 /**
@@ -221,7 +260,7 @@ export async function scanSkills(): Promise<Skill[]> {
     sourceSkills,
     localSkills,
     linkedAgentSkills,
-    lockEntries,
+    skillLock,
     orphanSkills,
   ] = await Promise.all([
     sourceSkillsPromise,
@@ -272,12 +311,16 @@ export async function scanSkills(): Promise<Skill[]> {
     /* v8 ignore next -- on a name collision the surviving `existing` record is always a non-orphan (orphans merge last & are name-deduped), so existing.isOrphan is always false and skill.isOrphan is never evaluated */
     existing.isOrphan = existing.isOrphan && skill.isOrphan
   }
-  applyInstalledNamesAndSources(bySlot, lockEntries)
+  applyInstalledNamesAndSources(bySlot, skillLock.entries)
+  if (skillLock.isUnreadable) {
+    for (const skill of bySlot.values()) skill.isSourceUnreadable = true
+  }
   return [...bySlot.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /**
- * Give each installed slot a unique display name and its independently validated lock source.
+ * Give each installed slot a unique display name and its independently validated lock source,
+ * spelled the same for every skill of one repository.
  * Called after {@link scanSkills} merges observations from the source and agent directories.
  * @example applyInstalledNamesAndSources(installedBySlot, lockEntries)
  */
@@ -288,6 +331,7 @@ function applyInstalledNamesAndSources(
   const uniqueOwners = buildUniqueDirNameIndex([...lockEntries.keys()])
   // Older installs can retain the raw directory or manifest spelling. Only unambiguous keys may supply either alias.
   for (const owner of [...uniqueOwners.values()]) uniqueOwners.set(owner, owner)
+  const spellings = pickRepositorySpellings(lockEntries)
   const titleCounts = new Map<SkillName, number>()
   for (const skill of bySlot.values()) {
     titleCounts.set(skill.name, (titleCounts.get(skill.name) ?? 0) + 1)
@@ -308,7 +352,8 @@ function applyInstalledNamesAndSources(
     if (!owner) continue
     const entry = lockSource.safeParse(lockEntries.get(owner))
     if (!entry.success || entry.data.sourceType === 'local') continue
-    skill.source = repositoryId(entry.data.source)
+    const { source } = entry.data
+    skill.source = repositoryId(spellings.get(source.toLowerCase()) ?? source)
     skill.sourceUrl = tryHttpUrl(entry.data.sourceUrl)
   }
 }

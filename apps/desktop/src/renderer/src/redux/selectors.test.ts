@@ -2492,6 +2492,27 @@ describe('selectSourceFilterViewModel', () => {
     expect(viewModel.isSelectAllDisabled).toBe(true)
   })
 
+  test('tells the delete dialog that Local cannot be trusted while the lock file is unreadable', () => {
+    // Arrange — the scanner could not read which repository the skill came from
+    const state = buildState({
+      skills: [
+        { ...makeSkill('recorded', 'cursor'), isSourceUnreadable: true },
+      ],
+      selectedSources: ['Local'],
+    })
+
+    // Act
+    const viewModel = selectSourceFilterViewModel(state as never)
+
+    // Assert
+    expect(viewModel.summary).toEqual({
+      mode: 'include',
+      sources: ['Local'],
+      localHiddenCount: 0,
+      isLockUnreadable: true,
+    })
+  })
+
   test('gives the delete dialog nothing to say when no excluded source is in view', () => {
     // Arrange
     const skills = [makeSkill('linked', 'cursor', false, 'vercel-labs/skills')]

@@ -42,7 +42,8 @@
 
 ### Fixed
 
-- A refresh no longer leaves a Delete dialog open, or a skill selected for Delete, when the skill it names is no longer the one you saw.
+- A refresh no longer leaves a Delete dialog open, or a skill selected for Delete, Unlink or orphan cleanup, when the folder or link behind it is no longer the one you saw.
+- Two spellings of one GitHub repository in the skill lock file, such as `Vercel-Labs/skills` and `vercel-labs/skills`, are now one repository everywhere in the app.
 - The repository menu no longer runs past the bottom of the window when you have many repositories.
 - Return and Space now work on a card's repository name and GitHub link in an agent view.
 - Removing a skill now also clears links to it that older installs left in agent folders.

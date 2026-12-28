@@ -6,10 +6,17 @@ import {
   THEME_PRESETS,
   RENDERER_PREFERENCES_STORAGE_KEY,
 } from '@/shared/constants'
-import type { Skill } from '@/shared/types'
+import type {
+  AgentId,
+  FilesystemEntryIdentity,
+  Skill,
+  SkillName,
+  SymlinkInfo,
+} from '@/shared/types'
 import {
   repositoryId,
   toAbsolutePath,
+  toFileSizeBytes,
   toSearchQuery,
   toSkillName,
   toSymlinkCount,
@@ -28,6 +35,7 @@ import {
   setBulkConfirm,
   setSearchQuery,
   setSelectedSources,
+  setSkillTypeFilter,
   setSourceFilterMode,
 } from './slices/uiSlice'
 
@@ -761,6 +769,28 @@ describe('ticked skills behind the repository filter during a refresh', () => {
     expect(store.getState().skills.selectedSkillNames).toEqual(['shown'])
   })
 
+  test('a hidden skill that changes repository while orphans are shown loses its tick', async () => {
+    // Arrange — the orphan view pauses the repository filter
+    const store = await arrangeStore('exclude', [HIDE])
+    store.dispatch(setSkillTypeFilter('orphan'))
+
+    // Act
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [
+          skillFrom('shown', KEEP),
+          skillFrom('hidden', KEEP),
+          skillFrom('other', HIDE),
+        ],
+        'refresh-moved-in-orphan-view',
+      ),
+    )
+    store.dispatch(setSkillTypeFilter('all'))
+
+    // Assert — leaving the orphan view brings the row back without its tick
+    expect(store.getState().skills.selectedSkillNames).toEqual(['shown'])
+  })
+
   test('a tick does not move to another folder that takes over the skill name', async () => {
     // Arrange
     const store = await arrangeStore('include', [KEEP])
@@ -856,5 +886,178 @@ describe('ticked skills behind the repository filter during a refresh', () => {
       'shown',
       'hidden',
     ])
+  })
+})
+
+/**
+ * A tick means "delete what I saw on this row". Delete, Unlink and orphan
+ * cleanup read the row again after a refresh, so a row that now stands for
+ * another folder or link must lose its tick before the user presses the button.
+ */
+describe('ticked skills whose folder or link was replaced before a refresh', () => {
+  const directoryIdentity: FilesystemEntryIdentity = {
+    kind: 'directory',
+    dev: 1,
+    ino: 100,
+    size: toFileSizeBytes(96),
+    ctimeMs: 1,
+    mtimeMs: 1,
+  }
+
+  /** The Cursor link of the `task` skill. */
+  function cursorLink(patch: Partial<SymlinkInfo> = {}): SymlinkInfo {
+    return {
+      agentId: 'cursor',
+      agentName: 'Cursor',
+      status: 'valid',
+      linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
+      targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
+      isLocal: false,
+      ...patch,
+    }
+  }
+
+  /** The `task` source skill, linked into Cursor. */
+  function taskSkill(patch: Partial<Skill> = {}): Skill {
+    return {
+      name: toSkillName('task'),
+      description: '',
+      path: toAbsolutePath('/home/user/.agents/skills/task'),
+      filesystemIdentity: directoryIdentity,
+      symlinkCount: toSymlinkCount(1),
+      symlinks: [cursorLink()],
+      isSource: true,
+      isOrphan: false,
+      ...patch,
+    }
+  }
+
+  /** Tick `task` in the given view, then refresh to the given row. */
+  async function tickThenRefresh(
+    selectedAgentId: AgentId | null,
+    ticked: Skill,
+    refreshed: Skill,
+  ): Promise<SkillName[]> {
+    const { store } = await import('./store')
+    store.dispatch(selectAgent(selectedAgentId))
+    store.dispatch(setSearchQuery(toSearchQuery('')))
+    store.dispatch(clearSelectedSources())
+    store.dispatch(fetchSkills.fulfilled([ticked], 'before-replace'))
+    store.dispatch(clearSelection())
+    store.dispatch(toggleSelection(ticked.name))
+    store.dispatch(fetchSkills.fulfilled([refreshed], 'after-replace'))
+    return store.getState().skills.selectedSkillNames
+  }
+
+  test('a new folder at the same path does not inherit the delete tick', async () => {
+    // Act
+    const ticks = await tickThenRefresh(
+      null,
+      taskSkill(),
+      taskSkill({ filesystemIdentity: { ...directoryIdentity, ino: 200 } }),
+    )
+
+    // Assert
+    expect(ticks).toEqual([])
+  })
+
+  test('the same folder keeps its delete tick after a file inside it changed', async () => {
+    // Act
+    const ticks = await tickThenRefresh(
+      null,
+      taskSkill(),
+      taskSkill({
+        filesystemIdentity: { ...directoryIdentity, ctimeMs: 9, mtimeMs: 9 },
+      }),
+    )
+
+    // Assert
+    expect(ticks).toEqual(['task'])
+  })
+
+  test('an agent link that now points elsewhere does not inherit the unlink tick', async () => {
+    // Act
+    const ticks = await tickThenRefresh(
+      'cursor',
+      taskSkill(),
+      taskSkill({
+        symlinks: [
+          cursorLink({ targetPath: toAbsolutePath('/home/user/work/task') }),
+        ],
+      }),
+    )
+
+    // Assert
+    expect(ticks).toEqual([])
+  })
+
+  test('a source skill keeps its delete tick when another agent gets a link to it', async () => {
+    // Act
+    const ticks = await tickThenRefresh(
+      null,
+      taskSkill(),
+      taskSkill({
+        symlinks: [
+          cursorLink(),
+          cursorLink({
+            agentId: 'claude-code',
+            agentName: 'Claude Code',
+            linkPath: toAbsolutePath('/home/user/.claude/skills/task'),
+          }),
+        ],
+      }),
+    )
+
+    // Assert
+    expect(ticks).toEqual(['task'])
+  })
+
+  const brokenCursorLink = cursorLink({ status: 'broken' })
+  const brokenClaudeLink = cursorLink({
+    status: 'broken',
+    agentId: 'claude-code',
+    agentName: 'Claude Code',
+    linkPath: toAbsolutePath('/home/user/.claude/skills/task'),
+  })
+  const orphanRow = {
+    path: brokenCursorLink.linkPath,
+    filesystemIdentity: undefined,
+    symlinkCount: toSymlinkCount(0),
+    isSource: false,
+    isOrphan: true,
+  }
+
+  test('an orphan with one more broken link loses its cleanup tick', async () => {
+    // Act
+    const ticks = await tickThenRefresh(
+      null,
+      taskSkill({ ...orphanRow, symlinks: [brokenCursorLink] }),
+      taskSkill({
+        ...orphanRow,
+        symlinks: [brokenCursorLink, brokenClaudeLink],
+      }),
+    )
+
+    // Assert
+    expect(ticks).toEqual([])
+  })
+
+  test('an orphan keeps its cleanup tick for a retry after one of its links is gone', async () => {
+    // Act
+    const ticks = await tickThenRefresh(
+      null,
+      taskSkill({
+        ...orphanRow,
+        symlinks: [brokenCursorLink, brokenClaudeLink],
+      }),
+      taskSkill({
+        ...orphanRow,
+        path: brokenClaudeLink.linkPath,
+        symlinks: [brokenClaudeLink],
+      }),
+    )
+
+    // Assert
+    expect(ticks).toEqual(['task'])
   })
 })

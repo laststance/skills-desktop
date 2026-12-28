@@ -321,6 +321,24 @@ describe('renderBulkDeleteDescription', () => {
     expect(description).toBe(`${BASE_PLURAL} Only Local skills are in scope.`)
   })
 
+  test('does not promise a Local-only delete while the lock file cannot be read', () => {
+    // Arrange / Act
+    const description = renderBulkDeleteDescription({
+      totalCount: 2,
+      sourceSummary: {
+        mode: 'include',
+        sources: ['Local'],
+        localHiddenCount: toSkillCount(0),
+        isLockUnreadable: true,
+      },
+    })
+
+    // Assert
+    expect(description).toBe(
+      `${BASE_PLURAL} Only Local skills are in scope. The skill lock file cannot be read, so skills from a repository count as Local too.`,
+    )
+  })
+
   test('says the excluded sources are not affected instead of calling them the scope', () => {
     // Arrange / Act
     const description = renderBulkDeleteDescription({

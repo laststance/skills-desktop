@@ -177,3 +177,47 @@ test('a directory shared by two normalized lock keys never inherits a guessed re
   expect(skill.name).toBe('code-review')
   expect(skill.source).toBeUndefined()
 })
+
+test('one GitHub repository recorded in two spellings is one repository in Installed', async () => {
+  // Arrange — GitHub names ignore upper and lower case
+  installFixture(source, 'first', 'first')
+  installFixture(source, 'second', 'second')
+  writeLock({
+    first: { source: 'Vercel-Labs/skills', sourceType: 'github' },
+    second: { source: 'vercel-labs/skills', sourceType: 'github' },
+  })
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills.map((skill) => skill.source)).toEqual([
+    'Vercel-Labs/skills',
+    'Vercel-Labs/skills',
+  ])
+})
+
+test('a lock file that cannot be read marks every skill, so Local is not taken as proof', async () => {
+  // Arrange — the shape a killed `npx skills` leaves behind
+  installFixture(source, 'recorded', 'recorded')
+  writeFileSync(join(lockDir, '.skill-lock.json'), '{ "version": 3, "skil')
+
+  // Act
+  const [skill] = await scanSkills()
+
+  // Assert
+  expect(skill.source).toBeUndefined()
+  expect(skill.isSourceUnreadable).toBe(true)
+})
+
+test('a machine without a lock file has local skills, not unreadable ones', async () => {
+  // Arrange
+  installFixture(source, 'handmade', 'handmade')
+
+  // Act
+  const [skill] = await scanSkills()
+
+  // Assert
+  expect(skill.source).toBeUndefined()
+  expect(skill.isSourceUnreadable).toBeUndefined()
+})
