@@ -152,6 +152,28 @@ describe('discoverSkills', () => {
     expect(skills[0].description).toBe('from skills dir')
   })
 
+  test.each([
+    '.qwen/skills',
+    '.vibe/skills',
+    '.tabnine/agent/skills',
+    'agent/skills',
+    'data/skills',
+  ])(
+    'finds a skill in %s when the repo also keeps skills in skills/',
+    async (agentDir) => {
+      // Arrange — a hit in skills/ turns the full-tree fallback off, so the
+      // agent folder is only searched if discovery knows its name.
+      await writeSkill('skills/base', validFrontmatter('base'))
+      await writeSkill(`${agentDir}/agent-only`, validFrontmatter('agent-only'))
+
+      // Act
+      const skills = await discoverSkills(scratch)
+
+      // Assert
+      expect(skills.map((skill) => skill.name)).toEqual(['base', 'agent-only'])
+    },
+  )
+
   test('falls back to a deep scan when the priority layout holds nothing', async () => {
     // Arrange — a skill buried outside every priority container.
     await writeSkill('examples/deep/buried', validFrontmatter('buried'))
