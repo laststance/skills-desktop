@@ -21,34 +21,43 @@ import { SOURCE_FILTER_MAX_VISIBLE_REPOS } from '@/shared/constants'
  * // => ['Local skills are excluded and not affected.']
  */
 function getSourceScopeSentences(summary: SourceFilterSummary): string[] {
-  const { sources } = summary
+  const { sources, hasUnreadableSource } = summary
   const repositories = getRepositories(sources)
   const isOnlyLocal = sources.length > 0 && repositories.length === 0
 
   if (summary.mode === 'exclude') {
-    if (isOnlyLocal) return ['Local skills are excluded and not affected.']
-    if (sources.length <= SOURCE_FILTER_MAX_VISIBLE_REPOS) {
+    const excluded = isOnlyLocal
+      ? 'Local skills'
+      : `Skills from ${formatSourceNames(
+          sources,
+          (count) => `the ${count} excluded repositories`,
+        )}`
+    // One of them may be in the batch under Local, so promise nothing.
+    if (hasUnreadableSource) {
       return [
-        `Skills from ${formatSourceNames(sources)} are excluded and not affected.`,
+        `${excluded} are excluded, except skills whose lock record cannot be read.`,
       ]
     }
-    const excluded = formatSourceNames(
-      sources,
-      (count) => `the ${count} excluded repositories`,
-    )
-    return [`Skills from ${excluded} are not affected.`]
+    return sources.length <= SOURCE_FILTER_MAX_VISIBLE_REPOS
+      ? [`${excluded} are excluded and not affected.`]
+      : [`${excluded} are not affected.`]
   }
 
   const sentences: string[] = []
+  const unreadableScope = hasUnreadableSource
+    ? ', including skills whose lock record cannot be read'
+    : ''
   if (isOnlyLocal) {
-    sentences.push('Only Local skills are in scope.')
+    sentences.push(`Only Local skills are in scope${unreadableScope}.`)
   } else if (repositories.length > 0) {
     const repoScope =
       repositories.length === 1
         ? repositories[0]
         : `the ${repositories.length} selected repositories`
     const localScope = repositories.length < sources.length ? ' and Local' : ''
-    sentences.push(`Only skills from ${repoScope}${localScope} are in scope.`)
+    sentences.push(
+      `Only skills from ${repoScope}${localScope} are in scope${unreadableScope}.`,
+    )
   }
   // Reassure that source-less local skills the filter hides stay untouched.
   const { localHiddenCount } = summary
@@ -197,11 +206,6 @@ export const renderBulkDeleteDescription = ({
   }
   if (sourceSummary !== null) {
     scopeSentences.push(...getSourceScopeSentences(sourceSummary))
-    if (sourceSummary.hasUnreadableSource) {
-      scopeSentences.push(
-        'Some skill lock records cannot be read, so skills from a repository can count as Local too.',
-      )
-    }
   }
 
   if (scopeSentences.length === 0) return base

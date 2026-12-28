@@ -869,6 +869,52 @@ describe('ticked skills behind the repository filter during a refresh', () => {
     },
   )
 
+  test('an exclusion follows a GitHub repository that a refresh spells differently', async () => {
+    // Arrange
+    const store = await arrangeStore('exclude', [HIDE])
+
+    // Act
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [
+          skillFrom('shown', KEEP),
+          skillFrom('hidden', repositoryId('Hide/Repo')),
+        ],
+        'refresh-respelled',
+      ),
+    )
+
+    // Assert — the repository stays hidden, under its new name
+    const { selectVisibleSkillNames } = await import('./selectors')
+    expect(store.getState().ui.selectedSources).toEqual(['Hide/Repo'])
+    expect(selectVisibleSkillNames(store.getState())).toEqual(['shown'])
+  })
+
+  test('a tick does not move to a repository on another host that differs only in case', async () => {
+    // Arrange — such a host can keep both names apart
+    const removed = repositoryId('https://git.example.org/Team/Skills.git')
+    const other = repositoryId('https://git.example.org/team/skills.git')
+    const store = await arrangeStore('include', [KEEP])
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [skillFrom('shown', KEEP), skillFrom('team', removed)],
+        'refresh-two-hosts',
+      ),
+    )
+    store.dispatch(setSelectedSources([KEEP, removed]))
+
+    // Act
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [skillFrom('shown', KEEP), skillFrom('other-team', other)],
+        'refresh-removed',
+      ),
+    )
+
+    // Assert
+    expect(store.getState().ui.selectedSources).toEqual([KEEP])
+  })
+
   test('a refresh that changes no repository keeps every tick', async () => {
     // Arrange
     const store = await arrangeStore('exclude', [HIDE])
