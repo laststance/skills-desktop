@@ -44,7 +44,7 @@ export const BookmarksSection =
               <EmptyCategoryFilter surface="sidebar" />
             ) : (
               <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-                Save a skill from Installed to find it here.
+                Bookmark a skill to find it here.
               </p>
             ))}
           {bookmarks.map((bookmark) => (

@@ -116,7 +116,7 @@ export const BookmarksWidget = function BookmarksWidget(): React.ReactElement {
         />
 
         <p className="text-xs text-muted-foreground">
-          Save a skill from Installed to find it here.
+          Bookmark a skill to find it here.
         </p>
       </div>
     )

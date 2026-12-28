@@ -165,7 +165,7 @@ describe('DetailPanel keyboard select-all', () => {
     // Act
     closeButton.element().focus()
 
-    // Assert — the Installed tab's Cmd+A reads this as Inspector focus and
+    // Assert — the Installed list's Cmd+A reads this as Inspector focus and
     // leaves the pane's text to the browser
     expect(isInspectorFocused(document.activeElement, null)).toBe(true)
   })

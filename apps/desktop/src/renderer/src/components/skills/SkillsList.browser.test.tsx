@@ -147,7 +147,7 @@ async function renderSkillsList(skillsState: {
 }
 
 /**
- * Render SkillsList in the same scroll shell used by the Installed tab.
+ * Render SkillsList in the same scroll shell used by the Installed list.
  * @param skillsState - Skill slice fields needed for the visible rows.
  * @param widthPx - Width of the list column; defaults to a roomy 800px.
  * @returns vitest-browser-react screen for locator queries.

@@ -2,7 +2,7 @@ import type { HttpUrl, RepositoryId, Skill } from '@/shared/types'
 import { toHttpUrl } from '@/shared/types'
 
 /**
- * Whether a skill can be bookmarked from the Installed tab.
+ * Whether a skill can be bookmarked from the Installed list.
  * All installed skills are bookmarkable regardless of source info.
  * @param _skill - Installed skill (unused, kept for call-site compatibility)
  * @returns always true

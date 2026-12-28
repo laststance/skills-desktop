@@ -100,7 +100,7 @@ const MIN_WINDOW_CENTER_COLUMN_PX = 264
  * column's own padding plus the header's scrollbar-gutter wrapper, so the
  * header lands in the same container-query tier as in the real window.
  * @param props - The center column width and the header to place in it.
- * @returns The header inside a column shaped like the Installed tab's.
+ * @returns The header inside a column shaped like the Installed list's.
  * @example
  * <StoryListColumn widthPx={MIN_WINDOW_CENTER_COLUMN_PX}><InstalledListHeader onPrimaryAction={noopAction} /></StoryListColumn>
  */

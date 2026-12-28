@@ -69,7 +69,7 @@ describe('BookmarksSection', () => {
 
     // Assert
     await expect
-      .element(screen.getByText('Save a skill from Installed to find it here.'))
+      .element(screen.getByText('Bookmark a skill to find it here.'))
       .toBeVisible()
     expect(
       screen.getByRole('button', { name: 'Clear category filter' }).query(),
