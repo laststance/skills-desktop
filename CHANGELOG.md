@@ -4,6 +4,8 @@
 
 ### Added
 
+- Hover an agent in the sidebar to see how many skills are left in a folder that agent used before.
+- Skill updates now names old copies of a skill that an update does not change, such as one in `~/.cursor/skills/`.
 - Check globally installed skills for upstream updates from the Marketplace, review current/skipped/failed outcomes, and apply selected updates without leaving the app.
 - Optional Installed Tree view with lazy skill folders, nested file previews, keyboard navigation, shared file discovery and persistent List/Tree preference.
 
@@ -32,6 +34,10 @@
 
 ### Fixed
 
+- A Marketplace install no longer deletes a real file or folder that sits in a picked agent's folder. It stops before writing anything and says what to move.
+- Removing a skill now also clears links to it that older installs left in agent folders.
+- Repository installs find skills in all 59 agent folders the skills CLI searches, up from 30.
+- Antigravity CLI now lists the skills in its own `~/.gemini/antigravity-cli/skills/` folder.
 - A crafted `.skill-lock.json` carrying a non-http(s) `sourceUrl` (e.g. `javascript:`) can no longer reach a rendered link: the URL is dropped at scan time and the skill still lists its source name.
 - Switching files in Markdown Reading Mode now starts at the top of the document, including when two files share the same name in different folders.
 - Switching files in Markdown Code Mode now also starts at the top instead of clamping the previous file's scroll position into the shorter document.
