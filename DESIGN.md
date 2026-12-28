@@ -117,10 +117,11 @@ so the subtle tint reads without washing surfaces out:
 
 Implementation: the `.light.tone-tinted` / `.dark.tone-tinted` surface-lightness
 overrides live in `globals.css`; the class is toggled at runtime by
-`redux/listener.ts` and pre-hydration (no FOUC) by the byte-identical bootstrap
-IIFE in `renderer/index.html` and `renderer/settings/index.html`. Pure-neutral
-(`0`) and full-color (`0.16`) presets keep the crisp default ramp untouched, so
-the default neutral-dark appearance never changes.
+`apps/desktop/src/renderer/src/redux/listener.ts` and pre-hydration (no FOUC) by
+the byte-identical bootstrap IIFE in `apps/desktop/src/renderer/index.html` and
+`apps/desktop/src/renderer/settings/index.html`. Pure-neutral (`0`) and
+full-color (`0.16`) presets keep the crisp default ramp untouched, so the
+default neutral-dark appearance never changes.
 
 Rules:
 
@@ -159,10 +160,11 @@ Rules:
   to Courier on macOS, which reads thin at 12px. `ui-monospace` and
   `SFMono-Regular` do not resolve in Chromium.
 - Story content inherits these stacks from `globals.css`; do not load web fonts
-  in `.storybook/`, or stories render a face the app never shows. Two places
-  copy the stacks by hand and must change with `tailwind.config.ts`:
-  `.skills-story-label` in `.storybook/preview.css` and the manager theme in
-  `.storybook/theme.ts`.
+  in `apps/desktop/.storybook/`, or stories render a face the app never shows.
+  Two places copy the stacks by hand and must change with
+  `apps/desktop/tailwind.config.ts`: `.skills-story-label` in
+  `apps/desktop/.storybook/preview.css` and the manager theme in
+  `apps/desktop/.storybook/theme.ts`.
 
 ### Settings typography
 
@@ -543,7 +545,8 @@ Rules:
   state, with no shadow and no solid accent fill.
 - Do not increase container height on hover or active state.
 - **Mutually-exclusive single-select toggles use the connected (border-collapsed)
-  style — render `SegmentedControl` (`components/shared/segmented-control.tsx`), not a
+  style — render `SegmentedControl`
+  (`apps/desktop/src/renderer/src/components/shared/segmented-control.tsx`), not a
   bare `ToggleGroup` with hand-rolled rounding.** Segments share one continuous
   border (`gap-0` + collapsed inner borders/corners) so 2, 3, or 4+ options read
   as a single control. Do not put gaps between segments, and do not wrap them in a
