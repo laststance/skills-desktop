@@ -2597,6 +2597,20 @@ describe('MainContent skill-type exclude toggles', () => {
     expect(store.getState().ui.excludedSkillTypeFilters).toEqual(['orphan'])
   })
 
+  test('excludes Unique skills when its exclude checkbox is ticked', async () => {
+    // Arrange
+    const { screen, store } = await renderWithCursorAgentSelected()
+
+    // Act
+    await screen
+      .getByRole('button', { name: /Skill type filter: All/i })
+      .click()
+    await screen.getByRole('menuitemcheckbox', { name: /^Unique$/i }).click()
+
+    // Assert
+    expect(store.getState().ui.excludedSkillTypeFilters).toEqual(['unique'])
+  })
+
   test('clears all excludes when the user picks "Clear excludes"', async () => {
     // Arrange
     const { screen, store } = await renderWithCursorAgentSelected()

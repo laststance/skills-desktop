@@ -323,6 +323,53 @@ describe('remove', () => {
     expect(await readlink(geminiLink)).toBe(ownProject)
   })
 
+  test('keeps a link into a folder that is gone, such as an unmounted drive', async () => {
+    // Arrange — same skill name, but the link never named the shared folder.
+    const { skillManager } = await managerModule
+    await writeInstalledSkill(sharedHome, { name: 'alpha-skill' })
+    const driveSkill = join(sharedHome, 'unmounted-drive', 'alpha-skill')
+    const cursorLink = join(sharedHome, '.cursor', 'skills', 'alpha-skill')
+    await mkdir(join(sharedHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(driveSkill, cursorLink)
+
+    // Act
+    const outcome = await skillManager.remove(['alpha-skill'])
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    expect(await readlink(cursorLink)).toBe(driveSkill)
+  })
+
+  test('still removes the skill when a folder installs no longer use cannot be opened', async () => {
+    // Arrange — without permission to open the folder, its link cannot be read.
+    const { skillManager } = await managerModule
+    await writeInstalledSkill(sharedHome, { name: 'alpha-skill' })
+    const cursorSkills = join(sharedHome, '.cursor', 'skills')
+    await mkdir(cursorSkills, { recursive: true })
+    await symlink(
+      join(sourceDir, 'alpha-skill'),
+      join(cursorSkills, 'alpha-skill'),
+    )
+    await chmod(cursorSkills, 0o000)
+
+    try {
+      // Act
+      const outcome = await skillManager.remove(['alpha-skill'])
+
+      // Assert
+      expect(outcome).toEqual({
+        success: true,
+        results: [{ name: 'alpha-skill', success: true }],
+      })
+      await expect(stat(join(sourceDir, 'alpha-skill'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      })
+      expect((await readLock()).skills['alpha-skill']).toBeUndefined()
+    } finally {
+      await chmod(cursorSkills, 0o755)
+    }
+  })
+
   test('keeps a link whose text passes through another link to a different folder', async () => {
     // Arrange — read as plain text, `<shared>/jump/../alpha-skill` looks like
     // the removed skill. On disk, `jump` leads into the user's project, so the

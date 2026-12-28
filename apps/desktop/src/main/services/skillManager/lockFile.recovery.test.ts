@@ -395,6 +395,25 @@ describe('finishing an interrupted update before the next lock write', () => {
     expect(finalLock.skills['beta-skill'].source).toBe('external/beta-new')
   })
 
+  test('keeps the agents the user picked in the CLI while an update was unfinished', async () => {
+    // Arrange — the CLI stores its last agent choice in the same lock file. The
+    // proposal was prepared before that choice, so only the moved lock has it.
+    const { before } = await interruptUpdate('alpha-skill')
+    const displacedLock = structuredClone(before)
+    displacedLock.lastSelectedAgents = ['codex', 'continue']
+    await writeLockDocument(displacedPath, displacedLock)
+    const { removeSkillFromLock } = await lockFileModule
+
+    // Act
+    await removeSkillFromLock('retired-skill')
+
+    // Assert
+    expect((await readDiskLock()).lastSelectedAgents).toEqual([
+      'codex',
+      'continue',
+    ])
+  })
+
   test('preserves a literal __proto__ skill key during publication recovery', async () => {
     // Arrange — JSON can contain an own `__proto__` key. Recovery must build the
     // merged rows without calling the inherited object setter.
