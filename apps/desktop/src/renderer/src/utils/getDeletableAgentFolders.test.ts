@@ -37,18 +37,18 @@ describe('hidden-agent bulk-delete eligibility', () => {
     expect(agents.map((agent) => agent.id)).toEqual(['cursor'])
   })
 
-  test('keeps the Amp and Replit shared skills directory out of bulk deletion', () => {
+  test('keeps the Antigravity and Antigravity CLI shared skills directory out of bulk deletion', () => {
     // Arrange
     const hiddenAgents: Agent[] = [
       {
         ...hiddenAgent,
-        id: 'amp',
-        path: toAbsolutePath('/Users/test/.config/agents/skills'),
+        id: 'antigravity',
+        path: toAbsolutePath('/Users/test/.gemini/config/skills'),
       },
       {
         ...hiddenAgent,
-        id: 'replit',
-        path: toAbsolutePath('/Users/test/.config/agents/skills'),
+        id: 'antigravity-cli',
+        path: toAbsolutePath('/Users/test/.gemini/config/skills'),
       },
     ]
 
@@ -164,11 +164,11 @@ describe('not-installed agent empty-parent eligibility', () => {
     },
   )
 
-  test('keeps shared Amp and Replit parents out of empty-parent deletion', () => {
+  test('keeps shared Antigravity and Antigravity CLI parents out of empty-parent deletion', () => {
     // Arrange
     const candidates: Agent[] = [
-      { ...unusedAgent, id: 'amp' },
-      { ...unusedAgent, id: 'replit' },
+      { ...unusedAgent, id: 'antigravity' },
+      { ...unusedAgent, id: 'antigravity-cli' },
     ]
 
     // Act

@@ -230,9 +230,9 @@ describe('Hidden agent folder deletion', () => {
     // Arrange
     const sharedAgent: Agent = {
       ...cline,
-      id: 'amp',
-      name: 'Amp',
-      path: toAbsolutePath('/Users/test/.config/agents/skills'),
+      id: 'antigravity',
+      name: 'Antigravity',
+      path: toAbsolutePath('/Users/test/.gemini/config/skills'),
     }
     const aliasedAgent: Agent = {
       ...warp,

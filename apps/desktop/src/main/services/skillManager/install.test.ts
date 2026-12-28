@@ -1818,8 +1818,8 @@ describe('copySkillTree overlap guard — deep symlinked ancestors', () => {
   })
 })
 
-describe('shared agent install target deduplication', () => {
-  test('links once into ~/.gemini/config/skills when both Antigravity and Antigravity CLI are selected', async () => {
+describe('agent install targets', () => {
+  test('links Antigravity into ~/.gemini/config/skills once and creates no link for Antigravity CLI or Zencoder', async () => {
     // Arrange
     const { skillManager } = await managerModule
     const source = await stageLocalSkill('antigravity-shared')
@@ -1833,7 +1833,7 @@ describe('shared agent install target deduplication', () => {
     // Act
     const outcome = await skillManager.install({
       source,
-      agents: ['antigravity', 'antigravity-cli', 'zencoder'],
+      agents: ['antigravity', 'antigravity', 'antigravity-cli', 'zencoder'],
     })
 
     // Assert
@@ -1846,7 +1846,7 @@ describe('shared agent install target deduplication', () => {
     expect(await readlink(linkPath)).toBe(
       join('..', '..', '..', '.agents', 'skills', 'antigravity-shared'),
     )
-    // Zencoder installs to the universal source (.agents/skills), so no per-agent symlink is created.
+    // Antigravity CLI and Zencoder read the universal source (.agents/skills), so neither gets a symlink.
     await expect(
       lstat(join(sharedHome, '.zencoder', 'skills', 'antigravity-shared')),
     ).rejects.toThrow()

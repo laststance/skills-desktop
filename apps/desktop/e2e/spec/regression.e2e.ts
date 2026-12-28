@@ -107,8 +107,8 @@ function filesystemIdentityForPath(path: string): E2EFilesystemIdentity {
  *    scanner reads each agent's own home dir, not the universal source.
  *
  * 3. IRON RULE multi-agent path collision — `SHARED_AGENT_PATHS` adds any
- *    `agent.path` shared by ≥2 agent definitions (amp/replit both
- *    resolve to `.config/agents/skills`). `isSharedAgentPath` stage 1 catches
+ *    `agent.path` shared by ≥2 agent definitions (antigravity/antigravity-cli
+ *    both resolve to `.gemini/config/skills`). `isSharedAgentPath` stage 1 catches
  *    this without realpath, distinct from the symlink-alias path covered in
  *    `unlink-agent.e2e.ts` Test 3 (stages 2/3).
  *
@@ -347,16 +347,16 @@ test('cline/warp do NOT report universal source skills as their own local skills
   expect(stillPresent).toBe(true)
 })
 
-test('refuses to delete every skill from a directory shared by multiple agents (.config/agents/skills)', async ({
+test('refuses to delete every skill from a directory shared by multiple agents (.gemini/config/skills)', async ({
   appWindow,
   isolatedHome,
 }) => {
   // Arrange — pre-stage the shared scanDir as a real directory with a sentinel
-  // entry. amp, replit both resolve to this path, so SHARED_AGENT_PATHS
+  // entry. antigravity and antigravity-cli both resolve to this path, so SHARED_AGENT_PATHS
   // includes it via the multi-agent collision pass in main/constants.ts.
   // No symlinking required: stage 1 (`SHARED_AGENT_PATHS.has(resolved)`) of
   // `isSharedAgentPath` short-circuits before any realpath fallback runs.
-  const sharedScanDir = join(isolatedHome, '.config', 'agents', 'skills')
+  const sharedScanDir = join(isolatedHome, '.gemini', 'config', 'skills')
   mkdirSync(sharedScanDir, { recursive: true })
   const sentinelPath = join(sharedScanDir, 'iron-rule-sentinel.md')
   writeFileSync(sentinelPath, '# sentinel\n')
@@ -373,7 +373,7 @@ test('refuses to delete every skill from a directory shared by multiple agents (
       filesystemIdentity: E2EFilesystemIdentity
     }) => window.electron.skills.removeAllFromAgent(args),
     {
-      agentId: 'amp',
+      agentId: 'antigravity',
       agentPath: sharedScanDir,
       filesystemIdentity: filesystemIdentityForPath(sharedScanDir),
     },
@@ -407,7 +407,7 @@ test('refuses to delete every skill from a directory shared by multiple agents (
  * would break this — and a regression that moved `isSharedAgentPath` after
  * `shell.trashItem` would silently trash the entire mixed directory.
  *
- * The shared scanDir is `.config/agents/skills/` (multi-agent collision via
+ * The shared scanDir is `.gemini/config/skills/` (multi-agent collision via
  * `SHARED_AGENT_PATHS`). Stage 1 of `isSharedAgentPath` short-circuits before
  * any realpath fallback runs, so this test specifically covers the
  * "non-aliased shared path with rich contents" axis — distinct from
@@ -418,7 +418,7 @@ test('refuses to delete a shared directory and leaves both aliased symlinks and 
   isolatedHome,
 }) => {
   // Arrange — stage the shared scanDir.
-  const sharedScanDir = join(isolatedHome, '.config', 'agents', 'skills')
+  const sharedScanDir = join(isolatedHome, '.gemini', 'config', 'skills')
   mkdirSync(sharedScanDir, { recursive: true })
 
   // Source skill the alias points at. This test owns the fixture so the safety
@@ -446,7 +446,7 @@ test('refuses to delete a shared directory and leaves both aliased symlinks and 
       filesystemIdentity: E2EFilesystemIdentity
     }) => window.electron.skills.removeAllFromAgent(args),
     {
-      agentId: 'amp',
+      agentId: 'antigravity',
       agentPath: sharedScanDir,
       filesystemIdentity: filesystemIdentityForPath(sharedScanDir),
     },
@@ -596,8 +596,8 @@ test('refuses to delete an agent dir even when SOURCE_DIR itself is a symlink (f
  * would otherwise dispatch IPC calls that fail mid-flight.
  *
  * Setup avoids depending on the snapshot's azure-* layout: we stage a
- * fresh dangling symlink under `~/.codeium/windsurf/skills/`. Windsurf is
- * non-universal (its `scanDir` is `.codeium/windsurf`, not the universal
+ * fresh dangling symlink under `~/.codeium/windsurf/skills/`. Windsurf
+ * scans its own folder (its `scanDir` is `.codeium/windsurf`, not the universal
  * SOURCE_DIR), so the orphan scanner finds it via its own `agent.path`
  * walk rather than via the shared SOURCE_DIR readdir that universal
  * agents collapse into.
@@ -623,7 +623,7 @@ test('broken symlinks show up as orphan skill rows in the list (regression #127)
   stageSourceSkill(isolatedHome, 'source-control-fixture')
   await waitForInitialScan(appWindow)
 
-  // Arrange — stage the orphan condition: a non-universal agent dir containing a
+  // Arrange — stage the orphan condition: an agent's own dir containing a
   // dangling symlink whose target source has never existed (equivalent to
   // a user-driven `rm -rf ~/.agents/skills/<name>` after install). The
   // `phantom-` prefix isolates this fixture from any name the snapshot's

@@ -281,12 +281,14 @@ export const THEME_PRESETS = {
  *   this agent. Mirrors the parent of the CLI's `globalSkillsDir`. Used by
  *   a Skills CLI sync to detect upstream divergence.
  * - `scanDir`: Home subdir this app scans for the agent's OWN symlinks.
- *   Equals `installDir` for most agents. Diverges for agents whose
- *   `globalSkillsDir` resolves to the universal source `~/.agents/skills`
- *   (Cline, Warp): if `scanDir` aliased the source, the scanner would
+ *   Diverges from `installDir` for every agent whose `globalSkillsDir`
+ *   resolves to the universal source `~/.agents/skills` (most agents since
+ *   CLI 1.12.1): if `scanDir` aliased the source, the scanner would
  *   surface every source skill as a "valid local skill" of those agents
- *   (the v0.13.0 regression). Required on every entry so a Skills CLI sync
- *   must consider it for new agents — no silent fallback.
+ *   (the v0.13.0 regression). Those agents keep their own former skills dir
+ *   here, so links and copies already on disk stay visible. Required on every
+ *   entry so a Skills CLI sync must consider it for new agents — no silent
+ *   fallback.
  *
  * When id !== cliId, the internal id stays stable for persisted state while
  * cliId tracks the upstream CLI agent key (kept for Skills CLI syncs).
@@ -304,37 +306,35 @@ export const AGENT_DEFINITIONS = [
     id: 'cursor',
     cliId: 'cursor',
     name: 'Cursor',
-    installDir: '.cursor',
+    installDir: '.agents',
     scanDir: '.cursor',
   },
   {
     id: 'codex',
     cliId: 'codex',
     name: 'Codex',
-    // CLI 1.7.4 installs Codex skills into the universal source.
     installDir: '.agents',
-    // Keep the universal source out of this agent's local skill scan.
     scanDir: '.codex',
   },
   {
     id: 'gemini-cli',
     cliId: 'gemini-cli',
     name: 'Gemini CLI',
-    installDir: '.gemini',
+    installDir: '.agents',
     scanDir: '.gemini',
   },
   {
     id: 'opencode',
     cliId: 'opencode',
     name: 'OpenCode',
-    installDir: '.config/opencode',
+    installDir: '.agents',
     scanDir: '.config/opencode',
   },
   {
     id: 'github-copilot',
     cliId: 'github-copilot',
     name: 'GitHub Copilot',
-    installDir: '.copilot',
+    installDir: '.agents',
     scanDir: '.copilot',
   },
   {
@@ -348,21 +348,21 @@ export const AGENT_DEFINITIONS = [
     id: 'roo',
     cliId: 'roo',
     name: 'Roo Code',
-    installDir: '.roo',
+    installDir: '.agents',
     scanDir: '.roo',
   },
   {
     id: 'amp',
     cliId: 'amp',
     name: 'Amp',
-    installDir: '.config/agents',
+    installDir: '.agents',
     scanDir: '.config/agents',
   },
   {
     id: 'goose',
     cliId: 'goose',
     name: 'Goose',
-    installDir: '.config/goose',
+    installDir: '.agents',
     scanDir: '.config/goose',
   },
   {
@@ -373,7 +373,7 @@ export const AGENT_DEFINITIONS = [
     id: 'windsurf',
     cliId: 'windsurf',
     name: 'Devin Desktop',
-    installDir: '.codeium/windsurf',
+    installDir: '.agents',
     scanDir: '.codeium/windsurf',
   },
   {
@@ -394,22 +394,21 @@ export const AGENT_DEFINITIONS = [
     id: 'junie',
     cliId: 'junie',
     name: 'Junie',
-    installDir: '.junie',
+    installDir: '.agents',
     scanDir: '.junie',
   },
   {
     id: 'kilo',
     cliId: 'kilo',
     name: 'Kilo Code',
-    // CLI v1.6.0 keeps the global target separate from its universal source.
-    installDir: '.kilo',
+    installDir: '.agents',
     scanDir: '.kilo',
   },
   {
     id: 'openhands',
     cliId: 'openhands',
     name: 'OpenHands',
-    installDir: '.openhands',
+    installDir: '.agents',
     scanDir: '.openhands',
   },
   {
@@ -423,23 +422,21 @@ export const AGENT_DEFINITIONS = [
     id: 'qoder',
     cliId: 'qoder',
     name: 'Qoder',
-    installDir: '.qoder',
+    installDir: '.agents',
     scanDir: '.qoder',
   },
   {
     id: 'zencoder',
     cliId: 'zencoder',
     name: 'Zencoder',
-    // CLI 1.11.0 installs Zencoder skills into the universal source.
     installDir: '.agents',
-    // Keep the universal source out of this agent's local skill scan.
     scanDir: '.zencoder',
   },
   {
     id: 'pochi',
     cliId: 'pochi',
     name: 'Pochi',
-    installDir: '.pochi',
+    installDir: '.agents',
     scanDir: '.pochi',
   },
   {
@@ -471,15 +468,14 @@ export const AGENT_DEFINITIONS = [
     id: 'firebender',
     cliId: 'firebender',
     name: 'Firebender',
-    installDir: '.firebender',
+    installDir: '.agents',
     scanDir: '.firebender',
   },
   {
     id: 'antigravity',
     cliId: 'antigravity',
     name: 'Antigravity',
-    // CLI 1.11.0 installs Antigravity global skills into ~/.gemini/config/skills
-    // (shared with antigravity-cli; does not read ~/.agents/skills globally).
+    // Reads global skills only from ~/.gemini/config/skills, never ~/.agents/skills.
     installDir: '.gemini/config',
     scanDir: '.gemini/config',
   },
@@ -487,7 +483,7 @@ export const AGENT_DEFINITIONS = [
     id: 'augment',
     cliId: 'augment',
     name: 'Augment',
-    installDir: '.augment',
+    installDir: '.agents',
     scanDir: '.augment',
   },
   {
@@ -501,7 +497,7 @@ export const AGENT_DEFINITIONS = [
     id: 'command-code',
     cliId: 'command-code',
     name: 'Command Code',
-    installDir: '.commandcode',
+    installDir: '.agents',
     scanDir: '.commandcode',
   },
   {
@@ -515,35 +511,28 @@ export const AGENT_DEFINITIONS = [
     id: 'crush',
     cliId: 'crush',
     name: 'Crush',
-    installDir: '.config/crush',
+    installDir: '.agents',
     scanDir: '.config/crush',
   },
   {
     id: 'deepagents',
     cliId: 'deepagents',
     name: 'Deep Agents',
-    installDir: '.deepagents/agent',
+    installDir: '.agents',
     scanDir: '.deepagents/agent',
   },
   {
     id: 'droid',
     cliId: 'droid',
     name: 'Droid',
-    installDir: '.factory',
+    installDir: '.agents',
     scanDir: '.factory',
-  },
-  {
-    id: 'iflow-cli',
-    cliId: 'iflow-cli',
-    name: 'iFlow CLI',
-    installDir: '.iflow',
-    scanDir: '.iflow',
   },
   {
     id: 'kiro-cli',
     cliId: 'kiro-cli',
     name: 'Kiro CLI',
-    installDir: '.kiro',
+    installDir: '.agents',
     scanDir: '.kiro',
   },
   {
@@ -557,21 +546,21 @@ export const AGENT_DEFINITIONS = [
     id: 'mcpjam',
     cliId: 'mcpjam',
     name: 'MCPJam',
-    installDir: '.mcpjam',
+    installDir: '.agents',
     scanDir: '.mcpjam',
   },
   {
     id: 'mistral-vibe',
     cliId: 'mistral-vibe',
     name: 'Mistral Vibe',
-    installDir: '.vibe',
+    installDir: '.agents',
     scanDir: '.vibe',
   },
   {
     id: 'mux',
     cliId: 'mux',
     name: 'Mux',
-    installDir: '.mux',
+    installDir: '.agents',
     scanDir: '.mux',
   },
   {
@@ -585,7 +574,6 @@ export const AGENT_DEFINITIONS = [
     id: 'pi',
     cliId: 'pi',
     name: 'Pi',
-    // CLI 1.7.4 installs Pi skills into the universal source.
     installDir: '.agents',
     // Pi's own user skills live in ~/.pi/agent/skills (its agent directory), not ~/.pi/skills.
     scanDir: '.pi/agent',
@@ -594,15 +582,8 @@ export const AGENT_DEFINITIONS = [
     id: 'qwen-code',
     cliId: 'qwen-code',
     name: 'Qwen Code',
-    installDir: '.qwen',
+    installDir: '.agents',
     scanDir: '.qwen',
-  },
-  {
-    id: 'replit',
-    cliId: 'replit',
-    name: 'Replit',
-    installDir: '.config/agents',
-    scanDir: '.config/agents',
   },
   {
     id: 'trae-cn',
@@ -643,14 +624,14 @@ export const AGENT_DEFINITIONS = [
     id: 'codestudio',
     cliId: 'codestudio',
     name: 'Code Studio',
-    installDir: '.codestudio',
+    installDir: '.agents',
     scanDir: '.codestudio',
   },
   {
     id: 'devin',
     cliId: 'devin',
     name: 'Devin for Terminal',
-    installDir: '.config/devin',
+    installDir: '.agents',
     scanDir: '.config/devin',
   },
   {
@@ -664,7 +645,7 @@ export const AGENT_DEFINITIONS = [
     id: 'forgecode',
     cliId: 'forgecode',
     name: 'ForgeCode',
-    installDir: '.forge',
+    installDir: '.agents',
     scanDir: '.forge',
   },
   {
@@ -678,14 +659,14 @@ export const AGENT_DEFINITIONS = [
     id: 'rovodev',
     cliId: 'rovodev',
     name: 'Rovo Dev',
-    installDir: '.rovodev',
+    installDir: '.agents',
     scanDir: '.rovodev',
   },
   {
     id: 'tabnine-cli',
     cliId: 'tabnine-cli',
     name: 'Tabnine CLI',
-    installDir: '.tabnine/agent',
+    installDir: '.agents',
     scanDir: '.tabnine/agent',
   },
   // Community agents added in skills CLI v1.5.10 (synced 2026-06-05).
@@ -693,9 +674,9 @@ export const AGENT_DEFINITIONS = [
     id: 'antigravity-cli',
     cliId: 'antigravity-cli',
     name: 'Antigravity CLI',
-    // CLI 1.11.0 installs Antigravity CLI global skills into ~/.gemini/config/skills
-    // (shared with antigravity; does not read ~/.agents/skills globally).
-    installDir: '.gemini/config',
+    installDir: '.agents',
+    // Antigravity CLI also reads ~/.gemini/config/skills, the folder Antigravity
+    // owns. Both rows scan it, so SHARED_AGENT_PATHS blocks deleting it.
     scanDir: '.gemini/config',
   },
   {
@@ -709,7 +690,7 @@ export const AGENT_DEFINITIONS = [
     id: 'autohand-code',
     cliId: 'autohand-code',
     name: 'Autohand Code CLI',
-    installDir: '.autohand',
+    installDir: '.agents',
     scanDir: '.autohand',
   },
   {
@@ -723,7 +704,7 @@ export const AGENT_DEFINITIONS = [
     id: 'jazz',
     cliId: 'jazz',
     name: 'Jazz',
-    installDir: '.jazz',
+    installDir: '.agents',
     scanDir: '.jazz',
   },
   {
@@ -760,14 +741,14 @@ export const AGENT_DEFINITIONS = [
     id: 'qoder-cn',
     cliId: 'qoder-cn',
     name: 'Qoder CN',
-    installDir: '.qoder-cn',
+    installDir: '.agents',
     scanDir: '.qoder-cn',
   },
   {
     id: 'reasonix',
     cliId: 'reasonix',
     name: 'Reasonix',
-    installDir: '.reasonix',
+    installDir: '.agents',
     scanDir: '.reasonix',
   },
   {
@@ -798,7 +779,7 @@ export const AGENT_DEFINITIONS = [
     id: 'zcode',
     cliId: 'zcode',
     name: 'ZCode',
-    installDir: '.zcode',
+    installDir: '.agents',
     scanDir: '.zcode',
   },
   // Community agents added in skills CLI v1.5.20 (synced 2026-08-26 JST).
@@ -806,14 +787,14 @@ export const AGENT_DEFINITIONS = [
     id: 'grok',
     cliId: 'grok',
     name: 'Grok Build',
-    installDir: '.grok',
+    installDir: '.agents',
     scanDir: '.grok',
   },
   {
     id: 'kimchi',
     cliId: 'kimchi',
     name: 'Kimchi',
-    installDir: '.config/kimchi/harness',
+    installDir: '.agents',
     scanDir: '.config/kimchi/harness',
   },
   // Community agent added in skills CLI v1.5.22 (synced 2026-08-26 JST).
@@ -821,7 +802,7 @@ export const AGENT_DEFINITIONS = [
     id: 'minimax-code',
     cliId: 'minimax-code',
     name: 'MiniMax Code',
-    installDir: '.minimax',
+    installDir: '.agents',
     scanDir: '.minimax',
   },
   // Community agent added in skills CLI v1.5.23 (synced 2026-08-26 JST).
@@ -829,7 +810,7 @@ export const AGENT_DEFINITIONS = [
     id: 'posit-assistant',
     cliId: 'posit-assistant',
     name: 'Posit Assistant',
-    installDir: '.posit/assistant',
+    installDir: '.agents',
     scanDir: '.posit/assistant',
   },
   // Community agents synced with skills CLI v1.6.0 (2026-09-17 JST).
@@ -837,9 +818,7 @@ export const AGENT_DEFINITIONS = [
     id: 'fx',
     cliId: 'fx',
     name: 'fx',
-    // CLI 1.7.4 installs fx skills into the universal source.
     installDir: '.agents',
-    // Keep the universal source out of this agent's local skill scan.
     scanDir: '.fx',
   },
   {
@@ -948,8 +927,9 @@ export const RENDERER_PREFERENCES_STORAGE_KEY =
 
 /**
  * Agent IDs that use ~/.agents/skills/ directly for global installs (no symlinks needed).
- * Derived from skills CLI: agents where skillsDir === '.agents/skills',
- * showInUniversalList !== false, and globalReadsCanonical !== false.
+ * Mirrors the skills CLI's `readsCanonicalGlobally()`: agents with a
+ * globalSkillsDir and globalReadsCanonical !== false where either skillsDir or
+ * globalSkillsDir is '.agents/skills', minus showInUniversalList === false.
  * Source: https://github.com/vercel-labs/skills/blob/main/src/agents/definitions.ts
  *
  * @example
@@ -958,24 +938,53 @@ export const RENDERER_PREFERENCES_STORAGE_KEY =
  */
 export const UNIVERSAL_AGENT_IDS = [
   'amp',
+  'antigravity-cli',
+  'augment',
+  'autohand-code',
   'cline',
+  'codestudio',
   'codex',
+  'command-code',
+  'crush',
   'cursor',
   'deepagents',
+  'devin',
   'dexto',
   'droid',
   'firebender',
+  'forgecode',
   'fx',
   'gemini-cli',
   'github-copilot',
   'goose',
+  'grok',
+  'jazz',
+  'junie',
   'kilo',
+  'kimchi',
   'kimi-cli',
+  'kiro-cli',
   'loaf',
+  'mcpjam',
+  'minimax-code',
+  'mistral-vibe',
+  'mux',
   'opencode',
+  'openhands',
   'pi',
+  'pochi',
+  'posit-assistant',
+  'qoder',
+  'qoder-cn',
+  'qwen-code',
+  'reasonix',
+  'roo',
+  'rovodev',
   'sarvam-code',
+  'tabnine-cli',
   'warp',
+  'windsurf',
+  'zcode',
   'zed',
   'zencoder',
 ] as const satisfies readonly AgentId[]

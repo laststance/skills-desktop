@@ -67,7 +67,7 @@ test('Marketplace installs into the shared folder and links only the chosen agen
   const collection = join(isolatedHome, 'collection')
   const claudeConfig = join(isolatedHome, 'configured-claude')
   const claude = join(claudeConfig, 'skills')
-  const junie = join(isolatedHome, '.junie', 'skills')
+  const continueSkills = join(isolatedHome, '.continue', 'skills')
   const shared = join(isolatedHome, '.agents', 'skills')
   for (const name of ['qa-shared', 'qa-linked']) {
     const folder = join(collection, 'skills', name)
@@ -77,7 +77,8 @@ test('Marketplace installs into the shared folder and links only the chosen agen
       `---\nname: ${name}\ndescription: An install fixture.\n---\n`,
     )
   }
-  for (const dir of [claude, junie, shared]) mkdirSync(dir, { recursive: true })
+  for (const dir of [claude, continueSkills, shared])
+    mkdirSync(dir, { recursive: true })
   const stateDir = join(isolatedHome, 'qa-state')
   const app = await launchIsolatedElectron(isolatedHome, {
     XDG_STATE_HOME: stateDir,
@@ -138,10 +139,10 @@ test('Marketplace installs into the shared folder and links only the chosen agen
       lstatSync(join(claude, 'qa-shared'), { throwIfNoEntry: false }),
     ).toBeUndefined()
     expect(
-      lstatSync(join(junie, 'qa-linked'), { throwIfNoEntry: false }),
+      lstatSync(join(continueSkills, 'qa-linked'), { throwIfNoEntry: false }),
     ).toBeUndefined()
     expect(
-      lstatSync(join(junie, 'qa-shared'), { throwIfNoEntry: false }),
+      lstatSync(join(continueSkills, 'qa-shared'), { throwIfNoEntry: false }),
     ).toBeUndefined()
     expect(
       Object.keys(

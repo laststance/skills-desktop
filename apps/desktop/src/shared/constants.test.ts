@@ -28,12 +28,13 @@ describe('AGENT_DEFINITIONS', () => {
     expect(uniqueCliIdCount).toBe(cliIds.length)
   })
 
-  test('installs Windsurf skills under .codeium/windsurf to match the skills CLI globalSkillsDir', () => {
+  test('keeps showing existing Devin Desktop links after its installs moved to the universal source', () => {
     // Arrange / Act
-    const windsurf = AGENT_DEFINITIONS.find((a) => a.id === 'windsurf')
+    const devinDesktop = AGENT_DEFINITIONS.find((a) => a.id === 'windsurf')
     // Assert
-    expect(windsurf).toBeDefined()
-    expect(windsurf!.installDir).toBe('.codeium/windsurf')
+    expect(devinDesktop?.name).toBe('Devin Desktop')
+    expect(devinDesktop?.installDir).toBe('.agents')
+    expect(devinDesktop?.scanDir).toBe('.codeium/windsurf')
   })
 
   test('keeps every install target inside a dot-prefixed home subdir', () => {
@@ -53,29 +54,59 @@ describe('AGENT_DEFINITIONS', () => {
     }
   })
 
-  test('keeps shared/universal agents pointed at the CLI globalSkillsDir parents', () => {
+  test('links skills into the own folder of agents that never read ~/.agents/skills globally', () => {
     // Arrange / Act
-    const cline = AGENT_DEFINITIONS.find((a) => a.id === 'cline')
-    const warp = AGENT_DEFINITIONS.find((a) => a.id === 'warp')
-    const amp = AGENT_DEFINITIONS.find((a) => a.id === 'amp')
-    const opencode = AGENT_DEFINITIONS.find((a) => a.id === 'opencode')
-    const deepAgents = AGENT_DEFINITIONS.find((a) => a.id === 'deepagents')
-    const replit = AGENT_DEFINITIONS.find((a) => a.id === 'replit')
-    const droid = AGENT_DEFINITIONS.find((agent) => agent.id === 'droid')
-    const kilo = AGENT_DEFINITIONS.find((agent) => agent.id === 'kilo')
+    const claudeCode = AGENT_DEFINITIONS.find((a) => a.id === 'claude-code')
+    const continueAgent = AGENT_DEFINITIONS.find((a) => a.id === 'continue')
+    const cortex = AGENT_DEFINITIONS.find((a) => a.id === 'cortex')
+    const hermes = AGENT_DEFINITIONS.find((a) => a.id === 'hermes-agent')
+    const ona = AGENT_DEFINITIONS.find((a) => a.id === 'ona')
+    const openclaw = AGENT_DEFINITIONS.find((a) => a.id === 'openclaw')
 
     // Assert
-    expect(cline?.installDir).toBe('.agents')
-    expect(warp?.installDir).toBe('.agents')
-    expect(amp?.installDir).toBe('.config/agents')
-    expect(opencode?.installDir).toBe('.config/opencode')
-    expect(deepAgents?.installDir).toBe('.deepagents/agent')
-    expect(replit?.installDir).toBe('.config/agents')
-    // Universal membership does not replace an agent's own global directory.
-    expect(droid?.installDir).toBe('.factory')
+    expect(claudeCode?.installDir).toBe('.claude')
+    expect(continueAgent?.installDir).toBe('.continue')
+    expect(cortex?.installDir).toBe('.snowflake/cortex')
+    expect(hermes?.installDir).toBe('.hermes')
+    expect(ona?.installDir).toBe('.ona')
+    expect(openclaw?.installDir).toBe('.openclaw')
+  })
+
+  test('keeps scanning the former folder of agents whose installs moved to the universal source in CLI 1.12.1', () => {
+    // Links and copies made by older installs still sit in these folders. If a
+    // scanDir followed installDir, the app would stop showing them.
+    // Arrange / Act
+    const amp = AGENT_DEFINITIONS.find((a) => a.id === 'amp')
+    const cursor = AGENT_DEFINITIONS.find((a) => a.id === 'cursor')
+    const deepAgents = AGENT_DEFINITIONS.find((a) => a.id === 'deepagents')
+    const droid = AGENT_DEFINITIONS.find((a) => a.id === 'droid')
+    const goose = AGENT_DEFINITIONS.find((a) => a.id === 'goose')
+    const kilo = AGENT_DEFINITIONS.find((a) => a.id === 'kilo')
+    const opencode = AGENT_DEFINITIONS.find((a) => a.id === 'opencode')
+
+    // Assert
+    expect(amp?.installDir).toBe('.agents')
+    expect(amp?.scanDir).toBe('.config/agents')
+    expect(cursor?.installDir).toBe('.agents')
+    expect(cursor?.scanDir).toBe('.cursor')
+    expect(deepAgents?.installDir).toBe('.agents')
+    expect(deepAgents?.scanDir).toBe('.deepagents/agent')
+    expect(droid?.installDir).toBe('.agents')
     expect(droid?.scanDir).toBe('.factory')
-    expect(kilo?.installDir).toBe('.kilo')
+    expect(goose?.installDir).toBe('.agents')
+    expect(goose?.scanDir).toBe('.config/goose')
+    expect(kilo?.installDir).toBe('.agents')
     expect(kilo?.scanDir).toBe('.kilo')
+    expect(opencode?.installDir).toBe('.agents')
+    expect(opencode?.scanDir).toBe('.config/opencode')
+  })
+
+  test('drops iFlow CLI and Replit, which the skills CLI no longer installs globally', () => {
+    // Arrange / Act
+    const cliIds: string[] = AGENT_DEFINITIONS.map((a) => a.cliId)
+    // Assert
+    expect(cliIds).not.toContain('iflow-cli')
+    expect(cliIds).not.toContain('replit')
   })
 
   // Regression guard for the v0.13.0 cascade. Every agent whose installDir
@@ -125,7 +156,7 @@ describe('AGENT_DEFINITIONS', () => {
     expect(zencoder?.scanDir).toBe('.zencoder')
   })
 
-  test('points Antigravity and Antigravity CLI at the shared ~/.gemini/config/skills global dir (CLI 1.11.0)', () => {
+  test('links Antigravity into ~/.gemini/config/skills while Antigravity CLI installs to the universal source and still scans that folder', () => {
     // Arrange / Act
     const antigravity = AGENT_DEFINITIONS.find(
       (agent) => agent.id === 'antigravity',
@@ -137,7 +168,7 @@ describe('AGENT_DEFINITIONS', () => {
     // Assert
     expect(antigravity?.installDir).toBe('.gemini/config')
     expect(antigravity?.scanDir).toBe('.gemini/config')
-    expect(antigravityCli?.installDir).toBe('.gemini/config')
+    expect(antigravityCli?.installDir).toBe('.agents')
     expect(antigravityCli?.scanDir).toBe('.gemini/config')
   })
 
@@ -180,9 +211,9 @@ describe('AGENT_DEFINITIONS', () => {
   test('exposes the ZCode community agent added in CLI v1.5.16', () => {
     // Act
     const zcode = AGENT_DEFINITIONS.find((a) => a.id === 'zcode')
-    // Assert — own home dir (~/.zcode/skills), so no universal-source scanDir divergence
+    // Assert — installs to the universal source since CLI 1.12.1, scans ~/.zcode/skills
     expect(zcode?.cliId).toBe('zcode')
-    expect(zcode?.installDir).toBe('.zcode')
+    expect(zcode?.installDir).toBe('.agents')
     expect(zcode?.scanDir).toBe('.zcode')
   })
 
@@ -201,28 +232,28 @@ describe('AGENT_DEFINITIONS', () => {
         id: 'grok',
         cliId: 'grok',
         name: 'Grok Build',
-        installDir: '.grok',
+        installDir: '.agents',
         scanDir: '.grok',
       },
       {
         id: 'kimchi',
         cliId: 'kimchi',
         name: 'Kimchi',
-        installDir: '.config/kimchi/harness',
+        installDir: '.agents',
         scanDir: '.config/kimchi/harness',
       },
       {
         id: 'minimax-code',
         cliId: 'minimax-code',
         name: 'MiniMax Code',
-        installDir: '.minimax',
+        installDir: '.agents',
         scanDir: '.minimax',
       },
       {
         id: 'posit-assistant',
         cliId: 'posit-assistant',
         name: 'Posit Assistant',
-        installDir: '.posit/assistant',
+        installDir: '.agents',
         scanDir: '.posit/assistant',
       },
     ])
@@ -263,34 +294,38 @@ describe('UNIVERSAL_AGENT_IDS', () => {
     }
   })
 
-  test('treats the upstream global shared-source agents as Universal and excludes Replit and Antigravity', () => {
+  test('treats every agent that installs to ~/.agents/skills as Universal so Install Skill never offers a checkbox that links nothing', () => {
+    // Arrange
+    const universalIds: readonly string[] = UNIVERSAL_AGENT_IDS
+    // Act
+    const missingFromUniversal = AGENT_DEFINITIONS.filter(
+      (agent) =>
+        agent.installDir === '.agents' && !universalIds.includes(agent.id),
+    ).map((agent) => agent.id)
+    // Assert
+    expect(missingFromUniversal).toEqual([])
+  })
+
+  test('counts ForgeCode and Jazz as Universal although their project folders are their own', () => {
+    // The CLI's readsCanonicalGlobally() also accepts agents whose
+    // globalSkillsDir is ~/.agents/skills while skillsDir stays agent-specific.
     // Arrange / Act / Assert
-    expect(UNIVERSAL_AGENT_IDS).toContain('amp')
-    expect(UNIVERSAL_AGENT_IDS).toContain('cline')
-    expect(UNIVERSAL_AGENT_IDS).toContain('codex')
-    expect(UNIVERSAL_AGENT_IDS).toContain('cursor')
-    expect(UNIVERSAL_AGENT_IDS).toContain('deepagents')
-    expect(UNIVERSAL_AGENT_IDS).toContain('dexto')
-    expect(UNIVERSAL_AGENT_IDS).toContain('droid')
-    expect(UNIVERSAL_AGENT_IDS).toContain('firebender')
-    expect(UNIVERSAL_AGENT_IDS).toContain('fx')
-    expect(UNIVERSAL_AGENT_IDS).toContain('gemini-cli')
-    expect(UNIVERSAL_AGENT_IDS).toContain('github-copilot')
-    expect(UNIVERSAL_AGENT_IDS).toContain('goose')
-    expect(UNIVERSAL_AGENT_IDS).toContain('kilo')
-    expect(UNIVERSAL_AGENT_IDS).toContain('kimi-cli')
-    expect(UNIVERSAL_AGENT_IDS).toContain('loaf')
-    expect(UNIVERSAL_AGENT_IDS).toContain('opencode')
-    expect(UNIVERSAL_AGENT_IDS).toContain('pi')
-    expect(UNIVERSAL_AGENT_IDS).toContain('sarvam-code')
-    expect(UNIVERSAL_AGENT_IDS).toContain('warp')
-    expect(UNIVERSAL_AGENT_IDS).toContain('zed')
-    expect(UNIVERSAL_AGENT_IDS).toContain('zencoder')
-    expect(UNIVERSAL_AGENT_IDS).not.toContain('replit')
-    // Antigravity sets globalReadsCanonical: false in CLI 1.11.0; it reads only
-    // ~/.gemini/config/skills globally and needs its own symlink.
+    expect(UNIVERSAL_AGENT_IDS).toContain('forgecode')
+    expect(UNIVERSAL_AGENT_IDS).toContain('jazz')
+  })
+
+  test('keeps agents that read only their own global folder out of Universal so they still get a symlink', () => {
+    // Arrange / Act / Assert
+    expect(UNIVERSAL_AGENT_IDS).toHaveLength(50)
+    expect(UNIVERSAL_AGENT_IDS).not.toContain('claude-code')
+    // These four use .agents/skills in projects but set globalReadsCanonical: false.
+    expect(UNIVERSAL_AGENT_IDS).not.toContain('cortex')
+    expect(UNIVERSAL_AGENT_IDS).not.toContain('hermes-agent')
+    expect(UNIVERSAL_AGENT_IDS).not.toContain('ona')
+    expect(UNIVERSAL_AGENT_IDS).not.toContain('openclaw')
+    // Antigravity reads only ~/.gemini/config/skills; Antigravity CLI also reads the universal source.
     expect(UNIVERSAL_AGENT_IDS).not.toContain('antigravity')
-    expect(UNIVERSAL_AGENT_IDS).not.toContain('antigravity-cli')
+    expect(UNIVERSAL_AGENT_IDS).toContain('antigravity-cli')
   })
 })
 

@@ -85,7 +85,7 @@ export interface RealHomePreflight {
   ok: boolean
   reasons: string[]
   lockPath: string
-  junieSkillsDir: string
+  continueSkillsDir: string
   protectedSnapshots: ProtectedSnapshots
 }
 
@@ -125,7 +125,7 @@ export async function preflightRealHome(
   const sourceAzure = join(sourceSkillsDir, 'azure-ai')
   const trashDir = join(home, '.agents', '.trash')
   const lockPath = realSkillLockPath(home)
-  const junieSkillsDir = join(home, '.junie', 'skills')
+  const continueSkillsDir = join(home, '.continue', 'skills')
 
   if (await entryKind(sourceAzure)) {
     reasons.push('azure-ai already exists in the canonical skills source')
@@ -151,8 +151,8 @@ export async function preflightRealHome(
     }
   }
 
-  if ((await entryKind(junieSkillsDir)) !== 'directory') {
-    reasons.push('Junie skills directory is missing')
+  if ((await entryKind(continueSkillsDir)) !== 'directory') {
+    reasons.push('Continue skills directory is missing')
   }
 
   const protectedDirs = [
@@ -169,7 +169,7 @@ export async function preflightRealHome(
     )
     const canonicalLockPath = await canonicalPathEvenIfMissing(lockPath)
     const canonicalTrashDir = await canonicalPathEvenIfMissing(trashDir)
-    for (const writeDir of [sourceSkillsDir, junieSkillsDir]) {
+    for (const writeDir of [sourceSkillsDir, continueSkillsDir]) {
       const canonicalWriteDir = await canonicalPathEvenIfMissing(writeDir)
       const canonicalAzureTarget = join(canonicalWriteDir, 'azure-ai')
       for (const protectedDir of canonicalProtectedDirs) {
@@ -203,7 +203,7 @@ export async function preflightRealHome(
     ok: reasons.length === 0,
     reasons,
     lockPath,
-    junieSkillsDir,
+    continueSkillsDir,
     protectedSnapshots,
   }
 }

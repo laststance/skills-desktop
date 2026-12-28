@@ -636,8 +636,8 @@ export async function resolveLockKeyForDirectory(
  * `skills remove --global` deletes `<agent globalSkillsDir>/<name>` for EVERY
  * agent with `rm(recursive, force)` and no symlink check (upstream
  * `remove.ts:267-269` at v1.5.23), and only the universal-source agents point
- * that at `~/.agents/skills` — `claude` resolves to `~/.claude/skills`,
- * `cursor` to `~/.cursor/skills`. A real directory there is the user's own
+ * that at `~/.agents/skills` — `claude-code` resolves to `~/.claude/skills`,
+ * `continue` to `~/.continue/skills`. A real directory there is the user's own
  * content, which {@link moveToTrash} deliberately preserves when it skips
  * non-symlinks. Delegating anyway would destroy it with no tombstone and no
  * undo, so a name is only ever handed to the CLI once every agent-side path

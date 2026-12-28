@@ -55,11 +55,11 @@ export function resolveAgentSkillsPath(homeSubdir: string) {
 /**
  * Supported AI agents with their full skills directory paths.
  *
- * Built from `scanDir` (always required on AGENT_DEFINITIONS). For most
- * agents `scanDir === installDir`. For Cline and Warp, whose CLI install
- * path is the universal `~/.agents/skills`, `scanDir` overrides to
- * `~/.cline/skills` / `~/.warp/skills` so the scanner reads the agent's
- * own home dir — never the universal source.
+ * Built from `scanDir` (always required on AGENT_DEFINITIONS). Agents whose
+ * CLI install path is the universal `~/.agents/skills` (Cursor, Cline, …)
+ * set `scanDir` to their own home dir (`~/.cursor/skills`,
+ * `~/.cline/skills`) so the scanner never reads the universal source as an
+ * agent folder.
  */
 export const AGENTS = AGENT_DEFINITIONS.map((agent) => ({
   id: agent.id,
@@ -71,7 +71,7 @@ export const AGENTS = AGENT_DEFINITIONS.map((agent) => ({
  * Paths where a "delete everything under this agent" op would destroy data
  * that belongs to more than just that agent — either the Universal source
  * itself, or a directory that multiple agent rows point at on disk
- * (e.g. `~/.config/agents/skills`, shared by amp/replit).
+ * (e.g. `~/.gemini/config/skills`, shared by antigravity/antigravity-cli).
  *
  * Mental model: each agent has its OWN dedicated skills dir (`AGENTS.path`,
  * derived from `scanDir`) AND additionally reads from the universal source

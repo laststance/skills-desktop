@@ -320,7 +320,7 @@ describe('InstallModal target selection', () => {
     // Arrange
     const { screen } = await renderInstallModal({
       skill: makeSkill(),
-      agents: [makeAgent({ id: 'junie', name: 'Junie' })],
+      agents: [makeAgent({ id: 'continue', name: 'Continue' })],
     })
 
     // Assert
@@ -332,7 +332,7 @@ describe('InstallModal target selection', () => {
       .toBeInTheDocument()
 
     // Act
-    await screen.getByRole('checkbox', { name: 'Junie' }).click()
+    await screen.getByRole('checkbox', { name: 'Continue' }).click()
     await screen.getByRole('button', { name: 'Install' }).click()
 
     // Assert
@@ -340,7 +340,7 @@ describe('InstallModal target selection', () => {
     expect(mockInstall).toHaveBeenCalledWith({
       repo: repositoryId('vercel-labs/skills'),
       global: true,
-      agents: ['junie'],
+      agents: ['continue'],
       skills: ['task'],
     })
   })
@@ -351,12 +351,12 @@ describe('InstallModal target selection', () => {
       skill: makeSkill(),
       agents: [
         makeAgent({ id: 'claude-code', name: 'Claude Code' }),
-        makeAgent({ id: 'junie', name: 'Junie' }),
+        makeAgent({ id: 'continue', name: 'Continue' }),
       ],
     })
 
     // Act
-    await screen.getByRole('checkbox', { name: 'Junie' }).click()
+    await screen.getByRole('checkbox', { name: 'Continue' }).click()
     await screen.getByRole('button', { name: 'Install' }).click()
 
     // Assert
@@ -364,19 +364,19 @@ describe('InstallModal target selection', () => {
     expect(mockInstall).toHaveBeenCalledWith({
       repo: repositoryId('vercel-labs/skills'),
       global: true,
-      agents: ['claude-code', 'junie'],
+      agents: ['claude-code', 'continue'],
       skills: ['task'],
     })
   })
 
-  test('offers Antigravity as a global symlink target while treating Goose and Zencoder as universal', async () => {
+  test('offers Antigravity as a global symlink target while treating Antigravity CLI and Junie as universal', async () => {
     // Arrange
     const { screen } = await renderInstallModal({
       skill: makeSkill(),
       agents: [
         makeAgent({ id: 'antigravity', name: 'Antigravity' }),
-        makeAgent({ id: 'goose', name: 'Goose' }),
-        makeAgent({ id: 'zencoder', name: 'Zencoder' }),
+        makeAgent({ id: 'antigravity-cli', name: 'Antigravity CLI' }),
+        makeAgent({ id: 'junie', name: 'Junie' }),
       ],
     })
 
@@ -385,10 +385,10 @@ describe('InstallModal target selection', () => {
       .element(screen.getByRole('checkbox', { name: 'Antigravity' }))
       .toBeVisible()
     await expect
-      .element(screen.getByRole('checkbox', { name: 'Goose' }))
+      .element(screen.getByRole('checkbox', { name: 'Antigravity CLI' }))
       .not.toBeInTheDocument()
     await expect
-      .element(screen.getByRole('checkbox', { name: 'Zencoder' }))
+      .element(screen.getByRole('checkbox', { name: 'Junie' }))
       .not.toBeInTheDocument()
   })
 

@@ -91,15 +91,16 @@ describe('SHARED_AGENT_PATHS', () => {
     expect(isGuarded).toBe(true)
   })
 
-  test('guards ~/.config/agents/skills so deleting amp or replit cannot wipe the dir they share', () => {
+  test('lets Amp delete ~/.config/agents/skills, which no other agent scans since Replit left the list', () => {
     // Arrange
-    const sharedConfigPath = join(homedir(), '.config', 'agents', 'skills')
+    const amp = AGENTS.find((agent) => agent.id === 'amp')!
 
     // Act
-    const isGuarded = SHARED_AGENT_PATHS.has(sharedConfigPath)
+    const ampIsGuarded = SHARED_AGENT_PATHS.has(amp.path)
 
     // Assert
-    expect(isGuarded).toBe(true)
+    expect(amp.path).toBe(join(homedir(), '.config', 'agents', 'skills'))
+    expect(ampIsGuarded).toBe(false)
   })
 
   test('lets an agent with its own dedicated dir be deleted without tripping the shared-path guard', () => {
@@ -117,24 +118,6 @@ describe('SHARED_AGENT_PATHS', () => {
     expect(claudeIsGuarded).toBe(false)
     expect(cursorIsGuarded).toBe(false)
     expect(codexIsGuarded).toBe(false)
-  })
-
-  test('guards the path that amp and replit both point at so neither delete destroys the other’s skills', () => {
-    // amp and replit are the two agents whose scanDir resolves to the
-    // same ~/.config/agents/skills directory; both must be guarded so a
-    // delete on either cannot wipe the directory shared with the other.
-    // (Kimi left this shared dir in CLI 1.5.10 — see the dedicated-dir test.)
-    // Arrange
-    const amp = AGENTS.find((a) => a.id === 'amp')!
-    const replit = AGENTS.find((a) => a.id === 'replit')!
-
-    // Act
-    const ampIsGuarded = SHARED_AGENT_PATHS.has(amp.path)
-    const replitIsGuarded = SHARED_AGENT_PATHS.has(replit.path)
-
-    // Assert
-    expect(ampIsGuarded).toBe(true)
-    expect(replitIsGuarded).toBe(true)
   })
 
   test('guards ~/.gemini/config/skills so deleting antigravity or antigravity-cli cannot wipe the dir they share', () => {

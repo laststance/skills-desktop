@@ -271,7 +271,7 @@ describe('not-installed agent empty folder cleanup', () => {
 
   test('excludes empty shared roots and aliases from cleanup', async () => {
     // Arrange
-    await mkdir(join(tempHome, '.config', 'agents'), { recursive: true })
+    await mkdir(join(tempHome, '.gemini', 'config'), { recursive: true })
     await mkdir(join(tempHome, '.agents'))
     await mkdir(join(tempHome, 'external'))
     await symlink(join(tempHome, 'external'), join(tempHome, '.cline'))
@@ -282,10 +282,10 @@ describe('not-installed agent empty folder cleanup', () => {
 
     // Assert
     expect(
-      agents.find((agent) => agent.id === 'amp')?.emptyParentFolder,
+      agents.find((agent) => agent.id === 'antigravity')?.emptyParentFolder,
     ).toBeUndefined()
     expect(
-      agents.find((agent) => agent.id === 'replit')?.emptyParentFolder,
+      agents.find((agent) => agent.id === 'antigravity-cli')?.emptyParentFolder,
     ).toBeUndefined()
     expect(
       agents.find((agent) => agent.id === 'cline')?.emptyParentFolder,
