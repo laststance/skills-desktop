@@ -197,7 +197,7 @@ manager reports them as unsupported instead of silently misbehaving.
   removal just did not happen, and only the list of moved-aside files is
   forgotten. The cost: an `npx skills` that is
   still writing into the moved-aside file at that moment loses its rows. Its
-  skill folders stay, and the next `npx skills` run records them again. File
+  skill folders stay, and installing those skills again records them. File
   times are not used to decide that a writer is gone, because a suspended
   process can continue later.
 - **An interrupted v0.37.0 update whose skill folder is gone** (added
