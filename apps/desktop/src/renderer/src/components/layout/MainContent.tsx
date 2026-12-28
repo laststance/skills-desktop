@@ -1167,9 +1167,10 @@ export const MainContent = function MainContent(): React.ReactElement {
 
       {/* The header sits outside the list's scroller, so it never scrolls away. */}
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col pt-3 pb-4 pl-4 pr-[5px]">
-        {/* Reserves the list's scrollbar gutter and each row's pr-[5px], so
-                the header's right edge lines up with the cards below. */}
-        <div className="flex h-9 shrink-0 items-center justify-between pr-[5px]">
+        {/* 11px = the list's 6px scrollbar gutter + each row's pr-[5px], so the
+                toggle's right edge lines up with the cards below. Padding, not
+                a clipped gutter: clipping would cut the buttons' focus rings. */}
+        <div className="flex h-9 shrink-0 items-center justify-between pr-[11px]">
           <button
             type="button"
             aria-label="Collapse all skills"
@@ -1190,6 +1191,8 @@ export const MainContent = function MainContent(): React.ReactElement {
             ]}
           />
         </div>
+        {/* Reserves the list's scrollbar gutter and each row's pr-[5px], so
+                the header's right edge lines up with the cards below. */}
         <div className="skills-list-scrollbar shrink-0 overflow-hidden [scrollbar-gutter:stable] pr-[5px]">
           <InstalledListHeader
             onPrimaryAction={handlePrimaryAction}

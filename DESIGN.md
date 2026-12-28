@@ -538,6 +538,9 @@ Rules:
   a pane-chrome view switcher (see the exception below).
 - Tabs should be compact and stable.
 - Use underline, border, or subtle background to communicate selection.
+- A selected segment is a `bg-primary/20` tint with `text-foreground`; the others
+  are `text-muted-foreground`. Border and dividers stay `border-input` in every
+  state, with no shadow and no solid accent fill.
 - Do not increase container height on hover or active state.
 - **Mutually-exclusive single-select toggles use the connected (border-collapsed)
   style — render `SegmentedControl` (`components/shared/segmented-control.tsx`), not a
