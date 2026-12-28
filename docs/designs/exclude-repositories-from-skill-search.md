@@ -62,18 +62,18 @@ Menu mode plus exclusion from the results.
 - Rows: repos A to Z, then `Local` last, as in the search suggestions. `Local` carries `title="Skills with no recorded repository"`. It is listed when the current view has such a skill, or when it is ticked (then with count 0, so it can be unticked). `No source repositories` shows only when there is no row at all.
 - The menu never grows past the window (`--radix-dropdown-menu-content-available-height`). The label, the mode rows and the two actions stay in place; only the repo rows, with `Local`, scroll. Today the menu does not scroll: with 25 repos it is 915px high and cuts off 5 rows in a 1200×800 window.
 - `Select all repos` replaces the ticks with every repo in the menu, as today, so a `Local` tick is dropped. It is disabled in Exclude and when every repo is already ticked.
-- Trigger text: `All repos` with no ticks; `N excluded` in Exclude; the Include text below. The `aria-label` names the sources in both modes; in Exclude it is `Excluding skills from mattpocock/skills and Local`, or `Excluding skills from 4 repos and Local` above 3 sources. In an agent view the skill type menu can also read `Local`; the branch icon and the `aria-label` tell the two apart.
+- Trigger text: `All repos` with no ticks; `N excluded` in Exclude; the Include text below. The `aria-label` starts with the trigger text, so voice control finds the button, and then names the sources in both modes; in Exclude the second part is `Excluding skills from mattpocock/skills and Local`, or `Excluding skills from 4 repos and Local` above 3 sources. In an agent view the skill type menu can also read `Local`; the branch icon and the `aria-label` tell the two apart.
 
 ### Include text when `Local` is ticked
 
 Repos-only text stays as it is today. `Local` is never counted as a repo.
 
-| Place         | `Local` alone                                     | With repos                                                                                                             |
-| ------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Trigger       | `Local`                                           | `1 repo + Local`, `2 repos + Local`                                                                                    |
-| `aria-label`  | `Filtering by skills with no recorded repository` | Today's text for the repos, then `, and Local`                                                                         |
-| Pills         | `from Local`                                      | One pill per source up to 3 sources; above that `from 3 repos and Local`                                               |
-| Delete dialog | `Only Local skills are in scope.`                 | `Only skills from vercel-labs/skills and Local are in scope.`, or `... from the 2 selected repositories and Local ...` |
+| Place         | `Local` alone                                            | With repos                                                                                                             |
+| ------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Trigger       | `Local`                                                  | `1 repo + Local`, `2 repos + Local`                                                                                    |
+| `aria-label`  | `Local. Filtering by skills with no recorded repository` | The trigger text, then today's text for the repos, then `, and Local`                                                  |
+| Pills         | `from Local`                                             | One pill per source up to 3 sources; above that `from 3 repos and Local`                                               |
+| Delete dialog | `Only Local skills are in scope.`                        | `Only skills from vercel-labs/skills and Local are in scope.`, or `... from the 2 selected repositories and Local ...` |
 
 ### Exclusion strip
 
