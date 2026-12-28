@@ -299,6 +299,24 @@ describe('Sidebar → SourceCard unreadable source folder', () => {
     expect(screen.getByText('0 skills').query()).toBeNull()
   })
 
+  test('says "1 skill" when the source folder holds one skill', async () => {
+    // Arrange
+    mockSourceGetStats.mockResolvedValue({
+      path: '/Users/test/.agents/skills',
+      skillCount: 1,
+      totalSize: '4 KB',
+      isUnreadable: false,
+    })
+
+    // Act
+    const { screen } = await renderSourceCard()
+
+    // Assert
+    await expect
+      .element(screen.getByText('1 skill', { exact: true }))
+      .toBeVisible()
+  })
+
   test('shows the skill count for a source folder it could read', async () => {
     // Arrange: the default stats stub reports a readable folder.
 

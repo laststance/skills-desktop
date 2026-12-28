@@ -34,6 +34,7 @@ import {
   selectSkill,
   toggleSelection,
 } from '@/renderer/src/redux/slices/skillsSlice'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { AbsolutePath, Skill } from '@/shared/types'
 
 import { selectCategoryForSkill } from '../../redux/slices/bookmarkSlice'
@@ -48,6 +49,7 @@ import {
 import { SkillTreeActions } from './SkillTreeActions'
 import {
   buildSkillTree,
+  getSkillTreeKey,
   skillTreeFileId,
   type SkillTreeNode,
 } from './skillTreeModel'
@@ -58,7 +60,7 @@ interface TreeRowProps {
   rows: readonly TreeRow[]
   nodes: ReadonlyMap<string, SkillTreeNode>
   idPrefix: string
-  selectedPath: AbsolutePath | undefined
+  selectedKey: string | undefined
   currentFile: AbsolutePath | undefined
   checked: ReadonlySet<string>
   eligible: ReadonlySet<string>
@@ -85,7 +87,7 @@ function SkillTreeRow({
   rows,
   nodes,
   idPrefix,
-  selectedPath,
+  selectedKey,
   currentFile,
   checked,
   eligible,
@@ -109,8 +111,11 @@ function SkillTreeRow({
   if (!node) return <div style={style} />
   const root = node.kind === 'root'
   const isChecked = root ? checked.has(node.skill.name) : undefined
-  const inspected = root && selectedPath === node.skill.path
-  const current = node.kind === 'file' && currentFile === node.file.path
+  // Two skills can share one folder, so the path alone would mark both.
+  const isInspectedSkill = selectedKey === getSkillTreeKey(node.skill)
+  const inspected = root && isInspectedSkill
+  const current =
+    node.kind === 'file' && isInspectedSkill && currentFile === node.file.path
   return (
     <div
       style={{ ...style, ...categoryAppearance(category) }}
@@ -210,13 +215,15 @@ export function SkillsTree({
   const busy = useAppSelector(selectIsBulkOpBusy)
   const { cache, snapshot } = useSkillFilesCache()
   const ids = useRef(new Map<string, string>())
-  for (const skill of skills)
-    if (!ids.current.has(skill.path))
-      ids.current.set(skill.path, `r${ids.current.size}/`)
+  for (const skill of skills) {
+    const key = getSkillTreeKey(skill)
+    if (!ids.current.has(key)) ids.current.set(key, `r${ids.current.size}/`)
+  }
+  const selectedKey = selected ? getSkillTreeKey(selected) : undefined
   const rootOrder = useRef(new Map<string, number>())
   rootOrder.current = new Map(
     skills.map((skill, index) => [
-      ids.current.get(skill.path)!.slice(0, -1),
+      ids.current.get(getSkillTreeKey(skill))!.slice(0, -1),
       index,
     ]),
   )
@@ -277,12 +284,12 @@ export function SkillsTree({
   const reveal = useRef(0)
   const firstEntry = useRef(true)
   const currentSelection = useRef({
-    root: selected?.path,
+    root: selectedKey,
     file: intent?.path,
     generation,
   })
   currentSelection.current = {
-    root: selected?.path,
+    root: selectedKey,
     file: intent?.path,
     generation,
   }
@@ -308,7 +315,7 @@ export function SkillsTree({
   useCycleEffect(() => {
     const expanded = new Set<AbsolutePath>()
     for (const skill of skills) {
-      const item = model.getItem(ids.current.get(skill.path)!)
+      const item = model.getItem(ids.current.get(getSkillTreeKey(skill))!)
       if (item && 'expand' in item && item.isExpanded()) {
         expanded.add(skill.path)
         if (!scanning && !snapshot.entries.has(skill.path))
@@ -331,7 +338,7 @@ export function SkillsTree({
     if (collapseToken === 0) return
     reveal.current += 1
     for (const skill of skills) {
-      const item = model.getItem(ids.current.get(skill.path)!)
+      const item = model.getItem(ids.current.get(getSkillTreeKey(skill))!)
       if (item && 'expand' in item) item.collapse()
     }
   }, [collapseToken, model])
@@ -339,12 +346,14 @@ export function SkillsTree({
     if (
       !firstEntry.current ||
       !selected ||
-      !skills.some((skill) => skill.path === selected.path)
+      !skills.some((skill) => getSkillTreeKey(skill) === selectedKey)
     )
       return
     const token = ++reveal.current
     const captured = currentSelection.current
-    const openingRoot = model.getItem(ids.current.get(selected.path)!)
+    const openingRoot = model.getItem(
+      ids.current.get(getSkillTreeKey(selected))!,
+    )
     if (openingRoot && 'expand' in openingRoot) openingRoot.expand()
     void cache.ensure(selected.path).then((result) => {
       if (
@@ -355,7 +364,7 @@ export function SkillsTree({
       )
         return
       firstEntry.current = false
-      const root = ids.current.get(selected.path)!
+      const root = ids.current.get(getSkillTreeKey(selected))!
       // Publish loaded paths before opening ancestors; a late load never restores keyboard focus.
       const next = buildSkillTree(skills, ids.current, cache.entries)
       const expanded = [...next.nodes.keys()].filter((path) => {
@@ -392,7 +401,7 @@ export function SkillsTree({
 
   const check = (skill: Skill, shift: boolean): void => {
     if (busy || ambiguous.has(skill.name)) return
-    model.focusPath(ids.current.get(skill.path)!)
+    model.focusPath(ids.current.get(getSkillTreeKey(skill))!)
     container.current?.focus()
     if (shift && anchor)
       dispatch(
@@ -505,7 +514,7 @@ export function SkillsTree({
     rows,
     nodes: input.nodes,
     idPrefix,
-    selectedPath: selected?.path,
+    selectedKey,
     currentFile:
       intent?.path ??
       (selected
@@ -640,11 +649,14 @@ function TreeRowLabel({
   const root = node.kind === 'root'
   const Icon =
     root || node.kind === 'directory' ? (expanded ? FolderOpen : Folder) : File
+  const linkedAgentCount = node.skill.symlinks.filter(
+    (link) => link.status === 'valid',
+  ).length
   const status = node.skill.isOrphan
     ? 'Source missing'
     : node.skill.isUnreadable
       ? 'Unreadable'
-      : `${node.skill.symlinks.filter((link) => link.status === 'valid').length} linked agents`
+      : `${linkedAgentCount} linked ${pluralize(linkedAgentCount, 'agent')}`
   return (
     <>
       <Icon

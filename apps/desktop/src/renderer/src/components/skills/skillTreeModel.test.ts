@@ -11,7 +11,7 @@ import {
   type Skill,
 } from '@/shared/types'
 
-import { buildSkillTree } from './skillTreeModel'
+import { buildSkillTree, getSkillTreeKey } from './skillTreeModel'
 
 const skill: Skill = {
   name: toSkillName('fixture'),
@@ -22,7 +22,7 @@ const skill: Skill = {
   isSource: true,
   isOrphan: false,
 }
-const ids = new Map([[skill.path, 'r0/']])
+const ids = new Map([[getSkillTreeKey(skill), 'r0/']])
 
 test.each([
   ['missing', 'Skill folder is missing · Rescan'],
@@ -90,4 +90,19 @@ test('places depth and unreadable markers under their actual directories and ign
     'r0/deep/folder/$notice',
     'r0/private/$notice',
   ])
+})
+
+test('gives every skill its own row when folder names hold line breaks', () => {
+  // Arrange — joined by a line break, both pairs would read the same
+  const titled = {
+    name: toSkillName('r'),
+    path: toAbsolutePath('/skills/m\nr\nm'),
+  }
+  const untitled = {
+    name: toSkillName('m\nr'),
+    path: toAbsolutePath('/skills/m\nr'),
+  }
+
+  // Act / Assert
+  expect(getSkillTreeKey(titled)).not.toBe(getSkillTreeKey(untitled))
 })

@@ -14,6 +14,7 @@ type MockBrowserWindowInstance = {
   restore: ReturnType<typeof vi.fn>
   show: ReturnType<typeof vi.fn>
   webContents: {
+    on: ReturnType<typeof vi.fn>
     setWindowOpenHandler: ReturnType<typeof vi.fn>
   }
   // Captured `window.on(event, handler)` registrations so tests can fire
@@ -40,7 +41,7 @@ const electronMock = vi.hoisted(() => {
       options,
       restore: vi.fn(),
       show: vi.fn(),
-      webContents: { setWindowOpenHandler: vi.fn() },
+      webContents: { on: vi.fn(), setWindowOpenHandler: vi.fn() },
       eventHandlers,
     }
     instances.push(instance)

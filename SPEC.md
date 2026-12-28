@@ -987,6 +987,7 @@ Internal IDs map to CLI identifiers via `AGENT_DEFINITIONS`:
 ## Optional Installed Tree
 
 - List remains the default. The separate 36px view strip retains its position in either mode; the existing filters and bulk header keep their semantics.
+- List and Tree show the same skills, one row each. The source view lists the skills of the source folder; an agent view also lists links that only this agent has, and two such links to one folder are two rows in both modes. The inspected row and file are marked under the skill they were opened from.
 - Tree hierarchy is skill → relative directory → previewable file. Search remains skill-metadata search: children never bypass a hidden root. Filename/content search and repository grouping are deferred.
 - Root label/Enter inspects the skill. Disclosure/Right expands; Left collapses or moves to the parent. Up/Down/Home/End move keyboard focus only. Directories toggle with Enter/Space; files open in the Inspector's temporary Files tab.
 - Root Space, checkbox and Command-click toggle eligible bulk selection; Shift extends the range across filtered eligible roots. Command-A/Escape retain the existing Installed shortcuts. Descendants are never bulk mutation targets. Shift-F10 opens the root actions menu; Tab leaves the tree.

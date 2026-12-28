@@ -31,6 +31,7 @@ import {
   setSearchQuery,
   setSkillTypeFilter,
 } from '@/renderer/src/redux/slices/uiSlice'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import { toSearchQuery } from '@/shared/types'
 
 /**
@@ -179,7 +180,10 @@ export const SourceCard = function SourceCard(): React.ReactElement {
                 </div>
               ) : (
                 <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
-                  <span>{sourceStats.skillCount} skills</span>
+                  <span>
+                    {sourceStats.skillCount}{' '}
+                    {pluralize(sourceStats.skillCount, 'skill')}
+                  </span>
                   <span>{sourceStats.totalSize}</span>
                 </div>
               ))}

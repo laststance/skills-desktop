@@ -659,3 +659,21 @@ test('the bulk delete dialog names the excluded sources and leaves their ticked 
     )
   expect(store.getState().ui.bulkConfirm?.skillNames).toEqual(['find-skills'])
 })
+
+test('the smallest window shows the whole search field with its focus ring', async () => {
+  // Arrange
+  const { screen } = await renderPane(
+    [makeSkill('tdd', 'mattpocock/skills')],
+    SMALLEST_PANE,
+  )
+  const field = screen.getByRole('combobox', { name: 'Search skills' })
+
+  // Act
+  await field.click()
+
+  // Assert — the pane keeps its 16px padding on the right of the field
+  const right = field.element().getBoundingClientRect().right
+  expect(right).toBeLessThanOrEqual(
+    SMALLEST_PANE.left + SMALLEST_PANE.width - 16,
+  )
+})

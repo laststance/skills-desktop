@@ -2099,3 +2099,45 @@ describe('skillsSlice named selectors', () => {
     expect(bulkProgress).toEqual({ current: 2, total: 5 })
   })
 })
+
+describe('the inspected skill after a refresh, when agent links share one folder', () => {
+  const firstLink: Skill = {
+    ...sampleSkill,
+    name: toSkillName('first-link'),
+    isSource: false,
+  }
+  const secondLink: Skill = { ...firstLink, name: toSkillName('second-link') }
+
+  test('stays on the link the user opened', async () => {
+    // Arrange
+    const store = await createTestStore()
+    const { fetchSkills, selectSkill } = await import('./skillsSlice')
+    store.dispatch(selectSkill(secondLink))
+
+    // Act
+    store.dispatch(
+      fetchSkills.fulfilled([firstLink, secondLink], 'refresh-links'),
+    )
+
+    // Assert
+    expect(store.getState().skills.selectedSkill?.name).toBe('second-link')
+  })
+
+  test('follows the folder when the title in SKILL.md changed', async () => {
+    // Arrange
+    const store = await createTestStore()
+    const { fetchSkills, selectSkill } = await import('./skillsSlice')
+    store.dispatch(selectSkill(firstLink))
+
+    // Act
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [{ ...firstLink, name: toSkillName('new-title') }],
+        'refresh-renamed',
+      ),
+    )
+
+    // Assert
+    expect(store.getState().skills.selectedSkill?.name).toBe('new-title')
+  })
+})

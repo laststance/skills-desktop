@@ -191,19 +191,30 @@ async function readSkillLock(): Promise<SkillLockReading> {
 }
 
 /**
- * Tell whether a lock row names a GitHub repository. GitHub ignores upper and
- * lower case in names; another Git host may keep two such names apart.
- * @example
- * isGitHubSource({ source: 'a/b', sourceType: 'git', sourceUrl: 'git@github.com:a/b.git' }) // => true
+ * A GitHub address with `owner/repo` as its group: `https://github.com/a/b`,
+ * `git@github.com:a/b.git` or `ssh://git@ssh.github.com:443/a/b.git`.
  */
-function isGitHubSource(entry: z.infer<typeof lockSource>): boolean {
-  return (
-    entry.sourceType === 'github' ||
-    // `https://github.com/a/b`, `git@github.com:a/b`, `ssh://git@ssh.github.com:443/a/b`
-    /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?(?:www\.|ssh\.)?github\.com[/:]/i.test(
-      entry.sourceUrl,
-    )
-  )
+const GITHUB_ADDRESS =
+  /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?(?:www\.|ssh\.)?github\.com(?::\d+)?[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i
+
+/**
+ * Read the repository a lock row names. The skills CLI records `owner/repo` for
+ * GitHub over HTTPS, but keeps the whole address for GitHub over SSH and for
+ * every other host. {@link applyInstalledNamesAndSources} calls it per row.
+ * @returns The name to show, and whether GitHub hosts it: only GitHub ignores
+ *   upper and lower case in names.
+ * @example
+ * readRepository({ source: 'git@github.com:a/b.git', sourceType: 'git', sourceUrl: '' }) // => { name: 'a/b', isGitHub: true }
+ */
+function readRepository(entry: z.infer<typeof lockSource>): {
+  name: string
+  isGitHub: boolean
+} {
+  const address = GITHUB_ADDRESS.exec(entry.source)
+  if (address) return { name: address[1], isGitHub: true }
+  const isGitHub =
+    entry.sourceType === 'github' || GITHUB_ADDRESS.test(entry.sourceUrl)
+  return { name: entry.source, isGitHub }
 }
 
 /**
@@ -220,17 +231,17 @@ function isGitHubSource(entry: z.infer<typeof lockSource>): boolean {
 function pickGitHubSpellings(
   lockEntries: ReadonlyMap<SkillName, unknown>,
 ): Map<string, string> {
-  const sources = [...lockEntries.values()].flatMap((entry) => {
+  const names = [...lockEntries.values()].flatMap((entry) => {
     const parsed = lockSource.safeParse(entry)
-    return parsed.success && isGitHubSource(parsed.data)
-      ? [parsed.data.source]
-      : []
+    if (!parsed.success) return []
+    const { name, isGitHub } = readRepository(parsed.data)
+    return isGitHub ? [name] : []
   })
   const spellings = new Map<string, string>()
   // Sorted, so the order of the rows in the file does not matter.
-  for (const source of sources.sort()) {
-    const key = source.toLowerCase()
-    if (!spellings.has(key)) spellings.set(key, source)
+  for (const name of names.sort()) {
+    const key = name.toLowerCase()
+    if (!spellings.has(key)) spellings.set(key, name)
   }
   return spellings
 }
@@ -370,11 +381,9 @@ function applyInstalledNamesAndSources(
       continue
     }
     if (entry.data.sourceType === 'local') continue
-    const { source } = entry.data
-    const spelling = isGitHubSource(entry.data)
-      ? spellings.get(source.toLowerCase())
-      : source
-    skill.source = repositoryId(spelling ?? source)
+    const { name, isGitHub } = readRepository(entry.data)
+    const spelling = isGitHub ? spellings.get(name.toLowerCase()) : name
+    skill.source = repositoryId(spelling ?? name)
     skill.sourceUrl = tryHttpUrl(entry.data.sourceUrl)
   }
 }
