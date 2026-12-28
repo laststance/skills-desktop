@@ -33,9 +33,6 @@ const mockRefreshAllData = vi.hoisted(() => vi.fn())
 vi.mock('../skills/SkillsList', () => ({
   SkillsList: () => null,
 }))
-vi.mock('../marketplace', () => ({
-  SkillsMarketplace: () => null,
-}))
 vi.mock('../skills/SearchBox', () => ({
   SearchBox: () => null,
 }))
@@ -122,7 +119,6 @@ async function renderMainContentWithListHeader() {
     { default: skillLockReducer },
     { default: agentsReducer },
     { default: bookmarksReducer },
-    { default: marketplaceReducer },
     { default: settingsReducer },
     { default: protectReducer },
     { listenerMiddleware },
@@ -133,7 +129,6 @@ async function renderMainContentWithListHeader() {
     import('@/renderer/src/redux/slices/skillLockSlice'),
     import('@/renderer/src/redux/slices/agentsSlice'),
     import('@/renderer/src/redux/slices/bookmarkSlice'),
-    import('@/renderer/src/redux/slices/marketplaceSlice'),
     import('@/renderer/src/redux/slices/settingsSlice'),
     import('@/renderer/src/redux/slices/protectSlice'),
     import('@/renderer/src/redux/listener'),
@@ -147,7 +142,6 @@ async function renderMainContentWithListHeader() {
       skillLock: skillLockReducer,
       agents: agentsReducer,
       bookmarks: bookmarksReducer,
-      marketplace: marketplaceReducer,
       settings: settingsReducer,
       protect: protectReducer,
     },
@@ -184,10 +178,6 @@ describe('MainContent list header integration', () => {
         onDeleteProgress: mockOnDeleteProgress,
         unlinkManyFromAgent: mockUnlinkManyFromAgent,
         deleteSkills: mockDeleteSkills,
-      },
-      // MainContent now hosts useMarketplaceProgress(); stub its subscription.
-      skillsCli: {
-        onProgress: vi.fn(() => (): void => {}),
       },
     })
   })
@@ -525,13 +515,13 @@ describe('MainContent list header integration', () => {
     expect(screen.getByText(/\d+ selected/).query()).toBeNull()
   })
 
-  test('moves the visible count from the Installed tab into the list header when the count setting is List header', async () => {
-    // Arrange — three rows load under the default Tab badge setting.
+  test('shows the visible count in the list header while no skill is selected', async () => {
+    // Arrange
     const { screen, store } = await renderMainContentWithListHeader()
     const { fetchSkills } =
       await import('@/renderer/src/redux/slices/skillsSlice')
-    const { setSettings } =
-      await import('@/renderer/src/redux/slices/settingsSlice')
+
+    // Act
     store.dispatch(
       fetchSkills.fulfilled(
         [
@@ -542,29 +532,10 @@ describe('MainContent list header integration', () => {
         'skills-req',
       ),
     )
-    await expect
-      .element(
-        screen.getByRole('tab', { name: /^Installed, 3 skills visible$/ }),
-      )
-      .toBeVisible()
 
-    // Act
-    store.dispatch(
-      setSettings({
-        ...DEFAULT_SETTINGS,
-        installedSearchCountDisplay: 'inline',
-      }),
-    )
-
-    // Assert — the header announces the count and the tab drops its badge
+    // Assert
     const listHeader = screen.getByRole('group', { name: 'List header' })
     await expect.element(listHeader.getByText(/^3 skills$/)).toBeVisible()
-    await expect
-      .element(screen.getByRole('tab', { name: /^Installed$/ }))
-      .toBeVisible()
-    expect(
-      screen.getByRole('tab', { name: /skills visible/ }).query(),
-    ).toBeNull()
   })
 
   test('returns the header to rest after a failed refresh, with the master checkbox disabled and Cmd+A selecting nothing', async () => {
@@ -722,51 +693,6 @@ describe('MainContent list header integration', () => {
     const mainLandmark = document.getElementById('main-content')
     if (!mainLandmark) throw new Error('expected #main-content to exist')
     expect(document.activeElement).toBe(mainLandmark)
-  })
-
-  test('falls back to the main landmark for focus when the header unmounts while the bulk-confirm dialog closes', async () => {
-    // Arrange — switching tabs clears bulkConfirm AND unmounts the Installed
-    // tree (TabsContent has no forceMount) in the same commit, so the close
-    // handler's querySelector finds no master checkbox at all.
-    const { screen, store } = await renderMainContentWithListHeader()
-    const { fetchSkills, toggleSelection } =
-      await import('@/renderer/src/redux/slices/skillsSlice')
-    const { setBulkConfirm, setActiveTab } =
-      await import('@/renderer/src/redux/slices/uiSlice')
-    const skill = makeCursorSkill(toSkillName('task-one'), 'valid')
-    store.dispatch(fetchSkills.fulfilled([skill], 'skills-req'))
-    store.dispatch(toggleSelection(toSkillName('task-one')))
-    store.dispatch(
-      setBulkConfirm({
-        kind: 'unlink',
-        origin: 'selection',
-        skillNames: [toSkillName('task-one')],
-        agentId: 'cursor',
-        agentName: 'Cursor',
-        unlinkTargets: [
-          {
-            skillName: toSkillName('task-one'),
-            linkPath: toAbsolutePath('/Users/test/.cursor/skills/task-one'),
-            targetPath: toAbsolutePath('/Users/test/.agents/skills/task-one'),
-          },
-        ],
-        sourceSummary: null,
-      }),
-    )
-    await expect.element(screen.getByRole('dialog')).toBeVisible()
-
-    // Act — the tab switch closes the dialog and removes the checkbox at once.
-    store.dispatch(setActiveTab('marketplace'))
-
-    // Assert — no master exists to take focus, so it lands on the main
-    // landmark instead of falling through to <body>.
-    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
-    const mainLandmark = document.getElementById('main-content')
-    if (!mainLandmark) throw new Error('expected #main-content to exist')
-    // Radix runs close-auto-focus off a macrotask after unmount — poll for it.
-    await vi.waitFor(() => {
-      expect(document.activeElement).toBe(mainLandmark)
-    })
   })
 
   test('hands focus to the main landmark when an external clear removes the focused Clear button while the master box is disabled', async () => {

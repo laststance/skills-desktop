@@ -9,7 +9,6 @@ import activityReducer from '@/renderer/src/redux/slices/activitySlice'
 import agentsReducer from '@/renderer/src/redux/slices/agentsSlice'
 import bookmarkReducer from '@/renderer/src/redux/slices/bookmarkSlice'
 import dashboardReducer from '@/renderer/src/redux/slices/dashboardSlice'
-import marketplaceReducer from '@/renderer/src/redux/slices/marketplaceSlice'
 import rendererPreferencesReducer from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 import protectReducer from '@/renderer/src/redux/slices/protectSlice'
 import settingsReducer from '@/renderer/src/redux/slices/settingsSlice'
@@ -32,7 +31,6 @@ import type {
 import {
   storyAgents,
   storyBookmarks,
-  storyMarketplaceSkills,
   storySettings,
   storySkillFileContent,
   storySkillFiles,
@@ -67,7 +65,6 @@ const rootReducer = combineReducers({
   rendererPreferences: rendererPreferencesReducer,
   ui: uiReducer,
   update: updateReducer,
-  marketplace: marketplaceReducer,
   dashboard: dashboardReducer,
   skillLock: skillLockReducer,
   widgetPicker: widgetPickerReducer,
@@ -162,7 +159,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  * @param override - Per-story override from `parameters.skillsDesktop.state`.
  * @returns A complete state object suitable for `preloadedState`.
  * @example
- * mergeDeep(base, { ui: { activeTab: 'marketplace' } })
+ * mergeDeep(base, { ui: { searchQuery: 'task' } })
  */
 function mergeDeep<T>(base: T, override?: DeepPartial<T>): T {
   if (override === undefined) return base
@@ -296,10 +293,10 @@ function createStoryStateOverride(
 /**
  * Build the default Storybook state for component showcases.
  *
- * @returns Complete Redux state with realistic skills, agents, marketplace
- *   rows, dashboard pages, and user settings.
+ * @returns Complete Redux state with realistic skills, agents, dashboard
+ *   pages, and user settings.
  * @example
- * const store = createStoryStore({ ui: { activeTab: 'marketplace' } })
+ * const store = createStoryStore({ ui: { searchQuery: 'task' } })
  */
 function createDefaultStoryState(): StoryRootState {
   const initial = rootReducer(undefined, { type: '@@storybook/init' })
@@ -325,36 +322,12 @@ function createDefaultStoryState(): StoryRootState {
       items: storyBookmarks,
     },
     ui: {
-      activeTab: 'installed',
       sourceStats: storySourceStats,
       selectedAgentId: null,
       searchQuery: '',
       syncPreview: null,
       syncResult: null,
       selectedBookmarkForDetail: null,
-    },
-    marketplace: {
-      searchResults: storyMarketplaceSkills,
-      leaderboard: {
-        'all-time': {
-          skills: storyMarketplaceSkills,
-          lastFetched: toUnixTimestampMs(Date.now()),
-          filter: 'all-time',
-          status: 'idle',
-        },
-        trending: {
-          skills: storyMarketplaceSkills,
-          lastFetched: toUnixTimestampMs(Date.now()),
-          filter: 'trending',
-          status: 'idle',
-        },
-        hot: {
-          skills: storyMarketplaceSkills,
-          lastFetched: toUnixTimestampMs(Date.now()),
-          filter: 'hot',
-          status: 'idle',
-        },
-      },
     },
     dashboard: {
       pages,
@@ -610,32 +583,6 @@ export function installStorybookElectronMock(): void {
       install: async () => undefined,
       check: async () => undefined,
     },
-    skillsCli: {
-      search: async () => storyMarketplaceSkills,
-      install: async () => ({
-        success: true,
-        results: [{ name: 'task', success: true }],
-      }),
-      update: async () => ({
-        success: true,
-        results: [{ name: 'task', status: 'current' as const }],
-      }),
-      checkUpdates: async () => ({
-        success: true,
-        results: [{ name: 'task', status: 'current' as const }],
-      }),
-      applyUpdates: async () => ({
-        success: true,
-        results: [{ name: 'task', status: 'updated' as const }],
-      }),
-      cancel: async () => undefined,
-      cancelUpdate: async () => undefined,
-      onProgress: () => cleanup,
-      onUpdateProgress: () => cleanup,
-    },
-    marketplace: {
-      leaderboard: async () => storyMarketplaceSkills,
-    },
     sync: {
       preview: async (options) => ({
         ...storySyncPreview,
@@ -688,7 +635,7 @@ interface StoryProviderProps {
  * @param props - Story state overrides plus the story node.
  * @returns A themed frame containing Redux and Radix tooltip providers.
  * @example
- * <SkillsDesktopStoryProvider state={{ ui: { activeTab: 'marketplace' } }} />
+ * <SkillsDesktopStoryProvider state={{ ui: { searchQuery: 'task' } }} />
  */
 const SkillsDesktopStoryProvider = function SkillsDesktopStoryProvider({
   children,

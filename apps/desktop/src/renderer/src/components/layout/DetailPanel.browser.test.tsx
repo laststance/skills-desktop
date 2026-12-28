@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
 import { selectSkill } from '@/renderer/src/redux/slices/skillsSlice'
-import { setActiveTab } from '@/renderer/src/redux/slices/uiSlice'
 import '@/renderer/src/styles/globals.css'
 import { isInspectorFocused } from '@/renderer/src/utils/isInspectorFocused'
 import {
@@ -21,7 +20,7 @@ import {
   toSymlinkCount,
 } from '@/shared/types'
 
-// Replace the three routed panels with marker stubs so DetailPanel renders in
+// Replace the two routed panels with marker stubs so DetailPanel renders in
 // isolation — the real children fetch via IPC on mount, which is irrelevant to
 // the panel's routing + close-button behavior under test here.
 vi.mock('@/renderer/src/components/skills/SkillDetail', () => ({
@@ -33,9 +32,6 @@ vi.mock('@/renderer/src/components/dashboard/DashboardCanvas', () => ({
   DashboardCanvas: () => (
     <div data-testid="dashboard-canvas" className="min-h-0 flex-1" />
   ),
-}))
-vi.mock('@/renderer/src/components/marketplace/MarketplaceDetailPanel', () => ({
-  MarketplaceDetailPanel: () => <div data-testid="marketplace-detail" />,
 }))
 
 // Mutable per test: most tests run without an applied background image.
@@ -62,7 +58,7 @@ beforeEach(() => {
 
 /**
  * Build a combined store from each slice's own initialState so DetailPanel reads
- * real defaults (`activeTab: 'installed'`, `selectedSkill: null`). Tests dispatch
+ * real defaults (`selectedSkill: null`). Tests dispatch
  * actions after rendering to drive non-default routing states.
  * @returns Redux store wired with the slices DetailPanel subscribes to
  */
@@ -120,11 +116,11 @@ function makeSelectableSkill(): Skill {
 }
 
 describe('DetailPanel routing and close affordance', () => {
-  test('shows the dashboard widgets when the Installed tab has no skill selected', async () => {
+  test('shows the dashboard widgets when no skill is selected', async () => {
     // Arrange
     const { screen } = await renderDetailPanel()
 
-    // Act — default state is installed tab + no selection, so just render
+    // Act — default state is no selection, so just render
 
     // Assert
     await expect
@@ -136,7 +132,7 @@ describe('DetailPanel routing and close affordance', () => {
   })
 
   test('exposes a close affordance and returns to the dashboard when a selected skill is dismissed', async () => {
-    // Arrange — select a skill so the Installed tab routes to SkillDetail and
+    // Arrange — select a skill so the panel routes to SkillDetail and
     // reveals the close button
     const { screen, store } = await renderDetailPanel()
     store.dispatch(selectSkill(makeSelectableSkill()))
@@ -149,24 +145,6 @@ describe('DetailPanel routing and close affordance', () => {
     // the close button is gone
     await expect
       .element(screen.getByTestId('dashboard-canvas'))
-      .toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Close detail panel' }).query(),
-    ).toBeNull()
-  })
-
-  test('shows the marketplace inspector with no close button on the Marketplace tab', async () => {
-    // Arrange — switch to the marketplace tab and select a skill; the close
-    // button must stay hidden because marketplace owns its own back affordance
-    const { screen, store } = await renderDetailPanel()
-    store.dispatch(setActiveTab('marketplace'))
-    store.dispatch(selectSkill(makeSelectableSkill()))
-
-    // Act — render reflects the marketplace route
-
-    // Assert
-    await expect
-      .element(screen.getByTestId('marketplace-detail'))
       .toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Close detail panel' }).query(),

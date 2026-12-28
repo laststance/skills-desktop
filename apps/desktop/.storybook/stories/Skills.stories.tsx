@@ -122,7 +122,7 @@ function StoryListColumn({
 
 export const ListHeaderRest: Story = {
   render: () => (
-    <StoryCard label="InstalledListHeader / rest (inline count)">
+    <StoryCard label="InstalledListHeader / rest (visible count)">
       <InstalledListHeader
         onPrimaryAction={noopAction}
         onCopyAction={noopAction}
@@ -133,7 +133,6 @@ export const ListHeaderRest: Story = {
     skillsDesktop: {
       state: {
         skills: { selectedSkill: null, selectedSkillNames: [] },
-        settings: { installedSearchCountDisplay: 'inline' },
       },
     },
   },

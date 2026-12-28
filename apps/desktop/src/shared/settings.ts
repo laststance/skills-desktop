@@ -49,12 +49,6 @@ export const CODE_FONT_SIZE_MIN_PX = 11
 export const CODE_FONT_SIZE_MAX_PX = 20
 export const CODE_FONT_SIZE_DEFAULT_PX = 13
 
-/**
- * Allowed placements for the Installed view's current result count.
- * Exported so disk schema and strict IPC schema share the same value set.
- */
-export const INSTALLED_SEARCH_COUNT_DISPLAY_OPTIONS = ['tab', 'inline'] as const
-
 /** Non-defaulting opacity schemas keep unrelated IPC patches from resetting saved modes or sections. */
 export const WINDOW_OPACITY_MODE_SCHEMA = z.enum(WINDOW_OPACITY_MODE_OPTIONS)
 export const WINDOW_OPACITY_PERCENT_SCHEMA = z
@@ -177,12 +171,9 @@ const HIDDEN_AGENT_IDS_SCHEMA = z
  * - `codeThemeId`: which curated Shiki light/dark theme pair the code
  *   preview uses (see `CODE_THEME_DEFINITIONS`). The pane always picks the
  *   light or dark variant to match the app theme.
- * - `installedSearchCountDisplay`: where the Installed view shows the
- *   current visible result count. `'tab'` is the default compact badge;
- *   `'inline'` moves the count into the list header above the skill rows.
  * - `hiddenAgentIds`: agents the user has chosen to hide from the
  *   sidebar's installed list. Pure visibility toggle — the agent's
- *   skills folder, symlinks, and Marketplace presence are unaffected.
+ *   skills folder and symlinks are unaffected.
  *   Validated against `AGENT_IDS` so a stale id from a prior version
  *   (e.g. an agent removed upstream by a Skills CLI sync) is silently
  *   dropped on parse rather than surfacing as a phantom hidden entry.
@@ -220,9 +211,6 @@ export const SettingsSchema = z.object({
   ),
   codeFontSizePx: CODE_FONT_SIZE_SCHEMA.default(CODE_FONT_SIZE_DEFAULT_PX),
   codeThemeId: z.enum(CODE_THEME_IDS).default(DEFAULT_CODE_THEME_ID),
-  installedSearchCountDisplay: z
-    .enum(INSTALLED_SEARCH_COUNT_DISPLAY_OPTIONS)
-    .default('tab'),
   hiddenAgentIds: HIDDEN_AGENT_IDS_SCHEMA,
   // Preserve legacy data without letting it enable automatic downloads.
   autoDownloadUpdates: z.boolean().default(false),
@@ -251,7 +239,6 @@ export const SettingsSchema = z.object({
  *   markdownFontSizePx: 14,
  *   codeFontSizePx: 13,
  *   codeThemeId: 'github',
- *   installedSearchCountDisplay: 'tab',
  *   hiddenAgentIds: ['claude-code'],
  *   autoDownloadUpdates: false,
  * }
@@ -281,7 +268,6 @@ export const DEFAULT_SETTINGS: Settings = {
   markdownFontSizePx: MARKDOWN_FONT_SIZE_DEFAULT_PX,
   codeFontSizePx: CODE_FONT_SIZE_DEFAULT_PX,
   codeThemeId: DEFAULT_CODE_THEME_ID,
-  installedSearchCountDisplay: 'tab',
   hiddenAgentIds: [],
   autoDownloadUpdates: false,
   background: DEFAULT_BACKGROUND_SETTINGS,

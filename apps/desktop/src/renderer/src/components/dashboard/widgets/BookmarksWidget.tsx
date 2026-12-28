@@ -36,28 +36,34 @@ const BookmarkRow = function BookmarkRow({
       className="group relative flex items-center gap-2 rounded-md px-2 py-1.5 pr-1 hover:bg-muted"
     >
       <Bookmark className="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
-      <a
-        href={bookmark.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="
-          flex-1 min-w-0 inline-flex items-center gap-1 pr-7 text-xs
-          text-foreground hover:text-primary focus-visible:outline-none
-          focus-visible:ring-2 focus-visible:ring-ring rounded
-        "
-      >
-        <span className="truncate font-medium">{bookmark.name}</span>
-        <BookmarkCategoryLabel category={category} />
-        {bookmark.repo && (
+      {bookmark.repo ? (
+        <a
+          href={bookmark.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="
+            flex-1 min-w-0 inline-flex items-center gap-1 pr-7 text-xs
+            text-foreground hover:text-primary focus-visible:outline-none
+            focus-visible:ring-2 focus-visible:ring-ring rounded
+          "
+        >
+          <span className="truncate font-medium">{bookmark.name}</span>
+          <BookmarkCategoryLabel category={category} />
           <span className="truncate text-muted-foreground">
             {bookmark.repo}
           </span>
-        )}
-        <ExternalLink
-          className="h-2.5 w-2.5 shrink-0 opacity-0 group-hover:opacity-60 transition-opacity"
-          aria-hidden="true"
-        />
-      </a>
+          <ExternalLink
+            className="h-2.5 w-2.5 shrink-0 opacity-0 group-hover:opacity-60 transition-opacity"
+            aria-hidden="true"
+          />
+        </a>
+      ) : (
+        // No repository was recorded, so there is no source page to open.
+        <span className="flex-1 min-w-0 inline-flex items-center gap-1 pr-7 text-xs text-foreground">
+          <span className="truncate font-medium">{bookmark.name}</span>
+          <BookmarkCategoryLabel category={category} />
+        </span>
+      )}
       <button
         type="button"
         onClick={() => onRemove(bookmark.name)}
@@ -83,9 +89,10 @@ const BookmarkRow = function BookmarkRow({
 /**
  * Bookmarks widget body.
  *
- * Lists the user's saved marketplace skills. Each row opens the source URL
+ * Lists the user's saved skills. A row with a repository opens its source URL
  * in the system browser (the main process's setWindowOpenHandler routes
- * `<a target="_blank">` through `shell.openExternal`, so no IPC needed).
+ * `<a target="_blank">` through `shell.openExternal`, so no IPC needed); a row
+ * without one is plain text.
  * Remove button pulls the entry out of the persisted bookmarks slice.
  *
  * Rendering the empty state inline rather than hiding the whole widget

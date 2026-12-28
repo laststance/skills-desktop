@@ -97,7 +97,7 @@ describe('selectHiddenAgentIds', () => {
 })
 
 describe('selectPreviewAppearanceSettings', () => {
-  test('keeps the preview settings reference stable when only Installed count placement changes', async () => {
+  test('keeps the preview settings reference stable when only the hidden agents change', async () => {
     // Arrange
     const { selectPreviewAppearanceSettings, setSettings } =
       await import('./settingsSlice')
@@ -110,7 +110,7 @@ describe('selectPreviewAppearanceSettings', () => {
     store.dispatch(
       setSettings({
         ...DEFAULT_SETTINGS,
-        installedSearchCountDisplay: 'inline',
+        hiddenAgentIds: ['cursor'],
       }),
     )
     const previewSettingsAfterUnrelatedChange = selectPreviewAppearanceSettings(

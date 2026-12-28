@@ -1061,7 +1061,7 @@ describe('scanSkills source attribution from lock file', () => {
 
   test('shows the GitHub source and clone URL on a skill listed in the lock file', async () => {
     // Arrange: one live source skill "frontend-design", and a lock file that
-    // records where that skill was installed from. The marketplace badge and
+    // records where that skill was installed from. The bookmark and
     // "open source repo" link depend on these fields being copied onto the row.
     readdirMock.mockImplementation(async (path: string) => {
       if (path === '/mock/source/skills') {

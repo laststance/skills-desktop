@@ -38,7 +38,7 @@ describe('widgetPickerSlice', () => {
       // Arrange
       const { setActivePreviewType } = await import('./widgetPickerSlice')
       const store = await createTestStore()
-      store.dispatch(setActivePreviewType('trending'))
+      store.dispatch(setActivePreviewType('stats'))
 
       // Act
       store.dispatch(setActivePreviewType(null))
@@ -54,7 +54,7 @@ describe('widgetPickerSlice', () => {
       const { setActivePreviewType, resetActivePreview } =
         await import('./widgetPickerSlice')
       const store = await createTestStore()
-      store.dispatch(setActivePreviewType('whats-new'))
+      store.dispatch(setActivePreviewType('bookmarks'))
 
       // Act
       store.dispatch(resetActivePreview())

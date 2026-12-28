@@ -11,18 +11,11 @@ beforeEach(() => {
   // for the IPC bridge; stub it so incidental window.electron access never throws
   // in the Chromium lane.
   vi.stubGlobal('electron', {
-    skillsCli: {
-      search: vi.fn(),
-      install: vi.fn(),
-      cancel: vi.fn(),
-      onProgress: vi.fn(() => (): void => {}),
-    },
     skills: {
       getAll: vi.fn().mockResolvedValue([]),
       onDeleteProgress: vi.fn(() => (): void => {}),
     },
     agents: { getAll: vi.fn().mockResolvedValue([]) },
-    marketplace: { leaderboard: vi.fn().mockResolvedValue([]) },
   })
 })
 
@@ -33,20 +26,18 @@ afterEach(() => {
 /**
  * Build the reducer store wiring every slice BookmarksSection and its children
  * read from: bookmarks (the list source), skills (install-status derivation),
- * marketplace + agents (BookmarkItem install handoff), ui (detail modal).
+ * agents, ui (detail modal).
  * @returns Redux store seeded by the caller via dispatched bookmark actions.
  */
 async function createStore() {
   const [
     { default: bookmarkReducer },
     { default: skillsReducer },
-    { default: marketplaceReducer },
     { default: agentsReducer },
     { default: uiReducer },
   ] = await Promise.all([
     import('@/renderer/src/redux/slices/bookmarkSlice'),
     import('@/renderer/src/redux/slices/skillsSlice'),
-    import('@/renderer/src/redux/slices/marketplaceSlice'),
     import('@/renderer/src/redux/slices/agentsSlice'),
     import('@/renderer/src/redux/slices/uiSlice'),
   ])
@@ -55,7 +46,6 @@ async function createStore() {
     reducer: {
       bookmarks: bookmarkReducer,
       skills: skillsReducer,
-      marketplace: marketplaceReducer,
       agents: agentsReducer,
       ui: uiReducer,
     },
@@ -98,7 +88,7 @@ describe('BookmarksSection', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
     store.dispatch(setSearchQuery(toSearchQuery('audit')))
@@ -140,14 +130,14 @@ describe('BookmarksSection', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
     store.dispatch(
       addBookmark({
         name: toSkillName('lint'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/lint'),
+        url: toHttpUrl('https://github.com/acme/lint'),
       }),
     )
 

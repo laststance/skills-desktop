@@ -28,7 +28,6 @@ import {
   clearSelectedSources,
   fetchSourceStats,
   selectAgent,
-  setActiveTab,
   setSearchQuery,
   setSkillTypeFilter,
 } from '@/renderer/src/redux/slices/uiSlice'
@@ -67,9 +66,6 @@ export const SourceCard = function SourceCard(): React.ReactElement {
    * Click path text → clear all filters and show all skills
    */
   const handlePathClick = (): void => {
-    // Source-card navigation is the sidebar's universal installed-skills view,
-    // so it leaves Marketplace before clearing filters.
-    dispatch(setActiveTab('installed'))
     dispatch(selectAgent(null))
     dispatch(setSearchQuery(toSearchQuery('')))
     // Drop the source-repo include filter too — the card's contract ("clear

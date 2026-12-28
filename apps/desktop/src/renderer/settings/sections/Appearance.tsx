@@ -21,7 +21,6 @@ import {
   CODE_FONT_SIZE_MAX_PX,
   CODE_FONT_SIZE_MIN_PX,
   DEFAULT_SETTINGS,
-  INSTALLED_SEARCH_COUNT_DISPLAY_OPTIONS as INSTALLED_SEARCH_COUNT_DISPLAY_VALUES,
   MARKDOWN_FONT_SIZE_DEFAULT_PX,
   MARKDOWN_FONT_SIZE_MAX_PX,
   MARKDOWN_FONT_SIZE_MIN_PX,
@@ -54,19 +53,6 @@ const SECTION_OPACITY_CONTROLS = [
 const MARKDOWN_FONT_SIZE_LABEL = 'Reading font size'
 const CODE_FONT_SIZE_LABEL = 'Code font size'
 const CODE_THEME_LABEL = 'Code theme'
-const INSTALLED_SEARCH_COUNT_DISPLAY_LABEL = 'Installed search count'
-const INSTALLED_SEARCH_COUNT_DISPLAY_LABELS: Record<
-  Settings['installedSearchCountDisplay'],
-  string
-> = {
-  tab: 'Tab badge',
-  inline: 'List header',
-}
-const INSTALLED_SEARCH_COUNT_DISPLAY_OPTIONS =
-  INSTALLED_SEARCH_COUNT_DISPLAY_VALUES.map((value) => ({
-    value,
-    label: INSTALLED_SEARCH_COUNT_DISPLAY_LABELS[value],
-  }))
 
 /**
  * Format a font-size slider's value badge.
@@ -283,9 +269,6 @@ export const Appearance = function Appearance(): React.ReactElement {
   const { markdownFontSizePx, codeFontSizePx, codeThemeId } = useAppSelector(
     selectPreviewAppearanceSettings,
   )
-  const installedSearchCountDisplay = useAppSelector(
-    (state) => state.settings.installedSearchCountDisplay,
-  )
   const updateSettings = useUpdateSettings()
 
   const opacity = useDraftRangeSetting(
@@ -307,12 +290,6 @@ export const Appearance = function Appearance(): React.ReactElement {
     SETTINGS_RANGE_DEBOUNCE_MS,
   )
 
-  const handleSearchCountDisplayChange = (
-    nextValue: Settings['installedSearchCountDisplay'],
-  ): void => {
-    updateSettings({ installedSearchCountDisplay: nextValue })
-  }
-
   const handleCodeThemeChange = (nextThemeId: CodeThemeId): void => {
     updateSettings({ codeThemeId: nextThemeId })
   }
@@ -322,19 +299,6 @@ export const Appearance = function Appearance(): React.ReactElement {
       title="Appearance"
       description="Visual options for the main window."
     >
-      <SectionRow
-        label={INSTALLED_SEARCH_COUNT_DISPLAY_LABEL}
-        description="Choose where the current Installed result count appears."
-      >
-        <SegmentedControl
-          aria-label={INSTALLED_SEARCH_COUNT_DISPLAY_LABEL}
-          size="sm"
-          value={installedSearchCountDisplay}
-          onValueChange={handleSearchCountDisplayChange}
-          options={INSTALLED_SEARCH_COUNT_DISPLAY_OPTIONS}
-        />
-      </SectionRow>
-
       <BackgroundSettings />
 
       <SectionRow label="Opacity">

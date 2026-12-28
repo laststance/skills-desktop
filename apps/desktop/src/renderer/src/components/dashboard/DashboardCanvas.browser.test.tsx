@@ -59,9 +59,9 @@ function makeWidget(
 
 /**
  * Render DashboardCanvas inside a sized container with real dashboard + ui
- * reducers. `ui` is needed because the Welcome widget body dispatches
- * `setActiveTab`. Preloaded state lets tests pin a specific page/widget set and
- * edit mode without driving the seeding effect.
+ * reducers. `ui` is needed because Quick Actions reads its refresh state.
+ * Preloaded state lets tests pin a specific page/widget set and edit mode
+ * without driving the seeding effect.
  * @param options.pages - Preloaded pages; when omitted the seeding effect runs.
  * @param options.currentPageId - Active page id (defaults to first page's id).
  * @param options.isEditMode - Start the canvas in edit mode.
@@ -132,7 +132,7 @@ async function renderCanvas(
 }
 
 describe('DashboardCanvas', () => {
-  test('seeds the four default dashboard pages on first mount', async () => {
+  test('seeds the three default dashboard pages on first mount', async () => {
     // Arrange + Act: mount with no preloaded pages so the seeding effect runs.
     const { store } = await renderCanvas()
 
@@ -140,7 +140,6 @@ describe('DashboardCanvas', () => {
     await expect.poll(() => store.getState().dashboard.initialized).toBe(true)
     expect(store.getState().dashboard.pages.map((page) => page.name)).toEqual([
       'Overview',
-      'Discovery',
       'Actions',
       'Personal',
     ])

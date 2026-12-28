@@ -850,8 +850,7 @@ describe('FileContent Markdown modes', () => {
   })
 
   test('keeps a second mounted Markdown preview surface in sync when one toggles', async () => {
-    // Arrange — two surfaces side by side, as a future marketplace preview
-    // could mount alongside the detail pane.
+    // Arrange — two surfaces side by side.
     const { FileContent } = await import('./FileContent')
     const screen = await render(
       <div style={{ display: 'flex', gap: 8 }}>

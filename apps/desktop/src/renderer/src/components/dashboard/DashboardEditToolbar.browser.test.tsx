@@ -187,10 +187,9 @@ describe('DashboardEditToolbar', () => {
     // Act: click Reset and confirm the destructive prompt.
     await screen.getByRole('button', { name: /reset/i }).click()
 
-    // Assert: the four default preset pages replace the custom arrangement.
+    // Assert: the three default preset pages replace the custom arrangement.
     expect(store.getState().dashboard.pages.map((page) => page.name)).toEqual([
       'Overview',
-      'Discovery',
       'Actions',
       'Personal',
     ])

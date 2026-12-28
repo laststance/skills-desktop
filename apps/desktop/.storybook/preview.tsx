@@ -23,7 +23,7 @@ installStorybookElectronMock()
  * container components safe to mount without requiring Electron itself.
  *
  * @example
- * parameters: { skillsDesktop: { state: { ui: { activeTab: 'marketplace' } } } }
+ * parameters: { skillsDesktop: { state: { ui: { searchQuery: 'task' } } } }
  */
 const preview: Preview = {
   decorators: [withSkillsDesktopProviders],
@@ -73,7 +73,6 @@ const preview: Preview = {
           'App',
           'Layout',
           'Skills',
-          'Marketplace',
           'Dashboard',
           'Sidebar',
           'Settings',

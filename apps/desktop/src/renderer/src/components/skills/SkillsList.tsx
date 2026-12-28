@@ -216,10 +216,10 @@ export const SkillsList = function SkillsList({
       <div className="flex flex-col items-center justify-center py-12 text-center">
         <p className="text-lg font-medium mb-2">No skills installed</p>
         <p className="text-sm text-muted-foreground mb-4">
-          Install your first skill to get started
+          Add a skill folder here, then refresh the list.
         </p>
         <code className="px-3 py-2 bg-muted rounded-md text-sm font-mono">
-          npx skills add &lt;skill-name&gt;
+          ~/.agents/skills
         </code>
       </div>
     )

@@ -7,7 +7,12 @@ import {
   RENDERER_PREFERENCES_STORAGE_KEY,
 } from '@/shared/constants'
 import type { Skill } from '@/shared/types'
-import { toAbsolutePath, toSkillName, toSymlinkCount } from '@/shared/types'
+import {
+  toAbsolutePath,
+  toSearchQuery,
+  toSkillName,
+  toSymlinkCount,
+} from '@/shared/types'
 
 import type { MigratableState } from './migrations'
 import {
@@ -15,7 +20,7 @@ import {
   fetchSkills,
   toggleSelection,
 } from './slices/skillsSlice'
-import { setActiveTab } from './slices/uiSlice'
+import { selectAgent, setSearchQuery } from './slices/uiSlice'
 
 /**
  * Regression tests for the full theme migration chain. Every user upgrading
@@ -281,7 +286,6 @@ describe('store wiring (singleton assembly)', () => {
       'agents',
       'bookmarks',
       'dashboard',
-      'marketplace',
       'protect',
       'rendererPreferences',
       'settings',
@@ -294,7 +298,7 @@ describe('store wiring (singleton assembly)', () => {
     ])
   })
 
-  test('clears the skill selection when the active tab changes (listener middleware is prepended)', async () => {
+  test('clears the skill selection when the selected agent changes (listener middleware is prepended)', async () => {
     // Arrange — tick a skill so the selection is non-empty before the context
     // switch. The singleton store keeps state across tests, so start empty.
     const { store } = await import('./store')
@@ -302,8 +306,8 @@ describe('store wiring (singleton assembly)', () => {
     store.dispatch(toggleSelection(toSkillName('alpha-skill')))
     expect(store.getState().skills.selectedSkillNames).toEqual(['alpha-skill'])
 
-    // Act — switching tabs is a hard context change the cross-slice listener reacts to
-    store.dispatch(setActiveTab('marketplace'))
+    // Act — switching agents is a hard context change the cross-slice listener reacts to
+    store.dispatch(selectAgent('cursor'))
 
     // Assert — the prepended listenerMiddleware dispatched clearSelection
     expect(store.getState().skills.selectedSkillNames).toEqual([])
@@ -480,7 +484,7 @@ describe('persisted state boot (full localStorage)', () => {
     const { setMarkdownPreviewMode } =
       await import('./slices/rendererPreferencesSlice')
     await vi.waitFor(() =>
-      expect(JSON.parse(values.get(PERSIST_STORAGE_KEY)!).version).toBe(6),
+      expect(JSON.parse(values.get(PERSIST_STORAGE_KEY)!).version).toBe(7),
     )
     const lastSaved = values.get(PERSIST_STORAGE_KEY)
     full = true
@@ -515,7 +519,7 @@ describe('persisted state boot (full localStorage)', () => {
     expect(notify).toHaveBeenCalledTimes(1)
     expect(dismiss).not.toHaveBeenCalledWith(PERSIST_STORAGE_KEY)
     full = false
-    store.dispatch(setActiveTab('marketplace'))
+    store.dispatch(setSearchQuery(toSearchQuery('audit')))
     await vi.waitFor(() =>
       expect(dismiss).toHaveBeenCalledWith(PERSIST_STORAGE_KEY),
     )
@@ -613,7 +617,7 @@ describe('persisted state boot (full localStorage)', () => {
     })
 
     // Act — an action that leaves every persisted settings slice unchanged.
-    store.dispatch(setActiveTab('marketplace'))
+    store.dispatch(setSearchQuery(toSearchQuery('audit')))
 
     // Assert — the second storage instance finishing hydration must not cancel the retry.
     await vi.waitFor(() => {

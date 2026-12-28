@@ -308,7 +308,8 @@ describe('settings persistence', () => {
       const loaded = await loadSettings()
 
       // Assert — the newer appearance fields are absent from this
-      // legacy on-disk file, so the schema backfills their defaults.
+      // legacy on-disk file, so the schema backfills their defaults, and the
+      // removed `installedSearchCountDisplay` is dropped without a reset.
       expect(loaded).toEqual({
         defaultSkillTab: 'info',
         preferredTerminal: 'terminal',
@@ -320,7 +321,6 @@ describe('settings persistence', () => {
         markdownFontSizePx: 14,
         codeFontSizePx: 13,
         codeThemeId: 'github',
-        installedSearchCountDisplay: 'tab',
         hiddenAgentIds: ['cursor'],
         autoDownloadUpdates: true,
         background: {

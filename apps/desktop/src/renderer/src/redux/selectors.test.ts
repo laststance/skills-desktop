@@ -127,14 +127,6 @@ function buildState(overrides: {
       mode: 'dark' as const,
       preset: 'neutral-dark' as const,
     },
-    marketplace: {
-      status: 'idle' as const,
-      searchQuery: '',
-      searchResults: [],
-      selectedSkill: null,
-      installProgress: null,
-      error: null,
-    },
     bookmarks: {
       items: overrides.bookmarks ?? [],
       categories: STARTER_CATEGORIES,
@@ -1267,18 +1259,26 @@ describe('selectFilteredSkills', () => {
 const makeBookmark = (name: string, repo: string): BookmarkedSkill => ({
   name: toSkillName(name),
   repo: repositoryId(repo),
-  url: toHttpUrl(`https://skills.sh/${name}`),
+  url: toHttpUrl(`https://github.com/acme/${name}`),
   bookmarkedAt: toIsoTimestamp('2026-04-01T00:00:00.000Z'),
 })
 
 describe('selectBookmarksWithInstallStatus', () => {
-  test('marks the bookmark as installed only for its recorded repository', () => {
+  test('tells apart the same source, another source, an unrecorded source, no local skill, and a bookmark that never had a source', () => {
     // Arrange
     const state = buildState({
-      skills: [makeSkill('task', 'claude-code', false, 'vercel-labs/skills')],
+      skills: [
+        makeSkill('same', 'claude-code', false, 'Vercel-Labs/skills'),
+        makeSkill('other', 'claude-code', false, 'other/skills'),
+        makeSkill('unrecorded', 'claude-code'),
+        makeSkill('no-repo', 'claude-code', false, 'other/skills'),
+      ],
       bookmarks: [
-        makeBookmark('task', 'vercel-labs/skills'),
-        makeBookmark('task', 'other/skills'),
+        makeBookmark('same', 'vercel-labs/skills'),
+        makeBookmark('other', 'vercel-labs/skills'),
+        makeBookmark('unrecorded', 'vercel-labs/skills'),
+        makeBookmark('absent', 'vercel-labs/skills'),
+        makeBookmark('no-repo', ''),
       ],
     })
 
@@ -1286,25 +1286,13 @@ describe('selectBookmarksWithInstallStatus', () => {
     const result = selectBookmarksWithInstallStatus(state as never)
 
     // Assert
-    expect(result.map((bookmark) => bookmark.isInstalled)).toEqual([
-      true,
-      false,
+    expect(result.map((bookmark) => bookmark.installStatus)).toEqual([
+      'installed',
+      'different-source',
+      'unknown-source',
+      'not-installed',
+      'installed',
     ])
-  })
-
-  test('flags a bookmarked skill as not installed when no matching skill exists', () => {
-    // Arrange
-    const state = buildState({
-      skills: [makeSkill('browse', 'claude-code')],
-      bookmarks: [makeBookmark('task', 'vercel-labs/skills')],
-    })
-
-    // Act
-    const result = selectBookmarksWithInstallStatus(state as never)
-
-    // Assert
-    expect(result).toHaveLength(1)
-    expect(result[0].isInstalled).toBe(false)
   })
 
   test('shows an empty bookmarks list when nothing is bookmarked', () => {
@@ -1371,12 +1359,12 @@ describe('bookmark category scopes', () => {
     expect(visible).toEqual(['audit-code'])
     expect(eligible).toEqual(['audit-code'])
     expect(selectFilteredSkillCount(state as never)).toBe(1)
-    expect(sidebar.map(({ name, isInstalled }) => [name, isInstalled])).toEqual(
-      [
-        ['audit-local', true],
-        ['uninstalled', false],
-      ],
-    )
+    expect(
+      sidebar.map(({ name, installStatus }) => [name, installStatus]),
+    ).toEqual([
+      ['audit-local', 'installed'],
+      ['uninstalled', 'not-installed'],
+    ])
   })
 
   test('keeps the Installed list reference while All categories is active and a bookmark changes', () => {

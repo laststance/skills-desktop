@@ -22,11 +22,11 @@ import { newDashboardPageId, newWidgetInstanceId } from './ids'
 // ============================================================================
 // Default dashboard preset
 // ----------------------------------------------------------------------------
-// Shown on first launch. Four pages mirror the "information architecture" of
-// the app: Overview (at-a-glance state) → Discovery (marketplace) → Actions
-// (things to do) → Personal (your saved work). Overview ships full — four
-// widgets, equal to MAX_WIDGETS_PER_PAGE (one is the dismissable Welcome card);
-// the other pages hold one or two. Adding a widget to a page that is already
+// Shown on first launch. Three pages mirror the "information architecture" of
+// the app: Overview (at-a-glance state) → Actions (things to do) → Personal
+// (your saved work). Overview ships full — four widgets, equal to
+// MAX_WIDGETS_PER_PAGE (one is the dismissable Welcome card); the other pages
+// hold one. Adding a widget to a page that is already
 // full is non-destructive: `addWidget` drops the new widget onto a
 // freshly-created page and navigates there. Once Welcome is dismissed, Overview
 // falls to three widgets and accepts an in-place add.
@@ -72,25 +72,6 @@ const PAGE_SPECS: readonly PageSpec[] = [
     ],
   },
   {
-    name: toDashboardPageName('Discovery'),
-    widgets: [
-      {
-        type: 'trending',
-        x: toGridColumnStart(0),
-        y: toGridRowStart(0),
-        w: toGridColumnSpan(6),
-        h: toGridRowSpan(4),
-      },
-      {
-        type: 'whats-new',
-        x: toGridColumnStart(0),
-        y: toGridRowStart(4),
-        w: toGridColumnSpan(6),
-        h: toGridRowSpan(3),
-      },
-    ],
-  },
-  {
     name: toDashboardPageName('Actions'),
     widgets: [
       {
@@ -117,14 +98,14 @@ const PAGE_SPECS: readonly PageSpec[] = [
 ]
 
 /**
- * Build the default 4-page dashboard. Called once on first launch (or when
+ * Build the default 3-page dashboard. Called once on first launch (or when
  * the persisted state is empty). Subsequent launches load whatever the user
  * arranged.
  *
- * @returns Four dashboard pages with preset widget layouts.
+ * @returns Three dashboard pages with preset widget layouts.
  * @example
  * const state = buildDefaultDashboardPages()
- * state.length                       // => 4
+ * state.length                       // => 3
  * state[0].name                      // => "Overview"
  * state[0].widgets.map(w => w.type)  // => ["welcome", "stats", "health", "coverage"]
  */

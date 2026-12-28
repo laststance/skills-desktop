@@ -15,18 +15,11 @@ beforeEach(() => {
   // and (when bookmarks exist) BookmarksSection — several of which reach the IPC
   // bridge. Browser mode strips the preload context, so plant a fake before mount.
   vi.stubGlobal('electron', {
-    skillsCli: {
-      search: vi.fn(),
-      install: vi.fn(),
-      cancel: vi.fn(),
-      onProgress: vi.fn(() => (): void => {}),
-    },
     skills: {
       getAll: vi.fn().mockResolvedValue([]),
       onDeleteProgress: vi.fn(() => (): void => {}),
     },
     agents: { getAll: vi.fn().mockResolvedValue([]) },
-    marketplace: { leaderboard: vi.fn().mockResolvedValue([]) },
     settings: { open: vi.fn() },
     shell: { openExternal: vi.fn() },
   })
@@ -38,7 +31,7 @@ afterEach(() => {
 
 /**
  * Build the combined store with every slice Sidebar and its real children read:
- * bookmarks (the conditional source), ui/agents/skills/marketplace (children),
+ * bookmarks (the conditional source), ui/agents/skills (children),
  * settings (hidden-agent filtering) preloaded to DEFAULT_SETTINGS.
  * @returns Redux store seeded by the caller via dispatched actions.
  */
@@ -48,7 +41,6 @@ async function createStore() {
     { default: skillsReducer },
     { default: agentsReducer },
     { default: bookmarksReducer },
-    { default: marketplaceReducer },
     { default: settingsReducer },
     { default: themeReducer },
   ] = await Promise.all([
@@ -56,7 +48,6 @@ async function createStore() {
     import('@/renderer/src/redux/slices/skillsSlice'),
     import('@/renderer/src/redux/slices/agentsSlice'),
     import('@/renderer/src/redux/slices/bookmarkSlice'),
-    import('@/renderer/src/redux/slices/marketplaceSlice'),
     import('@/renderer/src/redux/slices/settingsSlice'),
     import('@/renderer/src/redux/slices/themeSlice'),
   ])
@@ -67,7 +58,6 @@ async function createStore() {
       skills: skillsReducer,
       agents: agentsReducer,
       bookmarks: bookmarksReducer,
-      marketplace: marketplaceReducer,
       settings: settingsReducer,
       theme: themeReducer,
     },
@@ -126,7 +116,7 @@ describe('Sidebar', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
 

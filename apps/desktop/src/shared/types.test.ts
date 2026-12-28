@@ -51,10 +51,10 @@ describe('toHttpUrl', () => {
 describe('tryHttpUrl', () => {
   test('returns the branded URL for a valid https string', () => {
     // Act
-    const url = tryHttpUrl('https://skills.sh/task')
+    const url = tryHttpUrl('https://github.com/acme/task')
 
     // Assert
-    expect(url).toBe('https://skills.sh/task')
+    expect(url).toBe('https://github.com/acme/task')
   })
 
   test.each([

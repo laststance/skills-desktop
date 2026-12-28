@@ -95,7 +95,7 @@ describe('bookmarkSlice', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
 
@@ -104,7 +104,7 @@ describe('bookmarkSlice', () => {
     expect(items).toHaveLength(1)
     expect(items[0].name).toBe('task')
     expect(items[0].repo).toBe('vercel-labs/skills')
-    expect(items[0].url).toBe('https://skills.sh/task')
+    expect(items[0].url).toBe('https://github.com/acme/task')
     expect(items[0].bookmarkedAt).toBeTruthy()
   })
 
@@ -118,7 +118,7 @@ describe('bookmarkSlice', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
 
@@ -134,7 +134,7 @@ describe('bookmarkSlice', () => {
     const payload = {
       name: toSkillName('task'),
       repo: repositoryId('vercel-labs/skills'),
-      url: toHttpUrl('https://skills.sh/task'),
+      url: toHttpUrl('https://github.com/acme/task'),
     }
 
     // Act
@@ -155,14 +155,14 @@ describe('bookmarkSlice', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
     store.dispatch(
       addBookmark({
         name: toSkillName('tdd'),
         repo: repositoryId('pbakaus/impeccable'),
-        url: toHttpUrl('https://skills.sh/tdd'),
+        url: toHttpUrl('https://github.com/acme/tdd'),
       }),
     )
 
@@ -178,14 +178,14 @@ describe('bookmarkSlice', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
     store.dispatch(
       addBookmark({
         name: toSkillName('tdd'),
         repo: repositoryId('pbakaus/impeccable'),
-        url: toHttpUrl('https://skills.sh/tdd'),
+        url: toHttpUrl('https://github.com/acme/tdd'),
       }),
     )
 
@@ -206,7 +206,7 @@ describe('bookmarkSlice', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
 
@@ -227,7 +227,7 @@ describe('bookmarkSlice', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
 
@@ -245,7 +245,7 @@ describe('bookmarkSlice', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
 

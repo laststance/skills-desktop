@@ -13,6 +13,7 @@ import { SidebarHeader } from '@/renderer/src/components/sidebar/SidebarHeader'
 import { SourceCard } from '@/renderer/src/components/sidebar/SourceCard'
 import { SyncResultDialog } from '@/renderer/src/components/sidebar/SyncResultDialog'
 import { Sidebar } from '@/renderer/src/components/layout/Sidebar'
+import type { BookmarkForDetail } from '@/renderer/src/redux/slices/uiSlice'
 
 import {
   storyAgents,
@@ -34,9 +35,9 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const bookmarkForDetail = {
+const bookmarkForDetail: BookmarkForDetail = {
   ...storyBookmarks[0]!,
-  isInstalled: true,
+  installStatus: 'installed',
 }
 
 export const SidebarShellAndSections: Story = {
@@ -76,8 +77,10 @@ export const RowComponents: Story = {
       <StoryCard label="BookmarkItem / installed">
         <BookmarkItem bookmark={bookmarkForDetail} />
       </StoryCard>
-      <StoryCard label="BookmarkItem / installable">
-        <BookmarkItem bookmark={{ ...bookmarkForDetail, isInstalled: false }} />
+      <StoryCard label="BookmarkItem / not installed">
+        <BookmarkItem
+          bookmark={{ ...bookmarkForDetail, installStatus: 'not-installed' }}
+        />
       </StoryCard>
     </StoryGrid>
   ),

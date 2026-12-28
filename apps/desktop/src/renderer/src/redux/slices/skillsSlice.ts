@@ -21,8 +21,6 @@ import type {
 } from '@/shared/types'
 import { toAgentCount } from '@/shared/types'
 
-import { installSkill } from './marketplaceSlice'
-
 /**
  * Redux state for the Installed Skills feature area.
  * Pairs 'currently selected' entities with per-operation in-flight flags
@@ -1048,7 +1046,6 @@ const skillsSlice = createSlice({
           copyToAgents,
           bulkCopyToAgents,
           undoLastBulkDelete,
-          installSkill,
         ),
         (state) => {
           state.filesGeneration += 1

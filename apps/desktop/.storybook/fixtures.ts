@@ -9,13 +9,11 @@ import {
   toFileSizeBytes,
   toHttpUrl,
   toHumanFileSize,
-  toInstallCount,
   toIsoTimestamp,
   toLineCount,
   toPosixRelativePath,
   toSkillCount,
   toSkillName,
-  toSkillRank,
   toSymlinkCount,
   tombstoneId,
   type Agent,
@@ -23,7 +21,6 @@ import {
   type Skill,
   type SkillFile,
   type SkillFileContent,
-  type SkillSearchResult,
   type SourceStats,
   type SyncExecuteResult,
   type SyncPreviewResult,
@@ -224,55 +221,17 @@ export const storySkills: Skill[] = [
   },
 ]
 
-/**
- * Marketplace data used by dashboard widgets and marketplace rows.
- *
- * @returns Ranked skill search results with install counts.
- * @example
- * storyMarketplaceSkills[0].repo
- */
-export const storyMarketplaceSkills: SkillSearchResult[] = [
-  {
-    rank: toSkillRank(1),
-    name: toSkillName('task'),
-    repo: repositoryId('vercel-labs/skills'),
-    url: toHttpUrl('https://skills.sh/task'),
-    installCount: toInstallCount(2480),
-  },
-  {
-    rank: toSkillRank(2),
-    name: toSkillName('browser-use'),
-    repo: repositoryId('browser-use/skills'),
-    url: toHttpUrl('https://skills.sh/browser-use'),
-    installCount: toInstallCount(1630),
-  },
-  {
-    rank: toSkillRank(3),
-    name: toSkillName('code-review'),
-    repo: repositoryId('laststance/gstack'),
-    url: toHttpUrl('https://skills.sh/code-review'),
-    installCount: toInstallCount(820),
-  },
-  {
-    rank: toSkillRank(4),
-    name: toSkillName('azure-ai'),
-    repo: repositoryId('microsoft/azure-skills'),
-    url: toHttpUrl('https://skills.sh/azure-ai'),
-    installCount: toInstallCount(312),
-  },
-]
-
 export const storyBookmarks: BookmarkedSkill[] = [
   {
     name: toSkillName('task'),
     repo: repositoryId('vercel-labs/skills'),
-    url: toHttpUrl('https://skills.sh/task'),
+    url: toHttpUrl('https://github.com/acme/task'),
     bookmarkedAt: toIsoTimestamp(now),
   },
   {
     name: toSkillName('browser-use'),
     repo: repositoryId('browser-use/skills'),
-    url: toHttpUrl('https://skills.sh/browser-use'),
+    url: toHttpUrl('https://github.com/acme/browser-use'),
     bookmarkedAt: toIsoTimestamp(now),
   },
 ]

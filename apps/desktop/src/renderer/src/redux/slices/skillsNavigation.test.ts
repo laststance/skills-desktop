@@ -4,12 +4,11 @@ import {
   toAbsolutePath,
   toSkillName,
   toSymlinkCount,
-  repositoryId,
   type Skill,
 } from '@/shared/types'
 
-import { installSkill } from './marketplaceSlice'
 import skillsReducer, {
+  copyToAgents,
   fetchSkills,
   inspectSkillFile,
   selectPreviewFile,
@@ -72,26 +71,18 @@ test('Rescan clears inspection when the selected root has been removed', () => {
   expect(state.inspectorTabOverride).toBeNull()
 })
 
-test('starting a marketplace install invalidates file discovery before the filesystem changes', () => {
+test('starting a copy to agents invalidates file discovery before the filesystem changes', () => {
   // Arrange
   const options = {
-    repo: repositoryId('fixture/skills'),
-    global: true,
-    agents: [],
+    skill,
+    sourcePath: skill.path,
+    agentIds: ['cursor' as const],
   }
   const initial = skillsReducer(undefined, { type: 'init' })
   // Act
-  const pending = skillsReducer(
-    initial,
-    installSkill.pending('install', options),
-  )
-  const completed = skillsReducer(
-    pending,
-    installSkill.fulfilled({ success: true, results: [] }, 'install', options),
-  )
+  const pending = skillsReducer(initial, copyToAgents.pending('copy', options))
   // Assert
   expect(pending.filesGeneration).toBe(1)
-  expect(completed.filesGeneration).toBe(1)
 })
 
 test('Rescan refreshes selected metadata while preserving an existing file intent', () => {

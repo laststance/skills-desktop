@@ -3,11 +3,9 @@ import {
   BarChart3,
   Bookmark,
   FileClock,
-  Flame,
   Grid3x3,
   Hand,
   HeartPulse,
-  Sparkles,
   Zap,
 } from 'lucide-react'
 
@@ -24,9 +22,7 @@ import { HealthWidget } from './HealthWidget'
 import { QuickActionsWidget } from './QuickActionsWidget'
 import { WIDGET_SIZES } from './sizes'
 import { StatsWidget } from './StatsWidget'
-import { TrendingWidget } from './TrendingWidget'
 import { WelcomeWidget } from './WelcomeWidget'
-import { WhatsNewWidget } from './WhatsNewWidget'
 
 // ============================================================================
 // Widget Registry
@@ -77,34 +73,16 @@ export const WIDGET_REGISTRY: Readonly<Record<WidgetType, WidgetDefinition>> = {
   bookmarks: {
     type: 'bookmarks',
     label: 'Bookmarks',
-    description: 'Your saved skills from the marketplace.',
+    description: 'Your saved skills and their sources.',
     icon: Bookmark,
     defaultSize: WIDGET_SIZES.bookmarks.defaultSize,
     minSize: WIDGET_SIZES.bookmarks.minSize,
     Component: BookmarksWidget,
   },
-  trending: {
-    type: 'trending',
-    label: 'Trending',
-    description: 'Popular skills in the marketplace right now.',
-    icon: Flame,
-    defaultSize: WIDGET_SIZES.trending.defaultSize,
-    minSize: WIDGET_SIZES.trending.minSize,
-    Component: TrendingWidget,
-  },
-  'whats-new': {
-    type: 'whats-new',
-    label: "What's New",
-    description: 'Recently added or updated skills in the marketplace.',
-    icon: Sparkles,
-    defaultSize: WIDGET_SIZES['whats-new'].defaultSize,
-    minSize: WIDGET_SIZES['whats-new'].minSize,
-    Component: WhatsNewWidget,
-  },
   'quick-actions': {
     type: 'quick-actions',
     label: 'Quick Actions',
-    description: 'Frequent actions: sync, refresh, open marketplace.',
+    description: 'Frequent actions: refresh and reset the layout.',
     icon: Zap,
     defaultSize: WIDGET_SIZES['quick-actions'].defaultSize,
     minSize: WIDGET_SIZES['quick-actions'].minSize,

@@ -1,8 +1,7 @@
 import { pluralize } from '@/renderer/src/utils/pluralize'
 
 /**
- * Formats the Installed visible-skill count shared by the tab badge's accessible
- * name and the {@link InstalledListHeader} rest-state count, so both read alike.
+ * Formats the visible-skill count {@link InstalledListHeader} shows at rest.
  * @param count - Current `selectFilteredSkills.length` after all Installed filters.
  * @returns Short count label with singular/plural skill copy.
  * @example

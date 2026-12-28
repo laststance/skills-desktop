@@ -1,4 +1,4 @@
-import { Check, Download, X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import type React from 'react'
 
 import {
@@ -12,7 +12,6 @@ import {
   removeBookmark,
   selectCategoryForSkill,
 } from '@/renderer/src/redux/slices/bookmarkSlice'
-import { selectSkillForInstall } from '@/renderer/src/redux/slices/marketplaceSlice'
 import type { BookmarkForDetail } from '@/renderer/src/redux/slices/uiSlice'
 import { setSelectedBookmarkForDetail } from '@/renderer/src/redux/slices/uiSlice'
 
@@ -25,7 +24,7 @@ interface BookmarkItemProps {
 
 /**
  * Single bookmarked skill row in the sidebar; opens the detail modal on click.
- * Shows name + repo with an inline "Installed" check or hover-revealed Install.
+ * Shows name + repo with an inline "Installed" check when the same source is installed.
  * Remove (X) fades in small at the top-right on hover (Sonner-style), sharing
  * the app's canonical remove vocabulary with BookmarksWidget — destructive-tint
  * hover, not a gray box — so the title keeps full width with no permanent slot.
@@ -37,17 +36,6 @@ export const BookmarkItem = function BookmarkItem({
   const category = useAppSelector((state) =>
     selectCategoryForSkill(state, bookmark.name),
   )
-
-  // Open the shared InstallModal (the exact marketplace install path) seeded
-  // with this bookmark, instead of firing a hardcoded universal-only install.
-  // stopPropagation keeps the row's own click (open detail modal) from firing.
-  const handleInstall = (e: React.MouseEvent): void => {
-    e.stopPropagation()
-    if (!bookmark.repo) return
-    dispatch(
-      selectSkillForInstall({ name: bookmark.name, repo: bookmark.repo }),
-    )
-  }
 
   const handleRemove = (e: React.MouseEvent): void => {
     e.stopPropagation()
@@ -100,7 +88,7 @@ export const BookmarkItem = function BookmarkItem({
           </TooltipContent>
         </Tooltip>
 
-        {bookmark.isInstalled ? (
+        {bookmark.installStatus === 'installed' ? (
           <Tooltip>
             <TooltipTrigger asChild>
               {/* Non-interactive status glyph — matches SkillItem's linked */}
@@ -116,16 +104,7 @@ export const BookmarkItem = function BookmarkItem({
             </TooltipTrigger>
             <TooltipContent side="left">Installed</TooltipContent>
           </Tooltip>
-        ) : (
-          <button
-            type="button"
-            aria-label={`Install ${bookmark.name}`}
-            className="shrink-0 flex size-6 items-center justify-center rounded-md text-primary opacity-0 transition-[opacity,background-color,color] hover:bg-primary/10 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={handleInstall}
-          >
-            <Download className="h-3.5 w-3.5" />
-          </button>
-        )}
+        ) : null}
       </div>
 
       {/* Sonner-style remove: hidden at rest, fades in small at the top-right */}

@@ -1,4 +1,4 @@
-import { Hand, Store, X } from 'lucide-react'
+import { Hand, X } from 'lucide-react'
 import type React from 'react'
 
 import type { WidgetInstance } from '@/renderer/src/components/dashboard/types'
@@ -8,7 +8,6 @@ import {
   removeWidget,
   selectWelcomeDismissed,
 } from '@/renderer/src/redux/slices/dashboardSlice'
-import { setActiveTab } from '@/renderer/src/redux/slices/uiSlice'
 
 interface WelcomeWidgetProps {
   instance: WidgetInstance
@@ -22,10 +21,6 @@ interface WelcomeWidgetProps {
  * widget from the picker shows a muted hint instead of the full pitch) AND
  * we remove the widget instance so it disappears immediately without the
  * user having to enter edit mode.
- *
- * The "Open Marketplace" CTA is a shortcut to the primary discovery
- * surface — most first-time users want to grab a skill, and this is the
- * fastest path.
  */
 export const WelcomeWidget = function WelcomeWidget({
   instance,
@@ -36,10 +31,6 @@ export const WelcomeWidget = function WelcomeWidget({
   const handleDismiss = (): void => {
     dispatch(dismissWelcome())
     dispatch(removeWidget(instance.id))
-  }
-
-  const handleOpenMarketplace = (): void => {
-    dispatch(setActiveTab('marketplace'))
   }
 
   // Re-added from the picker after prior dismissal: render a compact hint so
@@ -85,9 +76,9 @@ export const WelcomeWidget = function WelcomeWidget({
             Welcome to Skills Desktop
           </h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Visualize and manage shared skills across your AI agents. Install
-            from the marketplace, link them into Claude / Cursor / Codex, and
-            inspect each agent’s installed skills from one place.
+            Visualize and manage the skills already on this Mac. Link them into
+            Claude / Cursor / Codex, and inspect each agent’s installed skills
+            from one place.
           </p>
         </div>
         <button
@@ -103,22 +94,6 @@ export const WelcomeWidget = function WelcomeWidget({
           "
         >
           <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleOpenMarketplace}
-          className="
-            inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md
-            bg-primary text-primary-foreground text-xs font-semibold
-            hover:bg-primary/90 transition-colors focus-visible:outline-none
-            focus-visible:ring-2 focus-visible:ring-ring
-            min-h-8
-          "
-        >
-          <Store className="h-3.5 w-3.5" aria-hidden="true" />
-          Open Marketplace
         </button>
       </div>
     </div>

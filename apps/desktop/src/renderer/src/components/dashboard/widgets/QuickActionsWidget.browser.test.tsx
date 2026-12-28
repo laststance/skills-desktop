@@ -70,20 +70,17 @@ async function renderQuickActions() {
 }
 
 describe('QuickActionsWidget', () => {
-  test('offers three shortcuts and no all-agent Sync action', async () => {
+  test('offers Refresh and Reset Layout with no all-agent Sync action', async () => {
     // Arrange + Act
     const { screen } = await renderQuickActions()
 
     // Assert: each shortcut renders its own labelled tile, so a regression that
-    // drops or mislabels one of the three quick actions fails here.
+    // drops or mislabels one of the quick actions fails here.
     await expect
       .element(screen.getByRole('button', { name: 'Sync' }))
       .not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('button', { name: 'Refresh' }))
-      .toBeVisible()
-    await expect
-      .element(screen.getByRole('button', { name: 'Marketplace' }))
       .toBeVisible()
     await expect
       .element(screen.getByRole('button', { name: 'Reset Layout' }))
@@ -108,31 +105,18 @@ describe('QuickActionsWidget', () => {
   })
 
   test('renders a non-busy tile with a static, non-spinning icon and an enabled button', async () => {
-    // Arrange + Act: Marketplace is rendered without an `isBusy` prop, so the
+    // Arrange + Act: Reset Layout is rendered without an `isBusy` prop, so the
     // tile falls back to its default idle state.
     const { screen } = await renderQuickActions()
 
     // Assert: an idle tile shows no spinner and stays clickable, so a
     // regression that leaves quick actions stuck in a busy/disabled state
     // (or always spinning) fails here.
-    const marketplaceButton = screen.getByRole('button', {
-      name: 'Marketplace',
-    })
-    await expect.element(marketplaceButton).toBeEnabled()
-    const marketplaceIcon = marketplaceButton.element().querySelector('svg')
-    expect(marketplaceIcon).not.toBeNull()
-    expect(marketplaceIcon?.classList.contains('animate-spin')).toBe(false)
-  })
-
-  test('switches the main view to the marketplace tab when Marketplace is clicked', async () => {
-    // Arrange: the app starts on the installed tab.
-    const { screen, store } = await renderQuickActions()
-
-    // Act
-    await screen.getByRole('button', { name: 'Marketplace' }).click()
-
-    // Assert: the active tab flips so the user lands on marketplace search.
-    expect(store.getState().ui.activeTab).toBe('marketplace')
+    const resetButton = screen.getByRole('button', { name: 'Reset Layout' })
+    await expect.element(resetButton).toBeEnabled()
+    const resetIcon = resetButton.element().querySelector('svg')
+    expect(resetIcon).not.toBeNull()
+    expect(resetIcon?.classList.contains('animate-spin')).toBe(false)
   })
 
   test('restores the default dashboard arrangement when Reset Layout is clicked', async () => {
@@ -146,10 +130,10 @@ describe('QuickActionsWidget', () => {
     // Act
     await screen.getByRole('button', { name: 'Reset Layout' }).click()
 
-    // Assert: the dashboard snaps back to the literal 4-page default preset,
+    // Assert: the dashboard snaps back to the literal 3-page default preset,
     // with the first page being "Overview" and a page selected.
     const { pages, currentPageId } = store.getState().dashboard
-    expect(pages).toHaveLength(4)
+    expect(pages).toHaveLength(3)
     expect(pages[0].name).toBe('Overview')
     expect(currentPageId).not.toBeNull()
   })

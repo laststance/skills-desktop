@@ -1,4 +1,3 @@
-import { Flame } from 'lucide-react'
 import React from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
@@ -13,17 +12,11 @@ import { AgentHeatmapWidget } from '@/renderer/src/components/dashboard/widgets/
 import { BookmarksWidget } from '@/renderer/src/components/dashboard/widgets/BookmarksWidget'
 import { CoverageWidget } from '@/renderer/src/components/dashboard/widgets/CoverageWidget'
 import { HealthWidget } from '@/renderer/src/components/dashboard/widgets/HealthWidget'
-import { LeaderboardSkeleton } from '@/renderer/src/components/dashboard/widgets/LeaderboardSkeleton'
-import { LeaderboardWidget } from '@/renderer/src/components/dashboard/widgets/LeaderboardWidget'
-import { MarketplaceSkillRow } from '@/renderer/src/components/dashboard/widgets/MarketplaceSkillRow'
 import { QuickActionsWidget } from '@/renderer/src/components/dashboard/widgets/QuickActionsWidget'
 import { getWidgetDefinition } from '@/renderer/src/components/dashboard/widgets/registry'
 import { StatsWidget } from '@/renderer/src/components/dashboard/widgets/StatsWidget'
-import { TrendingWidget } from '@/renderer/src/components/dashboard/widgets/TrendingWidget'
 import { WelcomeWidget } from '@/renderer/src/components/dashboard/widgets/WelcomeWidget'
-import { WhatsNewWidget } from '@/renderer/src/components/dashboard/widgets/WhatsNewWidget'
 
-import { storyMarketplaceSkills } from '../fixtures'
 import { StoryCard, StoryGrid } from '../storybook-utils'
 import {
   toGridColumnSpan,
@@ -129,21 +122,6 @@ export const WidgetBodies: Story = {
       <StoryCard label="QuickActionsWidget" className="h-56 overflow-hidden">
         <QuickActionsWidget />
       </StoryCard>
-      <StoryCard label="TrendingWidget" className="h-72 overflow-hidden">
-        <TrendingWidget />
-      </StoryCard>
-      <StoryCard label="WhatsNewWidget" className="h-72 overflow-hidden">
-        <WhatsNewWidget />
-      </StoryCard>
-      <StoryCard label="LeaderboardWidget" className="h-72 overflow-hidden">
-        <LeaderboardWidget
-          filter="trending"
-          rowLimit={4}
-          emptyIcon={Flame}
-          emptyMessage="No skills yet"
-          errorMessage="Could not load skills"
-        />
-      </StoryCard>
       <StoryCard label="AgentHeatmapWidget" className="h-72 overflow-hidden">
         <AgentHeatmapWidget />
       </StoryCard>
@@ -153,20 +131,6 @@ export const WidgetBodies: Story = {
       >
         <ActivityTimelineWidget />
       </StoryCard>
-      <StoryCard
-        label="Dashboard LeaderboardSkeleton"
-        className="h-72 overflow-hidden"
-      >
-        <LeaderboardSkeleton />
-      </StoryCard>
     </StoryGrid>
-  ),
-}
-
-export const CompactMarketplaceRow: Story = {
-  render: () => (
-    <StoryCard label="Dashboard MarketplaceSkillRow" className="max-w-md">
-      <MarketplaceSkillRow skill={storyMarketplaceSkills[0]!} />
-    </StoryCard>
   ),
 }

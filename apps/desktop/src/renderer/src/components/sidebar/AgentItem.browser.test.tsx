@@ -395,11 +395,9 @@ describe('Sidebar → AgentItem navigation', () => {
     },
   )
 
-  test('switches Marketplace back to Installed and selects the agent when clicked', async () => {
+  test('filters the skills list by the agent when clicked', async () => {
     // Arrange
     const { screen, store } = await renderItem([])
-    const { setActiveTab } = await import('@/renderer/src/redux/slices/uiSlice')
-    store.dispatch(setActiveTab('marketplace'))
 
     // Act
     await screen
@@ -407,7 +405,6 @@ describe('Sidebar → AgentItem navigation', () => {
       .click()
 
     // Assert
-    expect(store.getState().ui.activeTab).toBe('installed')
     expect(store.getState().ui.selectedAgentId).toBe('claude-code')
   })
 

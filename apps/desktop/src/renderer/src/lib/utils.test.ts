@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 
 import tailwindConfig from '../../../../tailwind.config'
 
-import { cn, formatInstallCount, toggleArrayMember } from './utils'
+import { cn, toggleArrayMember } from './utils'
 
 describe('cn', () => {
   test('keeps the muted color when a Settings description overrides the size', () => {
@@ -92,56 +92,6 @@ describe('cn', () => {
     expect(mergedBySize).toEqual([
       'text-muted-foreground text-settings-description',
     ])
-  })
-})
-
-describe('formatInstallCount', () => {
-  test('shows an em dash when the install count is unknown', () => {
-    // Arrange
-    const unknownCount = undefined
-    // Act
-    const label = formatInstallCount(unknownCount)
-    // Assert
-    expect(label).toBe('—')
-  })
-
-  test('shows small install counts as a plain number without K notation', () => {
-    // Arrange
-    const zeroCount = 0
-    const justBelowOneThousand = 999
-    // Act
-    const zeroLabel = formatInstallCount(zeroCount)
-    const belowThousandLabel = formatInstallCount(justBelowOneThousand)
-    // Assert
-    expect(zeroLabel).toBe('0')
-    expect(belowThousandLabel).toBe('999')
-  })
-
-  test('abbreviates one thousand installs as 1.0K', () => {
-    // Arrange
-    const oneThousand = 1_000
-    // Act
-    const label = formatInstallCount(oneThousand)
-    // Assert
-    expect(label).toBe('1.0K')
-  })
-
-  test('rounds a count just below one million up to 1.0M', () => {
-    // Arrange
-    const justBelowOneMillion = 999_999
-    // Act
-    const label = formatInstallCount(justBelowOneMillion)
-    // Assert
-    expect(label).toBe('1.0M')
-  })
-
-  test('abbreviates one million installs as 1.0M', () => {
-    // Arrange
-    const oneMillion = 1_000_000
-    // Act
-    const label = formatInstallCount(oneMillion)
-    // Assert
-    expect(label).toBe('1.0M')
   })
 })
 

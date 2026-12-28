@@ -12,8 +12,6 @@ import { toast } from 'sonner'
 
 import { LockPruneDialog } from '@/renderer/src/components/dashboard/LockPruneDialog'
 import { SymlinkCleanupDialog } from '@/renderer/src/components/dashboard/SymlinkCleanupDialog'
-import { SkillsMarketplace } from '@/renderer/src/components/marketplace'
-import { InstallModal } from '@/renderer/src/components/marketplace/InstallModal'
 import { FilterPill } from '@/renderer/src/components/shared/FilterPill'
 import { SegmentedControl } from '@/renderer/src/components/shared/segmented-control'
 import { CleanupAgentDialog } from '@/renderer/src/components/sidebar/CleanupAgentDialog'
@@ -60,33 +58,24 @@ import {
   DropdownMenuTrigger,
 } from '@/renderer/src/components/ui/dropdown-menu'
 import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/renderer/src/components/ui/tabs'
-import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/renderer/src/components/ui/tooltip'
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
 import { useInitialEffect } from '@/renderer/src/hooks/useInitialEffect'
-import { useMarketplaceProgress } from '@/renderer/src/hooks/useMarketplaceProgress'
 import { useRenderEffect } from '@/renderer/src/hooks/useRenderEffect'
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   type RepoFacetOption,
   selectBulkSelectableVisibleSkillNames,
-  selectFilteredSkillCount,
   selectOrphanCount,
   selectRepoFacetOptions,
   selectSelectedVisibleNames,
   selectSourceFilterViewModel,
   type SourceFilterViewModel,
 } from '@/renderer/src/redux/selectors'
-import { setPreviewSkill } from '@/renderer/src/redux/slices/marketplaceSlice'
 import { selectProtectedNamesSet } from '@/renderer/src/redux/slices/protectSlice'
 import { setSkillsViewMode } from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 import {
@@ -114,7 +103,6 @@ import {
   selectAgent,
   selectBulkConfirm,
   selectExcludedSkillTypeFilters,
-  setActiveTab,
   setBulkConfirm,
   setSelectedSources,
   setSkillTypeFilter,
@@ -123,7 +111,6 @@ import {
   toggleSource,
 } from '@/renderer/src/redux/slices/uiSlice'
 import type {
-  ActiveTab,
   BulkConfirmState,
   ExcludableSkillTypeFilter,
   SkillTypeFilter,
@@ -131,7 +118,6 @@ import type {
 import { refreshAllData } from '@/renderer/src/redux/thunks'
 import { flashFailedRows } from '@/renderer/src/utils/bulkOpVisuals'
 import { errorToastDescription } from '@/renderer/src/utils/errorToastDescription'
-import { formatInstalledSearchCount } from '@/renderer/src/utils/formatInstalledSearchCount'
 import { isEditableTarget } from '@/renderer/src/utils/isEditableTarget'
 import { isInspectorFocused } from '@/renderer/src/utils/isInspectorFocused'
 import { pluralize } from '@/renderer/src/utils/pluralize'
@@ -139,7 +125,6 @@ import {
   SOURCE_FILTER_MAX_VISIBLE_REPOS,
   UNDO_WINDOW_MS,
 } from '@/shared/constants'
-import type { Settings } from '@/shared/settings'
 import type {
   Agent,
   BulkDeleteItemResult,
@@ -216,27 +201,25 @@ const OPEN_OVERLAY_SELECTOR =
   '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]'
 
 interface InstalledBulkKeyboardShortcutsOptions {
-  activeTab: ActiveTab
   selectedCount: number
   eligibleNames: Skill['name'][]
   isBulkOpBusy: boolean
 }
 
 /**
- * Registers the Installed tab's selection shortcuts while that tab is active.
- * Selection is modeless, so they are always on there: ⌘/Ctrl+A selects every
+ * Registers the Installed list's selection shortcuts while MainContent is mounted.
+ * Selection is modeless, so they are always on: ⌘/Ctrl+A selects every
  * visible eligible row and Esc clears a non-empty selection. Both stand down
  * inside editable targets (the search box keeps native text select-all), under
  * open dialogs and menus, for a key an overlay already handled (the Esc that
  * dismisses it, unless that overlay was only a tooltip), and while a bulk op
  * settles. ⌘A also leaves the Inspector's text to native select-all.
- * @param options - Active tab, selected count, visible eligible names, and the bulk-op busy flag.
- * @returns Nothing; attaches Cmd/Ctrl+A and Escape handlers while Installed is active.
+ * @param options - Selected count, visible eligible names, and the bulk-op busy flag.
+ * @returns Nothing; attaches Cmd/Ctrl+A and Escape handlers.
  * @example
- * useInstalledBulkKeyboardShortcuts({ activeTab: 'installed', selectedCount: 2, eligibleNames: ['task'], isBulkOpBusy: false })
+ * useInstalledBulkKeyboardShortcuts({ selectedCount: 2, eligibleNames: ['task'], isBulkOpBusy: false })
  */
 function useInstalledBulkKeyboardShortcuts({
-  activeTab,
   selectedCount,
   eligibleNames,
   isBulkOpBusy,
@@ -257,7 +240,6 @@ function useInstalledBulkKeyboardShortcuts({
   }, [isBulkOpBusy])
 
   useCycleEffect(() => {
-    if (activeTab !== 'installed') return
     // Radix tooltips prevent the Esc that closes them as well. The master
     // checkbox and Clear tooltips advertise Esc themselves, so when a tooltip
     // was the only overlay up, that Esc still clears. Recorded in the window
@@ -319,7 +301,7 @@ function useInstalledBulkKeyboardShortcuts({
       window.removeEventListener('keydown', recordTooltipOnlyEscape, true)
       document.removeEventListener('keydown', handleKey)
     }
-  }, [dispatch, activeTab])
+  }, [dispatch])
 }
 
 interface CreatePrimaryBulkActionOptions {
@@ -835,7 +817,6 @@ interface MainContentEventHandlerOptions {
 interface MainContentEventHandlers {
   handleClearFilter: () => void
   handleClearSourceFilter: () => void
-  handleTabChange: (value: ActiveTab) => void
   handleSkillTypeFilterChange: (value: SkillTypeFilter) => void
   handleToggleSource: (source: RepositoryId) => void
   handleSelectShowAllRepos: (event: Event) => void
@@ -847,7 +828,7 @@ interface MainContentEventHandlers {
 }
 
 /**
- * Builds stable event callbacks for MainContent toolbar, tab, and copy controls.
+ * Builds stable event callbacks for MainContent toolbar and copy controls.
  * @param options - Source facet rows for the repo menu's select-all behavior.
  * @returns Event handlers that dispatch UI slice actions for MainContent children.
  * @example
@@ -864,11 +845,6 @@ function useMainContentEventHandlers({
 
   const handleClearSourceFilter = (): void => {
     dispatch(clearSelectedSources())
-  }
-
-  const handleTabChange = (value: ActiveTab): void => {
-    dispatch(setActiveTab(value))
-    dispatch(setPreviewSkill(null))
   }
 
   const handleSkillTypeFilterChange = (value: SkillTypeFilter): void => {
@@ -935,7 +911,6 @@ function useMainContentEventHandlers({
   return {
     handleClearFilter,
     handleClearSourceFilter,
-    handleTabChange,
     handleSkillTypeFilterChange,
     handleToggleSource,
     handleSelectShowAllRepos,
@@ -945,47 +920,6 @@ function useMainContentEventHandlers({
     handleSelectClearExcludedSkillTypeFilters,
     handleCopyAction,
   }
-}
-
-interface InstalledTabLabelProps {
-  count: number
-  countText: string
-  display: Settings['installedSearchCountDisplay']
-}
-
-/**
- * Installed tab label with the optional current visible-count badge.
- * @param props - Count text and placement setting read by MainContent.
- * @returns TabsTrigger for the Installed tab.
- * @example
- * <InstalledTabLabel count={24} countText="24 skills" display="tab" />
- */
-const InstalledTabLabel = function InstalledTabLabel({
-  count,
-  countText,
-  display,
-}: InstalledTabLabelProps): React.ReactElement {
-  const shouldShowCount = display === 'tab'
-  const accessibleText = `${countText} visible`
-
-  return (
-    <TabsTrigger
-      value="installed"
-      className="group flex-1 gap-2"
-      aria-label={shouldShowCount ? `Installed, ${accessibleText}` : undefined}
-    >
-      Installed
-      {/* react-doctor-disable-next-line react-doctor/rendering-conditional-render -- shouldShowCount is a boolean (display === 'tab'), not a number, so there is no stray-0 leak risk. */}
-      {shouldShowCount && (
-        <span
-          aria-hidden="true"
-          className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-semibold tabular-nums text-muted-foreground transition-colors group-data-[state=active]:bg-primary/10 group-data-[state=active]:text-primary"
-        >
-          {count}
-        </span>
-      )}
-    </TabsTrigger>
-  )
 }
 
 /**
@@ -1110,8 +1044,8 @@ function appendDeleteRescanSummary(
 
 /**
  * Main content area (flexible width).
- * Owns the Installed / Marketplace tabs, the Installed list header, and the
- * global keyboard shortcuts that back the bulk-delete flow (Cmd/Ctrl+A, Esc).
+ * Owns the Installed toolbar, the Installed list header, and the global
+ * keyboard shortcuts that back the bulk-delete flow (Cmd/Ctrl+A, Esc).
  */
 export const MainContent = function MainContent(): React.ReactElement {
   const mode = useAppSelector(
@@ -1120,14 +1054,9 @@ export const MainContent = function MainContent(): React.ReactElement {
   const [collapseToken, setCollapseToken] = useState(0)
   const [treeExpanded, setTreeExpanded] = useState(false)
   const dispatch = useAppDispatch()
-  // Subscribe to install progress here (always-mounted host) rather than in
-  // SkillsMarketplace — the marketplace tab unmounts when "installed" is
-  // active, but bookmark installs fire from the always-visible sidebar.
-  useMarketplaceProgress()
   const selectedAgentId = useAppSelector((state) => state.ui.selectedAgentId)
   const skillTypeFilter = useAppSelector((state) => state.ui.skillTypeFilter)
   const { items: agents } = useAppSelector((state) => state.agents)
-  const activeTab = useAppSelector((state) => state.ui.activeTab)
   const eligibleNames = useAppSelector(selectBulkSelectableVisibleSkillNames)
   const selectedVisibleNames = useAppSelector(selectSelectedVisibleNames)
   const selectedAllNames = useAppSelector(selectSelectedSkillNames)
@@ -1140,17 +1069,10 @@ export const MainContent = function MainContent(): React.ReactElement {
   // source rows to orphan rows. Repo narrowing/pills are suppressed while on.
   const orphanMode = isSourceOrphanMode(selectedAgentId, skillTypeFilter)
   const repoFacetOptions = useAppSelector(selectRepoFacetOptions)
-  const filteredSkillCount = useAppSelector(selectFilteredSkillCount)
-  const installedSearchCountDisplay = useAppSelector(
-    (state) => state.settings.installedSearchCountDisplay,
-  )
   const excludedSkillTypeFilters = useAppSelector(
     selectExcludedSkillTypeFilters,
   )
   const protectedNamesSet = useAppSelector(selectProtectedNamesSet)
-
-  const installedSearchCountText =
-    formatInstalledSearchCount(filteredSkillCount)
 
   const selectedAgent = agents.find((a) => a.id === selectedAgentId)
   const bulkDeleteTargetSummary = getBulkDeleteTargetSummary(bulkConfirm)
@@ -1168,7 +1090,6 @@ export const MainContent = function MainContent(): React.ReactElement {
       ? selectedSkillTypeLabel
       : `${selectedSkillTypeLabel} · ${excludedSkillTypeFilters.length} excluded`
   useInstalledBulkKeyboardShortcuts({
-    activeTab,
     selectedCount: selectedAllNames.length,
     eligibleNames,
     isBulkOpBusy,
@@ -1176,7 +1097,6 @@ export const MainContent = function MainContent(): React.ReactElement {
   const {
     handleClearFilter,
     handleClearSourceFilter,
-    handleTabChange,
     handleSkillTypeFilterChange,
     handleToggleSource,
     handleSelectShowAllRepos,
@@ -1214,135 +1134,92 @@ export const MainContent = function MainContent(): React.ReactElement {
       tabIndex={-1}
       className="h-full flex flex-col overflow-hidden outline-none"
     >
-      <Tabs
-        value={activeTab}
-        // Radix types `onValueChange` as `(value: string) => void`, so under
-        // `strictFunctionTypes` the narrower handler cannot be passed directly.
-        // The assertion holds by construction rather than by luck: `Tabs` is
-        // controlled, and its only Triggers are `installed` (InstalledTabLabel)
-        // and `marketplace` below, so Radix has no other value to echo back.
-        onValueChange={(value) => handleTabChange(value as ActiveTab)}
-        className="h-full flex flex-col"
-      >
-        <div className="p-4 border-b border-border">
-          <TabsList className="w-full">
-            <InstalledTabLabel
-              count={filteredSkillCount}
-              countText={installedSearchCountText}
-              display={installedSearchCountDisplay}
-            />
+      <InstalledToolbar
+        sourceFilter={sourceFilter}
+        selectedAgentId={selectedAgentId}
+        orphanCount={orphanCount}
+        orphanMode={orphanMode}
+        selectedSkillTypeLabel={selectedSkillTypeLabel}
+        skillTypeFilter={skillTypeFilter}
+        excludedSkillTypeFilters={excludedSkillTypeFilters}
+        availableExcludeTypes={availableExcludeTypes}
+        skillTypeTriggerLabel={skillTypeTriggerLabel}
+        excludedSkillTypeToggleHandlers={excludedSkillTypeToggleHandlers}
+        onSelectShowAllRepos={handleSelectShowAllRepos}
+        onSelectAllRepos={handleSelectAllRepos}
+        onToggleSource={handleToggleSource}
+        onKeepDropdownOpen={handleKeepDropdownOpen}
+        onSkillTypeFilterChange={handleSkillTypeFilterChange}
+        onSelectClearExcludedSkillTypeFilters={
+          handleSelectClearExcludedSkillTypeFilters
+        }
+      />
 
-            <TabsTrigger value="marketplace" className="flex-1">
-              Marketplace
-            </TabsTrigger>
-          </TabsList>
-        </div>
+      <InstalledFilterPills
+        selectedAgent={selectedAgent}
+        sourceFilter={sourceFilter}
+        orphanMode={orphanMode}
+        onClearAgent={handleClearFilter}
+        onClearSourceFilter={handleClearSourceFilter}
+        onToggleSource={handleToggleSource}
+        onClearOrphanMode={() => handleSkillTypeFilterChange('all')}
+      />
 
-        <TabsContent
-          value="installed"
-          className="flex-1 m-0 data-[state=active]:flex data-[state=active]:flex-col min-h-0 overflow-hidden"
-        >
-          <InstalledToolbar
-            sourceFilter={sourceFilter}
-            selectedAgentId={selectedAgentId}
-            orphanCount={orphanCount}
-            orphanMode={orphanMode}
-            selectedSkillTypeLabel={selectedSkillTypeLabel}
-            skillTypeFilter={skillTypeFilter}
-            excludedSkillTypeFilters={excludedSkillTypeFilters}
-            availableExcludeTypes={availableExcludeTypes}
-            skillTypeTriggerLabel={skillTypeTriggerLabel}
-            excludedSkillTypeToggleHandlers={excludedSkillTypeToggleHandlers}
-            onSelectShowAllRepos={handleSelectShowAllRepos}
-            onSelectAllRepos={handleSelectAllRepos}
-            onToggleSource={handleToggleSource}
-            onKeepDropdownOpen={handleKeepDropdownOpen}
-            onSkillTypeFilterChange={handleSkillTypeFilterChange}
-            onSelectClearExcludedSkillTypeFilters={
-              handleSelectClearExcludedSkillTypeFilters
-            }
-          />
-
-          <InstalledFilterPills
-            selectedAgent={selectedAgent}
-            sourceFilter={sourceFilter}
-            orphanMode={orphanMode}
-            onClearAgent={handleClearFilter}
-            onClearSourceFilter={handleClearSourceFilter}
-            onToggleSource={handleToggleSource}
-            onClearOrphanMode={() => handleSkillTypeFilterChange('all')}
-          />
-
-          {/* The header sits outside the list's scroller, so it never scrolls away. */}
-          <div className="flex-1 min-h-0 overflow-hidden flex flex-col pt-3 pb-4 pl-4 pr-[5px]">
-            {/* Reserves the list's scrollbar gutter and each row's pr-[5px], so
+      {/* The header sits outside the list's scroller, so it never scrolls away. */}
+      <div className="flex-1 min-h-0 overflow-hidden flex flex-col pt-3 pb-4 pl-4 pr-[5px]">
+        {/* Reserves the list's scrollbar gutter and each row's pr-[5px], so
                 the header's right edge lines up with the cards below. */}
-            <div className="flex h-9 shrink-0 items-center justify-between pr-[5px]">
-              <button
-                type="button"
-                aria-label="Collapse all skills"
-                disabled={mode !== 'tree' || !treeExpanded}
-                className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setCollapseToken((value) => value + 1)}
+        <div className="flex h-9 shrink-0 items-center justify-between pr-[5px]">
+          <button
+            type="button"
+            aria-label="Collapse all skills"
+            disabled={mode !== 'tree' || !treeExpanded}
+            className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setCollapseToken((value) => value + 1)}
+          >
+            <ChevronsDownUp className="size-3.5" />
+          </button>
+          <SegmentedControl
+            aria-label="Skills view"
+            size="sm"
+            value={mode}
+            onValueChange={(value) => dispatch(setSkillsViewMode(value))}
+            options={[
+              { value: 'list', label: 'List', icon: ListIcon },
+              { value: 'tree', label: 'Tree', icon: ListTree },
+            ]}
+          />
+        </div>
+        <div className="skills-list-scrollbar shrink-0 overflow-hidden [scrollbar-gutter:stable] pr-[5px]">
+          <InstalledListHeader
+            onPrimaryAction={handlePrimaryAction}
+            onCopyAction={handleCopyAction}
+            // Orphan rows have no real directory — `path` is a dead agent
+            // symlink — so copying one would replicate the broken link.
+            copyDisabledReason={
+              orphanMode
+                ? 'Orphaned skills have no source directory to copy'
+                : undefined
+            }
+            agentDisplayName={selectedAgent?.name}
+          />
+        </div>
+        <div className="flex-1 min-h-0 pt-3">
+          <SkillsList>
+            {mode === 'tree' ? (
+              <SkillTreeBoundary
+                useList={() => dispatch(setSkillsViewMode('list'))}
               >
-                <ChevronsDownUp className="size-3.5" />
-              </button>
-              <SegmentedControl
-                aria-label="Skills view"
-                size="sm"
-                value={mode}
-                onValueChange={(value) => dispatch(setSkillsViewMode(value))}
-                options={[
-                  { value: 'list', label: 'List', icon: ListIcon },
-                  { value: 'tree', label: 'Tree', icon: ListTree },
-                ]}
-              />
-            </div>
-            <div className="skills-list-scrollbar shrink-0 overflow-hidden [scrollbar-gutter:stable] pr-[5px]">
-              <InstalledListHeader
-                onPrimaryAction={handlePrimaryAction}
-                onCopyAction={handleCopyAction}
-                // Orphan rows have no real directory — `path` is a dead agent
-                // symlink — so copying one would replicate the broken link.
-                copyDisabledReason={
-                  orphanMode
-                    ? 'Orphaned skills have no source directory to copy'
-                    : undefined
-                }
-                agentDisplayName={selectedAgent?.name}
-              />
-            </div>
-            <div className="flex-1 min-h-0 pt-3">
-              <SkillsList>
-                {mode === 'tree' ? (
-                  <SkillTreeBoundary
-                    useList={() => dispatch(setSkillsViewMode('list'))}
-                  >
-                    <SkillsTree
-                      collapseToken={collapseToken}
-                      onExpandedChange={(expanded) => setTreeExpanded(expanded)}
-                    />
-                  </SkillTreeBoundary>
-                ) : undefined}
-              </SkillsList>
-            </div>
-          </div>
-        </TabsContent>
+                <SkillsTree
+                  collapseToken={collapseToken}
+                  onExpandedChange={(expanded) => setTreeExpanded(expanded)}
+                />
+              </SkillTreeBoundary>
+            ) : undefined}
+          </SkillsList>
+        </div>
+      </div>
 
-        <TabsContent
-          value="marketplace"
-          className="flex-1 m-0 data-[state=active]:flex data-[state=active]:flex-col min-h-0 overflow-hidden"
-        >
-          <SkillsMarketplace />
-        </TabsContent>
-      </Tabs>
-
-      {/*
-         Shared install dialog — mounted here (always-rendered sibling of the
-         tabs) so BOTH marketplace rows and sidebar bookmarks open the exact
-         same agent-target picker. Redux-driven via marketplace.selectedSkill.
-        */}
-      <InstallModal />
       <UnlinkDialog />
       <AddSymlinkModal />
       <CopyToAgentsModal />
@@ -1389,8 +1266,8 @@ interface InstalledToolbarProps {
 }
 
 /**
- * Renders the Installed tab controls after MainContent wires their Redux handlers.
- * Sort and the inline count live in {@link InstalledListHeader}, above the list.
+ * Renders the Installed toolbar controls after MainContent wires their Redux handlers.
+ * Sort and the visible count live in {@link InstalledListHeader}, above the list.
  * @param props - Filter state and event handlers from MainContent.
  * @returns Search, source, and (agent view) skill type filter controls.
  * @example

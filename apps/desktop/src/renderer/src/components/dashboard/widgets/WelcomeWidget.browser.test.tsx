@@ -131,30 +131,16 @@ describe('WelcomeWidget', () => {
     expect(store.getState().dashboard.welcomeDismissed).toBe(true)
   })
 
-  test('jumps to the Marketplace tab when the user clicks Open Marketplace', async () => {
-    // Arrange: full pitch with the CTA, starting on the installed tab.
-    const { screen, store } = await renderWelcomeWidget(false)
-    expect(store.getState().ui.activeTab).toBe('installed')
-    // Act
-    await screen.getByRole('button', { name: /Open Marketplace/i }).click()
-
-    // Assert
-    expect(store.getState().ui.activeTab).toBe('marketplace')
-  })
-
   test('shows a compact dismissed hint instead of the full pitch for returning users', async () => {
     // Arrange + Act: render with the persisted dismissal flag already set.
     const { screen } = await renderWelcomeWidget(true)
 
-    // Assert: the muted hint replaces the hero copy and CTA.
+    // Assert: the muted hint replaces the hero copy.
     await expect
       .element(
         screen.getByText(/Welcome card dismissed — remove in edit mode/i),
       )
       .toBeVisible()
     expect(screen.getByText('Welcome to Skills Desktop').query()).toBeNull()
-    expect(
-      screen.getByRole('button', { name: /Open Marketplace/i }).query(),
-    ).toBeNull()
   })
 })

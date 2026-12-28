@@ -29,7 +29,6 @@ import { setAgentToDelete } from '@/renderer/src/redux/slices/agentsSlice'
 import { selectHiddenAgentIds } from '@/renderer/src/redux/slices/settingsSlice'
 import {
   selectAgent,
-  setActiveTab,
   setCleanupAgentTarget,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { pluralize } from '@/renderer/src/utils/pluralize'
@@ -104,9 +103,6 @@ export const AgentItem = function AgentItem({
 
   const handleClick = (): void => {
     if (!agent.exists) return
-    // Sidebar agent navigation always targets the installed-skills list, even
-    // when the user is currently browsing Marketplace discovery.
-    dispatch(setActiveTab('installed'))
     dispatch(selectAgent(isSelected ? null : agent.id))
   }
 
