@@ -6,6 +6,7 @@ import {
   link,
   lstat,
   mkdir,
+  readdir,
   readFile,
   readlink,
   rename,
@@ -74,6 +75,8 @@ const fsControl = vi.hoisted(() => ({
   beforeSymlinkOnce: null as null | (() => Promise<void>),
   /** Run once right before the next reviewed link is renamed aside. */
   beforeLinkCleanupOnce: null as null | (() => Promise<void>),
+  /** Reject the next unlink of a link that was renamed aside with EIO. */
+  failLinkCleanupUnlink: false,
   /**
    * After this many matching realpath calls, replace the symlink with a
    * dangling one before resolving it. Null disables the race injection.
@@ -130,6 +133,16 @@ vi.mock('node:fs/promises', async () => {
         throw Object.assign(new Error('armed EIO for test'), { code: 'EIO' })
       }
       return actual.rm(path, options)
+    },
+    unlink: async (path: PathLike): Promise<void> => {
+      if (
+        fsControl.failLinkCleanupUnlink &&
+        String(path).includes('.cleanup-')
+      ) {
+        fsControl.failLinkCleanupUnlink = false
+        throw Object.assign(new Error('armed EIO for test'), { code: 'EIO' })
+      }
+      return actual.unlink(path)
     },
     readFile: async (path: PathLike, options?: never) => {
       try {
@@ -262,6 +275,7 @@ afterEach(() => {
   fsControl.failSymlink = false
   fsControl.beforeSymlinkOnce = null
   fsControl.beforeLinkCleanupOnce = null
+  fsControl.failLinkCleanupUnlink = false
   fsControl.breakLinkAfterRealpathUses = null
   fsControl.replaceLockBeforeRename = null
   fsControl.atomicReplaceLockAfterVacate = null
@@ -1807,6 +1821,27 @@ describe('agent link fallback', () => {
       `${slot} is a real file or folder, and installing would delete it.`,
     )
     expect(await readFile(slot, 'utf-8')).toBe('my own file\n')
+  })
+
+  test('leaves an outdated link in place when install cannot delete it', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('stuck-link')
+    const slot = join(claudeSkillsDir, 'stuck-link')
+    await mkdir(claudeSkillsDir, { recursive: true })
+    await symlink('/somewhere/else', slot)
+    fsControl.failLinkCleanupUnlink = true
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert — same name, same target, and no renamed leftover beside it.
+    expect(outcome.success).toBe(false)
+    expect(await readlink(slot)).toBe('/somewhere/else')
+    expect(await readdir(claudeSkillsDir)).toEqual(['stuck-link'])
   })
 
   test('computes the relative symlink lexically when the parent realpath cannot resolve', async () => {

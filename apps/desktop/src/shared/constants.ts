@@ -884,7 +884,7 @@ export const AGENT_IDS = _AGENT_IDS as unknown as readonly [
  * Exists because a row scans one folder: without this, deleting that folder from
  * the other agent's row would silently take this agent's skills too. List only
  * folders the agent's docs name as a main user folder, not compatibility reads.
- * Read through {@link getAgentsReadingDir}.
+ * Read by the delete guards in the main process and the renderer.
  * @example
  * SHARED_READ_DIRS['antigravity-cli'] // => ['.gemini/config']
  */

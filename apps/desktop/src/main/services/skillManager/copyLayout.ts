@@ -227,12 +227,13 @@ export async function copySkillTreeIntoEmptySlot(
 /**
  * Remove one link only if it is still the reviewed one. The link is renamed
  * aside and checked again before the unlink, so an entry another process put
- * there in between is moved back instead of deleted. `trashService` removes
- * reviewed links the same way.
+ * there in between is moved back instead of deleted. A link that cannot be
+ * deleted is moved back too. `trashService` removes reviewed links the same way.
  * @param linkPath - Link that already passed `isReviewedLink` once.
  * @param isReviewedLink - Repeats that check on the renamed path.
  * @returns true when the link was removed; false when a newer entry was kept.
- * @throws Error when a newer entry could not be moved back; names where it is.
+ * @throws Error when the unlink fails, or when an entry could not be moved back;
+ * the latter names where it is.
  * @example await unlinkReviewedLink('/home/.cursor/skills/a', async (path) => linkNames(path, '/canon/a'))
  */
 async function unlinkReviewedLink(
@@ -241,9 +242,14 @@ async function unlinkReviewedLink(
 ): Promise<boolean> {
   const asidePath = `${linkPath}.cleanup-${randomUUID()}`
   await fs.rename(linkPath, asidePath)
+  let unlinkError: unknown
   if (await isReviewedLink(asidePath)) {
-    await fs.unlink(asidePath)
-    return true
+    try {
+      await fs.unlink(asidePath)
+      return true
+    } catch (error) {
+      unlinkError = error
+    }
   }
   const isRestored = await restoreQuarantinedPath(
     toAbsolutePath(asidePath),
@@ -251,9 +257,10 @@ async function unlinkReviewedLink(
   )
   if (!isRestored) {
     throw new Error(
-      `${linkPath} changed meanwhile and was kept at ${asidePath}`,
+      `${linkPath} could not be moved back and was kept at ${asidePath}`,
     )
   }
+  if (unlinkError) throw unlinkError
   return false
 }
 

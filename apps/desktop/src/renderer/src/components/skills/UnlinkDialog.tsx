@@ -9,10 +9,10 @@ import {
   unlinkSkillFromAgent,
 } from '@/renderer/src/redux/slices/skillsSlice'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
+import { getAgentsReadingDir } from '@/renderer/src/utils/getAgentsReadingDir'
 import { AGENT_DEFINITIONS } from '@/shared/constants'
 import type { AgentId, SkillName, SymlinkInfo } from '@/shared/types'
 import { toSkillName } from '@/shared/types'
-import { getAgentsReadingDir } from '@/shared/utils/getAgentsReadingDir'
 
 /**
  * Three exhaustive states the dialog has to cover:
