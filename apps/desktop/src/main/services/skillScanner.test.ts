@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { toSkillName } from '@/shared/types'
 
+import type * as LockFile from './skillManager/lockFile'
+
 /**
  * Create a minimal Dirent-like object for readdir mocks.
  * @param name - Entry name
@@ -29,7 +31,7 @@ const readdirMock = vi.fn()
 const accessMock = vi.fn()
 const statMock = vi.fn()
 const lstatMock = vi.fn()
-const readFileMock = vi.fn()
+const readRecordedSkillsMock = vi.fn()
 
 /**
  * Build the subset of fs.Stats consumed by filesystem identity guards.
@@ -92,7 +94,11 @@ vi.mock('fs/promises', () => ({
   access: accessMock,
   stat: statMock,
   lstat: lstatMock,
-  readFile: readFileMock,
+}))
+
+vi.mock('./skillManager/lockFile', async (importOriginal) => ({
+  ...(await importOriginal<typeof LockFile>()),
+  readRecordedSkills: readRecordedSkillsMock,
 }))
 
 vi.mock('../constants', () => ({
@@ -136,8 +142,7 @@ describe('scanSkills local skill aggregation', () => {
     readdirMock.mockReset()
     accessMock.mockReset()
     lstatMock.mockReset()
-    readFileMock.mockReset()
-    readFileMock.mockRejectedValue(new Error('ENOENT'))
+    readRecordedSkillsMock.mockReset().mockResolvedValue({})
     checkSymlinkTargetFromKnownLinkMock.mockReset()
     checkSymlinkTargetFromKnownLinkMock.mockResolvedValue('missing')
     readSymlinkTargetIfPresentMock.mockReset()
@@ -330,8 +335,7 @@ describe('scanSkills agent-only linked symlink surfacing', () => {
     statMock.mockReset()
     lstatMock.mockReset()
     lstatMock.mockRejectedValue(new Error('ENOENT'))
-    readFileMock.mockReset()
-    readFileMock.mockRejectedValue(new Error('ENOENT'))
+    readRecordedSkillsMock.mockReset().mockResolvedValue({})
     checkSymlinkTargetFromKnownLinkMock.mockReset()
     readSymlinkTargetIfPresentMock.mockReset()
     readSymlinkTargetIfPresentMock.mockResolvedValue(undefined)
@@ -536,8 +540,7 @@ describe('scanSkills orphan symlink surfacing (issue #127)', () => {
     statMock.mockReset()
     lstatMock.mockReset()
     lstatMock.mockRejectedValue(new Error('ENOENT'))
-    readFileMock.mockReset()
-    readFileMock.mockRejectedValue(new Error('ENOENT'))
+    readRecordedSkillsMock.mockReset().mockResolvedValue({})
     checkSymlinkTargetFromKnownLinkMock.mockReset()
     readSymlinkTargetIfPresentMock.mockReset()
     readSymlinkTargetIfPresentMock.mockResolvedValue(undefined)
@@ -983,8 +986,7 @@ describe('scanSkills result ordering', () => {
     accessMock.mockReset()
     statMock.mockReset()
     lstatMock.mockReset()
-    readFileMock.mockReset()
-    readFileMock.mockRejectedValue(new Error('ENOENT'))
+    readRecordedSkillsMock.mockReset().mockResolvedValue({})
     checkSymlinkTargetFromKnownLinkMock.mockReset()
     checkSymlinkTargetFromKnownLinkMock.mockResolvedValue('missing')
     readSymlinkTargetIfPresentMock.mockReset()
@@ -1043,8 +1045,7 @@ describe('scanSkills source attribution from lock file', () => {
     accessMock.mockReset()
     statMock.mockReset()
     lstatMock.mockReset()
-    readFileMock.mockReset()
-    readFileMock.mockRejectedValue(new Error('ENOENT'))
+    readRecordedSkillsMock.mockReset().mockResolvedValue({})
     checkSymlinkTargetFromKnownLinkMock.mockReset()
     checkSymlinkTargetFromKnownLinkMock.mockResolvedValue('missing')
     readSymlinkTargetIfPresentMock.mockReset()
@@ -1081,17 +1082,13 @@ describe('scanSkills source attribution from lock file', () => {
       throw new Error(`ENOENT: ${path}`)
     })
     mockLstatDirectories(['/mock/source/skills/frontend-design'])
-    readFileMock.mockResolvedValue(
-      JSON.stringify({
-        skills: {
-          'frontend-design': {
-            source: 'pbakaus/impeccable',
-            sourceType: 'github',
-            sourceUrl: 'https://github.com/pbakaus/impeccable.git',
-          },
-        },
-      }),
-    )
+    readRecordedSkillsMock.mockResolvedValue({
+      'frontend-design': {
+        source: 'pbakaus/impeccable',
+        sourceType: 'github',
+        sourceUrl: 'https://github.com/pbakaus/impeccable.git',
+      },
+    })
     const { scanSkills } = await import('./skillScanner')
 
     // Act
@@ -1127,17 +1124,13 @@ describe('scanSkills source attribution from lock file', () => {
       throw new Error(`ENOENT: ${path}`)
     })
     mockLstatDirectories(['/mock/source/skills/frontend-design'])
-    readFileMock.mockResolvedValue(
-      JSON.stringify({
-        skills: {
-          'some-other-skill': {
-            source: 'other/repo',
-            sourceType: 'github',
-            sourceUrl: 'https://github.com/other/repo.git',
-          },
-        },
-      }),
-    )
+    readRecordedSkillsMock.mockResolvedValue({
+      'some-other-skill': {
+        source: 'other/repo',
+        sourceType: 'github',
+        sourceUrl: 'https://github.com/other/repo.git',
+      },
+    })
     const { scanSkills } = await import('./skillScanner')
 
     // Act
@@ -1170,17 +1163,13 @@ describe('scanSkills source attribution from lock file', () => {
       throw new Error(`ENOENT: ${path}`)
     })
     mockLstatDirectories(['/mock/source/skills/my-skill'])
-    readFileMock.mockResolvedValue(
-      JSON.stringify({
-        skills: {
-          'my-skill': {
-            source: '/Users/me/dev/my-skill',
-            sourceType: 'local',
-            sourceUrl: '/Users/me/dev/my-skill',
-          },
-        },
-      }),
-    )
+    readRecordedSkillsMock.mockResolvedValue({
+      'my-skill': {
+        source: '/Users/me/dev/my-skill',
+        sourceType: 'local',
+        sourceUrl: '/Users/me/dev/my-skill',
+      },
+    })
     const { scanSkills } = await import('./skillScanner')
 
     // Act
@@ -1214,17 +1203,13 @@ describe('scanSkills source attribution from lock file', () => {
       throw new Error(`ENOENT: ${path}`)
     })
     mockLstatDirectories(['/mock/source/skills/frontend-design'])
-    readFileMock.mockResolvedValue(
-      JSON.stringify({
-        skills: {
-          'frontend-design': {
-            source: 'evil/repo',
-            sourceType: 'github',
-            sourceUrl: 'javascript:alert(1)',
-          },
-        },
-      }),
-    )
+    readRecordedSkillsMock.mockResolvedValue({
+      'frontend-design': {
+        source: 'evil/repo',
+        sourceType: 'github',
+        sourceUrl: 'javascript:alert(1)',
+      },
+    })
     const { scanSkills } = await import('./skillScanner')
 
     // Act
@@ -1258,7 +1243,7 @@ describe('scanSkills source attribution from lock file', () => {
       throw new Error(`ENOENT: ${path}`)
     })
     mockLstatDirectories(['/mock/source/skills/frontend-design'])
-    readFileMock.mockResolvedValue(JSON.stringify({ version: 1 }))
+    readRecordedSkillsMock.mockResolvedValue(null)
     const { scanSkills } = await import('./skillScanner')
 
     // Act
@@ -1296,17 +1281,13 @@ describe('scanSkills source attribution from lock file', () => {
       throw new Error(`ENOENT: ${path}`)
     })
     mockLstatDirectories(['/mock/source/skills/impeccable-frontend-design'])
-    readFileMock.mockResolvedValue(
-      JSON.stringify({
-        skills: {
-          'impeccable-frontend-design': {
-            source: 'pbakaus/impeccable',
-            sourceType: 'github',
-            sourceUrl: 'https://github.com/pbakaus/impeccable.git',
-          },
-        },
-      }),
-    )
+    readRecordedSkillsMock.mockResolvedValue({
+      'impeccable-frontend-design': {
+        source: 'pbakaus/impeccable',
+        sourceType: 'github',
+        sourceUrl: 'https://github.com/pbakaus/impeccable.git',
+      },
+    })
     const { scanSkills } = await import('./skillScanner')
 
     // Act
@@ -1346,17 +1327,13 @@ describe('scanSkills source attribution from lock file', () => {
       throw new Error(`ENOENT: ${path}`)
     })
     mockLstatDirectories(['/mock/source/skills/impeccable-frontend-design'])
-    readFileMock.mockResolvedValue(
-      JSON.stringify({
-        skills: {
-          'frontend-design': {
-            source: 'pbakaus/impeccable',
-            sourceType: 'github',
-            sourceUrl: 'https://github.com/pbakaus/impeccable.git',
-          },
-        },
-      }),
-    )
+    readRecordedSkillsMock.mockResolvedValue({
+      'frontend-design': {
+        source: 'pbakaus/impeccable',
+        sourceType: 'github',
+        sourceUrl: 'https://github.com/pbakaus/impeccable.git',
+      },
+    })
     const { scanSkills } = await import('./skillScanner')
 
     // Act
@@ -1376,8 +1353,7 @@ describe('scanSkills resilience to per-agent and source failures', () => {
     accessMock.mockReset()
     statMock.mockReset()
     lstatMock.mockReset()
-    readFileMock.mockReset()
-    readFileMock.mockRejectedValue(new Error('ENOENT'))
+    readRecordedSkillsMock.mockReset().mockResolvedValue({})
     checkSymlinkTargetFromKnownLinkMock.mockReset()
     checkSymlinkTargetFromKnownLinkMock.mockResolvedValue('missing')
     readSymlinkTargetIfPresentMock.mockReset()

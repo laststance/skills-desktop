@@ -92,7 +92,7 @@ function createEmptyLock(): SkillLockFile {
 
 type ParsedSkillLock =
   | { kind: 'valid'; lock: SkillLockFile }
-  | { kind: 'empty' }
+  | { kind: 'empty'; lock: SkillLockFile }
   | { kind: 'invalid-shape' }
   | { kind: 'corrupt' }
 
@@ -116,8 +116,8 @@ function parseSkillLockContent(content: string): ParsedSkillLock {
   ) {
     return { kind: 'invalid-shape' }
   }
-  if (parsed.version < SKILL_LOCK_VERSION) return { kind: 'empty' }
-  return { kind: 'valid', lock: parsed as SkillLockFile }
+  const lock = parsed as SkillLockFile
+  return { kind: parsed.version < SKILL_LOCK_VERSION ? 'empty' : 'valid', lock }
 }
 
 /** Journal pathname recording an in-flight preserving lock publication. */
@@ -1642,6 +1642,29 @@ export async function readSkillLock(): Promise<SkillLockFile> {
   if (content === null) return createEmptyLock()
   const parsed = parseSkillLockContent(content)
   return parsed.kind === 'valid' ? parsed.lock : createEmptyLock()
+}
+
+/**
+ * Read every recorded skill for display. {@link readSkillLock} answers a damaged
+ * lock with an empty one, but the skill list must not show a skill as recorded
+ * nowhere when its record just cannot be read. The skill scan calls it once.
+ * @returns
+ * - The rows, also of a pre-v3 lock, merged with what an unfinished repair holds.
+ * - No rows when no lock was ever written.
+ * - Null when the lock is damaged.
+ * @throws Error when lock or recovery files cannot be read.
+ * @example await readRecordedSkills() // => { tdd: { source: 'mattpocock/skills', ... } }
+ */
+export async function readRecordedSkills(): Promise<Record<
+  string,
+  unknown
+> | null> {
+  const content = await readSkillLockContent()
+  if (content === null) return {}
+  const parsed = parseSkillLockContent(content)
+  return parsed.kind === 'valid' || parsed.kind === 'empty'
+    ? parsed.lock.skills
+    : null
 }
 
 /** Serialize JSON-compatible data with sorted object keys for semantic comparison. */

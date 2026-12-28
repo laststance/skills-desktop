@@ -124,17 +124,13 @@ interface UndoToastState {
  *   view. The batch is drawn from them (include) or leaves them alone (exclude).
  * - `localHiddenCount`: skills with no recorded repository that an include
  *   filter hides, surfaced as the "N local skills hidden" caveat.
- * - `hasUnreadableLocal`: set when `Local` is included while a lock record in
- *   view cannot be read, because that skill counts as `Local` too.
+ * - `hasUnreadableSource`: set when a skill in the list has a lock record that
+ *   cannot be read. It counts as `Local`, whatever repository it came from.
  */
-export type SourceFilterSummary =
-  | {
-      mode: 'include'
-      sources: SourceKey[]
-      localHiddenCount: SkillCount
-      hasUnreadableLocal?: true
-    }
+export type SourceFilterSummary = (
+  | { mode: 'include'; sources: SourceKey[]; localHiddenCount: SkillCount }
   | { mode: 'exclude'; sources: SourceKey[] }
+) & { hasUnreadableSource?: true }
 
 /**
  * Pending bulk confirmation payload. Populated by the InstalledListHeader's
@@ -797,16 +793,9 @@ const uiSlice = createSlice({
       // mode stays, even when the last tick goes.
       .addCase(fetchSkills.fulfilled, (state, action) => {
         const survivingSources = new Set(action.payload.map(getSourceKey))
-        // A new lock record can change which spelling a GitHub repository gets.
-        const spellingByLowercase = new Map(
-          [...survivingSources].map((source) => [source.toLowerCase(), source]),
+        state.selectedSources = state.selectedSources.filter((source) =>
+          survivingSources.has(source),
         )
-        state.selectedSources = state.selectedSources.flatMap((source) => {
-          const survivor = survivingSources.has(source)
-            ? source
-            : spellingByLowercase.get(source.toLowerCase())
-          return survivor ? [survivor] : []
-        })
       })
       // A failed refresh leaves the list drawing only its error text, and the
       // listener clears the selection. An open bulk confirm would then act on

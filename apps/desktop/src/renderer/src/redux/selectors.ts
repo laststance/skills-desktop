@@ -581,19 +581,20 @@ export const selectSourceFilterViewModel = createSelector(
     const sourcesInView = selectedSources.filter((source) =>
       countBySource.has(source),
     )
+    const hasUnreadableSource = visibleInCategory.some(
+      (skill) => skill.isSourceUnreadable && isSourceShown(getSourceKey(skill)),
+    )
+    const caveat = hasUnreadableSource ? { hasUnreadableSource } : {}
     let summary: SourceFilterSummary | null = null
     if (isInclude && (sourcesInView.length > 0 || localHiddenCount > 0)) {
-      const hasUnreadableLocal =
-        sourcesInView.includes(LOCAL_SOURCE_LABEL) &&
-        visibleInCategory.some((skill) => skill.isSourceUnreadable)
       summary = {
         mode: 'include',
         sources: sourcesInView,
         localHiddenCount,
-        ...(hasUnreadableLocal ? { hasUnreadableLocal } : {}),
+        ...caveat,
       }
     } else if (!isInclude && sourcesInView.length > 0) {
-      summary = { mode: 'exclude', sources: sourcesInView }
+      summary = { mode: 'exclude', sources: sourcesInView, ...caveat }
     }
     // Zero in include, where the pills and the hidden-local hint speak instead.
     const excludedCount = isInclude

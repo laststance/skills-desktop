@@ -223,6 +223,45 @@ test('a machine without a lock file has local skills, not unreadable ones', asyn
   expect(skill.isSourceUnreadable).toBeUndefined()
 })
 
+test.each([
+  'https://github.com/vercel-labs/skills.git',
+  'git@github.com:vercel-labs/skills.git',
+  'ssh://git@ssh.github.com:443/vercel-labs/skills.git',
+])(
+  'a GitHub repository cloned from %s is the one the app installed',
+  async (sourceUrl) => {
+    // Arrange — `git` is what the skills CLI records for an SSH address
+    installFixture(source, 'first', 'first')
+    installFixture(source, 'second', 'second')
+    writeLock({
+      first: { source: 'Vercel-Labs/skills', sourceType: 'github' },
+      second: { source: 'vercel-labs/skills', sourceType: 'git', sourceUrl },
+    })
+
+    // Act
+    const skills = await scanSkills()
+
+    // Assert
+    expect(skills.map((skill) => skill.source)).toEqual([
+      'Vercel-Labs/skills',
+      'Vercel-Labs/skills',
+    ])
+  },
+)
+
+test('a record with a damaged type still names its repository', async () => {
+  // Arrange
+  installFixture(source, 'recorded', 'recorded')
+  writeLock({ recorded: { source: 'vercel-labs/skills', sourceType: null } })
+
+  // Act
+  const [skill] = await scanSkills()
+
+  // Assert
+  expect(skill.source).toBe('vercel-labs/skills')
+  expect(skill.isSourceUnreadable).toBeUndefined()
+})
+
 test('two repositories on another Git host stay apart when only upper and lower case differ', async () => {
   // Arrange — only GitHub promises that both names are one repository
   installFixture(source, 'first', 'first')
@@ -231,12 +270,12 @@ test('two repositories on another Git host stay apart when only upper and lower 
     first: {
       source: 'Team/Skills',
       sourceType: 'git',
-      sourceUrl: 'https://git.example.org/Team/Skills.git',
+      sourceUrl: 'https://git.example.org/github.com/Team/Skills.git',
     },
     second: {
       source: 'team/skills',
       sourceType: 'git',
-      sourceUrl: 'https://git.example.org/team/skills.git',
+      sourceUrl: 'https://git.example.org/github.com/team/skills.git',
     },
   })
 
@@ -271,11 +310,34 @@ test('a skill keeps its repository while an interrupted lock repair waits to fin
   expect(skill.isSourceUnreadable).toBeUndefined()
 })
 
+test('a repository that only an open lock repair still knows is shown', async () => {
+  // Arrange — `npx skills` was stopped, and the repair merged only on the next write
+  installFixture(source, 'kept', 'kept')
+  installFixture(source, 'lost', 'lost')
+  writeLock({ kept: { source: 'vercel-labs/skills', sourceType: 'github' } })
+  writeFileSync(
+    join(lockDir, '.skill-lock.json.recovering'),
+    JSON.stringify({
+      version: 3,
+      skills: { lost: { source: 'mattpocock/skills', sourceType: 'github' } },
+    }),
+  )
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills.map((skill) => skill.source)).toEqual([
+    'vercel-labs/skills',
+    'mattpocock/skills',
+  ])
+})
+
 test('a damaged record marks only its own skill, so Local is not taken as proof', async () => {
   // Arrange
   installFixture(source, 'damaged', 'damaged')
   installFixture(source, 'handmade', 'handmade')
-  writeLock({ damaged: { source: 'vercel-labs/skills', sourceType: null } })
+  writeLock({ damaged: { source: null, sourceType: 'github' } })
 
   // Act
   const skills = await scanSkills()

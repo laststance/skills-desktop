@@ -22,6 +22,7 @@ test('a classified bookmark reopens its original source after the skill is unins
   writeFileSync(
     join(home, '.agents', '.skill-lock.json'),
     JSON.stringify({
+      version: 3,
       skills: {
         'dependency-audit': {
           source: 'owner/stored-origin',
