@@ -38,6 +38,8 @@ function readOpeningTags(code: string, tag: string): string[] {
       if (code[end] === '{') depth += 1
       if (code[end] === '}') depth -= 1
       end += 1
+      // A brace inside a quoted attribute is counted too; fail instead of hanging.
+      if (end >= code.length) throw new Error(`No end of <${tag}> found`)
     }
     return code.slice(index, end + 1)
   })
