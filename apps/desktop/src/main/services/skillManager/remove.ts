@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { SOURCE_DIR } from '@/main/constants'
 import { extractErrorMessage } from '@/main/utils/errors'
 
-import { agentInstallTargets, formerAgentSkillsDirs } from './agentSkillsDirs'
-import { DisplacedEntryError, sanitizeName, unlinkLinkTo } from './copyLayout'
+import { agentInstallDirs, formerAgentSkillsDirs } from './agentSkillsDirs'
 import { readSkillLockForMutation, removeSkillFromLock } from './lockFile'
+import { DisplacedEntryError, sanitizeName, unlinkLinkTo } from './skillLayout'
 
 /**
  * Removal for the skill manager — a global-scope-only port of the skills
@@ -19,7 +19,7 @@ import { readSkillLockForMutation, removeSkillFromLock } from './lockFile'
  * symlink, real directory, or file. Callers that run unattended (the lock
  * prune flow) are responsible for the real-directory guard upstream; the
  * manager implements the CLI's semantics faithfully and does not second-guess
- * them. Folders installs no longer write to are the exception: there only links
+ * them. Folders the CLI no longer installs into are the exception: there only links
  * to the removed skill go, because a real folder may be the agent's own copy.
  *
  * Internal to `skillManager/` — the public seam is `index.ts`.
@@ -105,12 +105,12 @@ async function removeAgentSlots(sanitized: string): Promise<void> {
   const canonicalDir = join(SOURCE_DIR, sanitized)
   const cleanups = [
     // Install folders: symlinks, copies, or files all go.
-    ...agentInstallTargets().map(({ skillsDir }) => ({
+    ...agentInstallDirs().map((skillsDir) => ({
       path: join(skillsDir, sanitized),
       clean: async (path: string): Promise<void> =>
         fs.rm(path, { recursive: true, force: true }),
     })),
-    // Folders installs no longer write to: only a link an older install left,
+    // Folders the CLI no longer installs into: only a link an older install left,
     // which would dangle once the skill is gone.
     ...formerAgentSkillsDirs().map((skillsDir) => ({
       path: join(skillsDir, sanitized),
@@ -154,10 +154,9 @@ export async function removeSkills(
 ): Promise<SkillRemoveOutcome> {
   let lock
   try {
-    // Strict: a torn or corrupt lock after recovery reconciliation is damage the
-    // outer guard can still repair. Forgiving it here would rename the only bytes
-    // aside and report every installed row as gone.
-    lock = (await readSkillLockForMutation(true)).lock
+    // This read throws on a torn or corrupt lock, which the outer guard can still
+    // repair. Reading it as empty would report every installed row as gone.
+    lock = await readSkillLockForMutation()
   } catch (error) {
     const message = extractErrorMessage(error)
     return {

@@ -99,15 +99,15 @@ const pruneQueue = new Set<SkillName>()
 let pruneFlushTimer: NodeJS.Timeout | null = null
 
 /**
- * Tail of the serialized lock-write chain. Every operation that makes the CLI
- * rewrite `.skill-lock.json` (install, prune) links onto this so two spawns
- * never interleave a read-modify-write on the same file.
+ * Tail of the serialized lock-write chain. Every operation that rewrites
+ * `.skill-lock.json` (removal, prune) links onto this so two of them never
+ * interleave a read-modify-write on the same file.
  */
 let lockWriteChain: Promise<unknown> = Promise.resolve()
 
 /**
- * Serialize anything that causes the skills CLI to rewrite the global lock, and
- * undo the write when it leaves the file torn.
+ * Serialize everything this app does that rewrites the global lock, and undo the
+ * write when it leaves the file torn.
  * The manager's own lock writes are atomic (temp + fsync + rename), but the
  * user can still run `npx skills` by hand — the CLI's `writeSkillLock` is a
  * plain `writeFile` with no temp+rename, and a half-written lock parses as
@@ -118,7 +118,7 @@ let lockWriteChain: Promise<unknown> = Promise.resolve()
  * receives a checkpoint callback; batch writers invoke it after each committed
  * row so recovery restores the latest known-good lock rather than the pre-batch one.
  * @returns Whatever `operation` resolves to.
- * @example await runLockWrite((checkpoint) => skillManager.install({ ...options, onLockCommit: checkpoint }))
+ * @example await runLockWrite((checkpoint) => skillManager.remove(names, { onLockCommit: checkpoint }))
  */
 export async function runLockWrite<T>(
   operation: (
@@ -162,8 +162,8 @@ export async function runLockWrite<T>(
       if (recoveryCommittedWithinMutation !== undefined) {
         snapshot = { status: 'intact', bytes: recoveryCommittedWithinMutation }
       }
-      // `finally`, not the success path: a killed CLI is as likely to reject as
-      // to resolve with `success: false`, and both leave the same torn file.
+      // `finally`, not the success path: the user's own `npx skills` can tear the
+      // file while the operation runs, whether that operation resolves or rejects.
       await restoreLockIfTorn(snapshot)
     }
   }
@@ -200,8 +200,8 @@ type LockSnapshot =
 
 /**
  * Capture the lock exactly as it stands before an operation that may be killed.
- * Never throws: a snapshot we cannot take only costs the restore, and blocking
- * an install on a permissions quirk trades a rare corruption for a common outage.
+ * Never throws: a snapshot we cannot take only costs the restore. An operation
+ * that needs the lock reads it itself and refuses when it cannot.
  * @returns The bytes to put back, `absent` when no lock exists yet, or `untrusted`.
  * @example await snapshotLock() // => { status: 'absent' }
  */
@@ -707,8 +707,8 @@ export async function scanStaleLockEntries(): Promise<StaleLockScanResult> {
   // whose trash entry is already gone can be queued, so this can never cut an
   // undo short. Draining is exact where a timed delay would only be a guess.
   await flushPruneQueue()
-  // Read through the same queue every lock write uses, so a concurrent install
-  // is never observed half-written.
+  // Read through the same queue every lock write uses, so this app's own
+  // writes are never observed half-done.
   const lock = await runLockWrite(readSkillLockKeys)
   if (lock.status !== 'ok') return { status: 'unavailable' }
   if (lock.keys.length === 0) return { status: 'ok', names: [], unprunable: [] }
