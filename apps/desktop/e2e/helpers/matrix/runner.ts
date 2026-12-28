@@ -14,15 +14,24 @@
 
 import type { Page } from '@playwright/test'
 
-import { applyOobMutation, convergeDisplay, driveRemove } from './drive'
+import {
+  applyOobMutation,
+  convergeDisplay,
+  driveRemove,
+  readStaleLockNames,
+} from './drive'
 import type { MatrixPattern } from './enumerate'
 import { seedMatrixHome } from './seed'
 import {
   diffTruthVsDisplay,
   measureFilesystemTruth,
   readDisplayTruth,
+  type DisplayTruth,
   type TruthDiscrepancy,
 } from './truth'
+
+/** Cards that always fit the hidden test window, so a longer list may stop there. */
+const MIN_DRAWN_CARDS = 4
 
 export interface PatternOutcome {
   executionId: string
@@ -85,7 +94,9 @@ export async function executePattern(
       driverResult = { success: true, note: 'out-of-band mutation applied' }
     }
 
-    // Assert — measure both sides independently and diff.
+    // Assert — measure both sides independently and diff. The stale record scan
+    // goes first, because it writes removals that are still queued.
+    const staleLockNames = await readStaleLockNames(page)
     const filesystemTruth = await measureFilesystemTruth(home)
 
     // Post-effect filesystem assertion — the removed skills must be gone from
@@ -101,32 +112,17 @@ export async function executePattern(
     }
 
     const displayTruth = await readDisplayTruth(page)
-    const discrepancies = diffTruthVsDisplay(filesystemTruth, displayTruth)
+    const discrepancies = diffTruthVsDisplay(
+      filesystemTruth,
+      displayTruth,
+      staleLockNames,
+    )
 
-    // Stratified DOM spot check (eng review ENG-4): the Redux↔DOM
-    // correspondence itself is verified on a deterministic per-family subset
-    // by requiring every displayed skill name to appear in the rendered
-    // document — catching rows the store carries but the UI never paints.
+    // Stratified DOM spot check (eng review ENG-4), on a deterministic subset
+    // per operation family: the list draws exactly the source skills of the
+    // store, one card each.
     if (options?.domCheck && discrepancies.length === 0) {
-      // Connectivity-level assertion, deliberately NOT exact row-set equality:
-      // the skills tree applies its own ambiguity/expansion rendering contract
-      // (same-content symlink rows do not all paint as independent rows), which
-      // the matrix must not guess at. What must never happen is the store
-      // carrying rows while the document paints NONE of them — that is the
-      // Redux↔DOM disconnect this spot check exists to catch. Precise
-      // tree-rendering contracts are owned by the default e2e lane.
-      const bodyText = await page.locator('body').innerText()
-      const renderedCount = displayTruth.skills.filter((skill) =>
-        bodyText.includes(skill.name),
-      ).length
-      if (displayTruth.skills.length > 0 && renderedCount === 0) {
-        discrepancies.push({
-          surface: 'dom',
-          summary: `dom rows | redux=${displayTruth.skills.length} dom=0`,
-          detail:
-            'Redux carries skill rows but the rendered document shows none of them',
-        })
-      }
+      discrepancies.push(...(await diffRenderedCards(page, displayTruth)))
     }
     return {
       executionId,
@@ -146,4 +142,41 @@ export async function executePattern(
       error: error instanceof Error ? error.message : String(error),
     }
   }
+}
+
+/**
+ * Compare the cards of the Installed list with the store. The app starts in the
+ * source view, which lists the skills of the source folder A to Z.
+ * @param page - Renderer page of the running matrix app.
+ * @param display - Store projection the cards must match.
+ * @returns One entry when the cards differ from the store, else none.
+ * @example await diffRenderedCards(page, displayTruth) // => []
+ */
+async function diffRenderedCards(
+  page: Page,
+  display: DisplayTruth,
+): Promise<TruthDiscrepancy[]> {
+  const expected = display.skills
+    .filter((skill) => skill.isSource)
+    .map((skill) => skill.name)
+    .sort((a, b) => a.localeCompare(b))
+  const rendered = await page
+    .locator('[data-skill-name]')
+    .evaluateAll((cards) =>
+      cards.map((card) => card.getAttribute('data-skill-name') ?? ''),
+    )
+  // The list draws only the rows near the visible part, so a long list may stop
+  // early, but what it draws must be the start of the expected list.
+  const isComplete =
+    rendered.length === expected.length || rendered.length >= MIN_DRAWN_CARDS
+  if (isComplete && rendered.every((name, index) => name === expected[index])) {
+    return []
+  }
+  return [
+    {
+      surface: 'dom',
+      summary: `dom cards | redux=[${expected.join(', ')}] dom=[${rendered.join(', ')}]`,
+      detail: 'the Installed list does not draw the skills the store holds',
+    },
+  ]
 }

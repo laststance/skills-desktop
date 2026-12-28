@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -40,12 +41,7 @@ import { test, expect } from '../fixtures/electron-app'
 const CONTROL_STALE_KEY = 'lock-prune-control-gone'
 
 /**
- * Overwrite the global skill lock with exactly the given keys.
- *
- * `rmSync` first is load-bearing, not defensive: the isolated HOME is
- * `cp -al` hardlinked from the snapshot, so writing over the existing lock
- * in place would mutate the shared inode and corrupt every later test.
- * Unlinking breaks the link so `writeFileSync` allocates a new inode.
+ * Replace the global skill lock with one that has exactly the given keys.
  *
  * @param isolatedHome - Test HOME from the Electron fixture.
  * @param keys - Raw lock keys to record, in the CLI's v3 entry shape.
@@ -68,23 +64,24 @@ function writeLockKeys(isolatedHome: string, keys: readonly string[]): string {
       },
     ]),
   )
-  mkdirSync(join(isolatedHome, '.agents'), { recursive: true })
-  rmSync(lockPath, { force: true })
-  writeFileSync(lockPath, JSON.stringify({ version: 3, skills }), 'utf-8')
+  replaceLock(isolatedHome, JSON.stringify({ version: 3, skills }))
   return lockPath
 }
 
 /**
- * Write raw bytes as the lock file, for the corrupt-lock case.
+ * Replace the lock file in one step. The scan that runs when the app starts can
+ * still be reading, and it repairs a lock that goes missing or is half written
+ * under it. A rename also leaves the snapshot alone, which shares its files with
+ * the test HOME through hard links.
  * @param isolatedHome - Test HOME from the Electron fixture.
  * @param contents - Exact file body to write.
- * @example writeRawLock('/tmp/home', '{ not json')
+ * @example replaceLock('/tmp/home', '{ "version": 3, "skills": {} }')
  */
-function writeRawLock(isolatedHome: string, contents: string): void {
+function replaceLock(isolatedHome: string, contents: string): void {
   const lockPath = join(isolatedHome, SNAPSHOT_LOCK_FILE)
   mkdirSync(join(isolatedHome, '.agents'), { recursive: true })
-  rmSync(lockPath, { force: true })
-  writeFileSync(lockPath, contents, 'utf-8')
+  writeFileSync(`${lockPath}.next`, contents, 'utf-8')
+  renameSync(`${lockPath}.next`, lockPath)
 }
 
 /**
@@ -280,11 +277,13 @@ test('keeps a skill inside its undo window out of the stale list', async ({
 })
 
 test('refuses to report a corrupt lock as zero stale records', async ({
-  appWindow,
   isolatedHome,
+  launchApp,
 }) => {
-  // Arrange: a truncated lock, the shape a SIGTERM mid-write leaves behind.
-  writeRawLock(isolatedHome, '{ "version": 3, "skills": { "half-writ')
+  // Arrange: a truncated lock, the shape a SIGTERM mid-write leaves behind. The
+  // app must find it at start: a lock that breaks during a scan gets repaired.
+  replaceLock(isolatedHome, '{ "version": 3, "skills": { "half-writ')
+  const appWindow = await launchApp()
 
   // Act
   const result = await scanStaleLockEntries(appWindow)

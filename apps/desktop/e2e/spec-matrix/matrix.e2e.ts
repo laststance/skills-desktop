@@ -1,7 +1,7 @@
 /**
  * QA matrix scale-out runner — ADR-0003's endgame gate.
  *
- * Enumerates the operation×state space (434 unique satisfiable patterns
+ * Enumerates the operation×state space (464 unique satisfiable patterns
  * expanded to exactly 1000 executions), chunks executions across parallel
  * test groups, and asserts after every single operation that displayed
  * state equals independently measured filesystem truth.

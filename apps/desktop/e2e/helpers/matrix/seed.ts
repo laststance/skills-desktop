@@ -1,6 +1,6 @@
 /**
  * Fixture-HOME seeding for the QA matrix: private-copy home builder plus the
- * fifteen drift-state installers enumerated in `enumerate.ts`.
+ * sixteen drift-state installers enumerated in `enumerate.ts`.
  *
  * Triggered once per pattern execution before the app observes anything.
  * The eng review's hardlink-trap finding (ENG-3) drives the cardinal rule:
@@ -17,6 +17,12 @@ import type { DriftState, MatrixPattern, Population, Scope } from './enumerate'
 
 /** Canonical universal source inside every fixture HOME. */
 export const SOURCE_REL = '.agents/skills'
+
+/** App trash inside every fixture HOME, where a delete waits for Undo. */
+export const TRASH_REL = '.agents/.trash'
+
+/** Skill lock inside every fixture HOME. */
+export const LOCK_REL = '.agents/.skill-lock.json'
 
 /**
  * Representative agents used by the matrix, keyed to UNIVERSAL_AGENT_IDS in
@@ -189,7 +195,7 @@ export async function installDrift(
       // Lock row naming a skill that no longer exists anywhere.
       await mkdir(join(home, '.agents'), { recursive: true })
       await writeFile(
-        join(home, '.agents', '.skill-lock.json'),
+        join(home, LOCK_REL),
         JSON.stringify({
           version: 3,
           skills: {
@@ -204,12 +210,39 @@ export async function installDrift(
       return
     }
     case 'orphaned-trash-entry': {
-      // Trash payload whose original skill is gone.
-      const trashDir = join(home, '.skills-desktop', 'trash', 'orphaned-000')
-      await mkdir(trashDir, { recursive: true })
+      // A deleted skill inside its undo window, as the app leaves it: the folder
+      // sits in the app trash and its lock record is still there. No row may
+      // show it, and its record must not be called stale while Undo can return it.
+      const deletedAt = Date.now()
+      const entry = join(home, TRASH_REL, `${deletedAt}-orphaned-aaaaaaaa`)
+      await mkdir(join(entry, 'source'), { recursive: true })
       await writeFile(
-        join(trashDir, 'SKILL.md'),
+        join(entry, 'source', 'SKILL.md'),
         skillMdText('orphaned', 'orphaned trash'),
+      )
+      await writeFile(
+        join(entry, 'manifest.json'),
+        JSON.stringify({
+          schemaVersion: 2,
+          kind: 'source-backed',
+          deletedAt,
+          skillName: 'orphaned',
+          sourcePath: join(source, 'orphaned'),
+          symlinks: [],
+        }),
+      )
+      await writeFile(
+        join(home, LOCK_REL),
+        JSON.stringify({
+          version: 3,
+          skills: {
+            orphaned: {
+              source: 'acme/matrix-fixture',
+              sourceType: 'github',
+              ref: 'main',
+            },
+          },
+        }),
       )
       return
     }
@@ -235,7 +268,7 @@ export async function installDrift(
         updatedAt: '2026-01-01T00:00:00.000Z',
       }
       await writeFile(
-        join(home, '.agents', '.skill-lock.json'),
+        join(home, LOCK_REL),
         JSON.stringify({
           version: 3,
           skills: {
@@ -270,7 +303,7 @@ export async function installDrift(
       // Lock rows written by two different schema generations.
       await mkdir(join(home, '.agents'), { recursive: true })
       await writeFile(
-        join(home, '.agents', '.skill-lock.json'),
+        join(home, LOCK_REL),
         JSON.stringify({
           version: 3,
           skills: {
@@ -293,7 +326,7 @@ export async function installDrift(
       // Lock row present while the canonical directory is absent.
       await mkdir(join(home, '.agents'), { recursive: true })
       await writeFile(
-        join(home, '.agents', '.skill-lock.json'),
+        join(home, LOCK_REL),
         JSON.stringify({
           version: 3,
           skills: {
@@ -318,6 +351,18 @@ export async function installDrift(
     }
     case 'case-variant-name': {
       await seedCanonicalSkill(home, 'CaseSkill')
+      return
+    }
+    case 'agent-local-folder': {
+      // A real folder in the agent's own skills folder, as **Copy to…** or the
+      // user leaves it, next to one that is not a skill.
+      const local = join(agentSkills, 'agent-local')
+      await mkdir(local, { recursive: true })
+      await writeFile(
+        join(local, 'SKILL.md'),
+        skillMdText('agent-local', 'lives in one agent'),
+      )
+      await mkdir(join(agentSkills, 'not-a-skill'), { recursive: true })
       return
     }
     case 'foreign-dir': {

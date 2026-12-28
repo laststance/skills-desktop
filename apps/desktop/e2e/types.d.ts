@@ -44,6 +44,8 @@ declare global {
     __store?: ExposedReduxStore
     __store__?: ExposedReduxStore
     __ipcEvents__?: IpcEventsApi
+    /** Runs the same refresh as the Refresh button; `main.tsx` sets it in E2E builds. */
+    __e2eRefreshAll?: () => void
     /**
      * Subset of the renderer's contextBridge surface used by E2E specs.
      * Mirrors the relevant shape of `src/renderer/src/types/electron.d.ts`
