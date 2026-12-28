@@ -12,6 +12,8 @@ import type { ElectronApplication, Page } from '@playwright/test'
 
 import { launchIsolatedElectron } from '../../fixtures/electron-app'
 
+import { waitForScansToEnd } from './drive'
+
 export interface MatrixWorker {
   app: ElectronApplication
   page: Page
@@ -44,6 +46,7 @@ export async function startMatrixWorker(): Promise<MatrixWorker> {
     app = await launchIsolatedElectron(home, { E2E_USERDATA_DIR: userData })
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await waitForScansToEnd(page)
     return { app, page, home, userData, cleanup }
   } catch (error) {
     // The caller never gets `cleanup` when the launch fails.

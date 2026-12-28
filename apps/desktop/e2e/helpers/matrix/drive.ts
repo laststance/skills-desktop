@@ -21,20 +21,48 @@ import type { OobMutation, Scope } from './enumerate'
 import { agentsForScope, skillMdText, SOURCE_REL } from './seed'
 
 /**
+ * Wait until no scan is running and the agents are loaded, which a bare HOME
+ * reaches too. {@link convergeDisplay} calls it after each refresh, and the
+ * launch calls it once: the first refresh would otherwise take the end of the
+ * app's own start-up scan for its own.
+ * @param page - Renderer page of the running matrix app.
+ * @throws Error when a scan does not finish in time.
+ * @example await waitForScansToEnd(page)
+ */
+export async function waitForScansToEnd(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => {
+      const state = window.__store__?.getState() as
+        | {
+            skills: { loading: boolean }
+            agents: { loading: boolean; items: unknown[] }
+            ui: { isRefreshing: boolean }
+          }
+        | undefined
+      return (
+        state !== undefined &&
+        state.agents.items.length > 0 &&
+        !state.skills.loading &&
+        !state.agents.loading &&
+        !state.ui.isRefreshing
+      )
+    },
+    undefined,
+    { timeout: 10_000, polling: 25 },
+  )
+}
+
+/**
  * Trigger the production refresh and wait until every part of it has landed.
  *
  * The three thunks set their loading flags in the same tick as the dispatch, so
- * a cleared flag after the call means that this refresh finished, not an older
- * one. The stale record scan has no flag; {@link readStaleLockNames} asks the
- * main process for it instead.
+ * cleared flags after the call mean that this refresh finished. The stale record
+ * scan has no flag; {@link readStaleLockNames} asks the main process instead.
  * @param page - Renderer page of the running matrix app.
  * @throws Error when the refresh does not finish in time.
  * @example await convergeDisplay(page)
  */
-export async function convergeDisplay(
-  page: Page,
-  { timeoutMs = 10_000 } = {},
-): Promise<void> {
+export async function convergeDisplay(page: Page): Promise<void> {
   await page.evaluate(() => {
     if (!window.__e2eRefreshAll) {
       throw new Error(
@@ -43,25 +71,7 @@ export async function convergeDisplay(
     }
     window.__e2eRefreshAll()
   })
-  await page.waitForFunction(
-    () => {
-      const state = window.__store__?.getState() as
-        | {
-            skills: { loading: boolean }
-            agents: { loading: boolean }
-            ui: { isRefreshing: boolean }
-          }
-        | undefined
-      return (
-        state !== undefined &&
-        !state.skills.loading &&
-        !state.agents.loading &&
-        !state.ui.isRefreshing
-      )
-    },
-    undefined,
-    { timeout: timeoutMs, polling: 25 },
-  )
+  await waitForScansToEnd(page)
 }
 
 /**
