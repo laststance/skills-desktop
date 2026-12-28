@@ -22,11 +22,10 @@ function makePage(name: string): DashboardPage {
 }
 
 describe('nextPageName', () => {
-  test('numbers the first overflow page after the four named preset pages', () => {
-    // Arrange: the default preset — four pages, none named "Page N".
+  test('numbers the first overflow page after the three named preset pages', () => {
+    // Arrange: the default preset — three pages, none named "Page N".
     const pages = [
       makePage('Overview'),
-      makePage('Discovery'),
       makePage('Actions'),
       makePage('Personal'),
     ]
@@ -34,25 +33,24 @@ describe('nextPageName', () => {
     // Act
     const name = nextPageName(pages)
 
-    // Assert: count is 4, so the familiar next number is "Page 5".
-    expect(name).toBe('Page 5')
+    // Assert: count is 3, so the familiar next number is "Page 4".
+    expect(name).toBe('Page 4')
   })
 
   test('skips a still-present "Page N" so a deleted middle page cannot be duplicated', () => {
-    // Arrange: "Page 5" was deleted earlier, leaving "Page 6" behind.
+    // Arrange: "Page 4" was deleted earlier, leaving "Page 5" behind.
     const pages = [
       makePage('Overview'),
-      makePage('Discovery'),
       makePage('Actions'),
       makePage('Personal'),
-      makePage('Page 6'),
+      makePage('Page 5'),
     ]
 
     // Act
     const name = nextPageName(pages)
 
-    // Assert: count+1 is "Page 6", which is taken, so it bumps to "Page 7".
-    expect(name).toBe('Page 7')
+    // Assert: count+1 is "Page 5", which is taken, so it bumps to "Page 6".
+    expect(name).toBe('Page 6')
   })
 
   test('mints "Page 1" when there are no pages', () => {

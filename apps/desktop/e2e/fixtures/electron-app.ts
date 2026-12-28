@@ -53,6 +53,9 @@ export async function launchIsolatedElectron(
       // A CLAUDE_CONFIG_DIR from the host would move Claude Code's folder out of
       // HOME, so pin it.
       CLAUDE_CONFIG_DIR: resolve(isolatedHome, '.claude'),
+      // The app looks for the skill lock here first. A host value would point it
+      // at the developer's real lock, and an empty one counts as unset.
+      XDG_STATE_HOME: '',
       // Force Electron's `userData` into the isolated HOME — without
       // this, `app.getPath('userData')` resolves via the OS user (NOT
       // `$HOME`) and tests writing settings.json or session storage

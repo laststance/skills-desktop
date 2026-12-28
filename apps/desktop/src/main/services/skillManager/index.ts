@@ -7,8 +7,8 @@ import {
 /**
  * Public interface of the skill manager — the module that removes a skill the
  * way the skills CLI's `remove` does (docs/adr/0003, docs/adr/0004). The app
- * never downloads skills, so removal is its only operation. Everything outside
- * this directory uses this one seam.
+ * never downloads skills, so removal is its only operation. Callers
+ * remove skills only through this one seam.
  *
  * Concurrency contract: `remove` changes the global lock with a read-modify-write
  * cycle and MUST run inside the app's `runLockWrite` mutex, as the prune flow does.

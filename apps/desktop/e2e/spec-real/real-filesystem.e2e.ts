@@ -130,9 +130,6 @@ const test = baseTest.extend<{ laneHome: string; appWindow: Page }>({
     const emptyPathDir = join(laneHome, 'empty-path')
     await mkdir(emptyPathDir)
     const app = await launchIsolatedElectron(laneHome, {
-      // The app inherits this process's environment, and this variable would
-      // move the skill lock out of the throwaway HOME.
-      XDG_STATE_HOME: '',
       // Deleting must work without npx, node, git or gh on PATH.
       PATH: emptyPathDir,
     })

@@ -202,8 +202,8 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
   'files:list': z.tuple([nonEmptyString]),
   'files:read': z.tuple([nonEmptyString]),
 
-  // Skill lock prune — names are raw lock keys, never joined into a path here,
-  // but the traversal guard stays as defense in depth for the CLI child args.
+  // Skill lock prune — names are raw lock keys. Removal turns them into folder
+  // names, so the traversal guard stays as defense in depth.
   'skills:lock:prune': z.tuple([z.object({ names: z.array(skillNameString) })]),
 
   // Skills operations

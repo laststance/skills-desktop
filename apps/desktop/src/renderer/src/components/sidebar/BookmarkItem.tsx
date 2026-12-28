@@ -14,6 +14,7 @@ import {
 } from '@/renderer/src/redux/slices/bookmarkSlice'
 import type { BookmarkForDetail } from '@/renderer/src/redux/slices/uiSlice'
 import { setSelectedBookmarkForDetail } from '@/renderer/src/redux/slices/uiSlice'
+import { LOCAL_SOURCE_LABEL } from '@/shared/constants'
 
 import { BookmarkCategoryLabel } from '../bookmarks/BookmarkCategoryLabel'
 import { categoryAppearance } from '../bookmarks/categoryAppearance'
@@ -79,12 +80,13 @@ export const BookmarkItem = function BookmarkItem({
                 <BookmarkCategoryLabel category={category} />
               </span>
               <span className="text-xs text-muted-foreground truncate">
-                {bookmark.repo}
+                {bookmark.repo || LOCAL_SOURCE_LABEL}
               </span>
             </div>
           </TooltipTrigger>
           <TooltipContent side="right">
-            <span>{bookmark.url}</span>
+            {/* Without a repository the saved URL is only a placeholder. */}
+            <span>{bookmark.repo ? bookmark.url : LOCAL_SOURCE_LABEL}</span>
           </TooltipContent>
         </Tooltip>
 

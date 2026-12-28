@@ -1109,6 +1109,7 @@ describe('migrateState — v6 → v7 Marketplace removal', () => {
     { repo: '' },
     { repo: 'not-a-repository' },
     { repo: 'owner/repo/extra' },
+    { repo: 'site/open.feishu.cn' },
     { repo: 42 },
     {},
   ])(

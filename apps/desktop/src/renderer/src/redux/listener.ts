@@ -261,8 +261,8 @@ listenerMiddleware.startListening({
  *
  * Deleting a skill only moves it to the trash, so the record is still
  * restorable and deliberately not counted as stale. Main prunes it when the
- * tombstone is evicted, but that prune is best effort — if it fails (no `npx`
- * on PATH, CLI error) the record really is stale and nothing else would tell
+ * tombstone is evicted, but that prune is best effort — if it fails (a
+ * damaged or unwritable lock file) the record really is stale and nothing else would tell
  * the dashboard. Mount and `refreshAllData` are the only other scan triggers,
  * so without this the user would have to navigate away and back to see it.
  *

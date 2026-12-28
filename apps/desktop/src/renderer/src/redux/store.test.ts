@@ -268,7 +268,7 @@ describe('migrateState (v0 → v3 theme chain)', () => {
  * `configureStore` assembly in store.ts: if a slice is dropped from the root
  * reducer the feature that reads it renders against `undefined` on first paint,
  * and if the listener middleware stops being prepended the cross-slice
- * selection-clear silently dies (stale ticks survive a tab switch, re-enabling
+ * selection-clear silently dies (stale ticks survive an agent switch, re-enabling
  * the "action-over-hidden-state" bug). Both are import-time regressions that no
  * slice-level test can catch.
  */

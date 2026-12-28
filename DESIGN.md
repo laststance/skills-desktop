@@ -645,8 +645,7 @@ Finder list view.)
   A `bg-primary/5` color would drop `bg-card` through tailwind-merge, and the
   ticked card would read as a hole in the list.
 - The header swaps on the selection alone. At rest it shows the `Name` sort
-  toggle (and the visible count when that setting is inline). Selected, it
-  shows `N selected`, the `+N hidden by filter` / `+N not eligible` indicators,
+  toggle and the visible count. Selected, it shows `N selected`, the `+N hidden by filter` / `+N not eligible` indicators,
   then Copy to… (global view), the primary Delete/Unlink, and Clear with its
   `Esc` hint. The header tints `bg-primary/5` while anything is selected.
 - When that swap removes the control that had keyboard focus (Clear, or ⌘A /
@@ -760,7 +759,7 @@ Use them on toolbar buttons where the shortcut is non-obvious:
     and the inner placeholder rows are `aria-hidden`. Swapping
     announced text for a bare skeleton here is an accessibility regression.
   - **Decorative skeleton in a dense widget grid** — many small widgets loading
-    at once (e.g. `dashboard/widgets/*Skeleton`). It MAY instead be fully
+    at once. It MAY instead be fully
     `aria-hidden`, because announcing each of N silhouettes would fire a burst of
     competing "Loading…" messages; the surrounding region's own status copy
     covers the wait. Pick one mode — never put `role="status"` and `aria-hidden`

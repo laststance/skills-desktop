@@ -16,9 +16,10 @@ never uses the network and never runs the skills CLI.
 | `helpers/snapshot-fixture.ts`              | checks the record, then unpacks the archive                                  |
 
 - Setup compares the record with `AZURE_SKILLS_REPO` and `AZURE_SKILL_NAMES` in
-  `e2e/constants.ts`. A missing, corrupt or mismatched fixture fails the run.
-- `E2E_SKIP_INSTALL=1` leaves the snapshot empty for smoke tests. Specs that need
-  an azure-\* skill check for its folder and skip.
+  `e2e/constants.ts`, then checks that each skill was unpacked. A missing, corrupt
+  or mismatched fixture fails the run.
+- `E2E_SKIP_INSTALL=1` leaves the snapshot empty for smoke tests. Most specs that
+  need an azure-\* skill then skip; `copy` and `panel-floor` fail.
 - To change the fixture, unpack the archive into an empty folder, edit the files,
   and pack that folder again with `COPYFILE_DISABLE=1 tar -czf`. Keep every
   symlink relative, then update the record and the constants.
@@ -36,7 +37,7 @@ that startup, repeated checks and live settings changes request no artifact unti
 Download is clicked. The fake ZIP then returns 404, so the spec observes Update
 Error without staging or installing an update. The flow records video in the test output.
 
-`spec/outbound-requests.e2e.ts` loads `helpers/record-outbound-requests.cjs` with Electron's `-r`, before the app's own code. It opens every dashboard page, searches, previews a skill that names outside hosts, opens a bookmark and deletes the skill, and expects no outbound request and no child process. It then sends one request through each path to show that the recorder was live. See [ADR 0004](../../../docs/adr/0004-the-app-does-not-download-skills.md).
+`spec/outbound-requests.e2e.ts` loads `helpers/record-outbound-requests.cjs` with Electron's `-r`, before the app's own code. It opens every dashboard page, searches, previews a skill that names outside hosts, opens a bookmark and deletes the skill, and expects no outbound request and no child process. It then sends one request and starts one process through each path to show that the recorder was live. See [ADR 0004](../../../docs/adr/0004-the-app-does-not-download-skills.md).
 
 `spec/skills-tree.e2e.ts` adds two throwaway skills with three nested files under the isolated HOME. It verifies Tree-to-Inspector navigation, List/Tree continuity, temporary Files-tab intent and view preference persistence across a real Electron restart. New fixture files never overwrite hardlinked snapshot content. Manual visual QA additionally attaches `playwright-cli` to the isolated Electron CDP port and records the expand/preview/collapse flow; screenshots alone are not motion evidence.
 

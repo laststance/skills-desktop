@@ -62,6 +62,9 @@ beforeAll(async () => {
     'src/shared/constants.ts',
     'src/main/services/backgroundsRemote.ts',
     'src/main/ipc/folder.ts',
+    'src/main/updater.ts',
+    'src/main/utils/installDevelopmentDevToolsExtensions.ts',
+    'src/main/services/newDownloader.mjs',
     'src/main/services/newDownloader.test.ts',
   ]
   await Promise.all(
@@ -110,6 +113,29 @@ describe('lint guard against downloads in the main process', () => {
       'the old npx installer',
       "import { spawn } from 'node:child_process'; spawn('npx', ['skills', 'add', 'a/b'])",
     ],
+    [
+      'an electron utility process',
+      "import { utilityProcess } from 'electron'; utilityProcess.fork('a.js')",
+    ],
+    ['a dynamic electron import', "(await import('electron')).net.request()"],
+    ['a required electron module', "require('electron').net.request()"],
+    ['an import by template string', 'await import(`node:https`)'],
+    [
+      'a built-in module by name',
+      "process.getBuiltinModule('node:https').get()",
+    ],
+    [
+      'a second require',
+      "import { createRequire } from 'node:module'; createRequire(import.meta.url)('https')",
+    ],
+    [
+      'the app updater client',
+      "import { autoUpdater } from 'electron-updater'; autoUpdater.downloadUpdate()",
+    ],
+    [
+      'the DevTools extension installer',
+      "await import('electron-devtools-installer')",
+    ],
   ])('fails lint when a main-process file adds %s', (_label, code) => {
     // Act
     const reported = reportedRules('src/main/services/newDownloader.ts', code)
@@ -118,16 +144,17 @@ describe('lint guard against downloads in the main process', () => {
     expect(reported).not.toEqual([])
   })
 
-  test.each(['src/preload/index.ts', 'src/shared/constants.ts'])(
-    'covers %s, which also runs outside the renderer',
-    (filePath) => {
-      // Act
-      const reported = reportedRules(filePath, "fetch('https://a.test')")
+  test.each([
+    'src/preload/index.ts',
+    'src/shared/constants.ts',
+    'src/main/services/newDownloader.mjs',
+  ])('covers %s, which also runs outside the renderer', (filePath) => {
+    // Act
+    const reported = reportedRules(filePath, "fetch('https://a.test')")
 
-      // Assert
-      expect(reported).toEqual(['no-restricted-globals'])
-    },
-  )
+    // Assert
+    expect(reported).toEqual(['no-restricted-globals'])
+  })
 
   test('lets the background image client call fetch but not start a process', () => {
     // Arrange
@@ -161,6 +188,25 @@ describe('lint guard against downloads in the main process', () => {
 
     // Assert
     expect(spawnReport).toEqual([])
+    expect(fetchReport).toEqual(['no-restricted-globals'])
+  })
+
+  test.each([
+    [
+      'src/main/updater.ts',
+      "import { autoUpdater } from 'electron-updater'; autoUpdater.checkForUpdates()",
+    ],
+    [
+      'src/main/utils/installDevelopmentDevToolsExtensions.ts',
+      "await import('electron-devtools-installer')",
+    ],
+  ])('lets %s use its own client but not call fetch', (filePath, code) => {
+    // Act
+    const clientReport = reportedRules(filePath, code)
+    const fetchReport = reportedRules(filePath, "fetch('https://a.test')")
+
+    // Assert
+    expect(clientReport).toEqual([])
     expect(fetchReport).toEqual(['no-restricted-globals'])
   })
 

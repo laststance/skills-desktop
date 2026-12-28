@@ -107,8 +107,8 @@ function makeCursorSkill(
 
 /**
  * Render MainContent with the real InstalledListHeader and lightweight child
- * mocks. The store runs the app's listener middleware, so a tab, agent or
- * failed-refresh switch clears the selection the way it does in the app.
+ * mocks. The store runs the app's listener middleware, so an agent switch
+ * or a failed refresh clears the selection the way it does in the app.
  * @returns Browser screen and Redux store used by the mounted MainContent.
  * @example const { screen, store } = await renderMainContentWithListHeader()
  */

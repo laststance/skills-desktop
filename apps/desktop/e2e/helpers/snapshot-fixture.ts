@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 import {
   AZURE_SKILLS_REPO,
@@ -26,8 +26,8 @@ function e2ePath(relativePath: string): string {
 }
 
 /**
- * Fail when the committed archive does not hold the skills the specs name, so
- * a half-finished fixture change stops the run at setup.
+ * Fail when the record next to the archive does not name the skills the specs
+ * use, so a half-finished fixture change stops the run at setup.
  * @throws When the meta file is missing, is not JSON, or differs from
  *   `AZURE_SKILLS_REPO` / `AZURE_SKILL_NAMES`.
  * @example assertFixtureMatchesConstants()
@@ -55,7 +55,8 @@ function assertFixtureMatchesConstants(): void {
  * network. global-setup calls it once per run. Symlinks in the archive are
  * HOME-relative, so they resolve within whichever HOME they land in.
  * @param home - Snapshot HOME root to populate.
- * @throws When the meta file or the archive is missing, corrupt or mismatched.
+ * @throws When the meta file or the archive is missing, corrupt or mismatched,
+ *   or when a skill the specs use is not in the archive.
  * @example restoreCommittedFixture('/tmp/skills-desktop-e2e-snapshot-abc')
  */
 export function restoreCommittedFixture(home: string): void {
@@ -63,4 +64,13 @@ export function restoreCommittedFixture(home: string): void {
   execFileSync('tar', ['-xzf', e2ePath(SNAPSHOT_FIXTURE_TARBALL), '-C', home], {
     stdio: 'inherit',
   })
+  // The record is edited by hand, so check the unpacked files themselves.
+  const missingNames = AZURE_SKILL_NAMES.filter(
+    (name) => !existsSync(join(home, '.agents', 'skills', name, 'SKILL.md')),
+  )
+  if (missingNames.length > 0) {
+    throw new Error(
+      `${SNAPSHOT_FIXTURE_TARBALL} does not hold: ${missingNames.join(', ')}`,
+    )
+  }
 }

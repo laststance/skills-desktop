@@ -87,7 +87,6 @@ function buildState(overrides: {
       bulkProgress: null,
     },
     ui: {
-      activeTab: 'installed' as const,
       searchQuery: overrides.searchQuery ?? '',
       selectedSources: overrides.selectedSources ?? [],
       sourceStats: null,

@@ -15,7 +15,7 @@ import { BookmarkItem } from './BookmarkItem'
 
 /**
  * Bookmarks section in the sidebar.
- * Shows bookmarked skills with install/remove actions.
+ * Shows bookmarked skills with a remove action.
  * Only renders when bookmarks exist.
  */
 export const BookmarksSection =

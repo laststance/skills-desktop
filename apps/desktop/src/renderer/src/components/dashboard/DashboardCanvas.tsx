@@ -56,7 +56,7 @@ export const DashboardCanvas = function DashboardCanvas(): React.ReactElement {
   const isInitialized = useAppSelector(selectIsInitialized)
   const isEditMode = useAppSelector(selectIsEditMode)
 
-  // Seed the default 4 pages on first render. The reducer guards against
+  // Seed the default pages on first render. The reducer guards against
   // re-seeding (`initialized` flag), so calling this repeatedly is free.
   useCycleEffect(() => {
     if (!isInitialized) dispatch(seedDefaultsIfEmpty())

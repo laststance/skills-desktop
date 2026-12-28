@@ -780,7 +780,7 @@ const skillsSlice = createSlice({
      * Clear the selection + anchor. Fired by the list header's Clear button
      * and its checked master checkbox ({@link InstalledListHeader}), the Esc
      * shortcut ({@link MainContent}), {@link SymlinkCleanupDialog}, and the
-     * `listener.ts` bridge on a tab or agent switch, a sync preview start, or
+     * `listener.ts` bridge on an agent switch, a sync preview start, or
      * a failed skills refresh.
      */
     clearSelection: (state) => {
@@ -791,8 +791,8 @@ const skillsSlice = createSlice({
      * Keep only the selected names that are also in the payload — the
      * selection hand-off after a header-started Delete/Unlink settles.
      * MainContent calls it with the rows the user can retry (or the attempted
-     * targets when the thunk rejects). It can only shrink the selection, so a
-     * tab, agent or sync switch that cleared it mid-op is never undone.
+     * targets when the thunk rejects). It can only shrink the selection, so an
+     * agent switch or a sync that cleared it mid-op is never undone.
      * @param action.payload - Names allowed to stay selected; `[]` clears.
      * @example
      * // selected: ['a', 'b', 'c'], anchor 'c'
@@ -1099,7 +1099,7 @@ export const selectBulkCopying = (state: RootState): boolean =>
  * checkboxes, card modifier clicks, card Delete buttons and the ⌘A / Esc
  * shortcuts all go inert then, so the user cannot change the selection under
  * an op that is still settling. Context switches still can: the listener clears
- * it mid-op on a tab or agent change, a sync preview or a failed scan, which is
+ * it mid-op on an agent change, a sync preview or a failed scan, which is
  * why the settle hand-off only ever narrows the selection.
  * @returns Whether a bulk op is in flight.
  * @example

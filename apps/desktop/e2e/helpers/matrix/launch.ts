@@ -2,11 +2,6 @@
  * Matrix worker launch plumbing: one bare fixture HOME (never the snapshot,
  * never hardlinked) and userData OUTSIDE the HOME so in-place reseeding cannot
  * destroy app state.
- *
- * `XDG_STATE_HOME` is emptied because the app inherits this process's
- * environment: an operator's own value would point the app at the real skill
- * lock. An empty string is falsy in the production reader, so the lock path
- * falls back to the fixture HOME.
  */
 
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -40,7 +35,6 @@ export async function startMatrixWorker(): Promise<MatrixWorker> {
   const userData = await mkdtemp(join(tmpdir(), 'matrix-userdata-'))
   const app = await launchIsolatedElectron(home, {
     E2E_USERDATA_DIR: userData,
-    XDG_STATE_HOME: '',
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

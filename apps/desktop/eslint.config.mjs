@@ -87,18 +87,21 @@ function withImportXResolverNext(config) {
   }
 }
 
-/** Modules that open a connection. ESLint compares exact names, so both forms are listed. */
-const networkModuleNames = [
+/** A child process can run `npx skills add`, which is how the app installed skills before ADR 0003. */
+const childProcessModuleNames = ['child_process', 'node:child_process']
+/** Modules that open a connection or start a process. ESLint compares exact names, so both forms are listed. */
+const outboundModuleNames = [
   ...['http', 'https', 'http2', 'net', 'tls'].flatMap((name) => [
     name,
     `node:${name}`,
   ]),
   'undici',
+  ...childProcessModuleNames,
+  // Each of these three has one file that may import it, below.
+  '@orpc/client/fetch',
+  'electron-updater',
+  'electron-devtools-installer',
 ]
-/** Client the Unsplash backgrounds use to call the website's API. */
-const fetchClientModuleNames = ['@orpc/client/fetch']
-/** A child process can run `npx skills add`, which is how the app installed skills before ADR 0003. */
-const childProcessModuleNames = ['child_process', 'node:child_process']
 
 const outboundRequestMessage =
   'The app does not download skills, so this code opens no connection and starts no process. See docs/adr/0004-the-app-does-not-download-skills.md.'
@@ -107,31 +110,37 @@ const outboundRequestMessage =
  * Build the rules that keep network and process access out of code with full
  * access to the Mac. Applied to every main-process, preload and shared file,
  * then loosened for each file that needs one kind of access on purpose.
+ * @param options.allowedModuleNames - Entries of `outboundModuleNames` this file may import.
  * @param options.allowFetch - True only for the Unsplash background client.
- * @param options.allowChildProcess - True only for the Open in Terminal handler.
  * @returns Flat-config rules at error severity.
  * @example
- * outboundRequestRules({ allowFetch: true })
+ * outboundRequestRules({ allowedModuleNames: ['electron-updater'] })
  */
 function outboundRequestRules({
+  allowedModuleNames = [],
   allowFetch = false,
-  allowChildProcess = false,
 } = {}) {
-  const bannedModuleNames = [
-    ...networkModuleNames,
-    ...(allowFetch ? [] : fetchClientModuleNames),
-    ...(allowChildProcess ? [] : childProcessModuleNames),
-  ]
+  const bannedModuleNames = outboundModuleNames.filter(
+    (name) => !allowedModuleNames.includes(name),
+  )
   const bannedMemberNames = [
     ...(allowFetch ? [] : ['fetch']),
     'downloadURL',
     'WebSocket',
   ]
-  // `no-restricted-imports` reads static imports only.
-  const bannedDynamicImports = bannedModuleNames.flatMap((name) => [
-    `ImportExpression[source.value="${name}"]`,
-    `CallExpression[callee.name="require"][arguments.0.value="${name}"]`,
-  ])
+  // `no-restricted-imports` reads static imports only. A dynamic import of
+  // `electron` carries `net` with it, and a name that is not a plain string
+  // cannot be checked.
+  const bannedDynamicImports = [
+    ...[...bannedModuleNames, 'electron'].flatMap((name) => [
+      `ImportExpression[source.value="${name}"]`,
+      `CallExpression[callee.name="require"][arguments.0.value="${name}"]`,
+    ]),
+    'ImportExpression[source.type!="Literal"]',
+    'CallExpression[callee.name="require"][arguments.0.type!="Literal"]',
+    // Both hand out any built-in module by name.
+    'Identifier[name=/^(getBuiltinModule|createRequire)$/]',
+  ]
   // Reaches `globalThis.fetch`, `session.defaultSession.fetch`, `globalThis['fetch']`
   // and `const { fetch } = globalThis`.
   const bannedMembers = bannedMemberNames.flatMap((name) => [
@@ -160,8 +169,9 @@ function outboundRequestRules({
           })),
           {
             name: 'electron',
-            // The default export carries `net` with it.
-            importNames: ['net', 'default'],
+            // The default export carries `net` with it, and a utility process
+            // is a child process that runs a Node script.
+            importNames: ['net', 'utilityProcess', 'default'],
             message: outboundRequestMessage,
           },
         ],
@@ -260,18 +270,35 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/{main,preload,shared}/**/*.ts'],
+    files: ['src/{main,preload,shared}/**/*.{ts,mts,js,mjs}'],
     ignores: ['src/**/*.test.ts'],
     rules: outboundRequestRules(),
   },
   {
     // Downloads background images, never skills; its hosts are fixed in the file.
     files: ['src/main/services/backgroundsRemote.ts'],
-    rules: outboundRequestRules({ allowFetch: true }),
+    rules: outboundRequestRules({
+      allowFetch: true,
+      allowedModuleNames: ['@orpc/client/fetch'],
+    }),
   },
   {
     // Runs macOS `open` to show a folder in the user's terminal.
     files: ['src/main/ipc/folder.ts'],
-    rules: outboundRequestRules({ allowChildProcess: true }),
+    rules: outboundRequestRules({
+      allowedModuleNames: childProcessModuleNames,
+    }),
+  },
+  {
+    // Downloads app updates from GitHub Releases, never skills.
+    files: ['src/main/updater.ts'],
+    rules: outboundRequestRules({ allowedModuleNames: ['electron-updater'] }),
+  },
+  {
+    // Downloads React and Redux DevTools in development; never in a packaged app.
+    files: ['src/main/utils/installDevelopmentDevToolsExtensions.ts'],
+    rules: outboundRequestRules({
+      allowedModuleNames: ['electron-devtools-installer'],
+    }),
   },
 ])

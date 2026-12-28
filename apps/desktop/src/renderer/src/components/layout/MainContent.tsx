@@ -498,7 +498,7 @@ function useUndoDeleteHandler(): UndoDeleteHandler {
 /**
  * Hands the selection off after a delete settles: failed rows flash, and for a
  * header-started delete the selection narrows to the rows the user can retry.
- * Narrowing only removes names, so a tab/agent/sync switch that cleared the
+ * Narrowing only removes names, so an agent switch or a sync that cleared the
  * selection while the delete ran is never undone.
  * @param none - Reads dispatch from Redux hooks when MainContent mounts.
  * @returns Hand-off (rejected thunk) and reconcile (settled run) callbacks used by the delete confirmation hook.
@@ -1554,8 +1554,8 @@ const SkillTypeFilterMenu = function SkillTypeFilterMenu({
         <DropdownMenuLabel>Include</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={skillTypeFilter}
-          // Same Radix `(value: string) => void` seam as the tab bar. Sound
-          // because every RadioItem below draws its value from
+          // Radix types this callback as `(value: string) => void`. The cast is
+          // sound because every RadioItem below draws its value from
           // {@link SKILL_TYPE_FILTER_OPTIONS}, typed
           // {@link SkillTypeFilterOption}[] -- Radix only echoes an item's own
           // value, so nothing outside the union can arrive here.

@@ -24,7 +24,7 @@ import {
 
 import { toSkillName } from '@/shared/types'
 
-import type * as CopyLayout from './skillManager/skillLayout'
+import type * as SkillLayout from './skillManager/skillLayout'
 
 // Stamped synchronously at module load: `main/constants` computes SOURCE_DIR
 // and TRASH_DIR from homedir() at import time, so the value has to exist
@@ -65,7 +65,7 @@ const { removeSkillsMock } = vi.hoisted(() => ({
 }))
 
 vi.mock('./skillManager', async () => {
-  const copyLayout = await vi.importActual<typeof CopyLayout>(
+  const skillLayout = await vi.importActual<typeof SkillLayout>(
     './skillManager/skillLayout',
   )
   return {
@@ -74,7 +74,7 @@ vi.mock('./skillManager', async () => {
     },
     // The name canonicalization must stay real: half the service's job is
     // comparing raw lock keys against the sanitized directories they own.
-    sanitizeName: copyLayout.sanitizeName,
+    sanitizeName: skillLayout.sanitizeName,
   }
 })
 
@@ -1474,8 +1474,8 @@ describe('runLockWrite', () => {
   })
 
   test('refuses a strict mutation against corrupt lock bytes rather than discarding them', async () => {
-    // Arrange — strict callers (updates) decide row survival from what they
-    // read; a silent empty read would certify the deletion of every record.
+    // Arrange — removal writes back every row it read, so a silent empty read
+    // would delete every record.
     const { readSkillLockForMutation } =
       await import('./skillManager/lockFile.js')
     await writeFile(lockPath, '{"version":3,"skills":', 'utf-8')

@@ -22,8 +22,8 @@ import { restoreCommittedFixture } from './helpers/snapshot-fixture'
  * into dozens of unrelated UI assertion failures.
  *
  * If `E2E_SKIP_INSTALL=1` is set, the snapshot HOME stays empty, for smoke
- * tests that don't need the azure-* skills. Specs that do need them check
- * for the skill folder and skip.
+ * tests that don't need the azure-* skills. Specs that do need them skip or
+ * fail.
  */
 async function globalSetup(): Promise<void> {
   const e2eRoot = __dirname

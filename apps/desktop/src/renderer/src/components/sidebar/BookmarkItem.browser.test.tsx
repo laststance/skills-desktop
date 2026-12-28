@@ -127,6 +127,32 @@ describe('BookmarkItem install status', () => {
   )
 })
 
+describe('BookmarkItem source', () => {
+  test('names a bookmark without a repository "Local" instead of a placeholder link', async () => {
+    // Arrange
+    const store = await createStore()
+    const { BookmarkItem } = await import('./BookmarkItem')
+    const screen = await render(
+      <Provider store={store}>
+        <TooltipProvider delayDuration={0}>
+          <BookmarkItem
+            bookmark={makeBookmark({
+              repo: repositoryId(''),
+              url: toHttpUrl('https://github.com/'),
+            })}
+          />
+        </TooltipProvider>
+      </Provider>,
+    )
+
+    // Act
+    await screen.getByText('Local').hover()
+
+    // Assert
+    await expect.element(screen.getByRole('tooltip')).toHaveTextContent('Local')
+  })
+})
+
 describe('BookmarkItem detail view', () => {
   test('opens the skill detail view when the row is clicked', async () => {
     // Arrange

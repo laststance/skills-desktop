@@ -35,12 +35,15 @@ after the first install.
 - **Allowed connections.** Main, preload and shared code may use the network in
   two places: `updater.ts` (app updates from GitHub Releases, through
   electron-updater) and `services/backgroundsRemote.ts` (Unsplash backgrounds).
-  Links the user clicks open in the browser. A new connection needs a change to
-  this ADR.
+  In development only, `utils/installDevelopmentDevToolsExtensions.ts` also
+  downloads React and Redux DevTools; a packaged app never does. Links the user
+  clicks open in the browser. A new connection needs a change to this ADR.
 - **Lint guard.** `outboundRequestRules` in `apps/desktop/eslint.config.mjs`
-  rejects `fetch`, Node's network modules, Electron's `net` and
-  `child_process` outside the exempt files, so a download or a
-  `npx skills` call cannot come back unnoticed.
+  rejects `fetch`, Node's network modules, Electron's `net`, `child_process` and
+  the update and extension clients outside the exempt files. It also rejects the
+  ways around an import rule, such as an import whose name is not a plain string.
+  A download or a `npx skills` call in new code fails lint. The rule reads the
+  app's own code, not its dependencies.
 - **Runtime check.** `apps/desktop/e2e/spec/outbound-requests.e2e.ts` drives the
   main window with a recorder loaded before the app and expects no outbound
   request and no child process.

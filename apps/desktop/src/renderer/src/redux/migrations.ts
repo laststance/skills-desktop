@@ -366,8 +366,12 @@ function hasWidgetList(
   )
 }
 
-/** A GitHub `owner/repo` pair, the only repository shape a link can be built from. */
-const GITHUB_REPOSITORY_PATTERN = /^[A-Za-z0-9][\w-]*\/[\w.-]+$/
+/**
+ * A GitHub `owner/repo` pair, the only repository shape a link can be built from.
+ * `site/` is not an owner: skills.sh used `site/<domain>` for skills that a
+ * website hosts, and older versions saved that path as the repository.
+ */
+const GITHUB_REPOSITORY_PATTERN = /^(?!site\/)[A-Za-z0-9][\w-]*\/[\w.-]+$/
 
 /**
  * Point bookmarks saved from skills.sh at GitHub, so no saved link opens the

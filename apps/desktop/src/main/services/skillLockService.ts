@@ -85,10 +85,9 @@ const skillLockSchema = z.object({
 const LOCK_FILE = '.skill-lock.json'
 
 /**
- * How long evicted names sit in the queue before one batched CLI call.
+ * How long evicted names sit in the queue before one batched removal.
  * A trailing debounce: a bulk delete evicts N tombstones within a few ms of
- * each other, and one `skills remove a b c` beats N spawns that would each
- * read-modify-write the same JSON file with no temp+rename to protect them.
+ * each other, and one batch rewrites the lock file once instead of N times.
  */
 const PRUNE_FLUSH_DELAY_MS = 500
 
@@ -248,7 +247,7 @@ async function restoreLockIfTorn(snapshot: LockSnapshot): Promise<void> {
   const lockPath = getSkillLockPath()
   try {
     await fs.lstat(`${lockPath}.publication-journal`)
-    // A strict publication journal owns reconciliation. Restoring even a newer
+    // A publication journal that v0.37.0 left behind owns reconciliation. Restoring even a newer
     // row-checkpoint snapshot here could hide the tree-consistent roll-forward
     // state that the journal is preserving.
     return
@@ -366,8 +365,8 @@ async function readSkillLockKeys(): Promise<LockReadResult> {
     // EIO) is not empty-lock evidence.
     if (isMissingPathError(error)) {
       try {
-        // A strict publication vacates the live pathname deliberately between
-        // journal write and vacancy fill: treating that window as an empty
+        // A v0.37.0 update that quit between moving the live lock aside and
+        // publishing the new one leaves no lock file: treating that as an empty
         // lock would report every row mid-commit as uninstalled. The fallback
         // is journal-aware and throws when a journal exists but cannot be
         // trusted — uncertainty must surface as unavailable, never as empty.
@@ -790,15 +789,14 @@ export async function scanStaleLockEntries(): Promise<StaleLockScanResult> {
 }
 
 /**
- * Remove lock records by delegating to `skills remove --global -y`.
+ * Remove lock records through the in-app skill manager's `remove`.
  *
  * Runs inside {@link runLockWrite}, and revalidates INSIDE that lock: a name is
  * dropped when its record already went away, when another key has come to share
  * its directory name, and when its directory came back
  * (a reinstall during the undo window would otherwise be destroyed by a delete
  * request that is no longer true). Success is decided by re-reading the lock
- * afterwards, never by the child's exit code — `skills remove` logs per-item
- * failures and still exits 0.
+ * afterwards, because `remove` reports a failure per skill and does not throw.
  * @param requested - Raw lock keys to remove.
  * @returns Which names were pruned, skipped as no longer applicable, or failed.
  * @example await pruneLockEntries(['old-skill']) // => { pruned: ['old-skill'], skipped: [], failed: [] }

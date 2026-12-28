@@ -64,12 +64,17 @@ function stageSkillWithRemoteContent(home: string): void {
   )
 }
 
-test('managing installed skills makes no outbound request', async ({
+test('managing installed skills makes no outbound request and starts no process', async ({
   isolatedHome,
 }) => {
   // Arrange
   stageSkillWithRemoteContent(isolatedHome)
-  const app = await launchIsolatedElectron(isolatedHome, {}, ['-r', RECORDER])
+  const app = await launchIsolatedElectron(
+    isolatedHome,
+    // A headed run would otherwise fetch the DevTools extensions at launch.
+    { SKILLS_DESKTOP_DISABLE_DEVTOOLS_EXTENSIONS: '1' },
+    ['-r', RECORDER],
+  )
   const server = createServer((_request, response) => response.end('ok'))
   try {
     const page = await app.firstWindow()
@@ -125,19 +130,29 @@ test('managing installed skills makes no outbound request', async ({
     // Assert
     expect(await readOutboundRequests(app)).toEqual([])
 
-    // Control: one request through each path shows that the recorder was live,
-    // so the empty list above is a result and not a broken recorder.
+    // Control: one request and one process through each path shows that the
+    // recorder was live, so the empty list above is a result and not a broken
+    // recorder.
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
     const { port } = server.address() as AddressInfo
     await app.evaluate(async (_electron, url) => {
       await fetch(url)
+      const { execFileSync, spawn } =
+        process.getBuiltinModule('node:child_process')
+      execFileSync('/usr/bin/true')
+      spawn('/usr/bin/true')
     }, `http://127.0.0.1:${port}/`)
     await page.evaluate((url) => {
       new Image().src = url
     }, ALLOWED_IMAGE_URL)
     await expect
       .poll(async () => readOutboundRequests(app))
-      .toEqual([`node 127.0.0.1:${port}`, `chromium ${ALLOWED_IMAGE_URL}`])
+      .toEqual([
+        `node 127.0.0.1:${port}`,
+        'process /usr/bin/true',
+        'process /usr/bin/true',
+        `chromium ${ALLOWED_IMAGE_URL}`,
+      ])
   } finally {
     server.close()
     await app.close()

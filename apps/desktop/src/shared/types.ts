@@ -414,8 +414,8 @@ export const toBatchItemCount = (value: number): BatchItemCount =>
  * - Health tallies — the Symlink Health widget counts symlink records by
  *   status, so every status bucket (valid/broken/inaccessible/missing) is a
  *   `SymlinkCount`.
- * Distinguishes "number of symlinks" from other counts (skill counts,
- * install counts) at sync IPC boundaries and skill-list rendering.
+ * Distinguishes "number of symlinks" from other counts (skill
+ * counts) at sync IPC boundaries and skill-list rendering.
  * @example 12
  */
 export type SymlinkCount = Brand<number, 'SymlinkCount'>

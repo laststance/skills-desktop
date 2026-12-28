@@ -225,13 +225,13 @@ export const storyBookmarks: BookmarkedSkill[] = [
   {
     name: toSkillName('task'),
     repo: repositoryId('vercel-labs/skills'),
-    url: toHttpUrl('https://github.com/acme/task'),
+    url: toHttpUrl('https://github.com/vercel-labs/skills'),
     bookmarkedAt: toIsoTimestamp(now),
   },
   {
     name: toSkillName('browser-use'),
     repo: repositoryId('browser-use/skills'),
-    url: toHttpUrl('https://github.com/acme/browser-use'),
+    url: toHttpUrl('https://github.com/browser-use/skills'),
     bookmarkedAt: toIsoTimestamp(now),
   },
 ]
