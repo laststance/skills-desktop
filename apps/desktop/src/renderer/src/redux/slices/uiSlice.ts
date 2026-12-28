@@ -792,6 +792,8 @@ const uiSlice = createSlice({
       // tick valid under a different agent must survive an agent switch. The
       // mode stays, even when the last tick goes.
       .addCase(fetchSkills.fulfilled, (state, action) => {
+        // Exact names only. A tick could otherwise move to another repository:
+        // older skills CLI versions recorded `owner/repo` for every Git host.
         const survivingSources = new Set(action.payload.map(getSourceKey))
         state.selectedSources = state.selectedSources.filter((source) =>
           survivingSources.has(source),

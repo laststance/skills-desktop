@@ -869,6 +869,26 @@ describe('ticked skills behind the repository filter during a refresh', () => {
     },
   )
 
+  test('a tick never moves to a repository whose name differs only in case', async () => {
+    // Arrange — on some Git hosts these are two repositories
+    const store = await arrangeStore('include', [KEEP])
+
+    // Act — keep/repo is gone, and Keep/Repo was never ticked
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [
+          skillFrom('shown', repositoryId('Keep/Repo')),
+          skillFrom('hidden', HIDE),
+        ],
+        'refresh-other-case',
+      ),
+    )
+
+    // Assert — the filter ends, and the hidden skill comes back without its tick
+    expect(store.getState().ui.selectedSources).toEqual([])
+    expect(store.getState().skills.selectedSkillNames).toEqual(['shown'])
+  })
+
   test('a refresh that changes no repository keeps every tick', async () => {
     // Arrange
     const store = await arrangeStore('exclude', [HIDE])
