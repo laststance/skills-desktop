@@ -27,11 +27,11 @@ procedure.
 
 ## Phase 1 — Fetch the upstream agent list (no local clone)
 
-Tags are **`v`-prefixed** (`v1.11.0`; bare `1.11.0` 404s). Fetch the two source
+Tags are **`v`-prefixed** (`v1.12.2`; bare `1.12.2` 404s). Fetch the two source
 files at the version you're syncing to — reproducible on any machine:
 
 ```bash
-NEW=1.11.0   # the upstream version you are syncing to
+NEW=1.12.2   # the upstream version you are syncing to
 BASE="https://raw.githubusercontent.com/vercel-labs/skills/v${NEW}"
 curl -fsSL "$BASE/src/agents/definitions.ts" -o /tmp/agents.ts
 curl -fsSL "$BASE/src/types.ts"              -o /tmp/types.ts
@@ -70,19 +70,23 @@ upstream key set against the current `cliId` set in `AGENT_DEFINITIONS` to find
   `scanDir` aliased the source, the scanner would surface every shared source
   skill as that agent's own "valid local skill".
 
-**Rule B — `UNIVERSAL_AGENT_IDS`** (from `skillsDir` + global canonical read):
+**Rule B — `UNIVERSAL_AGENT_IDS`** (upstream `readsCanonicalGlobally()`):
 
-- An id belongs iff `skillsDir === '.agents/skills' && showInUniversalList !== false && globalReadsCanonical !== false`
-  (upstream `getUniversalAgents()` ∩ `readsCanonicalGlobally()`).
+- An id belongs iff `globalSkillsDir !== undefined && globalReadsCanonical !== false && showInUniversalList !== false`
+  and **either** `skillsDir` **or** `globalSkillsDir` is `.agents/skills`. The
+  `globalSkillsDir` half arrived in v1.12.1. Re-read `readsCanonicalGlobally()`
+  on every sync: its body is the rule.
 - Because this app manages **global** installs only, an agent that uses
   `.agents/skills` in projects but sets `globalReadsCanonical: false` (reads
   only its own `globalSkillsDir` outside a workspace) must **not** be in
   `UNIVERSAL_AGENT_IDS`, so `InstallModal` offers it as a symlink target.
-- Note it keys off **`skillsDir` + `globalReadsCanonical`, not `globalSkillsDir`.**
-  An agent can be universal (reads `~/.agents/skills`) yet keep its own
-  `globalSkillsDir` (so **no** `scanDir` override) — that's the canonical proof
-  the two rules are independent. Don't assume "universal ⇒ scanDir diverges" or
-  vice-versa.
+- An agent can be universal through `skillsDir` alone yet keep its own
+  `globalSkillsDir` (so **no** `scanDir` override). Don't assume "universal ⇒
+  scanDir diverges". The reverse does hold: `installDir: '.agents'` ⇒ universal
+  (`constants.test.ts` checks it).
+- When `globalSkillsDir` moves to `~/.agents/skills`, keep the previous
+  `installDir` as `scanDir`. Upstream lists it in `legacyGlobalSkillsDirs`, and
+  users still have links and copies there.
 
 ## Phase 4 — Exclusions
 
@@ -124,6 +128,8 @@ Skip an upstream agent when:
 - **SPEC.md** — the agent table (add new rows, fix renames), every agent-count
   mention, then reflow: `npx prettier --write SPEC.md` (a wider new `cliId` can
   re-pad the whole table — that diff is expected, not churn).
+- **Website** — the agent count in `apps/website/public/llms.txt`,
+  `src/app/layout.tsx`, `src/components/Hero.tsx` and `Features.tsx`.
 
 ## Phase 7 — Validate (all must pass, in order)
 
@@ -157,6 +163,33 @@ Do not bump `package.json` `version` — releases are owned solely by
 ---
 
 ## Latest run (example — point-in-time, NOT part of the procedure)
+
+**2026-12-28 · v1.11.0 → v1.12.2** (39 agents moved to the universal source, 2 agents left)
+
+- **Agents removed, 75 → 73:** `iflow-cli` (deleted upstream) and `replit` (now
+  `globalSkillsDir: undefined`, so Phase 4 excludes it). No additions, no
+  id/cliId migrations, no display-name rebrands. `hiddenAgentIds` drops stale
+  ids on read and trash restore skips links of unknown agents, so no state
+  migration.
+- **Install path moves (Rule A):** `globalSkillsDir` became `~/.agents/skills` for
+  39 agents (Cursor, Gemini CLI, OpenCode, GitHub Copilot, Roo Code, Amp, Goose,
+  Devin Desktop, …). `installDir` → `.agents`; every `scanDir` stays as it was.
+- **`antigravity-cli`:** installs to the universal source, but `scanDir` stays
+  `.gemini/config`. Its docs say the CLI also reads `~/.gemini/config/skills`
+  (<https://antigravity.google/docs/skills>). It is now the only shared scan dir
+  (with `antigravity`); Amp owns `~/.config/agents/skills` alone.
+- **Universal delta (Rule B, 21 → 50):** upstream widened
+  `readsCanonicalGlobally()` to accept `globalSkillsDir === '.agents/skills'`,
+  which adds `forgecode` and `jazz`. Non-universal is down to 23 agents.
+- **Excluded at this version:** `eve`, `promptscript`, `replit`
+  (`globalSkillsDir: undefined`), `universal` (`showInUniversalList: false`),
+  `zenflow` (would share zencoder's `~/.zencoder/skills` scan dir).
+- **Test fixtures:** the non-universal stand-in is now Continue (Junie turned
+  universal); shared-folder tests use Antigravity + Antigravity CLI instead of
+  Amp + Replit.
+- Gates: `reconcile-agents.mjs` clean (73/73), prettier clean, all 13
+  `pnpm validate` gates green (244 files / 3658 desktop tests), e2e green
+  (118 tests).
 
 **2026-12-16 · v1.7.4 → v1.11.0** (Antigravity global path + `globalReadsCanonical`, Goose/Zencoder universal)
 

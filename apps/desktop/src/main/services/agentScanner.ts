@@ -13,11 +13,11 @@ import { checkSymlinkStatus } from './symlinkChecker'
  * Scan all supported agents and check their existence.
  *
  * Each agent's scan path comes from `AGENTS.path` (built from
- * `AGENT_DEFINITIONS[].scanDir`). For most agents `scanDir === installDir`.
- * For Cline and Warp, whose CLI install path is the universal
- * `~/.agents/skills`, `scanDir` overrides to `~/.cline/skills` /
- * `~/.warp/skills` — otherwise the scanner would surface every source
- * skill as a "valid local skill" of those agents (v0.13.0 regression).
+ * `AGENT_DEFINITIONS[].scanDir`). Agents whose CLI install path is the
+ * universal `~/.agents/skills` (Cursor, Cline, …) scan their own home dir
+ * instead (`~/.cursor/skills`, `~/.cline/skills`) — otherwise the scanner
+ * would surface every source skill as a "valid local skill" of those agents
+ * (v0.13.0 regression).
  *
  * Mental model: each agent has its own dedicated skills directory AND
  * additionally reads from the open-standard `~/.agents/skills/` path. The

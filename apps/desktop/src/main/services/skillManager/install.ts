@@ -130,8 +130,7 @@ function nonUniversalTargets(
     if (!definition) continue
     if (definition.installDir === '.agents') continue
     const skillsDir = resolveAgentSkillsPath(definition.installDir)
-    // Shared install dirs (e.g. antigravity + antigravity-cli at ~/.gemini/config/skills)
-    // only need one symlink write.
+    // A repeated agent id, or two agents sharing one install dir, needs one symlink write.
     if (seenSkillsDirs.has(skillsDir)) continue
     seenSkillsDirs.add(skillsDir)
     targets.push({

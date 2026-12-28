@@ -33,9 +33,9 @@ Skills Desktop provides a GUI to manage and monitor skills installed via `npx sk
     └── ...
 
 ~/.claude/skills/           # Target: Claude Code symlinks
-~/.cursor/skills/           # Target: Cursor symlinks
-~/.codex/skills/            # OpenAI Codex's own skills (CLI 1.7.4+ installs Codex into ~/.agents/skills)
-~/.gemini/skills/           # Target: Gemini CLI symlinks
+~/.continue/skills/         # Target: Continue symlinks
+~/.cursor/skills/           # Cursor's own skills (reads ~/.agents/skills directly, no symlink needed)
+~/.codex/skills/            # OpenAI Codex's own skills (reads ~/.agents/skills directly, no symlink needed)
 ...                         # Other AI agents
 ```
 
@@ -47,9 +47,9 @@ Agent definitions are synced with [vercel-labs/skills CLI](https://github.com/ve
 > **Source of truth**: `AGENT_DEFINITIONS` in `apps/desktop/src/shared/constants.ts`. `cliId`
 > is the `--agent` flag passed to the Skills CLI. `Detection Path` mirrors
 > the `scanDir` field — i.e. the directory the app scans for that agent's
-> own symlinks. For most agents `scanDir === installDir`; the divergent
-> entries (Cline, Warp, etc.) avoid surfacing every source skill as a
-> "local" skill of those agents (v0.13.0 regression guard).
+> own symlinks. Universal agents (Cursor, Cline, etc.) install to
+> `~/.agents/skills` but scan their own folder, which avoids surfacing every
+> source skill as a "local" skill of those agents (v0.13.0 regression guard).
 
 | Agent              | CLI ID            | Detection Path                     |
 | ------------------ | ----------------- | ---------------------------------- |
@@ -85,7 +85,6 @@ Agent definitions are synced with [vercel-labs/skills CLI](https://github.com/ve
 | Crush              | `crush`           | `~/.config/crush/skills/`          |
 | Deep Agents        | `deepagents`      | `~/.deepagents/agent/skills/`      |
 | Droid              | `droid`           | `~/.factory/skills/`               |
-| iFlow CLI          | `iflow-cli`       | `~/.iflow/skills/`                 |
 | Kiro CLI           | `kiro-cli`        | `~/.kiro/skills/`                  |
 | Kode               | `kode`            | `~/.kode/skills/`                  |
 | MCPJam             | `mcpjam`          | `~/.mcpjam/skills/`                |
@@ -94,7 +93,6 @@ Agent definitions are synced with [vercel-labs/skills CLI](https://github.com/ve
 | OpenClaw           | `openclaw`        | `~/.openclaw/skills/`              |
 | Pi                 | `pi`              | `~/.pi/agent/skills/`              |
 | Qwen Code          | `qwen-code`       | `~/.qwen/skills/`                  |
-| Replit             | `replit`          | `~/.config/agents/skills/`         |
 | Trae CN            | `trae-cn`         | `~/.trae-cn/skills/`               |
 | Warp               | `warp`            | `~/.warp/skills/`                  |
 | AiderDesk          | `aider-desk`      | `~/.aider-desk/skills/`            |
@@ -141,7 +139,7 @@ Agent definitions are synced with [vercel-labs/skills CLI](https://github.com/ve
 ### Core Features
 
 - [x] Display source directory (`~/.agents/skills/`)
-- [x] Auto-detect installed AI agents (75 agents)
+- [x] Auto-detect installed AI agents (73 agents)
 - [x] List all installed skills with metadata
 - [x] Show symlink status per skill per agent
 - [x] Validate symlink integrity (valid/broken/inaccessible/missing)
@@ -990,7 +988,7 @@ APPLE_KEYCHAIN_PROFILE=skills-desktop pnpm build:mac
 **Sections:**
 
 - Hero with app screenshot
-- Feature grid (75 agents, symlink status, 37 theme presets)
+- Feature grid (73 agents, symlink status, 37 theme presets)
 - Download CTA linking to GitHub Release
 - OG image for social sharing
 
@@ -1015,7 +1013,7 @@ Internal IDs map to CLI identifiers via `AGENT_DEFINITIONS`:
 
 ```typescript
 // apps/desktop/src/shared/constants.ts
-// Common case (most agents): installDir === scanDir
+// Agents with their own global folder: installDir === scanDir
 {
   id: 'claude-code',
   cliId: 'claude-code',
@@ -1024,7 +1022,7 @@ Internal IDs map to CLI identifiers via `AGENT_DEFINITIONS`:
   scanDir: '.claude',
 }
 
-// Divergence case (Cline/Warp): CLI installs into the universal source,
+// Universal agents (most agents): CLI installs into the universal source,
 // but the app scans the agent's own home dir to avoid surfacing every
 // source skill as that agent's "local skill" (v0.13.0 regression guard).
 {

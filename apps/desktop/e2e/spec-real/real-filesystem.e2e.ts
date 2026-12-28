@@ -36,15 +36,15 @@ const UNDO_WINDOW_MS_FOR_TEST = 15_000
 interface DisplayTruth {
   azurePresent: boolean
   azurePath: string | null
-  junieStatus: string | undefined
+  continueStatus: string | undefined
   sourceSkillCount: number | null
-  junieLinkedCount: number | null
+  continueLinkedCount: number | null
 }
 
 /**
  * Select the display facts this lane compares with independent filesystem truth.
  * @param state - Serialized renderer Redux state.
- * @returns Azure row, source count, and Junie count in plain serializable form.
+ * @returns Azure row, source count, and Continue count in plain serializable form.
  * @example selectDisplayTruth(store.getState())
  */
 function selectDisplayTruth(state: unknown): DisplayTruth {
@@ -60,14 +60,16 @@ function selectDisplayTruth(state: unknown): DisplayTruth {
     ui?: { sourceStats?: { skillCount: number } | null }
   }
   const azure = root.skills?.items?.find((skill) => skill.name === SKILL_NAME)
-  const junie = root.agents?.items?.find((agent) => agent.id === 'junie')
+  const continueAgent = root.agents?.items?.find(
+    (agent) => agent.id === 'continue',
+  )
   return {
     azurePresent: Boolean(azure),
     azurePath: azure?.path ?? null,
-    junieStatus: azure?.symlinks?.find((slot) => slot.agentId === 'junie')
+    continueStatus: azure?.symlinks?.find((slot) => slot.agentId === 'continue')
       ?.status,
     sourceSkillCount: root.ui?.sourceStats?.skillCount ?? null,
-    junieLinkedCount: junie?.skillCount ?? null,
+    continueLinkedCount: continueAgent?.skillCount ?? null,
   }
 }
 
@@ -75,36 +77,36 @@ function selectDisplayTruth(state: unknown): DisplayTruth {
  * Wait until Redux agrees with direct filesystem measurements.
  * @param page - Electron renderer page.
  * @param home - Real host home directory.
- * @param junieSkillsDir - Junie skills directory selected as the sacrificial target.
+ * @param continueSkillsDir - Continue skills directory selected as the sacrificial target.
  * @param azurePresent - Whether azure-ai should be displayed.
  * @returns Nothing; assertions carry the failure.
- * @example await waitForDisplayTruth(page, home, junieDir, true)
+ * @example await waitForDisplayTruth(page, home, continueDir, true)
  */
 async function waitForDisplayTruth(
   page: Page,
   home: string,
-  junieSkillsDir: string,
+  continueSkillsDir: string,
   azurePresent: boolean,
-): Promise<{ sourceCount: number; junieCount: number }> {
+): Promise<{ sourceCount: number; continueCount: number }> {
   const sourceCount = await countSourceSkillDirs(
     join(home, '.agents', 'skills'),
   )
-  const junieCount = await countValidSymlinks(junieSkillsDir)
+  const continueCount = await countValidSymlinks(continueSkillsDir)
   const expected: DisplayTruth = {
     azurePresent,
     azurePath: azurePresent
       ? join(home, '.agents', 'skills', SKILL_NAME)
       : null,
-    junieStatus: azurePresent ? 'valid' : undefined,
+    continueStatus: azurePresent ? 'valid' : undefined,
     sourceSkillCount: sourceCount,
-    junieLinkedCount: junieCount,
+    continueLinkedCount: continueCount,
   }
   await expect
     .poll(async () => getStoreState(page, selectDisplayTruth), {
       timeout: 20_000,
     })
     .toEqual(expected)
-  return { sourceCount, junieCount }
+  return { sourceCount, continueCount }
 }
 
 /**
@@ -206,7 +208,7 @@ test('real HOME azure-ai install and delete keep app display equal to filesystem
   const baselineProtected = preflight.protectedSnapshots
   const context = await createRealHomeLaunchContext()
   const sourcePath = join(home, '.agents', 'skills', SKILL_NAME)
-  const junieLinkPath = join(preflight.junieSkillsDir, SKILL_NAME)
+  const continueLinkPath = join(preflight.continueSkillsDir, SKILL_NAME)
   let app: ElectronApplication | undefined
   let page: Page | undefined
   let createdIdentity: FilesystemEntryIdentity | undefined
@@ -226,7 +228,7 @@ test('real HOME azure-ai install and delete keep app display equal to filesystem
         | { agents?: { items?: Array<{ id: string; exists: boolean }> } }
         | undefined
       const agentsReady = state?.agents?.items?.some(
-        (agent) => agent.id === 'junie' && agent.exists,
+        (agent) => agent.id === 'continue' && agent.exists,
       )
       const skillsReady =
         (state as { skills?: { loading?: boolean } } | undefined)?.skills
@@ -285,9 +287,9 @@ test('real HOME azure-ai install and delete keep app display equal to filesystem
     ) {
       await claudeCheckbox.click()
     }
-    const junieCheckbox = dialog.getByRole('checkbox', { name: 'Junie' })
-    await expect(junieCheckbox).toBeVisible()
-    if (!(await junieCheckbox.isChecked())) await junieCheckbox.click()
+    const continueCheckbox = dialog.getByRole('checkbox', { name: 'Continue' })
+    await expect(continueCheckbox).toBeVisible()
+    if (!(await continueCheckbox.isChecked())) await continueCheckbox.click()
     await dialog.getByRole('button', { name: 'Install', exact: true }).click()
     // Wait for the install thunk to settle rather than only for the success
     // close. A settled failure can still leave a copied canonical tree behind,
@@ -343,7 +345,7 @@ test('real HOME azure-ai install and delete keep app display equal to filesystem
       'name: azure-ai',
     )
     expect(createdIdentity).toBeDefined()
-    expect(await entryKind(junieLinkPath)).toBe('symlink')
+    expect(await entryKind(continueLinkPath)).toBe('symlink')
     const postInstallLock = await readSkillLock(preflight.lockPath)
     expect(lockHasSkill(postInstallLock, SKILL_NAME)).toBe(true)
     expect(
@@ -355,7 +357,7 @@ test('real HOME azure-ai install and delete keep app display equal to filesystem
     const installedTruth = await waitForDisplayTruth(
       page,
       home,
-      preflight.junieSkillsDir,
+      preflight.continueSkillsDir,
       true,
     )
     await expect(
@@ -364,7 +366,7 @@ test('real HOME azure-ai install and delete keep app display equal to filesystem
     await expect(
       page.getByRole('button', {
         name: new RegExp(
-          `^Filter skills by Junie \\(${installedTruth.junieCount} linked`,
+          `^Filter skills by Continue \\(${installedTruth.continueCount} linked`,
         ),
       }),
     ).toBeVisible()
@@ -401,11 +403,11 @@ test('real HOME azure-ai install and delete keep app display equal to filesystem
     await expect
       .poll(async () => entryKind(sourcePath), { timeout: 15_000 })
       .toBeNull()
-    await expect.poll(async () => entryKind(junieLinkPath)).toBeNull()
+    await expect.poll(async () => entryKind(continueLinkPath)).toBeNull()
     expect(
       await trashEntriesForSkill(join(home, '.agents', '.trash'), SKILL_NAME),
     ).toHaveLength(1)
-    await waitForDisplayTruth(page, home, preflight.junieSkillsDir, false)
+    await waitForDisplayTruth(page, home, preflight.continueSkillsDir, false)
     await expect(azureCard).toHaveCount(0)
     expect(await captureProtectedSnapshots(home)).toEqual(baselineProtected)
 

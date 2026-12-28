@@ -52,7 +52,7 @@ async function stageHiddenFolders(isolatedHome: string, appWindow: Page) {
   const clinePath = join(isolatedHome, '.cline', 'skills')
   const warpPath = join(isolatedHome, '.warp', 'skills')
   const visiblePath = join(isolatedHome, '.roo', 'skills')
-  const sharedPath = join(isolatedHome, '.config', 'agents', 'skills')
+  const sharedPath = join(isolatedHome, '.gemini', 'config', 'skills')
 
   // Refuse to reuse pre-existing whole-folder targets if the snapshot layout changes.
   expect(existsSync(clinePath)).toBe(false)
@@ -80,7 +80,7 @@ async function stageHiddenFolders(isolatedHome: string, appWindow: Page) {
     if (!store) throw new Error('Redux store unavailable in E2E build')
     store.dispatch({ type: 'agents/fetchAll/fulfilled', payload: agents })
     await window.electron.settings.set({
-      hiddenAgentIds: ['cline', 'warp', 'amp'],
+      hiddenAgentIds: ['cline', 'warp', 'antigravity'],
     })
   })
   await expect(appWindow.getByText('3 hidden', { exact: true })).toBeVisible()
@@ -169,7 +169,9 @@ test('hidden folder deletion keeps protected slots, visible agents, and shared s
   const reviewedFolders = dialog.getByRole('list', {
     name: 'Skills folders to delete',
   })
-  await expect(reviewedFolders.getByText('Amp', { exact: true })).toHaveCount(0)
+  await expect(
+    reviewedFolders.getByText('Antigravity', { exact: true }),
+  ).toHaveCount(0)
   const trashBefore = snapshotUserTrash()
 
   try {
