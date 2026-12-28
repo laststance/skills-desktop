@@ -176,6 +176,7 @@ test('a directory shared by two normalized lock keys never inherits a guessed re
   // Assert
   expect(skill.name).toBe('code-review')
   expect(skill.source).toBeUndefined()
+  expect(skill.isSourceUnreadable).toBe(true)
 })
 
 test('one GitHub repository recorded in two spellings is one repository in Installed', async () => {
@@ -220,4 +221,70 @@ test('a machine without a lock file has local skills, not unreadable ones', asyn
   // Assert
   expect(skill.source).toBeUndefined()
   expect(skill.isSourceUnreadable).toBeUndefined()
+})
+
+test('two repositories on another Git host stay apart when only upper and lower case differ', async () => {
+  // Arrange — only GitHub promises that both names are one repository
+  installFixture(source, 'first', 'first')
+  installFixture(source, 'second', 'second')
+  writeLock({
+    first: {
+      source: 'Team/Skills',
+      sourceType: 'git',
+      sourceUrl: 'https://git.example.org/Team/Skills.git',
+    },
+    second: {
+      source: 'team/skills',
+      sourceType: 'git',
+      sourceUrl: 'https://git.example.org/team/skills.git',
+    },
+  })
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills.map((skill) => skill.source)).toEqual([
+    'Team/Skills',
+    'team/skills',
+  ])
+})
+
+test('a skill keeps its repository while an interrupted lock repair waits to finish', async () => {
+  // Arrange — the lock file is moved away and only its recovery copy is left
+  installFixture(source, 'recorded', 'recorded')
+  writeFileSync(
+    join(lockDir, '.skill-lock.json.recovering'),
+    JSON.stringify({
+      version: 3,
+      skills: {
+        recorded: { source: 'vercel-labs/skills', sourceType: 'github' },
+      },
+    }),
+  )
+
+  // Act
+  const [skill] = await scanSkills()
+
+  // Assert
+  expect(skill.source).toBe('vercel-labs/skills')
+  expect(skill.isSourceUnreadable).toBeUndefined()
+})
+
+test('a damaged record marks only its own skill, so Local is not taken as proof', async () => {
+  // Arrange
+  installFixture(source, 'damaged', 'damaged')
+  installFixture(source, 'handmade', 'handmade')
+  writeLock({ damaged: { source: 'vercel-labs/skills', sourceType: null } })
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(
+    skills.map((skill) => [skill.name, skill.source, skill.isSourceUnreadable]),
+  ).toEqual([
+    ['damaged', undefined, true],
+    ['handmade', undefined, undefined],
+  ])
 })

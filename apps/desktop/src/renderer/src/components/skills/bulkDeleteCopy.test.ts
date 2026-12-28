@@ -329,13 +329,13 @@ describe('renderBulkDeleteDescription', () => {
         mode: 'include',
         sources: ['Local'],
         localHiddenCount: toSkillCount(0),
-        isLockUnreadable: true,
+        hasUnreadableLocal: true,
       },
     })
 
     // Assert
     expect(description).toBe(
-      `${BASE_PLURAL} Only Local skills are in scope. The skill lock file cannot be read, so skills from a repository count as Local too.`,
+      `${BASE_PLURAL} Only Local skills are in scope. Some skill lock records cannot be read, so skills from a repository can count as Local too.`,
     )
   })
 

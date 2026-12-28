@@ -2509,7 +2509,7 @@ describe('selectSourceFilterViewModel', () => {
       mode: 'include',
       sources: ['Local'],
       localHiddenCount: 0,
-      isLockUnreadable: true,
+      hasUnreadableLocal: true,
     })
   })
 

@@ -583,14 +583,14 @@ export const selectSourceFilterViewModel = createSelector(
     )
     let summary: SourceFilterSummary | null = null
     if (isInclude && (sourcesInView.length > 0 || localHiddenCount > 0)) {
-      const isLockUnreadable =
+      const hasUnreadableLocal =
         sourcesInView.includes(LOCAL_SOURCE_LABEL) &&
         visibleInCategory.some((skill) => skill.isSourceUnreadable)
       summary = {
         mode: 'include',
         sources: sourcesInView,
         localHiddenCount,
-        ...(isLockUnreadable ? { isLockUnreadable } : {}),
+        ...(hasUnreadableLocal ? { hasUnreadableLocal } : {}),
       }
     } else if (!isInclude && sourcesInView.length > 0) {
       summary = { mode: 'exclude', sources: sourcesInView }

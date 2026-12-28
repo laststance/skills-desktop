@@ -869,6 +869,25 @@ describe('ticked skills behind the repository filter during a refresh', () => {
     },
   )
 
+  test('an exclusion survives when a refresh spells the same repository differently', async () => {
+    // Arrange
+    const store = await arrangeStore('exclude', [HIDE])
+    const respelled = repositoryId('Hide/Repo')
+
+    // Act
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [skillFrom('shown', KEEP), skillFrom('hidden', respelled)],
+        'refresh-respelled',
+      ),
+    )
+
+    // Assert — the repository stays hidden, under its new spelling
+    const { selectVisibleSkillNames } = await import('./selectors')
+    expect(store.getState().ui.selectedSources).toEqual(['Hide/Repo'])
+    expect(selectVisibleSkillNames(store.getState())).toEqual(['shown'])
+  })
+
   test('a refresh that changes no repository keeps every tick', async () => {
     // Arrange
     const store = await arrangeStore('exclude', [HIDE])

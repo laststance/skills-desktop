@@ -124,15 +124,15 @@ interface UndoToastState {
  *   view. The batch is drawn from them (include) or leaves them alone (exclude).
  * - `localHiddenCount`: skills with no recorded repository that an include
  *   filter hides, surfaced as the "N local skills hidden" caveat.
- * - `isLockUnreadable`: set when `Local` is included while the lock file cannot
- *   be read, because skills from a repository then count as `Local` too.
+ * - `hasUnreadableLocal`: set when `Local` is included while a lock record in
+ *   view cannot be read, because that skill counts as `Local` too.
  */
 export type SourceFilterSummary =
   | {
       mode: 'include'
       sources: SourceKey[]
       localHiddenCount: SkillCount
-      isLockUnreadable?: true
+      hasUnreadableLocal?: true
     }
   | { mode: 'exclude'; sources: SourceKey[] }
 
@@ -797,9 +797,16 @@ const uiSlice = createSlice({
       // mode stays, even when the last tick goes.
       .addCase(fetchSkills.fulfilled, (state, action) => {
         const survivingSources = new Set(action.payload.map(getSourceKey))
-        state.selectedSources = state.selectedSources.filter((source) =>
-          survivingSources.has(source),
+        // A new lock record can change which spelling a GitHub repository gets.
+        const spellingByLowercase = new Map(
+          [...survivingSources].map((source) => [source.toLowerCase(), source]),
         )
+        state.selectedSources = state.selectedSources.flatMap((source) => {
+          const survivor = survivingSources.has(source)
+            ? source
+            : spellingByLowercase.get(source.toLowerCase())
+          return survivor ? [survivor] : []
+        })
       })
       // A failed refresh leaves the list drawing only its error text, and the
       // listener clears the selection. An open bulk confirm would then act on

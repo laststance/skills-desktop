@@ -32,6 +32,8 @@ import { listSourceSkillDirs } from './dirScanner'
 import { filesystemIdentityFromStats } from './filesystemIdentity'
 import { parseSkillMetadata } from './metadataParser'
 import { buildUniqueDirNameIndex, getSkillLockPath } from './skillLockService'
+import { readJournalFallback } from './skillManager/lockFile'
+import { sanitizeName } from './skillManager/skillLayout'
 import { isValidSkillDir } from './skillValidation'
 import {
   checkSkillSymlinks,
@@ -160,7 +162,7 @@ async function scanAgentSymlinkStatusHits(
   return hits.flat()
 }
 
-/** The lock rows, and whether a lock file that exists could not be read. */
+/** The lock rows, and whether a recorded lock could not be read. */
 interface SkillLockReading {
   entries: Map<SkillName, unknown>
   isUnreadable: boolean
@@ -171,6 +173,7 @@ interface SkillLockReading {
  * {@link scanSkills} calls it once per scan.
  * @returns
  * - Lock file read: every row by skill name.
+ * - Lock file moved away by an interrupted repair: the rows of its recovery copy.
  * - No lock file: no rows, `isUnreadable: false`.
  * - Damaged or unreadable lock file: no rows, `isUnreadable: true`.
  * @example
@@ -181,7 +184,8 @@ async function readSkillLock(): Promise<SkillLockReading> {
   try {
     // Shared resolver, not a hardcoded path: `XDG_STATE_HOME` moves the lock,
     // and display attribution has to read the same file prune writes to.
-    const content = await readFile(getSkillLockPath(), 'utf-8')
+    const content = await readLockOrRecoveryCopy(getSkillLockPath())
+    if (content === null) return { entries: new Map(), isUnreadable: false }
     const parsed = lockEnvelope.parse(JSON.parse(content))
     const entries = new Map(
       Object.entries(parsed.skills).map(([name, entry]) => [
@@ -190,29 +194,61 @@ async function readSkillLock(): Promise<SkillLockReading> {
       ]),
     )
     return { entries, isUnreadable: false }
-  } catch (error) {
-    return { entries: new Map(), isUnreadable: !isMissingPathError(error) }
+  } catch {
+    return { entries: new Map(), isUnreadable: true }
   }
 }
 
 /**
- * Pick one spelling for each repository the lock file names. Repository hosts
- * ignore upper and lower case, so `Vercel-Labs/skills` and `vercel-labs/skills`
- * are one repository, and the repository filter must show it as one row.
+ * Read the lock file, or the recovery copy that stands in for it while an
+ * interrupted repair has moved the lock file away.
+ * @param lockPath - Live lock file.
+ * @returns The lock text, or null when no lock was ever written.
+ * @throws When a lock or its recovery files exist but cannot be read.
+ * @example await readLockOrRecoveryCopy('/Users/me/.agents/.skill-lock.json')
+ */
+async function readLockOrRecoveryCopy(
+  lockPath: string,
+): Promise<string | null> {
+  try {
+    return await readFile(lockPath, 'utf-8')
+  } catch (error) {
+    if (!isMissingPathError(error)) throw error
+    return readJournalFallback(lockPath)
+  }
+}
+
+/**
+ * Tell whether a lock row names a GitHub repository. GitHub ignores upper and
+ * lower case in names; another Git host may keep two such names apart.
+ * @example
+ * isGitHubSource({ source: 'a/b', sourceType: 'git', sourceUrl: 'git@github.com:a/b.git' }) // => true
+ */
+function isGitHubSource(entry: z.infer<typeof lockSource>): boolean {
+  return (
+    entry.sourceType === 'github' || /\bgithub\.com[/:]/i.test(entry.sourceUrl)
+  )
+}
+
+/**
+ * Pick one spelling for each GitHub repository the lock file names, so that
+ * `Vercel-Labs/skills` and `vercel-labs/skills` are one row in the repository
+ * filter. {@link applyInstalledNamesAndSources} calls it once per scan.
  * @param lockEntries - Every lock row, installed or not, so that the spelling
  *   does not change when one skill is deleted.
  * @returns Lowercase name to the spelling every skill gets.
  * @example
- * pickRepositorySpellings(new Map([['a', { source: 'Vercel-Labs/skills' }], ['b', { source: 'vercel-labs/skills' }]]))
+ * pickGitHubSpellings(new Map([['a', { source: 'Vercel-Labs/skills', sourceType: 'github' }], ['b', { source: 'vercel-labs/skills', sourceType: 'github' }]]))
  * // => Map { 'vercel-labs/skills' => 'Vercel-Labs/skills' }
  */
-function pickRepositorySpellings(
+function pickGitHubSpellings(
   lockEntries: ReadonlyMap<SkillName, unknown>,
 ): Map<string, string> {
   const sources = [...lockEntries.values()].flatMap((entry) => {
     const parsed = lockSource.safeParse(entry)
-    const isRepository = parsed.success && parsed.data.sourceType !== 'local'
-    return isRepository ? [parsed.data.source] : []
+    return parsed.success && isGitHubSource(parsed.data)
+      ? [parsed.data.source]
+      : []
   })
   const spellings = new Map<string, string>()
   // Sorted, so the order of the rows in the file does not matter.
@@ -331,7 +367,8 @@ function applyInstalledNamesAndSources(
   const uniqueOwners = buildUniqueDirNameIndex([...lockEntries.keys()])
   // Older installs can retain the raw directory or manifest spelling. Only unambiguous keys may supply either alias.
   for (const owner of [...uniqueOwners.values()]) uniqueOwners.set(owner, owner)
-  const spellings = pickRepositorySpellings(lockEntries)
+  const recordedDirectories = new Set([...lockEntries.keys()].map(sanitizeName))
+  const spellings = pickGitHubSpellings(lockEntries)
   const titleCounts = new Map<SkillName, number>()
   for (const skill of bySlot.values()) {
     titleCounts.set(skill.name, (titleCounts.get(skill.name) ?? 0) + 1)
@@ -349,11 +386,19 @@ function applyInstalledNamesAndSources(
       uniqueOwners.get(directory) ??
       uniqueOwners.get(slot) ??
       (lockEntries.has(skill.name) ? uniqueOwners.get(skill.name) : undefined)
-    if (!owner) continue
-    const entry = lockSource.safeParse(lockEntries.get(owner))
-    if (!entry.success || entry.data.sourceType === 'local') continue
+    // Two records can claim one folder, and then none of them owns it.
+    if (!owner && !recordedDirectories.has(directory)) continue
+    const entry = lockSource.safeParse(owner && lockEntries.get(owner))
+    if (!entry.success) {
+      skill.isSourceUnreadable = true
+      continue
+    }
+    if (entry.data.sourceType === 'local') continue
     const { source } = entry.data
-    skill.source = repositoryId(spellings.get(source.toLowerCase()) ?? source)
+    const spelling = isGitHubSource(entry.data)
+      ? spellings.get(source.toLowerCase())
+      : source
+    skill.source = repositoryId(spelling ?? source)
     skill.sourceUrl = tryHttpUrl(entry.data.sourceUrl)
   }
 }
