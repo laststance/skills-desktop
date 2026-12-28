@@ -146,7 +146,8 @@ describe('renderBulkDeleteDescription', () => {
     const description = renderBulkDeleteDescription({
       totalCount: 2,
       sourceSummary: {
-        repositoryIds: [repositoryId('vercel-labs/skills')],
+        mode: 'include',
+        sources: [repositoryId('vercel-labs/skills')],
         localHiddenCount: toSkillCount(0),
       },
     })
@@ -167,7 +168,8 @@ describe('renderBulkDeleteDescription', () => {
     const description = renderBulkDeleteDescription({
       totalCount: 2,
       sourceSummary: {
-        repositoryIds: [longRepo],
+        mode: 'include',
+        sources: [longRepo],
         localHiddenCount: toSkillCount(0),
       },
     })
@@ -183,7 +185,8 @@ describe('renderBulkDeleteDescription', () => {
     const description = renderBulkDeleteDescription({
       totalCount: 2,
       sourceSummary: {
-        repositoryIds: [
+        mode: 'include',
+        sources: [
           repositoryId('vercel-labs/skills'),
           repositoryId('pbakaus/impeccable'),
         ],
@@ -202,7 +205,8 @@ describe('renderBulkDeleteDescription', () => {
     const description = renderBulkDeleteDescription({
       totalCount: 2,
       sourceSummary: {
-        repositoryIds: [],
+        mode: 'include',
+        sources: [],
         localHiddenCount: toSkillCount(2),
       },
     })
@@ -218,7 +222,8 @@ describe('renderBulkDeleteDescription', () => {
     const description = renderBulkDeleteDescription({
       totalCount: 2,
       sourceSummary: {
-        repositoryIds: [],
+        mode: 'include',
+        sources: [],
         localHiddenCount: toSkillCount(1),
       },
     })
@@ -234,7 +239,8 @@ describe('renderBulkDeleteDescription', () => {
     const description = renderBulkDeleteDescription({
       totalCount: 2,
       sourceSummary: {
-        repositoryIds: [repositoryId('vercel-labs/skills')],
+        mode: 'include',
+        sources: [repositoryId('vercel-labs/skills')],
         localHiddenCount: toSkillCount(1),
       },
     })
@@ -252,13 +258,127 @@ describe('renderBulkDeleteDescription', () => {
     const description = renderBulkDeleteDescription({
       totalCount: 2,
       sourceSummary: {
-        repositoryIds: [],
+        mode: 'include',
+        sources: [],
         localHiddenCount: toSkillCount(0),
       },
     })
 
     // Assert
     expect(description).toBe(BASE_PLURAL)
+  })
+
+  test('names Local beside the repository when both are the scope', () => {
+    // Arrange / Act
+    const description = renderBulkDeleteDescription({
+      totalCount: 2,
+      sourceSummary: {
+        mode: 'include',
+        sources: ['Local', repositoryId('vercel-labs/skills')],
+        localHiddenCount: toSkillCount(0),
+      },
+    })
+
+    // Assert
+    expect(description).toBe(
+      `${BASE_PLURAL} Only skills from vercel-labs/skills and Local are in scope.`,
+    )
+  })
+
+  test('counts the repositories and still names Local when several are the scope', () => {
+    // Arrange / Act
+    const description = renderBulkDeleteDescription({
+      totalCount: 2,
+      sourceSummary: {
+        mode: 'include',
+        sources: [
+          repositoryId('vercel-labs/skills'),
+          'Local',
+          repositoryId('pbakaus/impeccable'),
+        ],
+        localHiddenCount: toSkillCount(0),
+      },
+    })
+
+    // Assert
+    expect(description).toBe(
+      `${BASE_PLURAL} Only skills from the 2 selected repositories and Local are in scope.`,
+    )
+  })
+
+  test('says only Local skills are in scope when Local is the only included source', () => {
+    // Arrange / Act
+    const description = renderBulkDeleteDescription({
+      totalCount: 2,
+      sourceSummary: {
+        mode: 'include',
+        sources: ['Local'],
+        localHiddenCount: toSkillCount(0),
+      },
+    })
+
+    // Assert
+    expect(description).toBe(`${BASE_PLURAL} Only Local skills are in scope.`)
+  })
+
+  test('says the excluded sources are not affected instead of calling them the scope', () => {
+    // Arrange / Act
+    const description = renderBulkDeleteDescription({
+      totalCount: 2,
+      sourceSummary: {
+        mode: 'exclude',
+        sources: [repositoryId('mattpocock/skills'), 'Local'],
+      },
+    })
+
+    // Assert
+    expect(description).toBe(
+      `${BASE_PLURAL} Skills from mattpocock/skills and Local are excluded and not affected.`,
+    )
+  })
+
+  test('says Local skills are excluded when Local is the only excluded source', () => {
+    // Arrange / Act
+    const description = renderBulkDeleteDescription({
+      totalCount: 2,
+      sourceSummary: { mode: 'exclude', sources: ['Local'] },
+    })
+
+    // Assert
+    expect(description).toBe(
+      `${BASE_PLURAL} Local skills are excluded and not affected.`,
+    )
+  })
+
+  test('counts the excluded repositories above three sources', () => {
+    // Arrange
+    const fourRepositories = [
+      repositoryId('a/one'),
+      repositoryId('b/two'),
+      repositoryId('c/three'),
+      repositoryId('d/four'),
+    ]
+
+    // Act
+    const withoutLocal = renderBulkDeleteDescription({
+      totalCount: 2,
+      sourceSummary: { mode: 'exclude', sources: fourRepositories },
+    })
+    const withLocal = renderBulkDeleteDescription({
+      totalCount: 2,
+      sourceSummary: {
+        mode: 'exclude',
+        sources: ['Local', ...fourRepositories],
+      },
+    })
+
+    // Assert
+    expect(withoutLocal).toBe(
+      `${BASE_PLURAL} Skills from the 4 excluded repositories are not affected.`,
+    )
+    expect(withLocal).toBe(
+      `${BASE_PLURAL} Skills from the 4 excluded repositories and Local are not affected.`,
+    )
   })
 
   test('appends a singular "protected skill will be skipped" sentence when one skill is locked', () => {

@@ -50,6 +50,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -106,6 +107,7 @@ import {
   setBulkConfirm,
   setSelectedSources,
   setSkillTypeFilter,
+  setSourceFilterMode,
   setUndoToast,
   toggleExcludedSkillTypeFilter,
   toggleSource,
@@ -114,14 +116,21 @@ import type {
   BulkConfirmState,
   ExcludableSkillTypeFilter,
   SkillTypeFilter,
+  SourceFilterMode,
+  SourceKey,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
 import { flashFailedRows } from '@/renderer/src/utils/bulkOpVisuals'
 import { errorToastDescription } from '@/renderer/src/utils/errorToastDescription'
+import {
+  formatAllSourceNames,
+  formatSourceNames,
+} from '@/renderer/src/utils/formatSourceNames'
 import { isEditableTarget } from '@/renderer/src/utils/isEditableTarget'
 import { isInspectorFocused } from '@/renderer/src/utils/isInspectorFocused'
 import { pluralize } from '@/renderer/src/utils/pluralize'
 import {
+  LOCAL_SOURCE_LABEL,
   SOURCE_FILTER_MAX_VISIBLE_REPOS,
   UNDO_WINDOW_MS,
 } from '@/shared/constants'
@@ -129,7 +138,6 @@ import type {
   Agent,
   BulkDeleteItemResult,
   IsoTimestamp,
-  RepositoryId,
   Skill,
   ToastId,
   TombstoneId,
@@ -338,14 +346,7 @@ function createPrimaryBulkAction({
   protectedNamesSet,
 }: CreatePrimaryBulkActionOptions): PrimaryBulkActionResult {
   if (selectedVisibleNames.length === 0) return { kind: 'empty' }
-  const sourceSummary: BulkConfirmState['sourceSummary'] =
-    !orphanMode &&
-    (sourceFilter.validRepoIds.length > 0 || sourceFilter.localHiddenCount > 0)
-      ? {
-          repositoryIds: sourceFilter.validRepoIds,
-          localHiddenCount: sourceFilter.localHiddenCount,
-        }
-      : null
+  const sourceSummary = orphanMode ? null : sourceFilter.summary
 
   if (selectedAgentId) {
     const { targets, staleNames } = buildAgentUnlinkTargets(
@@ -816,9 +817,9 @@ interface MainContentEventHandlerOptions {
 
 interface MainContentEventHandlers {
   handleClearFilter: () => void
-  handleClearSourceFilter: () => void
   handleSkillTypeFilterChange: (value: SkillTypeFilter) => void
-  handleToggleSource: (source: RepositoryId) => void
+  handleToggleSource: (source: SourceKey) => void
+  handleSourceFilterModeChange: (mode: SourceFilterMode) => void
   handleSelectShowAllRepos: (event: Event) => void
   handleSelectAllRepos: (event: Event) => void
   excludedSkillTypeToggleHandlers: ExcludedSkillTypeToggleHandlers
@@ -843,16 +844,16 @@ function useMainContentEventHandlers({
     dispatch(selectAgent(null))
   }
 
-  const handleClearSourceFilter = (): void => {
-    dispatch(clearSelectedSources())
-  }
-
   const handleSkillTypeFilterChange = (value: SkillTypeFilter): void => {
     dispatch(setSkillTypeFilter(value))
   }
 
-  const handleToggleSource = (source: RepositoryId): void => {
+  const handleToggleSource = (source: SourceKey): void => {
     dispatch(toggleSource(source))
+  }
+
+  const handleSourceFilterModeChange = (mode: SourceFilterMode): void => {
+    dispatch(setSourceFilterMode(mode))
   }
 
   const handleSelectShowAllRepos = (event: Event): void => {
@@ -910,9 +911,9 @@ function useMainContentEventHandlers({
 
   return {
     handleClearFilter,
-    handleClearSourceFilter,
     handleSkillTypeFilterChange,
     handleToggleSource,
+    handleSourceFilterModeChange,
     handleSelectShowAllRepos,
     handleSelectAllRepos,
     excludedSkillTypeToggleHandlers,
@@ -1096,9 +1097,9 @@ export const MainContent = function MainContent(): React.ReactElement {
   })
   const {
     handleClearFilter,
-    handleClearSourceFilter,
     handleSkillTypeFilterChange,
     handleToggleSource,
+    handleSourceFilterModeChange,
     handleSelectShowAllRepos,
     handleSelectAllRepos,
     excludedSkillTypeToggleHandlers,
@@ -1148,6 +1149,7 @@ export const MainContent = function MainContent(): React.ReactElement {
         onSelectShowAllRepos={handleSelectShowAllRepos}
         onSelectAllRepos={handleSelectAllRepos}
         onToggleSource={handleToggleSource}
+        onSourceFilterModeChange={handleSourceFilterModeChange}
         onKeepDropdownOpen={handleKeepDropdownOpen}
         onSkillTypeFilterChange={handleSkillTypeFilterChange}
         onSelectClearExcludedSkillTypeFilters={
@@ -1160,8 +1162,6 @@ export const MainContent = function MainContent(): React.ReactElement {
         sourceFilter={sourceFilter}
         orphanMode={orphanMode}
         onClearAgent={handleClearFilter}
-        onClearSourceFilter={handleClearSourceFilter}
-        onToggleSource={handleToggleSource}
         onClearOrphanMode={() => handleSkillTypeFilterChange('all')}
       />
 
@@ -1262,7 +1262,8 @@ interface InstalledToolbarProps {
   excludedSkillTypeToggleHandlers: ExcludedSkillTypeToggleHandlers
   onSelectShowAllRepos: (event: Event) => void
   onSelectAllRepos: (event: Event) => void
-  onToggleSource: (source: RepositoryId) => void
+  onToggleSource: (source: SourceKey) => void
+  onSourceFilterModeChange: (mode: SourceFilterMode) => void
   onKeepDropdownOpen: (event: Event) => void
   onSkillTypeFilterChange: (value: SkillTypeFilter) => void
   onSelectClearExcludedSkillTypeFilters: (event: Event) => void
@@ -1290,6 +1291,7 @@ const InstalledToolbar = function InstalledToolbar({
   onSelectShowAllRepos,
   onSelectAllRepos,
   onToggleSource,
+  onSourceFilterModeChange,
   onKeepDropdownOpen,
   onSkillTypeFilterChange,
   onSelectClearExcludedSkillTypeFilters,
@@ -1307,6 +1309,7 @@ const InstalledToolbar = function InstalledToolbar({
         onSelectShowAllRepos={onSelectShowAllRepos}
         onSelectAllRepos={onSelectAllRepos}
         onToggleSource={onToggleSource}
+        onSourceFilterModeChange={onSourceFilterModeChange}
         onKeepDropdownOpen={onKeepDropdownOpen}
       />
 
@@ -1413,14 +1416,27 @@ interface SourceRepositoryFilterMenuProps {
   disabled: boolean
   onSelectShowAllRepos: (event: Event) => void
   onSelectAllRepos: (event: Event) => void
-  onToggleSource: (source: RepositoryId) => void
+  onToggleSource: (source: SourceKey) => void
+  onSourceFilterModeChange: (mode: SourceFilterMode) => void
   onKeepDropdownOpen: (event: Event) => void
 }
 
+/** The two modes of the repository filter, as radio rows with what each does to the ticked rows. */
+const SOURCE_FILTER_MODE_OPTIONS = [
+  { value: 'include', label: 'Include', hint: 'show only ticked' },
+  { value: 'exclude', label: 'Exclude', hint: 'hide ticked' },
+] as const satisfies readonly {
+  value: SourceFilterMode
+  label: string
+  hint: string
+}[]
+
 /**
- * Hosts the source repository include-filter menu used by the Installed toolbar.
+ * Hosts the repository filter menu used by the Installed toolbar. The menu
+ * never grows past the window: only the source rows scroll, so the mode and
+ * the two actions stay in reach however many repositories there are.
  * @param props - Source view model plus menu item handlers from MainContent.
- * @returns Dropdown menu for showing all repos, selecting all, or toggling one repo.
+ * @returns Dropdown menu for picking the mode, showing all repos, selecting all, or toggling one source.
  * @example
  * <SourceRepositoryFilterMenu sourceFilter={sourceFilter} onToggleSource={toggleSource} />
  */
@@ -1430,6 +1446,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
   onSelectShowAllRepos,
   onSelectAllRepos,
   onToggleSource,
+  onSourceFilterModeChange,
   onKeepDropdownOpen,
 }: SourceRepositoryFilterMenuProps): React.ReactElement {
   return (
@@ -1459,12 +1476,40 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
           <ChevronDown className="h-3 w-3" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72">
+      <DropdownMenuContent
+        align="end"
+        collisionPadding={8}
+        className="flex max-h-(--radix-dropdown-menu-content-available-height) w-72 flex-col"
+      >
         <DropdownMenuLabel>Source repository</DropdownMenuLabel>
-        {sourceFilter.hasNoRepositories ? (
+        {sourceFilter.dropdownRows.length === 0 ? (
           <DropdownMenuItem disabled>No source repositories</DropdownMenuItem>
         ) : (
           <>
+            <DropdownMenuRadioGroup
+              value={sourceFilter.mode}
+              // Radix types this callback as `(value: string) => void`. The
+              // cast is sound because Radix only echoes the value of an item
+              // below, each drawn from {@link SOURCE_FILTER_MODE_OPTIONS}.
+              onValueChange={(value) =>
+                onSourceFilterModeChange(value as SourceFilterMode)
+              }
+            >
+              {SOURCE_FILTER_MODE_OPTIONS.map((option) => (
+                <DropdownMenuRadioItem
+                  key={option.value}
+                  value={option.value}
+                  onSelect={onKeepDropdownOpen}
+                  className="gap-2"
+                >
+                  {option.label}
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {option.hint}
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator className="shrink-0" />
             <DropdownMenuItem
               disabled={sourceFilter.selectedSources.length === 0}
               onSelect={onSelectShowAllRepos}
@@ -1477,23 +1522,30 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
             >
               Select all repos
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {/* Each repository row consumes the menu handlers here, avoiding a relay-only component. */}
-            {sourceFilter.dropdownRows.map((row) => (
-              <DropdownMenuCheckboxItem
-                key={row.source}
-                checked={row.checked}
-                onCheckedChange={() => onToggleSource(row.source)}
-                onSelect={onKeepDropdownOpen}
-                aria-label={`${row.source}, ${row.count} ${pluralize(row.count, 'skill')}`}
-                className="gap-2"
-              >
-                <span className="min-w-0 flex-1 truncate">{row.source}</span>
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {row.count}
-                </span>
-              </DropdownMenuCheckboxItem>
-            ))}
+            <DropdownMenuSeparator className="shrink-0" />
+            <DropdownMenuGroup className="min-h-0 overflow-y-auto">
+              {/* Each source row consumes the menu handlers here, avoiding a relay-only component. */}
+              {sourceFilter.dropdownRows.map((row) => (
+                <DropdownMenuCheckboxItem
+                  key={row.source}
+                  checked={row.checked}
+                  onCheckedChange={() => onToggleSource(row.source)}
+                  onSelect={onKeepDropdownOpen}
+                  aria-label={`${row.source}, ${row.count} ${pluralize(row.count, 'skill')}`}
+                  title={
+                    row.source === LOCAL_SOURCE_LABEL
+                      ? 'Skills with no recorded repository'
+                      : undefined
+                  }
+                  className="gap-2"
+                >
+                  <span className="min-w-0 flex-1 truncate">{row.source}</span>
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {row.count}
+                  </span>
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuGroup>
           </>
         )}
       </DropdownMenuContent>
@@ -1634,8 +1686,6 @@ interface InstalledFilterPillsProps {
   /** True while the source-view Orphan toggle is active. */
   orphanMode: boolean
   onClearAgent: () => void
-  onClearSourceFilter: () => void
-  onToggleSource: (source: RepositoryId) => void
   onClearOrphanMode: () => void
 }
 
@@ -1651,8 +1701,6 @@ const InstalledFilterPills = function InstalledFilterPills({
   sourceFilter,
   orphanMode,
   onClearAgent,
-  onClearSourceFilter,
-  onToggleSource,
   onClearOrphanMode,
 }: InstalledFilterPillsProps): React.ReactElement {
   return (
@@ -1682,29 +1730,7 @@ const InstalledFilterPills = function InstalledFilterPills({
         />
       ) : (
         <>
-          {sourceFilter.selectedSources.length >
-          SOURCE_FILTER_MAX_VISIBLE_REPOS ? (
-            <FilterPill
-              label={
-                <>
-                  from{' '}
-                  <strong className="text-primary">
-                    {sourceFilter.selectedSources.length} repos
-                  </strong>
-                </>
-              }
-              onClear={onClearSourceFilter}
-              testId="source-filter-pill"
-            />
-          ) : (
-            sourceFilter.selectedSources.map((source) => (
-              <SourceFilterPill
-                key={source}
-                source={source}
-                onClear={onToggleSource}
-              />
-            ))
-          )}
+          <SourceFilterPills sourceFilter={sourceFilter} />
 
           {sourceFilter.localHiddenCount > 0 ? (
             <p className="px-4 py-2 border-b border-border text-xs text-muted-foreground shrink-0">
@@ -1714,6 +1740,80 @@ const InstalledFilterPills = function InstalledFilterPills({
           ) : null}
         </>
       )}
+    </>
+  )
+}
+
+/**
+ * Names the active repository filter above the list, for
+ * {@link InstalledFilterPills}. An exclusion is one strip however many sources
+ * it holds, with the number of skills it hides; an inclusion keeps one pill per
+ * source until there are too many to list.
+ * @param sourceFilter - View model with the ticks, the mode and the hidden count.
+ * @returns Pills for the ticked sources, or nothing without ticks.
+ * @example
+ * <SourceFilterPills sourceFilter={sourceFilter} />
+ */
+const SourceFilterPills = function SourceFilterPills({
+  sourceFilter,
+}: {
+  sourceFilter: SourceFilterViewModel
+}): React.ReactElement | null {
+  const dispatch = useAppDispatch()
+  const { selectedSources, mode, excludedCount } = sourceFilter
+  if (selectedSources.length === 0) return null
+
+  if (mode === 'exclude') {
+    const count = `${excludedCount} hidden`
+    return (
+      <FilterPill
+        label={
+          <>
+            except{' '}
+            <strong className="text-primary">
+              {formatSourceNames(selectedSources)}
+            </strong>
+          </>
+        }
+        count={count}
+        title={`Showing skills except ${formatAllSourceNames(selectedSources)} · ${count}`}
+        onClear={() => dispatch(clearSelectedSources())}
+        testId="source-exclusion-strip"
+      />
+    )
+  }
+
+  if (selectedSources.length > SOURCE_FILTER_MAX_VISIBLE_REPOS) {
+    return (
+      <FilterPill
+        label={
+          <>
+            from{' '}
+            <strong className="text-primary">
+              {formatSourceNames(selectedSources)}
+            </strong>
+          </>
+        }
+        onClear={() => dispatch(clearSelectedSources())}
+        testId="source-filter-pill"
+      />
+    )
+  }
+
+  return (
+    <>
+      {selectedSources.map((source) => (
+        <FilterPill
+          key={source}
+          label={
+            <>
+              from <strong className="text-primary">{source}</strong>
+            </>
+          }
+          onClear={() => dispatch(toggleSource(source))}
+          testId="source-filter-pill"
+        />
+      ))}
     </>
   )
 }
@@ -1826,40 +1926,5 @@ const BulkConfirmDialog = function BulkConfirmDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
-}
-
-/**
- * One clearable "from <repo>" pill (shown when ≤ SOURCE_FILTER_MAX_VISIBLE_REPOS
- * repos selected) — hoists the clear handler so `FilterPill` doesn't receive a
- * fresh inline arrow each render.
- * @param source - The repository id this pill represents and clears.
- * @param onClear - Removes `source` from the include filter (toggle off).
- * @returns A FilterPill labelled `from <source>` wired to single-repo clear.
- * @example
- * <SourceFilterPill source={source} onClear={handleToggleSource} />
- */
-const SourceFilterPill = function SourceFilterPill({
-  source,
-  onClear,
-}: {
-  source: RepositoryId
-  onClear: (source: RepositoryId) => void
-}): React.ReactElement {
-  // Stable clear — toggles this exact repo off the include filter.
-  const handleClear = (): void => {
-    onClear(source)
-  }
-
-  return (
-    <FilterPill
-      label={
-        <>
-          from <strong className="text-primary">{source}</strong>
-        </>
-      }
-      onClear={handleClear}
-      testId="source-filter-pill"
-    />
   )
 }

@@ -3,6 +3,8 @@ import { describe, expect, test } from 'vitest'
 import type {
   ExcludableSkillTypeFilter,
   SkillTypeFilter,
+  SourceFilterMode,
+  SourceKey,
 } from '@/renderer/src/redux/slices/uiSlice'
 import {
   repositoryId,
@@ -15,7 +17,6 @@ import {
 import type {
   AgentId,
   BookmarkedSkill,
-  RepositoryId,
   Skill,
   SkillName,
   SymlinkInfo,
@@ -39,6 +40,7 @@ import {
   selectSelectedVisibleCount,
   selectSelectedVisibleNames,
   selectSourceFilterViewModel,
+  selectSourceHiddenMatchCount,
   selectVisibleIneligibleSelectedCount,
   selectVisibleSkillNames,
 } from './selectors'
@@ -48,7 +50,8 @@ function buildState(overrides: {
   skills?: Skill[]
   searchQuery?: string
   selectedAgentId?: AgentId | null
-  selectedSources?: RepositoryId[]
+  selectedSources?: SourceKey[]
+  sourceFilterMode?: SourceFilterMode
   sortOrder?: 'asc' | 'desc'
   skillTypeFilter?: SkillTypeFilter
   excludedSkillTypeFilters?: ExcludableSkillTypeFilter[]
@@ -89,6 +92,7 @@ function buildState(overrides: {
     ui: {
       searchQuery: overrides.searchQuery ?? '',
       selectedSources: overrides.selectedSources ?? [],
+      sourceFilterMode: overrides.sourceFilterMode ?? 'include',
       sourceStats: null,
       isRefreshing: false,
       selectedAgentId: overrides.selectedAgentId ?? null,
@@ -1951,6 +1955,215 @@ describe('selectSelectedVisibleSkillObjects', () => {
   })
 })
 
+describe('repository filter with Exclude and Local', () => {
+  const VERCEL = repositoryId('vercel-labs/skills')
+  const IMPECCABLE = repositoryId('pbakaus/impeccable')
+  const mixedSkills = [
+    makeSkill('design-critique', 'cursor', false, 'pbakaus/impeccable'),
+    makeSkill('design-polish', 'cursor', false, 'pbakaus/impeccable'),
+    makeSkill('find-skills', 'cursor', false, 'vercel-labs/skills'),
+    makeSkill('handmade', 'cursor'),
+  ]
+  const visibleNames = (
+    overrides: Parameters<typeof buildState>[0],
+  ): SkillName[] =>
+    selectVisibleSkillNames(
+      buildState({ skills: mixedSkills, ...overrides }) as never,
+    )
+
+  test('excluding a repository hides its skills and keeps the skills with no repository', () => {
+    // Act
+    const names = visibleNames({
+      sourceFilterMode: 'exclude',
+      selectedSources: [IMPECCABLE],
+    })
+
+    // Assert
+    expect(names).toEqual(['find-skills', 'handmade'])
+  })
+
+  test('excluding Local hides only the skills with no recorded repository', () => {
+    // Act
+    const names = visibleNames({
+      sourceFilterMode: 'exclude',
+      selectedSources: ['Local'],
+    })
+
+    // Assert
+    expect(names).toEqual(['design-critique', 'design-polish', 'find-skills'])
+  })
+
+  test('including only Local shows only the skills with no recorded repository', () => {
+    // Act
+    const names = visibleNames({ selectedSources: ['Local'] })
+
+    // Assert
+    expect(names).toEqual(['handmade'])
+  })
+
+  test('Include and Exclude with the same ticks split an agent view in two', () => {
+    // Arrange
+    const selectedSources: SourceKey[] = [VERCEL, 'Local']
+
+    // Act
+    const included = visibleNames({
+      selectedAgentId: 'cursor',
+      selectedSources,
+    })
+    const excluded = visibleNames({
+      selectedAgentId: 'cursor',
+      selectedSources,
+      sourceFilterMode: 'exclude',
+    })
+
+    // Assert
+    expect(included).toEqual(['find-skills', 'handmade'])
+    expect(excluded).toEqual(['design-critique', 'design-polish'])
+  })
+
+  test('Exclude with no ticks shows every skill', () => {
+    // Act
+    const names = visibleNames({ sourceFilterMode: 'exclude' })
+
+    // Assert
+    expect(names).toEqual([
+      'design-critique',
+      'design-polish',
+      'find-skills',
+      'handmade',
+    ])
+  })
+
+  test('a repository that first appears after a refresh is visible in Exclude', () => {
+    // Act
+    const names = visibleNames({
+      skills: [
+        ...mixedSkills,
+        makeSkill('brand-new', 'cursor', false, 'new/repo'),
+      ],
+      sourceFilterMode: 'exclude',
+      selectedSources: [VERCEL, IMPECCABLE, 'Local'],
+    })
+
+    // Assert
+    expect(names).toEqual(['brand-new'])
+  })
+
+  test('orphan mode in the source view pauses an exclusion', () => {
+    // Arrange
+    const orphan: Skill = {
+      ...makeSkill('lost', 'cursor', false, 'pbakaus/impeccable'),
+      isOrphan: true,
+      isSource: false,
+    }
+
+    // Act
+    const names = visibleNames({
+      skills: [...mixedSkills, orphan],
+      skillTypeFilter: 'orphan',
+      sourceFilterMode: 'exclude',
+      selectedSources: [IMPECCABLE],
+    })
+
+    // Assert
+    expect(names).toEqual(['lost'])
+  })
+
+  test('a skill ticked for delete and then excluded is not a delete target', () => {
+    // Act
+    const targets = selectSelectedVisibleNames(
+      buildState({
+        skills: mixedSkills,
+        selectedSkillNames: [
+          toSkillName('design-polish'),
+          toSkillName('find-skills'),
+        ],
+        sourceFilterMode: 'exclude',
+        selectedSources: [IMPECCABLE],
+      }) as never,
+    )
+
+    // Assert
+    expect(targets).toEqual(['find-skills'])
+  })
+
+  test('the search field suggests only sources the exclusion still shows', () => {
+    // Act
+    const suggestions = selectRepoSearchSuggestions(
+      buildState({
+        skills: mixedSkills,
+        sourceFilterMode: 'exclude',
+        selectedSources: [IMPECCABLE, 'Local'],
+      }) as never,
+    )
+
+    // Assert
+    expect(suggestions).toEqual(['vercel-labs/skills'])
+  })
+
+  test('the hidden count follows the category and ignores the search text', () => {
+    // Arrange — one of the two excluded skills is in the Design category
+    const bookmarks: BookmarkedSkill[] = [
+      {
+        name: toSkillName('design-polish'),
+        repo: IMPECCABLE,
+        url: toHttpUrl('https://github.com/pbakaus/impeccable'),
+        bookmarkedAt: toIsoTimestamp('2026-01-01T00:00:00.000Z'),
+        categoryId: 'frontend-design',
+      },
+    ]
+    const exclusion = {
+      skills: mixedSkills,
+      bookmarks,
+      sourceFilterMode: 'exclude',
+      selectedSources: [IMPECCABLE],
+      searchQuery: 'no such skill',
+    } as const satisfies Parameters<typeof buildState>[0]
+
+    // Act
+    const inAllCategories = selectSourceFilterViewModel(
+      buildState({
+        ...exclusion,
+        selectedSources: [...exclusion.selectedSources],
+      }) as never,
+    )
+    const inDesign = selectSourceFilterViewModel(
+      buildState({
+        ...exclusion,
+        selectedSources: [...exclusion.selectedSources],
+        installedCategoryFilter: 'frontend-design',
+      }) as never,
+    )
+
+    // Assert
+    expect(inAllCategories.excludedCount).toBe(2)
+    expect(inDesign.excludedCount).toBe(1)
+  })
+
+  test.each<{ mode: SourceFilterMode; selectedSources: SourceKey[] }>([
+    { mode: 'exclude', selectedSources: [IMPECCABLE] },
+    { mode: 'include', selectedSources: [VERCEL] },
+  ])(
+    'counts the search matches only the repository filter hides, in $mode',
+    ({ mode, selectedSources }) => {
+      // Arrange — "polish" matches one skill, of pbakaus/impeccable
+      const state = buildState({
+        skills: mixedSkills,
+        sourceFilterMode: mode,
+        selectedSources,
+        searchQuery: 'polish',
+      })
+
+      // Act
+      const hiddenMatches = selectSourceHiddenMatchCount(state as never)
+
+      // Assert
+      expect(selectFilteredSkillCount(state as never)).toBe(0)
+      expect(hiddenMatches).toBe(1)
+    },
+  )
+})
+
 describe('selectSourceFilterViewModel', () => {
   test('shows the "All repos" trigger and a generic aria-label when nothing is ticked', () => {
     // Arrange — one repo skill in the cursor view, but no include filter yet
@@ -1967,7 +2180,7 @@ describe('selectSourceFilterViewModel', () => {
     // Assert — empty-state defaults; the lone facet repo renders unchecked
     expect(viewModel.triggerLabel).toBe('All repos')
     expect(viewModel.triggerAriaLabel).toBe('Filter by source repository')
-    expect(viewModel.validRepoIds).toEqual([])
+    expect(viewModel.summary).toBeNull()
     expect(viewModel.localHiddenCount).toBe(0)
     expect(viewModel.dropdownRows).toEqual([
       { source: repositoryId('vercel-labs/skills'), count: 1, checked: false },
@@ -1989,12 +2202,16 @@ describe('selectSourceFilterViewModel', () => {
     // Act
     const viewModel = selectSourceFilterViewModel(state as never)
 
-    // Assert — single-repo phrasing; row is checked and validRepoIds holds it
+    // Assert — single-repo phrasing; row is checked and the bulk-confirm scope holds it
     expect(viewModel.triggerLabel).toBe('vercel-labs/skills')
     expect(viewModel.triggerAriaLabel).toBe(
       'Filtering by source repository vercel-labs/skills',
     )
-    expect(viewModel.validRepoIds).toEqual([repositoryId('vercel-labs/skills')])
+    expect(viewModel.summary).toEqual({
+      mode: 'include',
+      sources: [repositoryId('vercel-labs/skills')],
+      localHiddenCount: 0,
+    })
     expect(viewModel.dropdownRows).toEqual([
       { source: repositoryId('vercel-labs/skills'), count: 2, checked: true },
     ])
@@ -2057,7 +2274,7 @@ describe('selectSourceFilterViewModel', () => {
     )
   })
 
-  test('keeps a ticked repo with zero remaining rows in the dropdown but out of validRepoIds', () => {
+  test('keeps a ticked repo with zero remaining rows in the dropdown but out of the bulk-confirm scope', () => {
     // A repo the user ticked that no longer backs any visible facet row (here a
     // not-yet-pruned stale id) must still render — checked — so the user can
     // untick it; but it must be excluded from the bulk-confirm scope snapshot.
@@ -2081,7 +2298,11 @@ describe('selectSourceFilterViewModel', () => {
       { source: repositoryId('vercel-labs/skills'), count: 1, checked: true },
     ])
     // …but only the facet-backed repo survives into the actionable scope
-    expect(viewModel.validRepoIds).toEqual([repositoryId('vercel-labs/skills')])
+    expect(viewModel.summary).toEqual({
+      mode: 'include',
+      sources: [repositoryId('vercel-labs/skills')],
+      localHiddenCount: 0,
+    })
   })
 
   test('counts source-less local skills suppressed by an active repo filter', () => {
@@ -2124,21 +2345,168 @@ describe('selectSourceFilterViewModel', () => {
     expect(viewModel.localHiddenCount).toBe(0)
   })
 
-  test('flags hasNoRepositories and an empty dropdown when no skill carries a source', () => {
-    // Arrange — only an agent-local skill exists, so the facet is empty
+  test('lists only Local, with nothing to select all of, when no skill has a repository', () => {
+    // Arrange — only skills with no recorded repository exist
     const skills = [makeSkill('local-only', 'cursor', true)]
+    const state = buildState({ skills, selectedAgentId: 'cursor' })
+
+    // Act
+    const viewModel = selectSourceFilterViewModel(state as never)
+
+    // Assert
+    expect(viewModel.dropdownRows).toEqual([
+      { source: 'Local', count: 1, checked: false },
+    ])
+    expect(viewModel.isSelectAllDisabled).toBe(true)
+  })
+
+  test('has no menu rows when the view has no skills and nothing is ticked', () => {
+    // Arrange
+    const state = buildState({ skills: [], selectedAgentId: 'cursor' })
+
+    // Act
+    const viewModel = selectSourceFilterViewModel(state as never)
+
+    // Assert — the menu shows "No source repositories"
+    expect(viewModel.dropdownRows).toEqual([])
+  })
+
+  test('keeps a ticked Local row after the view loses its last skill without a repository', () => {
+    // Arrange — ticked under another agent; this view has repository skills only
+    const skills = [makeSkill('task', 'cursor', false, 'zed/skills')]
     const state = buildState({
       skills,
       selectedAgentId: 'cursor',
-      selectedSources: [],
+      selectedSources: ['Local'],
     })
 
     // Act
     const viewModel = selectSourceFilterViewModel(state as never)
 
-    // Assert — the component shows its "no repositories" empty state
-    expect(viewModel.hasNoRepositories).toBe(true)
-    expect(viewModel.dropdownRows).toEqual([])
+    // Assert — last in the list, count 0, still there to untick
+    expect(viewModel.dropdownRows).toEqual([
+      { source: repositoryId('zed/skills'), count: 1, checked: false },
+      { source: 'Local', count: 0, checked: true },
+    ])
+  })
+
+  test.each<{
+    selectedSources: SourceKey[]
+    mode: SourceFilterMode
+    triggerLabel: string
+    triggerAriaLabel: string
+  }>([
+    {
+      selectedSources: ['Local'],
+      mode: 'include',
+      triggerLabel: 'Local',
+      triggerAriaLabel: 'Filtering by skills with no recorded repository',
+    },
+    {
+      selectedSources: [repositoryId('a/one'), 'Local'],
+      mode: 'include',
+      triggerLabel: '1 repo + Local',
+      triggerAriaLabel: 'Filtering by source repository a/one, and Local',
+    },
+    {
+      selectedSources: ['Local', repositoryId('a/one'), repositoryId('b/two')],
+      mode: 'include',
+      triggerLabel: '2 repos + Local',
+      triggerAriaLabel:
+        'Filtering by 2 source repositories: a/one, b/two, and Local',
+    },
+    {
+      selectedSources: [repositoryId('a/one'), 'Local'],
+      mode: 'exclude',
+      triggerLabel: '2 excluded',
+      triggerAriaLabel: 'Excluding skills from a/one and Local',
+    },
+    {
+      selectedSources: [
+        repositoryId('a/one'),
+        repositoryId('b/two'),
+        repositoryId('c/three'),
+        repositoryId('d/four'),
+        'Local',
+      ],
+      mode: 'exclude',
+      triggerLabel: '5 excluded',
+      triggerAriaLabel: 'Excluding skills from 4 repos and Local',
+    },
+    {
+      selectedSources: [],
+      mode: 'exclude',
+      triggerLabel: 'All repos',
+      triggerAriaLabel: 'Filter by source repository',
+    },
+  ])(
+    'labels the trigger "$triggerLabel" in $mode mode for $selectedSources',
+    ({ selectedSources, mode, triggerLabel, triggerAriaLabel }) => {
+      // Arrange
+      const state = buildState({ selectedSources, sourceFilterMode: mode })
+
+      // Act
+      const viewModel = selectSourceFilterViewModel(state as never)
+
+      // Assert
+      expect(viewModel.triggerLabel).toBe(triggerLabel)
+      expect(viewModel.triggerAriaLabel).toBe(triggerAriaLabel)
+    },
+  )
+
+  test('stops counting hidden locals once Local is one of the included sources', () => {
+    // Arrange
+    const skills = [
+      makeSkill('linked', 'cursor', false, 'vercel-labs/skills'),
+      makeSkill('handmade', 'cursor'),
+    ]
+    const state = buildState({
+      skills,
+      selectedSources: [repositoryId('vercel-labs/skills'), 'Local'],
+    })
+
+    // Act
+    const viewModel = selectSourceFilterViewModel(state as never)
+
+    // Assert
+    expect(viewModel.localHiddenCount).toBe(0)
+  })
+
+  test('gives the delete dialog only the excluded sources in view, and no "Select all"', () => {
+    // Arrange — other/repo backs no skill here
+    const skills = [
+      makeSkill('linked', 'cursor', false, 'vercel-labs/skills'),
+      makeSkill('handmade', 'cursor'),
+    ]
+    const state = buildState({
+      skills,
+      sourceFilterMode: 'exclude',
+      selectedSources: [repositoryId('other/repo'), 'Local'],
+    })
+
+    // Act
+    const viewModel = selectSourceFilterViewModel(state as never)
+
+    // Assert
+    expect(viewModel.summary).toEqual({ mode: 'exclude', sources: ['Local'] })
+    expect(viewModel.isSelectAllDisabled).toBe(true)
+  })
+
+  test('gives the delete dialog nothing to say when no excluded source is in view', () => {
+    // Arrange
+    const skills = [makeSkill('linked', 'cursor', false, 'vercel-labs/skills')]
+    const state = buildState({
+      skills,
+      sourceFilterMode: 'exclude',
+      selectedSources: [repositoryId('other/repo')],
+    })
+
+    // Act
+    const viewModel = selectSourceFilterViewModel(state as never)
+
+    // Assert
+    expect(viewModel.summary).toBeNull()
+    expect(viewModel.excludedCount).toBe(0)
   })
 
   test('leaves "Select all" enabled while at least one facet repo is unticked', () => {

@@ -2,6 +2,10 @@ import { configureStore } from '@reduxjs/toolkit'
 import type { UnknownAction } from '@reduxjs/toolkit'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type {
+  SourceFilterMode,
+  SourceKey,
+} from '@/renderer/src/redux/slices/uiSlice'
 import type { RootState } from '@/renderer/src/redux/store'
 import type {
   BulkDeleteResult,
@@ -29,6 +33,15 @@ import {
   toSymlinkCount,
   tombstoneId,
 } from '@/shared/types'
+
+import {
+  clearSelectedSources,
+  excludeSource,
+  setSelectedSources,
+  setSourceFilterMode,
+  showOnlySource,
+  toggleSource,
+} from './uiSlice'
 
 const directoryIdentity: FilesystemEntryIdentity = {
   kind: 'directory',
@@ -1260,6 +1273,139 @@ describe('uiSlice source filter (selectedSources)', () => {
     expect(store.getState().ui.selectedSources).toEqual([
       repositoryId('vercel-labs/skills'),
     ])
+  })
+
+  describe('uiSlice repository filter actions', () => {
+    const A = repositoryId('a/one')
+    const B = repositoryId('b/two')
+    interface FilterState {
+      mode: SourceFilterMode
+      ticks: SourceKey[]
+    }
+
+    test.each<{
+      name: string
+      before: FilterState
+      action: UnknownAction
+      after: FilterState
+    }>([
+      {
+        name: 'picking Exclude keeps the ticks',
+        before: { mode: 'include', ticks: [A, 'Local'] },
+        action: setSourceFilterMode('exclude'),
+        after: { mode: 'exclude', ticks: [A, 'Local'] },
+      },
+      {
+        name: 'ticking Local keeps the mode',
+        before: { mode: 'exclude', ticks: [A] },
+        action: toggleSource('Local'),
+        after: { mode: 'exclude', ticks: [A, 'Local'] },
+      },
+      {
+        name: 'unticking the last source keeps the mode',
+        before: { mode: 'exclude', ticks: ['Local'] },
+        action: toggleSource('Local'),
+        after: { mode: 'exclude', ticks: [] },
+      },
+      {
+        name: 'clearing an exclusion goes back to Include',
+        before: { mode: 'exclude', ticks: [A, 'Local'] },
+        action: clearSelectedSources(),
+        after: { mode: 'include', ticks: [] },
+      },
+      {
+        name: 'a click on an excluded repository shows only that repository',
+        before: { mode: 'exclude', ticks: [A, B] },
+        action: showOnlySource(A),
+        after: { mode: 'include', ticks: [A] },
+      },
+      {
+        name: 'an Option-click in Exclude adds to the excluded repositories',
+        before: { mode: 'exclude', ticks: [A] },
+        action: excludeSource(B),
+        after: { mode: 'exclude', ticks: [A, B] },
+      },
+      {
+        name: 'an Option-click on an excluded repository changes nothing',
+        before: { mode: 'exclude', ticks: [A] },
+        action: excludeSource(A),
+        after: { mode: 'exclude', ticks: [A] },
+      },
+      {
+        name: 'an Option-click in Include with other ticks unticks that repository',
+        before: { mode: 'include', ticks: [A, B] },
+        action: excludeSource(A),
+        after: { mode: 'include', ticks: [B] },
+      },
+      {
+        name: 'an Option-click on an unticked repository in Include changes nothing',
+        before: { mode: 'include', ticks: [B] },
+        action: excludeSource(A),
+        after: { mode: 'include', ticks: [B] },
+      },
+      {
+        name: 'an Option-click with no ticks starts an exclusion',
+        before: { mode: 'include', ticks: [] },
+        action: excludeSource(A),
+        after: { mode: 'exclude', ticks: [A] },
+      },
+      {
+        name: 'an Option-click on the only included repository excludes it',
+        before: { mode: 'include', ticks: [A] },
+        action: excludeSource(A),
+        after: { mode: 'exclude', ticks: [A] },
+      },
+    ])('$name', async ({ before, action, after }) => {
+      // Arrange
+      const store = await createTestStore()
+      store.dispatch(setSourceFilterMode(before.mode))
+      store.dispatch(setSelectedSources(before.ticks))
+
+      // Act
+      store.dispatch(action)
+
+      // Assert
+      const { sourceFilterMode, selectedSources } = store.getState().ui
+      expect({ mode: sourceFilterMode, ticks: selectedSources }).toEqual(after)
+    })
+
+    test('a refresh keeps the Local tick while a skill has no repository', async () => {
+      // Arrange
+      const store = await createTestStore()
+      const { setSelectedSources } = await import('./uiSlice')
+      const { fetchSkills } = await import('./skillsSlice')
+      store.dispatch(setSelectedSources(['Local', A]))
+
+      // Act
+      store.dispatch(
+        fetchSkills.fulfilled(
+          [{ ...skillWithSource('handmade', 'a/one'), source: undefined }],
+          'req-local',
+        ),
+      )
+
+      // Assert — a/one backs no skill any more
+      expect(store.getState().ui.selectedSources).toEqual(['Local'])
+    })
+
+    test('a refresh that drops the last excluded source leaves the mode on Exclude', async () => {
+      // Arrange
+      const store = await createTestStore()
+      const { setSelectedSources, setSourceFilterMode } =
+        await import('./uiSlice')
+      const { fetchSkills } = await import('./skillsSlice')
+      store.dispatch(setSourceFilterMode('exclude'))
+      store.dispatch(setSelectedSources(['Local']))
+
+      // Act — every skill has a repository now
+      store.dispatch(
+        fetchSkills.fulfilled([skillWithSource('task', 'a/one')], 'req-mode'),
+      )
+
+      // Assert
+      expect(store.getState().ui.selectedSources).toEqual([])
+      expect(store.getState().ui.sourceFilterMode).toBe('exclude')
+    })
   })
 })
 

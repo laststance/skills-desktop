@@ -774,6 +774,78 @@ describe('SkillItem card X buttons while a bulk operation runs', () => {
   })
 })
 
+describe('SkillItem repository controls in an agent view', () => {
+  // There the card is the trigger of its own menu, which answers Return and
+  // Space itself unless the focused control keeps the two keys.
+  async function renderLinkedCard() {
+    const { screen, store } = await renderSkillItem(
+      makeSkill({
+        source: repositoryId('vercel-labs/agent-skills'),
+        sourceUrl: toHttpUrl('https://github.com/vercel-labs/agent-skills.git'),
+        symlinks: [
+          {
+            agentId: 'cursor',
+            agentName: 'Cursor',
+            status: 'valid',
+            targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
+            linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
+            isLocal: false,
+          },
+        ],
+      }),
+    )
+    const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
+    store.dispatch(selectAgent('cursor'))
+    await expect
+      .element(screen.getByRole('button', { name: 'Add task to an agent' }))
+      .toBeVisible()
+    return { screen, store }
+  }
+
+  test.each([
+    { key: 'Return', press: '{Enter}' },
+    { key: 'Space', press: ' ' },
+  ])(
+    '$key on the repository name filters by it and leaves the card menu closed',
+    async ({ press }) => {
+      // Arrange
+      const { screen, store } = await renderLinkedCard()
+      const button = screen.getByRole('button', {
+        name: 'Filter skills by repository vercel-labs/agent-skills',
+      })
+      ;(button.element() as HTMLElement).focus()
+
+      // Act
+      await userEvent.keyboard(press)
+
+      // Assert
+      await expect
+        .poll(() => store.getState().ui.selectedSources)
+        .toEqual(['vercel-labs/agent-skills'])
+      expect(screen.getByRole('menu').query()).toBeNull()
+    },
+  )
+
+  test('Return on the GitHub link opens it and leaves the card menu closed', async () => {
+    // Arrange
+    const { screen } = await renderLinkedCard()
+    const link = screen
+      .getByRole('link', { name: 'Open vercel-labs/agent-skills on GitHub' })
+      .element() as HTMLAnchorElement
+    // Record the activation without leaving the test page.
+    const onOpen = vi.fn((event: Event) => event.preventDefault())
+    link.addEventListener('click', onOpen)
+    link.focus()
+
+    // Act
+    await userEvent.keyboard('{Enter}')
+
+    // Assert
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('menu').query()).toBeNull()
+  })
+})
+
 describe('SkillItem Add button routing', () => {
   test('keeps Add out of the row heading so screen readers announce only the skill name', async () => {
     // Arrange

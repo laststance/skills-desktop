@@ -11,7 +11,7 @@ const REPO_HREF = 'https://github.com/pbakaus/impeccable'
 
 /**
  * Minimal store with only the `ui` slice — SourceLink's only Redux touchpoint
- * is `setSelectedSources`. Keeping the surface tight isolates the test from
+ * is the repository filter. Keeping the surface tight isolates the test from
  * unrelated reducer churn.
  */
 async function createStore() {
@@ -66,6 +66,50 @@ describe('SourceLink role split', () => {
 
     // Assert
     await expect.poll(() => store.getState().ui.selectedSources).toEqual([REPO])
+  })
+
+  test('Option-click excludes the repo without selecting the surrounding row', async () => {
+    // Arrange
+    const onParentClick = vi.fn()
+    const { screen, store } = await renderSourceLink({
+      source: REPO,
+      sourceUrl: REPO_URL,
+      onParentClick,
+    })
+    const button = screen.getByRole('button', {
+      name: /Filter skills by repository/i,
+    })
+
+    // Act
+    await button.click({ modifiers: ['Alt'] })
+
+    // Assert
+    await expect.poll(() => store.getState().ui.selectedSources).toEqual([REPO])
+    expect(store.getState().ui.sourceFilterMode).toBe('exclude')
+    expect(onParentClick).not.toHaveBeenCalled()
+    await expect
+      .element(button)
+      .toHaveAttribute('title', `${REPO}\nOption-click to exclude`)
+  })
+
+  test('a plain click while repos are excluded shows only the clicked repo', async () => {
+    // Arrange
+    const { screen, store } = await renderSourceLink({
+      source: REPO,
+      sourceUrl: REPO_URL,
+    })
+    const { excludeSource } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    store.dispatch(excludeSource(repositoryId('vercel-labs/skills')))
+
+    // Act
+    await screen
+      .getByRole('button', { name: /Filter skills by repository/i })
+      .click()
+
+    // Assert
+    await expect.poll(() => store.getState().ui.selectedSources).toEqual([REPO])
+    expect(store.getState().ui.sourceFilterMode).toBe('include')
   })
 
   test('opens the repo on GitHub in a new tab via the .git-stripped URL', async () => {

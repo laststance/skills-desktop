@@ -190,8 +190,21 @@ const ProtectButton = function ProtectButton({
   )
 }
 
+/** The card control whose edit can take its own card out of the filtered list. */
+export type FilteredEditControl = 'category' | 'source'
+
+/**
+ * Runs an edit made on a card, so {@link SkillsList} can move focus to the same
+ * control of a card that stays when the edit removes this one.
+ */
+export type FilteredEditHandler = (
+  name: SkillName,
+  control: FilteredEditControl,
+  change: () => void,
+) => void
+
 interface SkillItemProps {
-  onFilteredBookmarkEdit?: (name: SkillName, change: () => void) => void
+  onFilteredEdit?: FilteredEditHandler
   skill: Skill
 }
 
@@ -536,7 +549,7 @@ const SkillTitleRow = function SkillTitleRow({
  */
 export const SkillItem = function SkillItem({
   skill,
-  onFilteredBookmarkEdit,
+  onFilteredEdit,
 }: SkillItemProps): React.ReactElement {
   const dispatch = useAppDispatch()
   const selectedSkill = useAppSelector((state) => state.skills.selectedSkill)
@@ -554,10 +567,15 @@ export const SkillItem = function SkillItem({
     selectCategoryForSkill(state, skill.name),
   )
   const [pickerOpen, setPickerOpen] = useState(false)
-  const applyBookmarkEdit = (change: () => void): void => {
-    if (onFilteredBookmarkEdit) onFilteredBookmarkEdit(skill.name, change)
+  const applyFilteredEdit = (
+    control: FilteredEditControl,
+    change: () => void,
+  ): void => {
+    if (onFilteredEdit) onFilteredEdit(skill.name, control, change)
     else change()
   }
+  const applyBookmarkEdit = (change: () => void): void =>
+    applyFilteredEdit('category', change)
 
   const selectedNamesSet = useAppSelector(selectSelectedSkillNamesSet)
   // Per-row boolean subscription: unaffected rows keep a stable `false` and
@@ -981,6 +999,7 @@ export const SkillItem = function SkillItem({
                   <SourceLink
                     source={skill.source}
                     sourceUrl={skill.sourceUrl}
+                    onExclude={(change) => applyFilteredEdit('source', change)}
                   />
                 </div>
 

@@ -8,6 +8,7 @@ import {
 } from '@/shared/constants'
 import type { Skill } from '@/shared/types'
 import {
+  repositoryId,
   toAbsolutePath,
   toSearchQuery,
   toSkillName,
@@ -20,7 +21,14 @@ import {
   fetchSkills,
   toggleSelection,
 } from './slices/skillsSlice'
-import { selectAgent, setSearchQuery } from './slices/uiSlice'
+import type { SourceFilterMode, SourceKey } from './slices/uiSlice'
+import {
+  clearSelectedSources,
+  selectAgent,
+  setSearchQuery,
+  setSelectedSources,
+  setSourceFilterMode,
+} from './slices/uiSlice'
 
 /**
  * Regression tests for the full theme migration chain. Every user upgrading
@@ -636,5 +644,114 @@ describe('persisted state boot (full localStorage)', () => {
         }),
       )
     })
+  })
+})
+
+/**
+ * A refresh must never move a skill the user cannot see into the bulk delete
+ * targets. The scan reads an unreadable lock file as "no skill has a
+ * repository", which drops every repository tick at once.
+ */
+describe('ticked skills behind the repository filter during a refresh', () => {
+  const KEEP = repositoryId('keep/repo')
+  const HIDE = repositoryId('hide/repo')
+
+  /** A source-view skill; leave `source` out for one with no recorded repository. */
+  function skillFrom(name: string, source?: typeof KEEP): Skill {
+    return {
+      name: toSkillName(name),
+      description: '',
+      path: toAbsolutePath(`/home/user/.agents/skills/${name}`),
+      symlinkCount: toSymlinkCount(0),
+      symlinks: [],
+      isSource: true,
+      isOrphan: false,
+      source,
+    }
+  }
+
+  /** Load the two skills, tick both for delete, then hide one with the filter. */
+  async function arrangeStore(mode: SourceFilterMode, ticks: SourceKey[]) {
+    const { store } = await import('./store')
+    const { selectSelectedVisibleNames } = await import('./selectors')
+    store.dispatch(selectAgent(null))
+    store.dispatch(setSearchQuery(toSearchQuery('')))
+    store.dispatch(clearSelectedSources())
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [skillFrom('shown', KEEP), skillFrom('hidden', HIDE)],
+        'refresh-first',
+      ),
+    )
+    store.dispatch(clearSelection())
+    store.dispatch(toggleSelection(toSkillName('shown')))
+    store.dispatch(toggleSelection(toSkillName('hidden')))
+    store.dispatch(setSourceFilterMode(mode))
+    store.dispatch(setSelectedSources(ticks))
+    expect(selectSelectedVisibleNames(store.getState())).toEqual(['shown'])
+    return store
+  }
+
+  test.each<{ mode: SourceFilterMode; ticks: SourceKey[] }>([
+    { mode: 'include', ticks: [KEEP] },
+    { mode: 'exclude', ticks: [HIDE] },
+  ])(
+    'an unreadable lock file does not add the hidden skill to the delete targets, in $mode',
+    async ({ mode, ticks }) => {
+      // Arrange
+      const store = await arrangeStore(mode, ticks)
+
+      // Act
+      store.dispatch(
+        fetchSkills.fulfilled(
+          [skillFrom('shown'), skillFrom('hidden')],
+          'refresh-without-lock',
+        ),
+      )
+
+      // Assert — the filter is gone, the tick on the visible row stays
+      expect(store.getState().ui.selectedSources).toEqual([])
+      expect(store.getState().skills.selectedSkillNames).toEqual(['shown'])
+    },
+  )
+
+  test('a hidden skill that comes back under another repository loses its tick', async () => {
+    // Arrange
+    const store = await arrangeStore('exclude', [HIDE])
+
+    // Act — hide/repo still backs another skill, so its tick survives
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [
+          skillFrom('shown', KEEP),
+          skillFrom('hidden', KEEP),
+          skillFrom('other', HIDE),
+        ],
+        'refresh-moved',
+      ),
+    )
+
+    // Assert
+    expect(store.getState().ui.selectedSources).toEqual([HIDE])
+    expect(store.getState().skills.selectedSkillNames).toEqual(['shown'])
+  })
+
+  test('a refresh that changes no repository keeps every tick', async () => {
+    // Arrange
+    const store = await arrangeStore('exclude', [HIDE])
+
+    // Act
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [skillFrom('shown', KEEP), skillFrom('hidden', HIDE)],
+        'refresh-same',
+      ),
+    )
+
+    // Assert
+    expect(store.getState().skills.selectedSkillNames).toEqual([
+      'shown',
+      'hidden',
+    ])
   })
 })

@@ -9,12 +9,21 @@ import {
 import type { Settings } from '@/shared/settings'
 import type { AgentId } from '@/shared/types'
 
+import {
+  selectSelectedVisibleNames,
+  selectVisibleSkillNames,
+} from './selectors'
 import { setSettings } from './slices/settingsSlice'
 import { fetchStaleLockEntries } from './slices/skillLockSlice'
-import { clearSelection, fetchSkills } from './slices/skillsSlice'
+import {
+  clearSelection,
+  fetchSkills,
+  narrowSelection,
+} from './slices/skillsSlice'
 import { setModePreference, setTheme, syncTheme } from './slices/themeSlice'
 import type { ThemeState } from './slices/themeSlice'
 import { fetchSyncPreview, selectAgent, setUndoToast } from './slices/uiSlice'
+import type { RootState } from './store'
 
 export const listenerMiddleware = createListenerMiddleware()
 
@@ -226,6 +235,34 @@ listenerMiddleware.startListening({
   matcher: isAnyOf(selectAgent, fetchSyncPreview.pending, fetchSkills.rejected),
   effect: (_action, listenerApi) => {
     listenerApi.dispatch(clearSelection())
+  },
+})
+
+/**
+ * A refresh must not put a hidden skill among the bulk delete targets.
+ *
+ * Ticks survive a filter: a ticked skill the repository filter hides stays
+ * ticked, out of reach of Delete. But when the lock file cannot be read, the
+ * scan still succeeds with no repository on any skill. The refresh then drops
+ * every repository tick, the filter ends, and the hidden skills come back
+ * ticked. So when a refresh drops a repository tick, or brings a ticked hidden
+ * skill into view another way, only the ticks that were on screen before it stay.
+ */
+listenerMiddleware.startListening({
+  actionCreator: fetchSkills.fulfilled,
+  effect: (_action, listenerApi) => {
+    const before = listenerApi.getOriginalState() as RootState
+    const after = listenerApi.getState() as RootState
+    const visibleBefore = selectVisibleSkillNames(before)
+    const visibleBeforeSet = new Set(visibleBefore)
+    const didDropSourceTick =
+      after.ui.selectedSources.length < before.ui.selectedSources.length
+    const didRevealTickedSkill = selectSelectedVisibleNames(after).some(
+      (name) => !visibleBeforeSet.has(name),
+    )
+    if (didDropSourceTick || didRevealTickedSkill) {
+      listenerApi.dispatch(narrowSelection(visibleBefore))
+    }
   },
 })
 

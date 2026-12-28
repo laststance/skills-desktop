@@ -15,7 +15,9 @@ import type {
   SymlinkInfo,
 } from '@/shared/types'
 import {
+  repositoryId,
   toAbsolutePath,
+  toHttpUrl,
   toSkillCount,
   toSkillName,
   toSymlinkCount,
@@ -255,6 +257,27 @@ async function renderSkillDetail(
 
   return { screen, store }
 }
+
+test('Option-click on the repository keeps the inspected skill open and the focus on the button', async () => {
+  // Arrange
+  const skill: Skill = {
+    ...makeSkill(),
+    source: repositoryId('vercel-labs/skills'),
+    sourceUrl: toHttpUrl('https://github.com/vercel-labs/skills.git'),
+  }
+  const { screen, store } = await renderSkillDetail(null, skill)
+  const button = screen.getByRole('button', {
+    name: 'Filter skills by repository vercel-labs/skills',
+  })
+
+  // Act
+  await button.click({ modifiers: ['Alt'] })
+
+  // Assert
+  await expect.poll(() => store.getState().ui.sourceFilterMode).toBe('exclude')
+  expect(store.getState().ui.selectedSources).toEqual(['vercel-labs/skills'])
+  await expect.element(button).toHaveFocus()
+})
 
 describe('SkillDetail Info path copy', () => {
   test('copies the single source path when no agent is selected', async () => {

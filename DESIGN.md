@@ -515,6 +515,19 @@ Rules:
 - Installed search uses one field for skill name, repository, and description.
   An exact name appears first in either sort direction. Repository suggestions
   complete the query, and the separate repository filter limits its scope.
+- The repository filter has one set of ticks and two modes. `Include` shows only
+  the ticked sources; `Exclude` hides them. Each mode row carries its short
+  explanation, because the skill type menu uses the same two words for groups
+  that are active together. Skills with no recorded repository are the last row,
+  `Local`, and `Local` is never counted as a repo.
+- An exclusion is one `FilterPill`, however many sources it holds:
+  `Showing skills except … · N hidden`, with `Clear`. The names truncate; the
+  hidden count and `Clear` never do. Below 24rem of the pill's own width the
+  names become `sr-only`.
+- A menu whose list can outgrow the window takes
+  `max-h-(--radix-dropdown-menu-content-available-height)` with `flex flex-col`.
+  Only the list part scrolls (`min-h-0 overflow-y-auto`), so modes and actions
+  stay on screen.
 - Inline suggestion lists (including Installed search) reuse the menu
   surface — `rounded-md border bg-popover p-1 shadow-md`, `max-h-60` with
   vertical scroll — anchored directly under the field with `mt-1`. Follow the
@@ -723,6 +736,13 @@ text-muted-foreground/40`), one `text-sm text-muted-foreground` line echoing
   the query in quotes, and an optional ghost "Clear search" CTA. The key
   constraint is `text-muted-foreground` (never `text-foreground` or
   `font-medium`) — the message must recede, not compete.
+- When only the repository filter keeps the list empty, say so before any other
+  cause: a second muted line, `1 match is hidden by the repository filter`, and
+  a ghost `Show it` (`Show them` for more) ahead of `Clear search`. `Show it`
+  turns that filter off and keeps the search, so the list shows exactly the
+  announced number. This is the one empty state with two lines and two buttons.
+- The empty list scrolls (`h-full overflow-y-auto`): in a short window the
+  filter pills can leave less height than the message needs.
 
 ### Keyboard Shortcut Hints
 

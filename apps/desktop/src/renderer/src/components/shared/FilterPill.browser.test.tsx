@@ -39,4 +39,26 @@ describe('FilterPill', () => {
     // Assert
     expect(onClear).toHaveBeenCalledTimes(1)
   })
+
+  test('gives the full sentence as a tooltip and keeps the count beside the label', async () => {
+    // Arrange / Act
+    const screen = await render(
+      <FilterPill
+        label="except a/one"
+        count="61 hidden"
+        title="Showing skills except a/one · 61 hidden"
+        onClear={vi.fn()}
+        testId="strip"
+      />,
+    )
+
+    // Assert
+    const strip = screen.getByTestId('strip')
+    await expect
+      .element(strip)
+      .toMatchTextContent('Showing skills except a/one · 61 hidden')
+    await expect
+      .element(screen.getByTitle('Showing skills except a/one · 61 hidden'))
+      .toBeInTheDocument()
+  })
 })

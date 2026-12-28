@@ -5,13 +5,11 @@ import { useId, useState } from 'react'
 import { Input } from '@/renderer/src/components/ui/input'
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
-import {
-  selectRepoSearchSuggestions,
-  type RepoSearchSuggestion,
-} from '@/renderer/src/redux/selectors'
+import { selectRepoSearchSuggestions } from '@/renderer/src/redux/selectors'
 import {
   selectSearchQuery,
   setSearchQuery,
+  type SourceKey,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { toSearchQuery } from '@/shared/types'
 
@@ -44,7 +42,7 @@ export const SearchBox = function SearchBox(): React.ReactElement {
     setActiveIndex(-1)
   }
 
-  const pickSuggestion = (suggestion: RepoSearchSuggestion): void => {
+  const pickSuggestion = (suggestion: SourceKey): void => {
     dispatch(setSearchQuery(toSearchQuery(suggestion)))
     closeList()
   }
