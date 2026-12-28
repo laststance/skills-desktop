@@ -26,6 +26,7 @@ Renderer (React, Redux Toolkit)  ──window.electron──▶  Preload (contex
 - **Main process** (`apps/desktop/src/main`):
   - `services/` scans `~/.agents/skills` and each agent's skills directory, and classifies every symlink as `valid`, `broken`, `inaccessible` or `missing`. It also moves deleted skills to a trash with undo, writes the [activity log](docs/activity-log.md), and persists settings.
   - `ipc/` registers handlers with `typedHandle`. It validates each argument against a Zod schema in `ipc/ipc-schemas.ts`, then checks filesystem paths against the allowed skills locations before doing any work.
+  - The app never downloads skills. Only `updater.ts` and `services/backgroundsRemote.ts` make outbound requests, and only `ipc/folder.ts` starts a child process. ESLint rejects both anywhere else in main, preload and shared code. See [ADR 0004](docs/adr/0004-the-app-does-not-download-skills.md).
   - `updater.ts` checks GitHub releases through electron-updater. Downloads and installation require explicit renderer actions; startup and legacy settings changes keep automatic download and install-on-quit disabled.
 - **Preload** (`apps/desktop/src/preload`) exposes a narrow, typed `window.electron` API through `contextBridge`. Windows run sandboxed with context isolation on and Node integration off.
 - **Renderer** (`apps/desktop/src/renderer`) has two entries:
@@ -100,7 +101,7 @@ Renderer (React, Redux Toolkit)  ──window.electron──▶  Preload (contex
 
 - **Shared** (`apps/desktop/src/shared`) holds code for all three processes:
   - `ipc-contract.ts` is the channel-to-arguments/result map that keeps main, preload and renderer types in lockstep.
-  - `constants.ts` holds `AGENT_DEFINITIONS`, which mirrors the pinned [skills CLI](https://github.com/vercel-labs/skills) agent list.
+  - `constants.ts` holds `AGENT_DEFINITIONS`, which mirrors the [skills CLI](https://github.com/vercel-labs/skills) agent list.
   - Domain types.
 
 The build uses electron-vite, which writes `out/main`, `out/preload` and `out/renderer`, and electron-builder, which writes a signed, notarized DMG and ZIP to `apps/desktop/dist`. Main and preload explicitly disable `build.externalizeDeps` to preserve bundled CommonJS interop under electron-vite 6; Electron and Sharp remain explicit main-process externals. The main build uses `rolldownOptions` to retain the ESM `out/main/index.mjs` entry and `.mjs` chunks, while preload stays CommonJS. The workspace contract package remains a desktop **devDependency** and is bundled into `out/main`. `pnpm check:bundled-workspace` fails CI if a bundle still imports it by name.

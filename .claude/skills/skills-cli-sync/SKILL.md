@@ -76,10 +76,10 @@ upstream key set against the current `cliId` set in `AGENT_DEFINITIONS` to find
   and **either** `skillsDir` **or** `globalSkillsDir` is `.agents/skills`. The
   `globalSkillsDir` half arrived in v1.12.1. Re-read `readsCanonicalGlobally()`
   on every sync: its body is the rule.
-- Because this app manages **global** installs only, an agent that uses
+- Because this app manages **global** skills only, an agent that uses
   `.agents/skills` in projects but sets `globalReadsCanonical: false` (reads
   only its own `globalSkillsDir` outside a workspace) must **not** be in
-  `UNIVERSAL_AGENT_IDS`, so `InstallModal` offers it as a symlink target.
+  `UNIVERSAL_AGENT_IDS`, so the app treats it as an agent that needs a symlink.
 - An agent can be universal through `skillsDir` alone yet keep its own
   `globalSkillsDir` (so **no** `scanDir` override). Don't assume "universal ⇒
   scanDir diverges". The reverse does hold: `installDir: '.agents'` ⇒ universal
@@ -90,8 +90,8 @@ upstream key set against the current `cliId` set in `AGENT_DEFINITIONS` to find
   another agent's row, use the agent's own folder instead. Check its docs for the
   folders it reads and the order.
 - When `scanDir` changes, or an agent has older folders it still reads, list the
-  folder that no row scans any more in `FORMER_AGENT_DIRS`. The sidebar tooltip,
-  Skill Updates and removal then still cover it.
+  folder that no row scans any more in `FORMER_AGENT_DIRS`. The sidebar tooltip
+  and removal then still cover it.
 - When an agent also uses another row's folder as its own, list it in
   `SHARED_READ_DIRS`, so deleting that folder stays blocked for both.
 
@@ -118,15 +118,12 @@ Skip an upstream agent when:
   and update any UI example/doc that hard-codes it (e.g. a `StatusBadge` JSDoc
   `@example`).
 - Update **`UNIVERSAL_AGENT_IDS`** per Phase 3 Rule B.
-- Update **`AGENT_PROJECT_SKILL_DIRS`** in `skillManager/discover.ts` until
-  `check-discovery-dirs.mjs` (Phase 7) is clean. It lists the folders searched in
-  a repository, so it also needs the folders of agents Phase 4 excludes.
 - **Do not hand-edit derived values.** `AgentId` / `AGENT_IDS` (z.enum) /
   `AgentName` / `SHARED_AGENT_PATHS` all derive from `AGENT_DEFINITIONS`
   automatically (`SHARED_AGENT_PATHS` guards any folder that several agents read,
   through `scanDir` or `SHARED_READ_DIRS`).
-- The app installs/removes/updates/searches skills in-process via `skillManager`
-  (no CLI subprocess since ADR-0003). New upstream commands (`run` / `prompt` /
+- The app only removes skills, in-process via `skillManager`, and never installs,
+  updates or searches (ADR 0004). New upstream commands (`run` / `prompt` /
   `sync` / …) need no app change.
 
 ## Phase 6 — Update the docs
@@ -145,7 +142,6 @@ Skip an upstream agent when:
 
 ```bash
 node .claude/skills/skills-cli-sync/reconcile-agents.mjs   # constants ↔ SPEC drift gate
-node .claude/skills/skills-cli-sync/check-discovery-dirs.mjs /tmp/agents.ts   # discover.ts ↔ upstream (Phase 1 file)
 npx prettier --check README.md SPEC.md AGENTS.md
 pnpm validate                                              # lint + test + typecheck + dead-code
 pnpm test:e2e                                              # only after validate is green
@@ -154,8 +150,7 @@ pnpm test:e2e                                              # only after validate
 `reconcile-agents.mjs` (shipped beside this file) asserts every
 `AGENT_DEFINITIONS` entry has a matching SPEC row on `(cliId, detection-path)`
 and that no SPEC row references a removed `cliId`. It exits non-zero on drift,
-so it doubles as a CI / pre-PR gate. `check-discovery-dirs.mjs` needs the upstream
-file from Phase 1, so it runs only during a sync.
+so it doubles as a CI / pre-PR gate.
 
 Also confirm no stale references survive:
 
@@ -175,6 +170,8 @@ Do not bump `package.json` `version` — releases are owned solely by
 ---
 
 ## Latest run (example — point-in-time, NOT part of the procedure)
+
+These entries name install, update and discovery code that ADR 0004 removed later.
 
 **2026-12-28 · v1.11.0 → v1.12.2** (39 agents moved to the universal source, 2 agents left)
 

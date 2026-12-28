@@ -59,18 +59,6 @@
       "exports": ["*"]
     },
     {
-      // The skill-manager facade is the single import seam for the deep
-      // skillManager module; these option/outcome types are part of that API
-      // even when current callers only use the methods that expose them.
-      "file": "apps/desktop/src/main/services/skillManager/index.ts",
-      "exports": [
-        "SkillManagerInstallOptions",
-        "SkillManagerRemoveOptions",
-        "SkillRemoveOutcome",
-        "SkillManagerUpdateOptions"
-      ]
-    },
-    {
       // shared/types.ts is the renderer/main shared-type barrel; this
       // re-export keeps file classification vocabulary available from the
       // same seam as the file payload types that use it.

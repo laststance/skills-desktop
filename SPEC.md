@@ -4,7 +4,7 @@
 
 ## Overview
 
-Skills Desktop provides a GUI to manage and monitor skills installed via `npx skills add <owner/repo>`. It displays the central skill repository (`~/.agents/skills/`) and shows symlink status for each supported AI agent.
+Skills Desktop provides a GUI to manage and monitor the skills already on the Mac. It never searches for, downloads or updates skills ([ADR 0004](docs/adr/0004-the-app-does-not-download-skills.md)). It displays the central skill repository (`~/.agents/skills/`) and shows symlink status for each supported AI agent.
 
 ## Platform Support
 
@@ -147,7 +147,7 @@ Agent definitions are synced with [vercel-labs/skills CLI](https://github.com/ve
 
 ### Dashboard
 
-When the **Installed** tab is open and no skill is selected, the detail panel renders a customizable, widget-based dashboard (`DashboardCanvas`) as the home view. It is not a separate tab — the app has only `installed` and `marketplace` tabs, and the dashboard fills the Installed tab's no-selection state. Layout is a draggable, resizable grid persisted across launches via the Redux `dashboard` slice.
+When no skill is selected, the detail panel renders a customizable, widget-based dashboard (`DashboardCanvas`) as the home view. The skill list stays in the center panel, and the window has no tab bar. Layout is a draggable, resizable grid persisted across launches via the Redux `dashboard` slice.
 
 - [x] Widget grid with drag-to-move and resize (edit mode via `DashboardEditToolbar`)
 - [x] Multiple dashboard pages with tab navigation (`DashboardPageTabs`)
@@ -157,16 +157,14 @@ When the **Installed** tab is open and no skill is selected, the detail panel re
 
 **Built-in widgets:**
 
-| Widget         | Shows                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------- |
-| Welcome        | Dismissible introduction card shown on first launch                                      |
-| Skill Stats    | Totals for skills, linked skills, and agents at a glance                                 |
-| Symlink Health | Valid vs. broken symlinks across all agents; "Scan issues" opens orphan/broken cleanup   |
-| Agent Coverage | Which agents have which skills — quick matrix view                                       |
-| Bookmarks      | Skills saved from Installed or Marketplace, their optional category and known repository |
-| Trending       | Popular marketplace skills right now                                                     |
-| What's New     | Recently added or updated marketplace skills                                             |
-| Quick Actions  | Frequent actions: refresh, open marketplace, reset layout                                |
+| Widget         | Shows                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------- |
+| Welcome        | Dismissible introduction card shown on first launch                                    |
+| Skill Stats    | Totals for skills, linked skills, and agents at a glance                               |
+| Symlink Health | Valid vs. broken symlinks across all agents; "Scan issues" opens orphan/broken cleanup |
+| Agent Coverage | Which agents have which skills — quick matrix view                                     |
+| Bookmarks      | Saved skills, their optional category and known repository                             |
+| Quick Actions  | Frequent actions: refresh, reset layout                                                |
 
 **Experimental widgets** — hidden from the picker unless `FEATURE_FLAGS.ENABLE_DASHBOARD_EXPERIMENTAL` is enabled:
 
@@ -175,17 +173,18 @@ When the **Installed** tab is open and no skill is selected, the detail panel re
 | Agent Heatmap     | Symlink density per agent visualized as a heatmap             |
 | Activity Timeline | Recent add/remove/agent-cleanup events in chronological order |
 
-### Skills Marketplace
+### Bookmarks
 
-GUI wrapper for `npx skills` CLI commands:
+A bookmark keeps a skill's name and repository. Its details compare both with the local skill of the same name:
 
-- [x] Search skills via `npx skills find <query>`
-- [x] Show Installed when the skill name and recorded repository match. For a same-name skill from a different or unknown source, show both sources before installation.
-- [x] Install skills via `npx skills add <repo>`
-- [x] Select target agents for installation
-- [x] Installation progress tracking
-- [x] Refuse to install over a real file or folder in a picked agent's folder, before writing anything
-- [x] **Skill updates** names old copies left in folders installs no longer use (such as `~/.cursor/skills/`), which an update does not change
+| Label                         | Meaning                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------- |
+| Installed                     | A local skill has this name and the same repository, or the bookmark has none |
+| Installed from another source | A local skill has this name, but the lock records another repository          |
+| Installed, source unknown     | A local skill has this name, and the lock records no repository               |
+| Not installed                 | No local skill has this name                                                  |
+
+The repository link opens in the browser. The app has no install action.
 
 ### Symlink Status
 
@@ -242,7 +241,7 @@ Skills fall into two categories based on their installation path. Both in-app de
 | CLI-managed | `npx skills add <owner/repo>`  | Yes (`~/.agents/.skill-lock.json`) | Move to app trash (undo within 15s) |
 | Plain       | Created directly in skills dir | No                                 | Move to app trash (undo within 15s) |
 
-The app detects CLI-managed skills by the `source` field on the Skill record (populated during scan from the lock file). The in-app delete button and bulk-delete flow route both CLI-managed and plain skills through reviewed app-trash deletion; CLI uninstall hints are used only in Marketplace install/uninstall copy.
+The app detects CLI-managed skills by the `source` field on the Skill record (populated during scan from the lock file). The in-app delete button and bulk-delete flow route both CLI-managed and plain skills through reviewed app-trash deletion.
 
 ### Orphan Skill Cleanup
 
@@ -281,14 +280,13 @@ Each skill displays:
 
 ### Actions
 
-| Action                 | Status  | Notes                                                                                                                                                 |
-| ---------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| View skill details     | ✅ Done | -                                                                                                                                                     |
-| View symlink status    | ✅ Done | -                                                                                                                                                     |
-| Search skills          | ✅ Done | Marketplace tab                                                                                                                                       |
-| Install skill          | ✅ Done | With agent selection                                                                                                                                  |
-| Uninstall skill        | ✅ Done | Delete button and bulk-delete move reviewed CLI-managed/plain skills to app trash with undo; Marketplace hints still use `npx skills remove --global` |
-| Repair broken symlinks | ✅ Done | Dashboard Symlink Health cleanup reviews and removes safe orphan/broken symlink issues without deleting live source skills                            |
+| Action                  | Status  | Notes                                                                                                                      |
+| ----------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
+| View skill details      | ✅ Done | -                                                                                                                          |
+| View symlink status     | ✅ Done | -                                                                                                                          |
+| Search installed skills | ✅ Done | Name, repository or description                                                                                            |
+| Delete skill            | ✅ Done | Delete button and bulk-delete move reviewed CLI-managed/plain skills to app trash with undo                                |
+| Repair broken symlinks  | ✅ Done | Dashboard Symlink Health cleanup reviews and removes safe orphan/broken symlink issues without deleting live source skills |
 
 ## Tech Stack
 
@@ -523,12 +521,6 @@ listenerMiddleware.startListening({
 'files:list'          → Promise<SkillFile[]>
 'files:read'          → Promise<SkillFileContent>
 
-// Skills CLI (Marketplace)
-'skills:cli:search'   → Promise<SkillSearchResult[]>
-'skills:cli:install'  → Promise<CliCommandResult>
-'skills:cli:cancel'   → void
-'skills:cli:progress' → (Main → Renderer event)
-
 // Agent-scoped missing-link recovery (agentId required)
 'sync:preview'        → (options: { agentId: AgentId }) => Promise<SyncPreviewResult>
 'sync:execute'        → (options: { agentId: AgentId }) => Promise<SyncExecuteResult>
@@ -612,36 +604,6 @@ interface SkillFileContent {
   extension: string
   lineCount: number
 }
-
-// Marketplace types
-interface SkillSearchResult {
-  rank: number
-  name: string
-  repo: string
-  url: string
-}
-
-interface InstallOptions {
-  repo: string
-  global: boolean
-  agents: string[]
-  skills?: string[]
-}
-
-interface CliCommandResult {
-  success: boolean
-  stdout: string
-  stderr: string
-  code: number | null
-}
-
-interface InstallProgress {
-  phase: 'cloning' | 'installing' | 'linking' | 'complete' | 'error'
-  message: string
-  percent?: number
-}
-
-type MarketplaceStatus = 'idle' | 'searching' | 'installing' | 'error'
 ```
 
 ## Redux State
@@ -653,7 +615,6 @@ interface RootState {
   agents: AgentsState
   ui: UIState
   update: UpdateState
-  marketplace: MarketplaceState
   settings: Settings // Main-owned snapshot; renderer applies local edits optimistically.
 }
 
@@ -675,15 +636,6 @@ interface UIState {
   searchQuery: string
   sourceStats: SourceStats | null
   isRefreshing: boolean
-}
-
-interface MarketplaceState {
-  status: MarketplaceStatus
-  searchQuery: string
-  searchResults: SkillSearchResult[]
-  selectedSkill: SkillSearchResult | null
-  installProgress: InstallProgress | null
-  error: string | null
 }
 ```
 
@@ -714,7 +666,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │   │   ├── files.ts
 │   │   │   │   │   ├── sync.ts           # Sync handlers (agent-scoped via `agentId`)
 │   │   │   │   │   ├── settings.ts       # settings:get / set / open IPC
-│   │   │   │   │   └── skillsCli.ts      # Marketplace CLI handlers
+│   │   │   │   │   └── skillLock.ts      # Stale lock entry scan / prune
 │   │   │   │   ├── updater.ts
 │   │   │   │   ├── constants.ts
 │   │   │   │   └── services/
@@ -726,7 +678,8 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │       ├── settings.ts          # Atomic-write settings.json + load/parse
 │   │   │   │       ├── settingsWindow.ts    # Settings BrowserWindow lifecycle
 │   │   │   │       ├── syncService.ts       # Preview/execute per-agent missing-link recovery
-│   │   │   │       └── skillsCliService.ts  # npx skills CLI wrapper
+│   │   │   │       ├── skillLockService.ts  # Reads ~/.agents/.skill-lock.json, finds stale entries
+│   │   │   │       └── skillManager/        # Skill removal, lock writes and lock recovery
 │   │   │   ├── preload/
 │   │   │   │   ├── index.ts          # Context bridge
 │   │   │   │   └── index.d.ts
@@ -753,23 +706,16 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │       │       ├── themeSlice.ts
 │   │   │   │       │       ├── uiSlice.ts
 │   │   │   │       │       ├── updateSlice.ts
-│   │   │   │       │       ├── settingsSlice.ts
-│   │   │   │       │       └── marketplaceSlice.ts
+│   │   │   │       │       └── settingsSlice.ts
 │   │   │   │       ├── components/
 │   │   │   │       │   ├── layout/
-│   │   │   │       │   ├── marketplace/    # Marketplace UI
-│   │   │   │       │   │   ├── SkillsMarketplace.tsx
-│   │   │   │       │   │   ├── MarketplaceSearch.tsx
-│   │   │   │       │   │   ├── SkillRowMarketplace.tsx
-│   │   │   │       │   │   └── InstallModal.tsx
 │   │   │   │       │   └── ui/             # shadcn/ui components
 │   │   │   │       ├── views/
 │   │   │   │       ├── hooks/
-│   │   │   │       │   └── useMarketplaceProgress.ts
 │   │   │   │       └── styles/
 │   │   │   └── shared/
 │   │   │       ├── types.ts
-│   │   │       ├── constants.ts            # AGENT_DEFINITIONS, THEME_PRESETS, KEYBINDINGS, SKILLS_CLI_VERSION
+│   │   │       ├── constants.ts            # AGENT_DEFINITIONS, THEME_PRESETS, KEYBINDINGS
 │   │   │       ├── settings.ts             # SettingsSchema (Zod) + DEFAULT_SETTINGS
 │   │   │       ├── ipc-contract.ts         # Typed IPC contract (zod schemas)
 │   │   │       └── ipc-channels.ts
@@ -897,7 +843,7 @@ The `KEYBINDINGS` constant is the single source of truth for the read-only Keybi
 When no skills are installed and the Installed filter is set to **All categories**:
 
 - Show "No skills installed" message
-- Display installation guide: `npx skills add <skill-name>`
+- Name the folder to use: "Add a skill folder here, then refresh the list." with `~/.agents/skills`
 
 ### Search Miss
 
@@ -994,20 +940,9 @@ APPLE_KEYCHAIN_PROFILE=skills-desktop pnpm build:mac
 - Download CTA linking to GitHub Release
 - OG image for social sharing
 
-## Skills CLI Integration
+## Skills CLI Agent List
 
-The Marketplace feature wraps `npx skills@<SKILLS_CLI_VERSION>` CLI commands (version pinned in `apps/desktop/src/shared/constants.ts`):
-
-| Feature | CLI Command                                    | Options                          |
-| ------- | ---------------------------------------------- | -------------------------------- |
-| Search  | `npx skills@<SKILLS_CLI_VERSION> find <query>` | -                                |
-| Install | `npx skills@<SKILLS_CLI_VERSION> add <repo>`   | `-y`, `-g`, `--agent`, `--skill` |
-
-**CLI Output Parsing:**
-
-- `FORCE_COLOR=0` to disable ANSI colors
-- Parse `owner/repo@skill-name` pattern from find output
-- Progress events via EventEmitter
+The app does not run or bundle the skills CLI. It mirrors the CLI's agent list so that it scans the folders the CLI installs into.
 
 **Agent ID Mapping:**
 
@@ -1041,7 +976,6 @@ Internal IDs map to CLI identifiers via `AGENT_DEFINITIONS`:
 - **Design**: `design/skills-desktop.pen` (Pencil MCP)
 - **Skills Spec**: https://agentskills.io
 - **Skills CLI**: https://github.com/vercel-labs/skills
-- **Skills Registry**: https://skills.sh
 
 ## Optional Installed Tree
 

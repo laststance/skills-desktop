@@ -1,8 +1,8 @@
 # Skills Desktop
 
-> Skills Desktop is a free, open-source macOS Electron app that visualizes AI agent skill symlinks. It helps developers manage and monitor skills installed via `npx skills add` across 73 AI agents including Claude Code, Cursor, Gemini CLI, and more.
+> Skills Desktop is a free, open-source macOS Electron app that visualizes AI agent skill symlinks. It helps developers manage and monitor the skills already on their Mac across 73 AI agents including Claude Code, Cursor, Gemini CLI, and more.
 
-Skills Desktop scans your `~/.agents/skills/` directory and displays the symlink status (valid, broken, inaccessible, or missing) for each skill across all supported AI agents. Built with Electron, React 19, Redux Toolkit, and TypeScript.
+Skills Desktop scans your `~/.agents/skills/` directory and displays the symlink status (valid, broken, inaccessible, or missing) for each skill across all supported AI agents. Built with Electron, React 19, Redux Toolkit, and TypeScript. It does not search for, download or update skills.
 
 ## Download
 
@@ -28,7 +28,6 @@ Skills Desktop scans your `~/.agents/skills/` directory and displays the symlink
 
 - [Skills CLI](https://github.com/vercel-labs/skills): Install skills via `npx skills add owner/repo`.
 - [Skills Specification](https://agentskills.io): Official specification for AI agent skills.
-- [Skills Registry](https://skills.sh): Browse and discover available skills.
 
 ## Optional
 

@@ -126,7 +126,6 @@ From #178:
    sign-off.** This PR builds the full feature _behind_ the off flag so the
    widget's data path can be reviewed and tested without exposing it. Flipping
    `ENABLE_DASHBOARD_EXPERIMENTAL` is the one outward-facing change and is held
-   back deliberately (same pattern as the deferred marketplace work). When the
-   flag flips, the recorder, the sync hook, and the widget activate together.
+   back deliberately. When the flag flips, the recorder, the sync hook, and the widget activate together.
 
 Global Sync is retired. Agent Cleanup still records the `synced` event type, labelled `Cleanup` with the selected agent and created/skipped counts. Historical all-agent `Sync` rows remain schema-valid and render unchanged.
