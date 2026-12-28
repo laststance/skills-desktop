@@ -1,4 +1,13 @@
-import { lstat, mkdtemp, readlink, realpath, rm } from 'node:fs/promises'
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readlink,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import {
   basename,
@@ -93,6 +102,40 @@ export interface RealHomeLaunchContext {
   userDataDir: string
   emptyPathDir: string
   cleanup: () => Promise<void>
+}
+
+/**
+ * Create a throwaway HOME the lane can always run against, so it never skips for
+ * what is or is not on the machine. Seeds the Continue folder the test links
+ * into, and one skill each for Claude Code and Cursor so the protected-folder
+ * comparison has something to lose.
+ * @returns Absolute path of the new HOME; the caller deletes it.
+ * @example const home = await createDisposableHome()
+ */
+export async function createDisposableHome(): Promise<string> {
+  // The real path, because macOS reaches its temp folder through a symlink.
+  const home = await realpath(
+    await mkdtemp(join(tmpdir(), 'skills-desktop-real-fs-home-')),
+  )
+  for (const [agentDir, skillName] of [
+    ['.agents', 'sample-skill'],
+    ['.claude', 'claude-only'],
+    ['.cursor', 'cursor-only'],
+  ]) {
+    const skillDir = join(home, agentDir, 'skills', skillName)
+    await mkdir(skillDir, { recursive: true })
+    await writeFile(
+      join(skillDir, 'SKILL.md'),
+      `---\nname: ${skillName}\ndescription: Real-filesystem lane fixture\n---\n`,
+    )
+  }
+  const continueSkillsDir = join(home, '.continue', 'skills')
+  await mkdir(continueSkillsDir, { recursive: true })
+  await symlink(
+    join(home, '.agents', 'skills', 'sample-skill'),
+    join(continueSkillsDir, 'sample-skill'),
+  )
+  return home
 }
 
 /**
@@ -224,8 +267,8 @@ export async function captureProtectedSnapshots(
 }
 
 /**
- * Create temporary app-local state for a real-HOME launch.
- * Exists because HOME must be real while Electron userData and PATH must stay
+ * Create temporary app-local state for one launch.
+ * Exists because HOME may be real while Electron userData and PATH must stay
  * disposable. The empty PATH directory is a tripwire for PATH-resolved CLI
  * delegation, not proof against an absolute-path subprocess.
  * @returns Directories plus a cleanup routine limited to test-created temp paths.
@@ -249,7 +292,7 @@ export async function createRealHomeLaunchContext(): Promise<RealHomeLaunchConte
 }
 
 /**
- * Launch the production Electron build with the real HOME and disposable app state.
+ * Launch the production Electron build with the lane's HOME and disposable app state.
  * Exists as the single place that wires the safety contract, so the spec cannot
  * accidentally inherit isolated-HOME paths or the developer's real userData.
  * @param home - Real host home directory.

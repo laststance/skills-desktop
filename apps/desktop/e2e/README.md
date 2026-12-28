@@ -68,24 +68,35 @@ Error without staging or installing an update. The flow records video in the tes
 
 `spec/skills-tree.e2e.ts` adds two throwaway skills with three nested files under the isolated HOME. It verifies Tree-to-Inspector navigation, List/Tree continuity, temporary Files-tab intent and view preference persistence across a real Electron restart. New fixture files never overwrite hardlinked snapshot content. Manual visual QA additionally attaches `playwright-cli` to the isolated Electron CDP port and records the expand/preview/collapse flow; screenshots alone are not motion evidence.
 
-## Opt-in real-filesystem lane
+## Real-filesystem lane
 
 `spec-real/real-filesystem.e2e.ts` is intentionally outside the default
 `spec/` tree. It verifies the production chain that the hermetic lane cannot:
-real `$HOME`, real GitHub download, real global lock file, real Continue symlink,
-real Marketplace UI, and displayed state equal to independently measured
-filesystem truth. It is **not** part of CI or `pnpm test:e2e`.
+real GitHub download, real global lock file, real Continue symlink, real
+Marketplace UI, and displayed state equal to independently measured filesystem
+truth.
 
-Run it only when you intentionally allow the app to install and then delete the
-throwaway `azure-ai` skill on this machine:
+```bash
+env -u ELECTRON_RUN_AS_NODE pnpm test:e2e:real-fs
+```
+
+By default the test creates a throwaway `HOME`, runs there, and deletes it. It
+never skips, needs no setup, and needs network access to GitHub. CI runs it after
+`pnpm test:e2e`.
+
+### Against your real HOME
+
+To check the same chain next to your own skills, opt in. Do this only when you
+allow the app to install and then delete the throwaway `azure-ai` skill on this
+machine:
 
 ```bash
 env -u ELECTRON_RUN_AS_NODE E2E_REAL_HOME=1 pnpm test:e2e:real-fs
 ```
 
-The lane fail-closed skips before any mutation when the opt-in variable is
-missing, `azure-ai` already exists in the canonical source/lock/any agent path/
-app trash, or Continue is unavailable as the sacrificial non-protected target. It
+This mode skips before any mutation when `azure-ai` already exists in the
+canonical source/lock/any agent path/app trash, or when `~/.continue/skills` is
+missing. A skip means nothing was tested. It
 uses a temporary Electron `userData` directory, so app settings and Chromium
 storage do not touch the real profile. `PATH` points at an empty test-created
 directory as a tripwire for PATH-resolved `npx`/Node/git/gh delegation; that is
