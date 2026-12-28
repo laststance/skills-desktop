@@ -38,6 +38,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  document.documentElement.classList.remove('dark')
 })
 
 /**
@@ -289,6 +290,42 @@ describe('repository menu', () => {
     await expect
       .element(screen.getByRole('menuitem', { name: 'Select all repos' }))
       .toBeDisabled()
+  })
+
+  test('the hint and the count stay as readable as the row name on the highlighted row', async () => {
+    // Arrange — the color tokens exist only under a theme class
+    document.documentElement.classList.add('dark')
+    const { screen } = await renderPane([makeSkill('tdd', 'mattpocock/skills')])
+    await screen
+      .getByRole('button', { name: 'Filter by source repository' })
+      .click()
+
+    for (const [row, rightText] of [
+      [screen.getByRole('menuitemradio', { name: /^Exclude/ }), 'hide ticked'],
+      [
+        screen.getByRole('menuitemcheckbox', {
+          name: 'mattpocock/skills, 1 skill',
+        }),
+        '1',
+      ],
+    ] as const) {
+      // Act
+      await row.hover()
+
+      // Assert — the row color fades in, so wait until both agree
+      await expect.element(row).toHaveAttribute('data-highlighted')
+      await expect
+        .poll(
+          () =>
+            getComputedStyle(
+              row.getByText(rightText, { exact: true }).element(),
+            ).color,
+        )
+        .toBe('oklch(0.12 0 0)')
+      await expect
+        .poll(() => getComputedStyle(row.element()).color)
+        .toBe('oklch(0.12 0 0)')
+    }
   })
 })
 

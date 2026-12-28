@@ -1503,7 +1503,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
                   className="gap-2"
                 >
                   {option.label}
-                  <span className="ml-auto text-xs text-muted-foreground">
+                  <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
                     {option.hint}
                   </span>
                 </DropdownMenuRadioItem>
@@ -1540,7 +1540,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
                   className="gap-2"
                 >
                   <span className="min-w-0 flex-1 truncate">{row.source}</span>
-                  <span className="ml-auto text-xs text-muted-foreground">
+                  <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
                     {row.count}
                   </span>
                 </DropdownMenuCheckboxItem>
