@@ -71,6 +71,10 @@ const fsControl = vi.hoisted(() => ({
   afterJournalReadOnce: null as InterferenceOnce,
   /** Run once after recovery links its result to the live lock path. */
   afterLockPublishedOnce: null as InterferenceOnce,
+  /** Run once after the app wrote its next lock, before it replaces the live one. */
+  afterNextLockWrittenOnce: null as InterferenceOnce,
+  /** Run once instead of the rename that replaces the live lock. */
+  insteadOfLockRenameOnce: null as InterferenceOnce,
 }))
 
 vi.mock('node:fs/promises', async () => {
@@ -93,6 +97,27 @@ vi.mock('node:fs/promises', async () => {
           await callback?.()
         }
       }
+    },
+    writeFile: async (
+      path: PathLike,
+      data: string,
+      options?: never,
+    ): Promise<void> => {
+      await actual.writeFile(path, data, options)
+      if (String(path).startsWith(`${lockPath}.tmp-`)) {
+        const callback = fsControl.afterNextLockWrittenOnce
+        fsControl.afterNextLockWrittenOnce = null
+        await callback?.()
+      }
+    },
+    rename: async (oldPath: PathLike, newPath: PathLike): Promise<void> => {
+      if (String(newPath) === lockPath && fsControl.insteadOfLockRenameOnce) {
+        const callback = fsControl.insteadOfLockRenameOnce
+        fsControl.insteadOfLockRenameOnce = null
+        await callback()
+        return
+      }
+      await actual.rename(oldPath, newPath)
     },
     link: async (existingPath: PathLike, newPath: PathLike): Promise<void> => {
       await actual.link(existingPath, newPath)
@@ -120,6 +145,8 @@ afterEach(() => {
   fsControl.afterLockReadOnce = null
   fsControl.afterJournalReadOnce = null
   fsControl.afterLockPublishedOnce = null
+  fsControl.afterNextLockWrittenOnce = null
+  fsControl.insteadOfLockRenameOnce = null
 })
 
 afterAll(async () => {
@@ -754,4 +781,153 @@ describe('the folder digest v0.37.0 recorded', () => {
       'a1454f16d943b5b19fdc9226f798a7c02cc3859ef1eaa144989ebe25cd80d89c',
     )
   })
+})
+
+/**
+ * `npx skills` writes the lock in place, so killing it leaves half a file. The
+ * app repairs the lock from `.recovering` and keeps that copy while the half
+ * file could still be completed. A copy cannot say that a row was deleted later.
+ */
+describe('removing skills while the repair of a half-written lock is open', () => {
+  /** Install three skills, then leave the lock half written with its recovery copy. */
+  async function tearLock(): Promise<void> {
+    for (const name of ['alpha', 'beta', 'gamma']) {
+      await writeInstalledSkill(sharedHome, { name })
+    }
+    await writeFile(`${lockPath}.recovering`, await readFile(lockPath))
+    await writeFile(lockPath, '{ "version": 3, "skills": { "alp', 'utf-8')
+  }
+
+  test('a removed row does not come back with the next removal', async () => {
+    // Arrange
+    await tearLock()
+    const { skillManager } = await import('./index')
+
+    // Act
+    await skillManager.remove(['beta'])
+    await skillManager.remove(['gamma'])
+
+    // Assert
+    const lock = await readDiskLock()
+    expect(Object.keys(lock.skills)).toEqual(['alpha'])
+  })
+
+  test('a removal that stops right before its write leaves every row, and the next one works', async () => {
+    // Arrange — the app quits between ending the repair and replacing the lock
+    await tearLock()
+    const { removeSkillFromLock } = await lockFileModule
+    fsControl.insteadOfLockRenameOnce = async (): Promise<void> => {
+      throw new Error('app quit')
+    }
+
+    // Act
+    await expect(removeSkillFromLock('beta')).rejects.toThrow('app quit')
+    const lockAfterStop = await readDiskLock()
+    await removeSkillFromLock('gamma')
+
+    // Assert
+    expect(Object.keys(lockAfterStop.skills)).toEqual([
+      'alpha',
+      'beta',
+      'gamma',
+    ])
+    const finalLock = await readDiskLock()
+    expect(Object.keys(finalLock.skills)).toEqual(['alpha', 'beta'])
+  })
+
+  test('a row the skills CLI records during a removal survives it', async () => {
+    // Arrange — the CLI saves a new skill while the app writes its own copy
+    await writeInstalledSkill(sharedHome, { name: 'alpha' })
+    await writeInstalledSkill(sharedHome, { name: 'beta' })
+    const { removeSkillFromLock } = await lockFileModule
+    fsControl.afterNextLockWrittenOnce = async (): Promise<void> => {
+      const current = await readDiskLock()
+      current.skills['just-installed'] = structuredClone(current.skills.alpha)
+      await writeLockDocument(lockPath, current)
+    }
+
+    // Act
+    const outcome = await removeSkillFromLock('beta')
+
+    // Assert
+    expect(outcome.removed).toBe(true)
+    const lock = await readDiskLock()
+    expect(Object.keys(lock.skills).sort()).toEqual(['alpha', 'just-installed'])
+  })
+})
+
+/** Only v0.37.0 leaves a journal, and its skill folder can be gone by now. */
+describe('finishing an update whose skill folder was deleted', () => {
+  test('keeps the row as a stale record and unblocks the lock', async () => {
+    // Arrange
+    await interruptUpdate('deleted-later')
+    await rm(join(sourceDir, 'deleted-later'), { recursive: true })
+    const { readSkillLock, removeSkillFromLock } = await lockFileModule
+
+    // Act
+    const lockWhileRead = await readSkillLock()
+    await removeSkillFromLock('retired-skill')
+
+    // Assert
+    expect(Object.keys(lockWhileRead.skills).sort()).toEqual([
+      'deleted-later',
+      'retired-skill',
+    ])
+    const finalLock = await readDiskLock()
+    expect(Object.keys(finalLock.skills)).toEqual(['deleted-later'])
+    await expect(access(journalPath)).rejects.toThrow()
+  })
+
+  test('keeps a newer row that the skills CLI recorded after the update stopped', async () => {
+    // Arrange — the journal is older than the row in the live lock
+    const { before } = await interruptUpdate('deleted-later')
+    const newer = structuredClone(before)
+    newer.skills['deleted-later'].skillFolderHash = 'newer-hash'
+    await writeLockDocument(lockPath, newer)
+    await rm(join(sourceDir, 'deleted-later'), { recursive: true })
+    const { removeSkillFromLock } = await lockFileModule
+
+    // Act
+    await removeSkillFromLock('retired-skill')
+
+    // Assert
+    const finalLock = await readDiskLock()
+    expect(finalLock.skills['deleted-later'].skillFolderHash).toBe('newer-hash')
+    await expect(access(journalPath)).rejects.toThrow()
+  })
+
+  test('waits when the whole skills folder is missing, as on a volume that is not mounted', async () => {
+    // Arrange
+    await interruptUpdate('deleted-later')
+    await rm(sourceDir, { recursive: true })
+    const { removeSkillFromLock } = await lockFileModule
+
+    // Act / Assert
+    await expect(removeSkillFromLock('retired-skill')).rejects.toThrow(
+      `${sourceDir} is missing`,
+    )
+    await expect(access(journalPath)).resolves.toBeUndefined()
+  })
+})
+
+test('a read that loses the side file of a finished update starts again', async () => {
+  // Arrange — another window finishes the update while this one hashes the folder
+  const { proposed } = await interruptUpdate('finished-elsewhere')
+  const { readSkillLock } = await lockFileModule
+  fsControl.afterJournalReadOnce = async (): Promise<void> => {
+    fsControl.afterJournalReadOnce = async (): Promise<void> => {
+      await rm(proposalPath)
+      await rm(journalPath)
+      await writeLockDocument(lockPath, proposed)
+    }
+  }
+
+  // Act
+  const lock = await readSkillLock()
+
+  // Assert
+  expect(Object.keys(lock.skills).sort()).toEqual([
+    'finished-elsewhere',
+    'retired-skill',
+  ])
 })

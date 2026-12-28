@@ -312,8 +312,19 @@ export async function readTornLockRecoverySnapshot(
   return (await readTornLockRecoverySelection(lockPath))?.bytes ?? null
 }
 
-/** Remove occupant metadata after its checkpoint has been safely retired. */
-async function removeTornRecoveryArtifacts(lockPath: string): Promise<void> {
+/**
+ * End a torn-lock repair: delete its `.recovering` copy and the list of files
+ * moved aside. Repair calls it once the live lock is proven complete. The lock
+ * writer calls it right before it publishes a removal, because the copy would
+ * bring the removed row back. A file moved aside stays on disk, but a writer
+ * that completes it later is no longer heard.
+ * @param lockPath - Live global lock pathname.
+ * @returns Promise resolving once the deletion is durable.
+ * @example await removeTornRecoveryArtifacts('/state/skills/.skill-lock.json')
+ */
+export async function removeTornRecoveryArtifacts(
+  lockPath: string,
+): Promise<void> {
   await fs.rm(tornLockRecoveryPath(lockPath), { force: true })
   await fs
     .rm(tornOccupantMetadataPath(lockPath), { force: true })

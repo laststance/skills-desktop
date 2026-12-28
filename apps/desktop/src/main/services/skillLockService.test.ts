@@ -1216,16 +1216,24 @@ describe('runLockWrite', () => {
     await writeFile(`${lockPath}.recovering`, checkpoint, 'utf-8')
     await writeFile(lockPath, '{}', 'utf-8')
 
-    // Act — an ordinary mutation reconciles the checkpoint before writing.
+    // Act — an operation that writes no lock, then a removal.
+    await runLockWrite(async () => undefined)
+    const keysAfterRepair = await readLockKeys()
+    const isRepairOpen = await access(`${lockPath}.recovering`).then(
+      () => true,
+      () => false,
+    )
     await runLockWrite(async () => {
       await removeSkillFromLock('retired-skill')
     })
 
-    // Assert — rows are restored through the union, and because the invalid
-    // `{}` inode moved aside may still be a slow writer, retirement waits:
-    // the incident checkpoint intentionally survives for a later retry.
+    // Assert — the union brings every row back. The invalid `{}` file moved
+    // aside may still belong to a slow writer, so the repair stays open until
+    // the app publishes a removal: its copy would bring the removed row back.
+    expect(keysAfterRepair).toEqual(['alpha', 'neighbor', 'retired-skill'])
+    expect(isRepairOpen).toBe(true)
     expect(await readLockKeys()).toEqual(['alpha', 'neighbor'])
-    await access(`${lockPath}.recovering`)
+    await expect(access(`${lockPath}.recovering`)).rejects.toThrow()
   })
 
   test('rejects a mutation when the torn-recovery checkpoint is not a lock envelope', async () => {

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
@@ -20,6 +21,7 @@ import {
   readTornLockRecoverySelection,
   reconcileTornLockRecoveryForWrite,
   type TornLockRecoverySelection,
+  removeTornRecoveryArtifacts,
 } from '../skillLockRecovery'
 
 import { sanitizeName } from './skillLayout'
@@ -45,6 +47,9 @@ import { sanitizeName } from './skillLayout'
 
 /** Schema version the CLI reads. Anything lower is treated as empty. */
 const SKILL_LOCK_VERSION = 3
+
+/** How often one removal starts over while another program changes the lock. */
+const LOCK_REMOVAL_ATTEMPTS = 3
 
 /** Lock entry shape the CLI writes per skill (unknown extra fields pass through). */
 export interface SkillLockEntry {
@@ -394,7 +399,8 @@ async function readFileIfPresent(path: string): Promise<string | undefined> {
  * @param displacedBytes - Pre-vacancy generation bytes, when present.
  * @param proposalBytes - Independently fsynced baseline proposal bytes.
  * @param rowKey - Raw row key named by the journal.
- * @param expectedEntry - Exact tree-consistent row to force.
+ * @param expectedEntry - Exact tree-consistent row to force, or undefined when
+ *   the skill folder is gone and `rowKey` follows the rule for every other row.
  * @param occupantBytes - Preserved post-vacancy generations in chronological order.
  * @returns Merged lock bytes containing the expected row and preserved unrelated rows.
  * @example mergePublicationGenerations(live, displaced, proposal, 'alpha', row, [])
@@ -404,7 +410,7 @@ function mergePublicationGenerations(
   orderedEvidenceBytes: readonly (string | undefined)[],
   proposalBytes: string,
   rowKey: string,
-  expectedEntry: SkillLockEntry,
+  expectedEntry: SkillLockEntry | undefined,
 ): string {
   const baselineParsed = parseSkillLockContent(proposalBytes)
   /* v8 ignore next 3 -- every caller validates proposal bytes first: the mutation path gates them through lockBytesHaveExpectedRow (which returns false for non-valid content) and the observation path reads them through readJournalProposal, so only a refactor breaking that invariant reaches this throw */
@@ -440,7 +446,7 @@ function mergePublicationGenerations(
     for (const key of Object.keys(generation.skills)) keys.add(key)
   }
   for (const key of keys) {
-    if (key === rowKey) continue
+    if (key === rowKey && expectedEntry !== undefined) continue
     const baselineRow = rowAt(baseline, key)
     let selected = baselineRow
     for (const generation of generations) {
@@ -453,7 +459,9 @@ function mergePublicationGenerations(
       merged.skills[key] = structuredClone(selected) as SkillLockEntry
     }
   }
-  merged.skills[rowKey] = structuredClone(expectedEntry)
+  if (expectedEntry !== undefined) {
+    merged.skills[rowKey] = structuredClone(expectedEntry)
+  }
   // Established non-row preferences are user state, not transaction metadata.
   // Preserve newer present values from valid generations using the same
   // baseline rules as unrelated rows; absence is not deletion evidence here either.
@@ -502,11 +510,41 @@ function lockBytesSemanticallyEqual(first: string, second: string): boolean {
   }
 }
 
-/** Verify that the canonical tree still matches the row recovery intends to publish. */
+/** What the skill folder says about the row an interrupted update meant to record. */
+interface VerifiedPublicationTree {
+  /** Digest of the folder, or null when the folder is gone. */
+  canonicalHash: string | null
+  /** Row that must be published, or undefined when no folder backs it. */
+  expectedEntry: SkillLockEntry | undefined
+}
+
+/**
+ * Verify that the canonical tree still matches the row recovery intends to
+ * publish. Recovery and read-only evaluation call it before they use that row.
+ * @param journal - Durable publication transaction metadata.
+ * @returns
+ * - Folder matches: its digest and the row to publish.
+ * - Folder is gone: no digest and no forced row. The user deleted the skill, so
+ *   its row is kept like any other and shows up as a stale record.
+ * @throws Error when the folder differs from the row, or when the whole skills
+ *   folder is missing and nothing can be said about one skill.
+ * @example (await verifyPublicationTree(journal)).expectedEntry
+ */
 async function verifyPublicationTree(
   journal: PublicationJournal,
-): Promise<string> {
-  const canonicalStats = await fs.lstat(journal.canonicalDir)
+): Promise<VerifiedPublicationTree> {
+  let canonicalStats: Stats
+  try {
+    canonicalStats = await fs.lstat(journal.canonicalDir)
+  } catch (error) {
+    if (!isMissingPathError(error)) throw error
+    if ((await readFolderStats(SOURCE_DIR)) === undefined) {
+      throw new Error(
+        `Skill lock recovery has to wait: ${SOURCE_DIR} is missing`,
+      )
+    }
+    return { canonicalHash: null, expectedEntry: undefined }
+  }
   if (!canonicalStats.isDirectory() || canonicalStats.isSymbolicLink()) {
     throw new Error('Skill lock publication journal canonical path is invalid')
   }
@@ -536,7 +574,40 @@ async function verifyPublicationTree(
       'Skill lock publication canonical root was replaced during verification',
     )
   }
-  return actualHash
+  return {
+    canonicalHash: actualHash,
+    expectedEntry: journal.expectedPublishedEntry,
+  }
+}
+
+/**
+ * Prove again, right before a publication step, that the skill folder still
+ * backs the row recovery decided on. Deleting or restoring the folder in the
+ * middle leaves the journal in place, and the next lock write starts over.
+ * @param journal - Durable publication transaction metadata.
+ * @param expectedEntry - Row the folder backed when recovery started.
+ * @throws Error when the folder no longer matches, appeared or disappeared.
+ * @example await assertPublicationTreeUnchanged(journal, expectedEntry)
+ */
+async function assertPublicationTreeUnchanged(
+  journal: PublicationJournal,
+  expectedEntry: SkillLockEntry | undefined,
+): Promise<void> {
+  const tree = await verifyPublicationTree(journal)
+  /* v8 ignore next 3 -- the folder appearing or disappearing between two steps of one recovery needs a second process */
+  if (tree.expectedEntry !== expectedEntry) {
+    throw new Error('Skill folder changed during skill lock recovery')
+  }
+}
+
+/** Stats of a folder, or undefined when nothing is there. */
+async function readFolderStats(path: string): Promise<Stats | undefined> {
+  try {
+    return await fs.stat(path)
+  } catch (error) {
+    if (isMissingPathError(error)) return undefined
+    throw error
+  }
 }
 
 /** Retire publication artifacts only after live bytes and the canonical tree verify. */
@@ -747,6 +818,7 @@ function journaledOwnCopyBytes(
  * @param proposalBytes - Independently fsynced proposal bytes.
  * @param recoveryPublishedBytes - Bytes this recovery itself published, if any.
  * @param generations - Mutable merge inputs, refreshed before the final decision.
+ * @param expectedEntry - Row the skill folder backed when recovery started.
  * @returns Accepted exact live bytes, or undefined when the transaction must retry.
  * @example await finalizeAcceptedPublication(lockPath, journal, proposal, undefined, generations)
  */
@@ -756,8 +828,9 @@ async function finalizeAcceptedPublication(
   proposalBytes: string,
   recoveryPublishedBytes: string | undefined,
   generations: PublicationGenerationState,
+  expectedEntry: SkillLockEntry | undefined,
 ): Promise<string | undefined> {
-  await verifyPublicationTree(journal)
+  await assertPublicationTreeUnchanged(journal, expectedEntry)
   // The walk is long: the proposal must still be byte-identical afterward, or
   // the decision inputs no longer describe a stable transaction.
   try {
@@ -781,7 +854,7 @@ async function finalizeAcceptedPublication(
   const finalEvaluation = await evaluateLivePublication(
     lockPath,
     journal.rowKey,
-    journal.expectedPublishedEntry,
+    expectedEntry,
   )
   const finalLiveBytes =
     finalEvaluation.status === 'accepted' ||
@@ -799,7 +872,7 @@ async function finalizeAcceptedPublication(
     ),
     proposalBytes,
     journal.rowKey,
-    journal.expectedPublishedEntry,
+    expectedEntry,
   )
   // The final evaluation is evidence whether or not it accepts: a conflicting
   // valid document can still carry rows seen nowhere else, and a tear before
@@ -959,6 +1032,7 @@ async function journalMovedOccupantBytes(
  * @param lockPath - Live global lock pathname.
  * @param journal - Mutable in-memory journal mirrored to disk.
  * @param publishBytes - Exact merged bytes this attempt publishes.
+ * @param expectedEntry - Row the skill folder backed when recovery started.
  * @returns True when the exclusive link landed, false when another writer won.
  * @example await claimVacancyWithPreparedCopy(lockPath, journal, bytes) // => true
  */
@@ -966,6 +1040,7 @@ async function claimVacancyWithPreparedCopy(
   lockPath: string,
   journal: PublicationJournal,
   publishBytes: string,
+  expectedEntry: SkillLockEntry | undefined,
 ): Promise<boolean> {
   const preparedCopyPath = await prepareIndependentRecoveryCopy(
     publishBytes,
@@ -989,7 +1064,7 @@ async function claimVacancyWithPreparedCopy(
       generations: ownGenerations,
     })
     journal.generations = ownGenerations
-    await verifyPublicationTree(journal)
+    await assertPublicationTreeUnchanged(journal, expectedEntry)
   } catch (error) {
     /* v8 ignore next 2 -- a write/verification failure after preparation means an injected kernel fault or canonical-tree replacement race; the cleanup itself is best-effort before the original error propagates */
     await fs.rm(preparedCopyPath, { force: true }).catch(() => {})
@@ -1012,7 +1087,7 @@ async function reconcilePublicationToProposal(
 ): Promise<string> {
   // The tree must already match the row before any repair publishes it. A
   // mismatch is unresolved transaction state, not something a lock write may heal.
-  await verifyPublicationTree(journal)
+  const { expectedEntry } = await verifyPublicationTree(journal)
 
   // Writes that landed before the vacancy live only in the displaced inode.
   const initialInputs = await readPublicationGenerationInputs(lockPath, journal)
@@ -1049,7 +1124,7 @@ async function reconcilePublicationToProposal(
     const evaluation = await evaluateLivePublication(
       lockPath,
       journal.rowKey,
-      journal.expectedPublishedEntry,
+      expectedEntry,
     )
     const liveBytes =
       evaluation.status === 'accepted' || evaluation.status === 'conflict'
@@ -1066,7 +1141,7 @@ async function reconcilePublicationToProposal(
       ),
       proposalBytes,
       journal.rowKey,
-      journal.expectedPublishedEntry,
+      expectedEntry,
     )
     assertNoSanitizedKeyCollision(mergedBytes)
     if (
@@ -1084,6 +1159,7 @@ async function reconcilePublicationToProposal(
         proposalBytes,
         recoveryPublishedBytes,
         generations,
+        expectedEntry,
       )
       if (acceptedBytes !== undefined) return acceptedBytes
       /* v8 ignore next -- a claim that neither publishes nor accepts means the vacancy outcome changed mid-iteration, which only a concurrent writer produces; the bounded retry simply reclassifies on the next pass */
@@ -1123,7 +1199,7 @@ async function reconcilePublicationToProposal(
       ),
       proposalBytes,
       journal.rowKey,
-      journal.expectedPublishedEntry,
+      expectedEntry,
     )
     assertNoSanitizedKeyCollision(publishBytes)
 
@@ -1131,6 +1207,7 @@ async function reconcilePublicationToProposal(
       lockPath,
       journal,
       publishBytes,
+      expectedEntry,
     )
     if (claimed) {
       recoveryPublishedBytes = publishBytes
@@ -1307,7 +1384,9 @@ type ObservedSkillLockState = {
   occupantBytes: (string | undefined)[]
   tornBytes?: TornLockRecoverySelection | null
   tornEvidenceBytes?: string
-  canonicalHash?: string
+  /** Null when the skill folder is gone. */
+  canonicalHash?: string | null
+  expectedEntry?: SkillLockEntry
 }
 
 /** Observe every lock generation that read-only evaluation is allowed to use. */
@@ -1375,9 +1454,9 @@ async function observeJournaledSkillLockState(
   }
   // A failing walk can be caused by the transaction itself retiring midway —
   // that is a changed observation to retry, not an error to expose.
-  let canonicalHash: string
+  let tree: VerifiedPublicationTree
   try {
-    canonicalHash = await verifyPublicationTree(initialJournal)
+    tree = await verifyPublicationTree(initialJournal)
   } catch (walkError) {
     const duringWalkJournal = await readPublicationJournal(lockPath)
     if (
@@ -1397,21 +1476,11 @@ async function observeJournaledSkillLockState(
   ) {
     throw new SkillLockObservationChangedError()
   }
-  // Re-validate the exact proposal bytes too: an external actor editing or
-  // deleting it during the walk invalidates the pre-walk sample even when the
-  // journal itself is untouched.
-  try {
-    const resampledProposal = await readJournalProposal(initialJournal)
-    /* v8 ignore next 3 -- the proposal bytes changing mid-walk requires external editing of the proposal file concurrent with this observation */
-    if (resampledProposal !== proposalBytes) {
-      throw new SkillLockObservationChangedError()
-    }
-  } catch (error) {
-    /* v8 ignore next -- concurrent-writer race window: requires an external process mutating the lock inside a microsecond window; single-process tests cannot interleave there */
-    if (error instanceof SkillLockObservationChangedError) throw error
-    /* v8 ignore next -- a non-ENOENT proposal read error inside the resample is a kernel-level I/O fault */
-    if (!isMissingPathError(error)) throw error
-    /* v8 ignore next -- the proposal vanishing exactly inside the resample window is the same external-mutation race */
+  // Re-validate the exact proposal bytes too: another window can finish the
+  // update during the walk and delete the proposal, and then the read starts over.
+  if (
+    (await readFileIfPresent(initialJournal.proposalPath)) !== proposalBytes
+  ) {
     throw new SkillLockObservationChangedError()
   }
   // A stable journal does not establish stable lock contents: re-sample live
@@ -1441,7 +1510,8 @@ async function observeJournaledSkillLockState(
     occupantBytes,
     tornBytes: null,
     tornEvidenceBytes: tornBytes,
-    canonicalHash,
+    canonicalHash: tree.canonicalHash,
+    expectedEntry: tree.expectedEntry,
   }
 }
 
@@ -1524,7 +1594,7 @@ async function evaluateObservedSkillLockState(
     ),
     observed.proposalBytes ?? '',
     journal.rowKey,
-    journal.expectedPublishedEntry,
+    observed.expectedEntry,
   )
   assertNoSanitizedKeyCollision(mergedBytes)
   return mergedBytes
@@ -1619,14 +1689,15 @@ type LivePublicationEvaluation =
  * row in a different inode. The row content is the consistency boundary.
  * @param lockPath - Live global lock pathname.
  * @param rowKey - Raw lock key named by the journal.
- * @param expectedEntry - Exact row value the update intended to commit.
+ * @param expectedEntry - Exact row value the update intended to commit, or
+ *   undefined when any valid lock is acceptable.
  * @returns Accepted bytes, conflicting valid bytes, or unavailable for invalid/missing/unreadable bytes.
  * @example await evaluateLivePublication(path, 'alpha', row)
  */
 async function evaluateLivePublication(
   lockPath: string,
   rowKey: string,
-  expectedEntry: SkillLockEntry,
+  expectedEntry: SkillLockEntry | undefined,
 ): Promise<LivePublicationEvaluation> {
   let bytes: string
   try {
@@ -1638,6 +1709,7 @@ async function evaluateLivePublication(
   }
   const parsed = parseSkillLockContent(bytes)
   if (parsed.kind !== 'valid') return { status: 'invalid' }
+  if (expectedEntry === undefined) return { status: 'accepted', bytes }
   const row = parsed.lock.skills[rowKey]
   if (
     typeof row === 'object' &&
@@ -1654,21 +1726,38 @@ async function evaluateLivePublication(
  * Atomically publish lock bytes in the CLI-compatible format: temp file, fsync,
  * rename. Called by {@link removeSkillFromLock} after it deletes one row.
  * @param lock - Complete lock object to publish, unknown fields included.
- * @returns The exact bytes committed.
+ * @param replacedBytes - Live bytes `lock` was made from, or undefined when no
+ *   live file existed.
+ * @returns
+ * - The exact bytes committed.
+ * - Undefined when the live lock is no longer `replacedBytes`: nothing was
+ *   written, and the caller has to start from the new lock.
  * @throws Error when an earlier publication cannot be recovered or the write fails.
- * @example await writeSkillLock(lock) // => '{\n  "version": 3, ...'
+ * @example await writeSkillLock(lock, bytes) // => '{\n  "version": 3, ...'
  */
-async function writeSkillLock(lock: SkillLockFile): Promise<string> {
+async function writeSkillLock(
+  lock: SkillLockFile,
+  replacedBytes: string | undefined,
+): Promise<string | undefined> {
   const lockPath = getSkillLockPath()
   await fs.mkdir(dirname(lockPath), { recursive: true })
   const tmpPath = `${lockPath}.tmp-${process.pid}-${randomUUID()}`
   const content = JSON.stringify(lock, null, 2)
   try {
+    await fs.writeFile(tmpPath, content, 'utf-8')
+    await fsyncPath(tmpPath)
     // Reconcile again right before the rename: a recovery journal that is still
     // on disk after this write would bring removed rows back later.
     await recoverPublicationJournal(lockPath)
-    await fs.writeFile(tmpPath, content, 'utf-8')
-    await fsyncPath(tmpPath)
+    if ((await readFileIfPresent(lockPath)) !== replacedBytes) {
+      await fs.rm(tmpPath, { force: true })
+      return undefined
+    }
+    // A repair that still waits for an unfinished writer keeps a copy of the
+    // lock, and merging that copy would bring the removed row back. End it
+    // before the rename: if the app quits in between, the live lock still holds
+    // every row and the removal just did not happen.
+    await removeTornRecoveryArtifacts(lockPath)
     await fs.rename(tmpPath, lockPath)
     await fsyncCommittedLockDirectory(lockPath)
     // Report before returning so even a caller without the explicit callback
@@ -1692,34 +1781,50 @@ async function writeSkillLock(lock: SkillLockFile): Promise<string> {
  * Only a provably missing file or a pre-v3 lock reads as empty. Damaged bytes
  * and filesystem errors (`EMFILE`, `EIO`, `EACCES`, …) throw, so removal deletes
  * nothing and the bytes stay in place for repair. Called by removal before it
- * deletes any folder, and again by {@link removeSkillFromLock} for each row.
+ * deletes any folder, and {@link removeSkillFromLock} reads the same way for each row.
  * @returns Parsed lock, or an empty v3 skeleton only when nothing is recorded.
  * @throws Error when the lock is damaged, unreadable, or cannot be recovered.
  * @example await readSkillLockForMutation()
  */
 export async function readSkillLockForMutation(): Promise<SkillLockFile> {
+  return (await readLiveSkillLock()).lock
+}
+
+/**
+ * {@link readSkillLockForMutation}, plus the live bytes the lock was read from,
+ * so that a write can prove it replaces exactly those.
+ * @returns The lock, and undefined bytes when no live file existed.
+ * @throws Error when the lock is damaged, unreadable, or cannot be recovered.
+ * @example const { lock, liveBytes } = await readLiveSkillLock()
+ */
+async function readLiveSkillLock(): Promise<{
+  lock: SkillLockFile
+  liveBytes: string | undefined
+}> {
   const lockPath = getSkillLockPath()
   // Reconcile any interrupted publication before validation: removal must decide
   // from the recovered live lock, not from read-only fallback bytes whose
   // transaction may later be aborted.
   await recoverPublicationJournal(lockPath)
   let content: string | undefined
+  let liveBytes: string | undefined
   try {
     // Validate the original buffer before decoding: lossy replacement would
     // silently rewrite unrelated rows and then certify the changed bytes.
     content = decodeUtf8Lossless(await fs.readFile(lockPath))
+    liveBytes = content
   } catch (error) {
     if (!isMissingPathError(error)) throw error
     const fallback = await readJournalFallback(lockPath)
-    if (fallback === null) return createEmptyLock()
+    if (fallback === null) return { lock: createEmptyLock(), liveBytes }
     content = fallback
   }
 
   // Bytes that are not valid UTF-8 are damage, the same as torn JSON.
   const parsed: ParsedSkillLock =
     content === undefined ? { kind: 'corrupt' } : parseSkillLockContent(content)
-  if (parsed.kind === 'valid') return parsed.lock
-  if (parsed.kind === 'empty') return createEmptyLock()
+  if (parsed.kind === 'valid') return { lock: parsed.lock, liveBytes }
+  if (parsed.kind === 'empty') return { lock: createEmptyLock(), liveBytes }
   throw new Error(
     'Skill lock is corrupt or unreadable; refusing to discard installation records.',
   )
@@ -1825,16 +1930,23 @@ function isValidLockEntryShape(entry: SkillLockEntry): boolean {
  * Delete one skill's lock entry. Must run inside the caller's mutex.
  * @param rawName - Raw lock key.
  * @returns Whether the entry existed, plus exact committed bytes for the batch checkpoint.
+ * @throws Error when another program keeps changing the lock, or it cannot be read or written.
+ * @example await removeSkillFromLock('tdd') // => { removed: true, committedBytes: '{ ... }' }
  */
 export async function removeSkillFromLock(
   rawName: string,
 ): Promise<{ removed: boolean; committedBytes?: string }> {
-  const lock = await readSkillLockForMutation()
-  if (!(rawName in lock.skills)) return { removed: false }
-  delete lock.skills[rawName]
-  // The exact committed document must reach the outer batch checkpoint: a
-  // deletion has to supersede recovery bytes captured earlier in the batch,
-  // or a later tear would resurrect the removed row.
-  const committedBytes = await writeSkillLock(lock)
-  return { removed: true, committedBytes }
+  // `npx skills` can record a skill between the read and the write. Start again
+  // from its lock, or this write would drop the new row.
+  for (let attempt = 0; attempt < LOCK_REMOVAL_ATTEMPTS; attempt += 1) {
+    const { lock, liveBytes } = await readLiveSkillLock()
+    if (!(rawName in lock.skills)) return { removed: false }
+    delete lock.skills[rawName]
+    // The exact committed document must reach the outer batch checkpoint: a
+    // deletion has to supersede recovery bytes captured earlier in the batch,
+    // or a later tear would resurrect the removed row.
+    const committedBytes = await writeSkillLock(lock, liveBytes)
+    if (committedBytes !== undefined) return { removed: true, committedBytes }
+  }
+  throw new Error('Skill lock kept changing while a record was removed')
 }
