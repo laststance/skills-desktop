@@ -91,7 +91,7 @@ function withImportXResolverNext(config) {
 const childProcessModuleNames = ['child_process', 'node:child_process']
 /** Modules that open a connection or start a process. ESLint compares exact names, so both forms are listed. */
 const outboundModuleNames = [
-  ...['http', 'https', 'http2', 'net', 'tls'].flatMap((name) => [
+  ...['http', 'https', 'http2', 'net', 'tls', 'dgram'].flatMap((name) => [
     name,
     `node:${name}`,
   ]),
@@ -101,6 +101,14 @@ const outboundModuleNames = [
   '@orpc/client/fetch',
   'electron-updater',
   'electron-devtools-installer',
+]
+/** Electron answers to each of these names with the same exports, `net` included. */
+const electronModuleNames = [
+  'electron',
+  'electron/main',
+  'electron/common',
+  'electron/renderer',
+  'electron/utility',
 ]
 
 const outboundRequestMessage =
@@ -132,7 +140,7 @@ function outboundRequestRules({
   // `electron` carries `net` with it, and a name that is not a plain string
   // cannot be checked.
   const bannedDynamicImports = [
-    ...[...bannedModuleNames, 'electron'].flatMap((name) => [
+    ...[...bannedModuleNames, ...electronModuleNames].flatMap((name) => [
       `ImportExpression[source.value="${name}"]`,
       `CallExpression[callee.name="require"][arguments.0.value="${name}"]`,
     ]),
@@ -167,13 +175,13 @@ function outboundRequestRules({
             name,
             message: outboundRequestMessage,
           })),
-          {
-            name: 'electron',
-            // The default export carries `net` with it, and a utility process
-            // is a child process that runs a Node script.
+          // The default export carries `net` with it, and a utility process
+          // is a child process that runs a Node script.
+          ...electronModuleNames.map((name) => ({
+            name,
             importNames: ['net', 'utilityProcess', 'default'],
             message: outboundRequestMessage,
-          },
+          })),
         ],
       },
     ],

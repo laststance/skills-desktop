@@ -549,7 +549,7 @@ const selectInstalledSkillsByName = createSelector(
 
 /**
  * Compare a bookmark's repository with the local skill occupying the same name.
- * A repository-less bookmark identifies a local skill.
+ * A repository-less bookmark matches only a local skill that has none either.
  * @example getBookmarkInstallStatus(bookmark.repo, selectInstalledSkillsByName(state).get(bookmark.name))
  */
 function getBookmarkInstallStatus(
@@ -557,9 +557,10 @@ function getBookmarkInstallStatus(
   local: Skill | undefined,
 ): BookmarkInstallStatus {
   if (!local) return 'not-installed'
-  // Without a repository the bookmark only names a local skill, and it is here.
-  if (repo === '') return 'installed'
-  if (!local.source) return 'unknown-source'
+  // Neither side names a repository, so the bookmark was made from this skill.
+  if (repo === '' && !local.source) return 'installed'
+  // With one side missing, a shared name does not prove a shared source.
+  if (repo === '' || !local.source) return 'unknown-source'
   // GitHub owner/repo identifiers are case-insensitive, including older lock records.
   return local.source.toLowerCase() === repo.toLowerCase()
     ? 'installed'

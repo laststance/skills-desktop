@@ -48,7 +48,7 @@ import {
  * How a bookmark relates to the local skill with the same name.
  * - `installed`: the local skill came from the bookmarked repository.
  * - `different-source`: the local skill was recorded under another repository.
- * - `unknown-source`: the local skill has no recorded repository.
+ * - `unknown-source`: the local skill or the bookmark has no recorded repository.
  * - `not-installed`: no local skill has this name.
  * @example 'installed'
  */

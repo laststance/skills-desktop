@@ -1263,21 +1263,23 @@ const makeBookmark = (name: string, repo: string): BookmarkedSkill => ({
 })
 
 describe('selectBookmarksWithInstallStatus', () => {
-  test('tells apart the same source, another source, an unrecorded source, no local skill, and a bookmark that never had a source', () => {
+  test('tells apart the same source, another source, an unrecorded source, no local skill, and a bookmark without a source', () => {
     // Arrange
     const state = buildState({
       skills: [
         makeSkill('same', 'claude-code', false, 'Vercel-Labs/skills'),
         makeSkill('other', 'claude-code', false, 'other/skills'),
         makeSkill('unrecorded', 'claude-code'),
-        makeSkill('no-repo', 'claude-code', false, 'other/skills'),
+        makeSkill('local-only', 'claude-code'),
+        makeSkill('lost-source', 'claude-code', false, 'other/skills'),
       ],
       bookmarks: [
         makeBookmark('same', 'vercel-labs/skills'),
         makeBookmark('other', 'vercel-labs/skills'),
         makeBookmark('unrecorded', 'vercel-labs/skills'),
         makeBookmark('absent', 'vercel-labs/skills'),
-        makeBookmark('no-repo', ''),
+        makeBookmark('local-only', ''),
+        makeBookmark('lost-source', ''),
       ],
     })
 
@@ -1291,6 +1293,7 @@ describe('selectBookmarksWithInstallStatus', () => {
       'unknown-source',
       'not-installed',
       'installed',
+      'unknown-source',
     ])
   })
 

@@ -92,11 +92,22 @@ describe('lint guard against downloads in the main process', () => {
     ['a dynamic https import', "await import('node:https')"],
     ['a required https module', "require('https').get()"],
     ['a raw socket', "import { connect } from 'node:net'; connect(443)"],
+    [
+      'a UDP socket',
+      "import { createSocket } from 'node:dgram'; createSocket('udp4')",
+    ],
+    ['a dynamic UDP import', "await import('node:dgram')"],
     ['undici', "import { request } from 'undici'; request()"],
     [
       'the electron net module',
       "import { net } from 'electron'; net.request()",
     ],
+    [
+      'the electron net module under its other name',
+      "import { net } from 'electron/main'; net.request()",
+    ],
+    ['a dynamic electron/main import', "await import('electron/main')"],
+    ['a required electron/main module', "require('electron/main').net"],
     [
       'the electron default export',
       "import electron from 'electron'; electron.net",
@@ -214,7 +225,7 @@ describe('lint guard against downloads in the main process', () => {
     // Act
     const reported = reportedRules(
       'src/main/services/newDownloader.ts',
-      "import { app, shell } from 'electron'; import { readFile } from 'node:fs/promises'; shell.openExternal(await readFile(app.getPath('home')))",
+      "import { app } from 'electron/main'; import { shell } from 'electron'; import { readFile } from 'node:fs/promises'; shell.openExternal(await readFile(app.getPath('home')))",
     )
 
     // Assert
