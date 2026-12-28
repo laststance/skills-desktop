@@ -224,18 +224,18 @@ test('a machine without a lock file has local skills, not unreadable ones', asyn
 })
 
 test.each([
-  'https://github.com/vercel-labs/skills.git',
   'git@github.com:vercel-labs/skills.git',
-  'ssh://git@ssh.github.com:443/vercel-labs/skills.git',
+  'ssh://git@github.com/vercel-labs/skills.git',
+  'ssh://git@ssh.github.com:443/vercel-labs/skills',
 ])(
-  'a GitHub repository cloned from %s is the one the app installed',
-  async (sourceUrl) => {
-    // Arrange — `git` is what the skills CLI records for an SSH address
-    installFixture(source, 'first', 'first')
-    installFixture(source, 'second', 'second')
+  'a skill installed from %s belongs to the same repository as one installed over HTTPS',
+  async (address) => {
+    // Arrange — the skills CLI keeps an SSH address as it is
+    installFixture(source, 'over-https', 'over-https')
+    installFixture(source, 'over-ssh', 'over-ssh')
     writeLock({
-      first: { source: 'Vercel-Labs/skills', sourceType: 'github' },
-      second: { source: 'vercel-labs/skills', sourceType: 'git', sourceUrl },
+      'over-https': { source: 'Vercel-Labs/skills', sourceType: 'github' },
+      'over-ssh': { source: address, sourceType: 'git', sourceUrl: address },
     })
 
     // Act
@@ -246,6 +246,27 @@ test.each([
       'Vercel-Labs/skills',
       'Vercel-Labs/skills',
     ])
+  },
+)
+
+test.each([
+  'https://git.example.org/Team/Skills.git',
+  'https://github.com:x@git.example.org/Skills',
+  'git@github.com.example.org:Team/Skills.git',
+])(
+  'a repository on another Git host keeps its address: %s',
+  async (address) => {
+    // Arrange
+    installFixture(source, 'elsewhere', 'elsewhere')
+    writeLock({
+      elsewhere: { source: address, sourceType: 'git', sourceUrl: address },
+    })
+
+    // Act
+    const [skill] = await scanSkills()
+
+    // Assert
+    expect(skill.source).toBe(address)
   },
 )
 
@@ -268,14 +289,14 @@ test('two repositories on another Git host stay apart when only upper and lower 
   installFixture(source, 'second', 'second')
   writeLock({
     first: {
-      source: 'Team/Skills',
+      source: 'https://git.example.org/Team/Skills.git',
       sourceType: 'git',
-      sourceUrl: 'https://git.example.org/github.com/Team/Skills.git',
+      sourceUrl: 'https://git.example.org/Team/Skills.git',
     },
     second: {
-      source: 'team/skills',
+      source: 'https://git.example.org/team/skills.git',
       sourceType: 'git',
-      sourceUrl: 'https://git.example.org/github.com/team/skills.git',
+      sourceUrl: 'https://git.example.org/team/skills.git',
     },
   })
 
@@ -284,8 +305,8 @@ test('two repositories on another Git host stay apart when only upper and lower 
 
   // Assert
   expect(skills.map((skill) => skill.source)).toEqual([
-    'Team/Skills',
-    'team/skills',
+    'https://git.example.org/Team/Skills.git',
+    'https://git.example.org/team/skills.git',
   ])
 })
 
