@@ -261,7 +261,6 @@ export interface DisplaySkillRow {
   name: string
   path: string
   description: string
-  isSource: boolean
   symlinkStatuses: Array<{
     agentId: string
     status: string
@@ -292,7 +291,6 @@ export async function readDisplayTruth(page: Page): Promise<DisplayTruth> {
           name: string
           path: string
           description: string
-          isSource: boolean
           symlinks?: DisplaySkillRow['symlinkStatuses']
         }>
       }
@@ -319,7 +317,6 @@ export async function readDisplayTruth(page: Page): Promise<DisplayTruth> {
         name: skill.name,
         path: skill.path,
         description: skill.description,
-        isSource: skill.isSource,
         symlinkStatuses: skill.symlinks ?? [],
       })),
       sourceStatCount: root.ui?.sourceStats?.skillCount ?? null,

@@ -26,7 +26,7 @@ import {
   diffTruthVsDisplay,
   measureFilesystemTruth,
   readDisplayTruth,
-  type DisplayTruth,
+  type FsTruth,
   type TruthDiscrepancy,
 } from './truth'
 
@@ -119,10 +119,10 @@ export async function executePattern(
     )
 
     // Stratified DOM spot check (eng review ENG-4), on a deterministic subset
-    // per operation family: the list draws exactly the source skills of the
-    // store, one card each.
+    // per operation family: the list draws one card for every skill in the
+    // source folder.
     if (options?.domCheck && discrepancies.length === 0) {
-      discrepancies.push(...(await diffRenderedCards(page, displayTruth)))
+      discrepancies.push(...(await diffRenderedCards(page, filesystemTruth)))
     }
     return {
       executionId,
@@ -145,20 +145,22 @@ export async function executePattern(
 }
 
 /**
- * Compare the cards of the Installed list with the store. The app starts in the
- * source view, which lists the skills of the source folder A to Z.
+ * Compare the cards of the Installed list with the disk. The app starts in the
+ * source view, which lists the skills of the source folder A to Z. The store
+ * cannot give the expected names: a skill it wrongly puts outside the source
+ * folder would be missing on both sides.
  * @param page - Renderer page of the running matrix app.
- * @param display - Store projection the cards must match.
- * @returns One entry when the cards differ from the store, else none.
- * @example await diffRenderedCards(page, displayTruth) // => []
+ * @param fsTruth - Measured source folder the cards must match.
+ * @returns One entry when the cards differ from the disk, else none.
+ * @example await diffRenderedCards(page, filesystemTruth) // => []
  */
 async function diffRenderedCards(
   page: Page,
-  display: DisplayTruth,
+  fsTruth: FsTruth,
 ): Promise<TruthDiscrepancy[]> {
-  const expected = display.skills
-    .filter((skill) => skill.isSource)
-    .map((skill) => skill.name)
+  const expected = fsTruth.sourceRows
+    .filter((row) => row.countsInSourceTotal)
+    .map((row) => row.name)
     .sort((a, b) => a.localeCompare(b))
   const rendered = await page
     .locator('[data-skill-name]')
@@ -175,8 +177,9 @@ async function diffRenderedCards(
   return [
     {
       surface: 'dom',
-      summary: `dom cards | redux=[${expected.join(', ')}] dom=[${rendered.join(', ')}]`,
-      detail: 'the Installed list does not draw the skills the store holds',
+      summary: `dom cards | fs=[${expected.join(', ')}] dom=[${rendered.join(', ')}]`,
+      detail:
+        'the Installed list does not draw the skills of the source folder',
     },
   ]
 }
