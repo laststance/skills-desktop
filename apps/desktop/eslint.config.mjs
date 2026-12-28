@@ -87,6 +87,96 @@ function withImportXResolverNext(config) {
   }
 }
 
+/** Modules that open a connection. ESLint compares exact names, so both forms are listed. */
+const networkModuleNames = [
+  ...['http', 'https', 'http2', 'net', 'tls'].flatMap((name) => [
+    name,
+    `node:${name}`,
+  ]),
+  'undici',
+]
+/** Client the Unsplash backgrounds use to call the website's API. */
+const fetchClientModuleNames = ['@orpc/client/fetch']
+/** A child process can run `npx skills add`, which is how the app installed skills before ADR 0003. */
+const childProcessModuleNames = ['child_process', 'node:child_process']
+
+const outboundRequestMessage =
+  'The app does not download skills, so this code opens no connection and starts no process. See docs/adr/0004-the-app-does-not-download-skills.md.'
+
+/**
+ * Build the rules that keep network and process access out of code with full
+ * access to the Mac. Applied to every main-process, preload and shared file,
+ * then loosened for each file that needs one kind of access on purpose.
+ * @param options.allowFetch - True only for the Unsplash background client.
+ * @param options.allowChildProcess - True only for the Open in Terminal handler.
+ * @returns Flat-config rules at error severity.
+ * @example
+ * outboundRequestRules({ allowFetch: true })
+ */
+function outboundRequestRules({
+  allowFetch = false,
+  allowChildProcess = false,
+} = {}) {
+  const bannedModuleNames = [
+    ...networkModuleNames,
+    ...(allowFetch ? [] : fetchClientModuleNames),
+    ...(allowChildProcess ? [] : childProcessModuleNames),
+  ]
+  const bannedMemberNames = [
+    ...(allowFetch ? [] : ['fetch']),
+    'downloadURL',
+    'WebSocket',
+  ]
+  // `no-restricted-imports` reads static imports only.
+  const bannedDynamicImports = bannedModuleNames.flatMap((name) => [
+    `ImportExpression[source.value="${name}"]`,
+    `CallExpression[callee.name="require"][arguments.0.value="${name}"]`,
+  ])
+  // Reaches `globalThis.fetch`, `session.defaultSession.fetch`, `globalThis['fetch']`
+  // and `const { fetch } = globalThis`.
+  const bannedMembers = bannedMemberNames.flatMap((name) => [
+    `MemberExpression[property.name="${name}"]`,
+    `MemberExpression[property.value="${name}"]`,
+    `ObjectPattern > Property[key.name="${name}"]`,
+  ])
+
+  return {
+    'no-restricted-globals': [
+      'error',
+      ...[
+        ...(allowFetch ? [] : ['fetch']),
+        'WebSocket',
+        'XMLHttpRequest',
+        'EventSource',
+      ].map((name) => ({ name, message: outboundRequestMessage })),
+    ],
+    'no-restricted-imports': [
+      'error',
+      {
+        paths: [
+          ...bannedModuleNames.map((name) => ({
+            name,
+            message: outboundRequestMessage,
+          })),
+          {
+            name: 'electron',
+            // The default export carries `net` with it.
+            importNames: ['net', 'default'],
+            message: outboundRequestMessage,
+          },
+        ],
+      },
+    ],
+    'no-restricted-syntax': [
+      'error',
+      ...[...bannedDynamicImports, ...bannedMembers].map((selector) => ({
+        selector,
+        message: outboundRequestMessage,
+      })),
+    ],
+  }
+}
+
 export default defineConfig([
   ...tsPrefixer.map(withImportXResolverNext),
   {
@@ -108,6 +198,8 @@ export default defineConfig([
       '.storybook/**',
       'storybook-static/**',
       'scripts/**',
+      // Plain CommonJS, outside every tsconfig, because Electron loads it with `-r`.
+      'e2e/helpers/record-outbound-requests.cjs',
       'website/**',
       // Local design trials have a separate runtime and are never shipped.
       '_trials/**',
@@ -166,5 +258,20 @@ export default defineConfig([
     rules: {
       '@laststance/react-next/no-single-use-hook-file': 'error',
     },
+  },
+  {
+    files: ['src/{main,preload,shared}/**/*.ts'],
+    ignores: ['src/**/*.test.ts'],
+    rules: outboundRequestRules(),
+  },
+  {
+    // Downloads background images, never skills; its hosts are fixed in the file.
+    files: ['src/main/services/backgroundsRemote.ts'],
+    rules: outboundRequestRules({ allowFetch: true }),
+  },
+  {
+    // Runs macOS `open` to show a folder in the user's terminal.
+    files: ['src/main/ipc/folder.ts'],
+    rules: outboundRequestRules({ allowChildProcess: true }),
   },
 ])
