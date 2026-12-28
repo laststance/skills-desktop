@@ -78,6 +78,32 @@ interface TreeRowProps {
   canRetry: (skill: Skill) => boolean
 }
 
+/**
+ * Pick the background of a Tree row from its state, for {@link SkillTreeRow}.
+ * Only thin tints: `bg-accent` is a mid gray in the neutral themes, where the
+ * name and the agent count could not be read on it.
+ * @returns
+ * - Checked: the strongest tint, because Delete and Unlink take these rows.
+ * - Inspected skill or open file: a weaker tint; the skill also gets the accent.
+ * - Any other row: a tint on hover only.
+ * @example
+ * getRowTint({ isInspected: false, isCurrent: false, isChecked: true }) // => 'bg-primary/15'
+ */
+function getRowTint({
+  isInspected,
+  isCurrent,
+  isChecked,
+}: {
+  isInspected: boolean
+  isCurrent: boolean
+  isChecked: boolean | undefined
+}): string {
+  if (isChecked) return cn('bg-primary/15', isInspected && 'border-primary')
+  if (isInspected) return 'bg-primary/10 border-primary'
+  if (isCurrent) return 'bg-primary/10 text-foreground'
+  return 'hover:bg-primary/5'
+}
+
 /** Renders app-owned rows from Pierre's public model, with separate inspection, checkbox and focus states.
  * @example <List rowComponent={SkillTreeRow} rowHeight={(index) => rows[index].level === 0 ? 44 : 36} />
  */
@@ -135,12 +161,7 @@ function SkillTreeRow({
       className={cn(
         // Every row keeps the accent's 2px, so inspecting one does not move its content.
         'group flex min-w-0 items-center gap-1 overflow-hidden rounded-sm border-l-2 border-transparent pr-1 text-[13px]',
-        // Thin tints only: `bg-accent` is a mid gray in the neutral themes, where
-        // the name and the agent count could not be read on it.
-        inspected && 'bg-primary/10 border-primary',
-        current && 'text-foreground bg-primary/10',
-        isChecked && 'bg-primary/15',
-        !(inspected || current || isChecked) && 'hover:bg-primary/5',
+        getRowTint({ isInspected: inspected, isCurrent: current, isChecked }),
         row.isFocused && 'tree-row-focused',
       )}
       onClick={(event) => activate(row.path, event)}
