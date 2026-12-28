@@ -1461,7 +1461,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
           // drop the active-filter tint for the same reason the pills hide.
           aria-label={
             disabled
-              ? 'Filter by source repository (paused while viewing orphans)'
+              ? `${sourceFilter.triggerLabel}. Filter by source repository (paused while viewing orphans)`
               : sourceFilter.triggerAriaLabel
           }
           className={cn(

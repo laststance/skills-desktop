@@ -393,6 +393,18 @@ export function getSourceKey(skill: Pick<Skill, 'source'>): SourceKey {
   return skill.source ?? LOCAL_SOURCE_LABEL
 }
 
+/**
+ * Make two spellings of one GitHub repository equal. The skills CLI records
+ * `owner/repo` only for GitHub, which ignores upper and lower case, and the full
+ * address for every other host, which may not.
+ * @example
+ * normalizeSourceKey(repositoryId('Vercel-Labs/skills')) // => 'vercel-labs/skills'
+ * normalizeSourceKey(repositoryId('https://git.example.org/Team/Skills.git')) // => unchanged
+ */
+function normalizeSourceKey(source: SourceKey): string {
+  return /^[\w.-]+\/[\w.-]+$/.test(source) ? source.toLowerCase() : source
+}
+
 const uiSlice = createSlice({
   name: 'ui',
   initialState,
@@ -792,10 +804,22 @@ const uiSlice = createSlice({
       // tick valid under a different agent must survive an agent switch. The
       // mode stays, even when the last tick goes.
       .addCase(fetchSkills.fulfilled, (state, action) => {
-        const survivingSources = new Set(action.payload.map(getSourceKey))
-        state.selectedSources = state.selectedSources.filter((source) =>
-          survivingSources.has(source),
+        // A lock record in another spelling can change the name every skill of a
+        // GitHub repository gets. A tick follows its repository to the new name.
+        const survivingSources = new Map(
+          action.payload.map((skill) => {
+            const source = getSourceKey(skill)
+            return [normalizeSourceKey(source), source]
+          }),
         )
+        state.selectedSources = [
+          ...new Set(
+            state.selectedSources.flatMap(
+              (source) =>
+                survivingSources.get(normalizeSourceKey(source)) ?? [],
+            ),
+          ),
+        ]
       })
       // A failed refresh leaves the list drawing only its error text, and the
       // listener clears the selection. An open bulk confirm would then act on
