@@ -6,6 +6,8 @@ import { render } from 'vitest-browser-react'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import rendererPreferencesReducer from '@/renderer/src/redux/slices/rendererPreferencesSlice'
+// The toggle alignment test measures real utilities, so load the app stylesheet.
+import '@/renderer/src/styles/globals.css'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type {
   Agent,
@@ -513,6 +515,29 @@ describe('MainContent list header integration', () => {
       )
       .toBeEnabled()
     expect(screen.getByText(/\d+ selected/).query()).toBeNull()
+  })
+
+  test('keeps the List / Tree toggle inside the right edge of the list header in both views', async () => {
+    // Arrange
+    const { screen } = await renderMainContentWithListHeader()
+    const toggle = screen.getByRole('radiogroup', { name: 'Skills view' })
+    const listHeader = screen.getByRole('group', { name: 'List header' })
+    /** Distance the toggle sticks out past the header; 0 means aligned. */
+    const measureOverhang = (): number =>
+      toggle.element().getBoundingClientRect().right -
+      listHeader.element().getBoundingClientRect().right
+
+    // Assert — List view. Poll: globals.css lands a tick late.
+    await expect.poll(measureOverhang).toBeCloseTo(0, 0)
+
+    // Act
+    await screen.getByRole('radio', { name: 'Tree' }).click()
+
+    // Assert — Tree view keeps the same edge.
+    await expect
+      .element(screen.getByRole('radio', { name: 'Tree' }))
+      .toBeChecked()
+    await expect.poll(measureOverhang).toBeCloseTo(0, 0)
   })
 
   test('shows the visible count in the list header while no skill is selected', async () => {
