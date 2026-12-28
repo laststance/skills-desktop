@@ -426,7 +426,8 @@ interface SourceFilterRow {
  * - `dropdownRows`: facet repos ∪ ticked repos, alpha-sorted, then `Local`; a
  *   ticked source narrowed to 0 rows by the type filter still renders (count
  *   0, checked) so the user can untick it. Empty → the menu's empty state.
- * - `triggerLabel` / `triggerAriaLabel`: compact button text vs spelled SR copy.
+ * - `triggerLabel` / `triggerAriaLabel`: compact button text, and the same text
+ *   followed by the spelled scope for screen readers.
  * - `isSelectAllDisabled`: every facet repo already ticked, or exclude mode,
  *   where ticking all would hide them all.
  * - `localHiddenCount`: skills with no recorded repository that an include
@@ -474,9 +475,10 @@ function formatSourceFilterTriggerLabel(
 }
 
 /**
- * Build the spelled aria-label for the repository filter trigger, naming up
+ * Spell out the scope for the aria-label of the repository filter trigger, naming up
  * to `SOURCE_FILTER_MAX_VISIBLE_REPOS` sources then summarizing the remainder
- * so screen-reader users hear the active scope without an unbounded list.
+ * so screen-reader users hear the active scope without an unbounded list. The view
+ * model puts the visible label before it.
  * @param selectedSources - The ticked sources.
  * @param mode - Whether the ticked sources are shown or hidden.
  * @returns
@@ -602,13 +604,16 @@ export const selectSourceFilterViewModel = createSelector(
       : visibleInCategory.filter((skill) => !isSourceShown(getSourceKey(skill)))
           .length
 
+    const triggerLabel = formatSourceFilterTriggerLabel(selectedSources, mode)
+
     return {
       selectedSources,
       mode,
       summary,
       dropdownRows,
-      triggerLabel: formatSourceFilterTriggerLabel(selectedSources, mode),
-      triggerAriaLabel: formatSourceFilterAriaLabel(selectedSources, mode),
+      triggerLabel,
+      // Voice control finds the button by its visible text, so that comes first.
+      triggerAriaLabel: `${triggerLabel}. ${formatSourceFilterAriaLabel(selectedSources, mode)}`,
       isSelectAllDisabled:
         !isInclude ||
         facetOptions.every((option) => selectedSet.has(option.source)),

@@ -335,7 +335,7 @@ describe('renderBulkDeleteDescription', () => {
 
     // Assert
     expect(description).toBe(
-      `${BASE_PLURAL} Only Local skills are in scope. Some skill lock records cannot be read, so skills from a repository can count as Local too.`,
+      `${BASE_PLURAL} Only Local skills are in scope, including skills whose lock record cannot be read.`,
     )
   })
 
@@ -352,7 +352,7 @@ describe('renderBulkDeleteDescription', () => {
 
     // Assert
     expect(description).toBe(
-      `${BASE_PLURAL} Skills from vercel-labs/skills are excluded and not affected. Some skill lock records cannot be read, so skills from a repository can count as Local too.`,
+      `${BASE_PLURAL} Skills from vercel-labs/skills are excluded, except skills whose lock record cannot be read.`,
     )
   })
 

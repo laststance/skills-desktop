@@ -2179,7 +2179,9 @@ describe('selectSourceFilterViewModel', () => {
 
     // Assert — empty-state defaults; the lone facet repo renders unchecked
     expect(viewModel.triggerLabel).toBe('All repos')
-    expect(viewModel.triggerAriaLabel).toBe('Filter by source repository')
+    expect(viewModel.triggerAriaLabel).toBe(
+      'All repos. Filter by source repository',
+    )
     expect(viewModel.summary).toBeNull()
     expect(viewModel.localHiddenCount).toBe(0)
     expect(viewModel.dropdownRows).toEqual([
@@ -2205,7 +2207,7 @@ describe('selectSourceFilterViewModel', () => {
     // Assert — single-repo phrasing; row is checked and the bulk-confirm scope holds it
     expect(viewModel.triggerLabel).toBe('vercel-labs/skills')
     expect(viewModel.triggerAriaLabel).toBe(
-      'Filtering by source repository vercel-labs/skills',
+      'vercel-labs/skills. Filtering by source repository vercel-labs/skills',
     )
     expect(viewModel.summary).toEqual({
       mode: 'include',
@@ -2238,7 +2240,7 @@ describe('selectSourceFilterViewModel', () => {
     // Assert — compact count label; aria spells each repo in selection order
     expect(viewModel.triggerLabel).toBe('2 repos')
     expect(viewModel.triggerAriaLabel).toBe(
-      'Filtering by 2 source repositories: vercel-labs/skills, pbakaus/impeccable',
+      '2 repos. Filtering by 2 source repositories: vercel-labs/skills, pbakaus/impeccable',
     )
     // Every facet repo is ticked → "Select all" is pointless
     expect(viewModel.isSelectAllDisabled).toBe(true)
@@ -2270,7 +2272,7 @@ describe('selectSourceFilterViewModel', () => {
 
     // Assert — first three repos spelled in selection order, fourth folded into "and 1 more"
     expect(viewModel.triggerAriaLabel).toBe(
-      'Filtering by 4 source repositories: aaa/repo, bbb/repo, ccc/repo, and 1 more',
+      '4 repos. Filtering by 4 source repositories: aaa/repo, bbb/repo, ccc/repo, and 1 more',
     )
   })
 
@@ -2400,26 +2402,28 @@ describe('selectSourceFilterViewModel', () => {
       selectedSources: ['Local'],
       mode: 'include',
       triggerLabel: 'Local',
-      triggerAriaLabel: 'Filtering by skills with no recorded repository',
+      triggerAriaLabel:
+        'Local. Filtering by skills with no recorded repository',
     },
     {
       selectedSources: [repositoryId('a/one'), 'Local'],
       mode: 'include',
       triggerLabel: '1 repo + Local',
-      triggerAriaLabel: 'Filtering by source repository a/one, and Local',
+      triggerAriaLabel:
+        '1 repo + Local. Filtering by source repository a/one, and Local',
     },
     {
       selectedSources: ['Local', repositoryId('a/one'), repositoryId('b/two')],
       mode: 'include',
       triggerLabel: '2 repos + Local',
       triggerAriaLabel:
-        'Filtering by 2 source repositories: a/one, b/two, and Local',
+        '2 repos + Local. Filtering by 2 source repositories: a/one, b/two, and Local',
     },
     {
       selectedSources: [repositoryId('a/one'), 'Local'],
       mode: 'exclude',
       triggerLabel: '2 excluded',
-      triggerAriaLabel: 'Excluding skills from a/one and Local',
+      triggerAriaLabel: '2 excluded. Excluding skills from a/one and Local',
     },
     {
       selectedSources: [
@@ -2431,13 +2435,13 @@ describe('selectSourceFilterViewModel', () => {
       ],
       mode: 'exclude',
       triggerLabel: '5 excluded',
-      triggerAriaLabel: 'Excluding skills from 4 repos and Local',
+      triggerAriaLabel: '5 excluded. Excluding skills from 4 repos and Local',
     },
     {
       selectedSources: [],
       mode: 'exclude',
       triggerLabel: 'All repos',
-      triggerAriaLabel: 'Filter by source repository',
+      triggerAriaLabel: 'All repos. Filter by source repository',
     },
   ])(
     'labels the trigger "$triggerLabel" in $mode mode for $selectedSources',
