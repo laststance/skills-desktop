@@ -313,11 +313,9 @@ export async function readTornLockRecoverySnapshot(
 }
 
 /**
- * End a torn-lock repair: delete its `.recovering` copy and the list of files
- * moved aside. Repair calls it once the live lock is proven complete. The lock
- * writer calls it right before it publishes a removal, because the copy would
- * bring the removed row back. A file moved aside stays on disk, but a writer
- * that completes it later is no longer heard.
+ * Delete the `.recovering` copy and the list of files moved aside. Repair calls
+ * it once the live lock is proven complete, and the lock writer once a removal
+ * is published. A file moved aside stays on disk.
  * @param lockPath - Live global lock pathname.
  * @returns Promise resolving once the deletion is durable.
  * @example await removeTornRecoveryArtifacts('/state/skills/.skill-lock.json')
@@ -333,6 +331,29 @@ export async function removeTornRecoveryArtifacts(
   // that retained the last flushed directory state could replay a checkpoint
   // whose rows a later save already superseded.
   await fsyncPathOrThrow(dirname(lockPath))
+}
+
+/**
+ * Give an open torn-lock repair the lock that is about to be published. A repair
+ * that waits for an unfinished writer merges its copy into every later lock, so
+ * an old copy would bring a removed row back. The lock writer calls it
+ * between preparing the new lock and publishing it. Files moved aside are
+ * forgotten: their finished rows are in the live lock already, and a writer that
+ * still completes one is no longer heard.
+ * @param lockPath - Live global lock pathname.
+ * @param nextBytes - Complete lock that replaces the live one next.
+ * @returns True when a repair was open, so its files have to be deleted after publishing.
+ * @throws Filesystem error, or an unusable `.recovering` copy.
+ * @example await replaceTornLockRecoveryCopy('/state/skills/.skill-lock.json', bytes) // => false
+ */
+export async function replaceTornLockRecoveryCopy(
+  lockPath: string,
+  nextBytes: string,
+): Promise<boolean> {
+  if ((await readTornLockRecovery(lockPath)) === null) return false
+  await fs.rm(tornOccupantMetadataPath(lockPath), { force: true })
+  await advanceTornLockRecoveryCheckpoint(lockPath, nextBytes)
+  return true
 }
 
 /**

@@ -190,10 +190,11 @@ manager reports them as unsupported instead of silently misbehaving.
 - **A removal ends an open lock repair** (added 2026-12-28): a repair keeps its
   `.recovering` copy while a file it moved aside could still be completed by a
   slow writer. Merging that copy again after a removal brought the removed row
-  back, because a merge cannot express a deletion. The app therefore deletes the
-  copy right before it publishes a removal, when the live lock already holds
-  every row of the repair. A stop between the two steps leaves the row in the
-  live lock: the removal just did not happen. The cost: an `npx skills` that is
+  back, because a merge cannot express a deletion. By the time the app publishes
+  a removal, the live lock holds every row of the repair. The app therefore
+  replaces the copy with the new lock, publishes that lock, and then deletes the
+  copy. A stop before the publication leaves the row in the live lock: the
+  removal just did not happen. The cost: an `npx skills` that is
   still writing into the moved-aside file at that moment loses its rows. Its
   skill folders stay, and the next `npx skills` run records them again. File
   times are not used to decide that a writer is gone, because a suspended

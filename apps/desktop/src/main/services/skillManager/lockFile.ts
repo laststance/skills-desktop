@@ -22,6 +22,7 @@ import {
   reconcileTornLockRecoveryForWrite,
   type TornLockRecoverySelection,
   removeTornRecoveryArtifacts,
+  replaceTornLockRecoveryCopy,
 } from '../skillLockRecovery'
 
 import { sanitizeName } from './skillLayout'
@@ -424,6 +425,10 @@ function mergePublicationGenerations(
       bytes === undefined ? undefined : parseSkillLockContent(bytes),
     )
     .flatMap((parsed) => (parsed?.kind === 'valid' ? [parsed.lock] : []))
+  // Merging into this version's schema would strip what a newer CLI wrote.
+  if (generations.some((lock) => lock.version > SKILL_LOCK_VERSION)) {
+    throw new Error('Skill lock was written by a newer skills CLI')
+  }
 
   const missing = Symbol('missing')
   const rowAt = (lock: SkillLockFile, key: string): unknown =>
@@ -538,7 +543,8 @@ async function verifyPublicationTree(
     canonicalStats = await fs.lstat(journal.canonicalDir)
   } catch (error) {
     if (!isMissingPathError(error)) throw error
-    if ((await readFolderStats(SOURCE_DIR)) === undefined) {
+    const sourceStats = await readFolderStats(SOURCE_DIR)
+    if (!sourceStats?.isDirectory()) {
       throw new Error(
         `Skill lock recovery has to wait: ${SOURCE_DIR} is missing`,
       )
@@ -600,7 +606,7 @@ async function assertPublicationTreeUnchanged(
   }
 }
 
-/** Stats of a folder, or undefined when nothing is there. */
+/** Stats of what a path leads to, or undefined when nothing is there. */
 async function readFolderStats(path: string): Promise<Stats | undefined> {
   try {
     return await fs.stat(path)
@@ -1685,6 +1691,23 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined'
 }
 
+/**
+ * End a repair whose copy equals the lock that was just published. A failure
+ * leaves a harmless copy behind, so it must not turn a finished removal into an
+ * error.
+ */
+async function endPublishedRepair(lockPath: string): Promise<void> {
+  try {
+    await removeTornRecoveryArtifacts(lockPath)
+  } catch (error) {
+    /* v8 ignore next 4 -- deleting a file the app wrote a moment ago fails only on a kernel-level I/O fault; the next lock write ends the repair */
+    console.warn('skillManager: lock repair files could not be deleted', {
+      code: errorCode(error),
+      message: extractErrorMessage(error),
+    })
+  }
+}
+
 /** Best-effort directory durability for an already committed lock pathname. */
 async function fsyncCommittedLockDirectory(lockPath: string): Promise<void> {
   try {
@@ -1776,12 +1799,12 @@ async function writeSkillLock(
       await fs.rm(tmpPath, { force: true })
       return undefined
     }
-    // A repair that still waits for an unfinished writer keeps a copy of the
-    // lock, and merging that copy would bring the removed row back. End it
-    // before the rename: if the app quits in between, the live lock still holds
-    // every row and the removal just did not happen.
-    await removeTornRecoveryArtifacts(lockPath)
+    // An open repair merges its own copy into every later lock, so that copy
+    // must lose the removed row too. It goes first: if the app quits before the
+    // rename, the live lock still has the row and the removal did not happen.
+    const isRepairOpen = await replaceTornLockRecoveryCopy(lockPath, content)
     await fs.rename(tmpPath, lockPath)
+    if (isRepairOpen) await endPublishedRepair(lockPath)
     await fsyncCommittedLockDirectory(lockPath)
     // Report before returning so even a caller without the explicit callback
     // cannot leave the serialized checkpoint behind the committed rows.
@@ -1952,7 +1975,7 @@ function isValidLockEntryShape(entry: SkillLockEntry): boolean {
 /**
  * Delete one skill's lock entry. Must run inside the caller's mutex.
  * @param rawName - Raw lock key.
- * @returns Whether the entry existed, plus exact committed bytes for the batch checkpoint.
+ * @returns Whether the entry was removed, plus exact committed bytes for the batch checkpoint.
  * @throws Error when another program keeps changing the lock, or it cannot be read or written.
  * @example await removeSkillFromLock('tdd') // => { removed: true, committedBytes: '{ ... }' }
  */
@@ -1961,9 +1984,14 @@ export async function removeSkillFromLock(
 ): Promise<{ removed: boolean; committedBytes?: string }> {
   // `npx skills` can record a skill between the read and the write. Start again
   // from its lock, or this write would drop the new row.
+  let reviewedRow: string | undefined
   for (let attempt = 0; attempt < LOCK_REMOVAL_ATTEMPTS; attempt += 1) {
     const { lock, liveBytes } = await readLiveSkillLock()
     if (!(rawName in lock.skills)) return { removed: false }
+    const row = stableJson(lock.skills[rawName])
+    reviewedRow ??= row
+    // The skill was installed again meanwhile: this record is not the one to remove.
+    if (row !== reviewedRow) return { removed: false }
     delete lock.skills[rawName]
     // The exact committed document must reach the outer batch checkpoint: a
     // deletion has to supersede recovery bytes captured earlier in the batch,

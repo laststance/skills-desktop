@@ -44,7 +44,7 @@
 
 - A skill you deleted no longer returns to the skill lock file after `npx skills` was stopped while it wrote that file. Before, `npx skills update` could install the deleted skill again.
 - The app reads the skill lock file again when v0.37.0 quit during a skill update and that skill's folder was deleted afterwards.
-- A skill that `npx skills` records at the same moment the app deletes another one is no longer dropped from the skill lock file.
+- A skill that `npx skills` records while the app deletes another one stays in the skill lock file, unless both write at the very same moment.
 - A refresh no longer leaves a Delete dialog open, or a skill selected for Delete, Unlink or orphan cleanup, when the folder or link behind it is no longer the one you saw.
 - Two spellings of one GitHub repository in the skill lock file, such as `Vercel-Labs/skills` and `vercel-labs/skills`, are now one repository everywhere in the app.
 - The repository menu no longer runs past the bottom of the window when you have many repositories.
