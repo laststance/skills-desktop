@@ -64,7 +64,7 @@ export const BookmarkItem = function BookmarkItem({
       aria-label={`View details for ${bookmark.name}`}
       aria-description={category?.name}
       className={cn(
-        'relative flex w-full items-center py-1.5 px-2 rounded-md transition-colors group cursor-pointer hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'relative flex w-full items-center py-1.5 px-2 rounded-md transition-colors group cursor-pointer hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
       )}
       onClick={handleClick}
       onKeyDown={handleKeyDown}

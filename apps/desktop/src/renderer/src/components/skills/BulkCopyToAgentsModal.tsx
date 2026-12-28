@@ -141,7 +141,6 @@ export const BulkCopyToAgentsModal =
                 name={agent.name}
                 checked={checkedAgentIds.includes(agent.id)}
                 disabled={bulkCopying}
-                hoverClassName="hover:bg-accent transition-colors"
                 onToggle={handleAgentToggle}
               />
             ))}

@@ -164,7 +164,7 @@ export function BookmarkCategoryEditor({
                   <label
                     key={key}
                     title={THEME_PRESETS[key].label}
-                    className="relative flex h-8 cursor-pointer items-center justify-center rounded-md hover:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring"
+                    className="relative flex h-8 cursor-pointer items-center justify-center rounded-md hover:bg-muted has-focus-visible:ring-2 has-focus-visible:ring-ring"
                   >
                     <input
                       type="radio"

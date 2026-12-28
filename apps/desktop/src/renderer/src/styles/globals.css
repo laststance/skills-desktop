@@ -60,11 +60,19 @@
       )
       c h
   );
+  /* Red text needs more contrast than red fills, so it has its own lightness. */
   --text-color-destructive: oklch(
     from var(--destructive)
       calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
+        var(--destructive-text-l) +
+          (
+            clamp(
+                var(--window-text-floor),
+                var(--destructive-text-l),
+                var(--window-text-ceiling)
+              ) -
+              var(--destructive-text-l)
+          ) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -221,6 +229,7 @@
     /* Destructive stays theme-invariant — error semantics should not drift
      * hue with the user's palette choice. */
     --destructive: oklch(0.55 0.2 25);
+    --destructive-text-l: 0.65;
     --destructive-foreground: oklch(0.98 0.01 25);
 
     --border: oklch(var(--border-l) var(--chroma-6) var(--theme-hue));
@@ -282,6 +291,7 @@
     --accent-foreground: oklch(0.99 var(--chroma-1) var(--theme-hue));
 
     --destructive: oklch(0.55 0.22 25);
+    --destructive-text-l: 0.52;
     --destructive-foreground: oklch(0.98 0.01 25);
 
     --border: oklch(var(--border-l) var(--chroma-4) var(--theme-hue));

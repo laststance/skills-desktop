@@ -44,6 +44,8 @@
 ### Fixed
 
 - In the smallest window, the strip above the list keeps the name of the agent or repository readable.
+- Text and icons stay readable when you point at them: agents in the copy dialogs, dashboard tabs, filter buttons, bookmarks in the sidebar, small row buttons and Delete in a menu. Before, the contrast fell to between 1.2:1 and 3.3:1 in the default theme.
+- Red text, such as Delete in a menu, is brighter in dark themes and darker in light ones.
 - Names and agent counts in Tree stay readable on checked and hovered rows. Before, their contrast fell to 2.5:1 and 1.2:1 in the default theme.
 - Selecting a skill in Tree no longer moves the content of its row.
 - A skill you deleted no longer returns to the skill lock file after `npx skills` was stopped while it wrote that file. Before, `npx skills update` could install the deleted skill again.

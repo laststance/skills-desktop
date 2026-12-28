@@ -213,7 +213,6 @@ const AddSymlinkAgentOption = function AddSymlinkAgentOption({
       checked={checked}
       disabled={disabled}
       secondaryLabel={secondaryLabel}
-      hoverClassName="hover:bg-muted"
       onToggle={onToggle}
     />
   )

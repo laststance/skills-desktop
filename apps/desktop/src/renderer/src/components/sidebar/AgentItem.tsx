@@ -222,7 +222,7 @@ export const AgentItem = function AgentItem({
           <DropdownMenuTrigger
             ref={actionsRef}
             aria-label={`Actions for ${agent.name}`}
-            className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
+            className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
             onClick={(event) => {
               // Radix handles pointerdown and keydown; assistive activation can send only a click.
               if (event.detail === 0)
@@ -294,7 +294,7 @@ export const AgentItem = function AgentItem({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={handleDelete}
-              className="text-destructive focus:text-destructive"
+              className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
             >
               <Trash2 className="h-4 w-4 mr-2" />
               Delete skills folder

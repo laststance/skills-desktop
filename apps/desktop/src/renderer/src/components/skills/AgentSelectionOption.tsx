@@ -13,7 +13,6 @@ interface AgentSelectionOptionProps {
   checked: boolean
   disabled: boolean
   secondaryLabel?: string
-  hoverClassName: string
   onToggle: (agentId: AgentId) => void
 }
 
@@ -27,7 +26,7 @@ interface AgentSelectionOptionProps {
  * @param props - Agent row state and toggle callback
  * @returns A checkbox row suitable for modal destination selection
  * @example
- * <AgentSelectionOption agentId="codex" checkboxId="copy-codex" name="Codex" checked={false} disabled={false} hoverClassName="hover:bg-muted" onToggle={toggle} />
+ * <AgentSelectionOption agentId="codex" checkboxId="copy-codex" name="Codex" checked={false} disabled={false} onToggle={toggle} />
  */
 export const AgentSelectionOption = function AgentSelectionOption({
   agentId,
@@ -36,7 +35,6 @@ export const AgentSelectionOption = function AgentSelectionOption({
   checked,
   disabled,
   secondaryLabel,
-  hoverClassName,
   onToggle,
 }: AgentSelectionOptionProps): React.ReactElement {
   const handleToggle = (_checked?: CheckboxCheckedState): void => {
@@ -60,7 +58,7 @@ export const AgentSelectionOption = function AgentSelectionOption({
         'flex items-center gap-3 p-2 rounded-md',
         disabled
           ? 'opacity-50 cursor-not-allowed'
-          : cn(hoverClassName, 'cursor-pointer'),
+          : 'cursor-pointer transition-colors hover:bg-muted',
       )}
       onClick={handleRowClick}
     >

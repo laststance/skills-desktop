@@ -1,5 +1,8 @@
-import { describe, expect, test, vi } from 'vitest'
+import { blend, wcagContrast } from 'culori'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+
+import '@/renderer/src/styles/globals.css'
 
 import type { AgentId } from '@/shared/types'
 
@@ -14,7 +17,6 @@ interface RenderOptions {
   checked?: boolean
   disabled?: boolean
   secondaryLabel?: string
-  hoverClassName?: string
   onToggle?: (agentId: AgentId) => void
 }
 
@@ -33,7 +35,6 @@ async function renderAgentSelectionOption(options: RenderOptions = {}) {
       checked={options.checked ?? false}
       disabled={options.disabled ?? false}
       secondaryLabel={options.secondaryLabel}
-      hoverClassName={options.hoverClassName ?? 'hover:bg-muted'}
       onToggle={onToggle}
     />,
   )
@@ -110,5 +111,42 @@ describe('AgentSelectionOption row selection', () => {
     await expect
       .element(screen.getByText('already installed'))
       .toBeInTheDocument()
+  })
+})
+
+describe('AgentSelectionOption in the dark theme', () => {
+  // The app paints the dialog; without the palette every fill is transparent.
+  beforeEach(() => {
+    document.documentElement.classList.add('dark')
+    document.body.style.backgroundColor = 'var(--background)'
+  })
+  afterEach(() => {
+    document.documentElement.classList.remove('dark')
+    document.body.style.backgroundColor = ''
+  })
+
+  test('keeps the agent name and the empty checkbox visible on the hovered row', async () => {
+    // Arrange
+    const { screen } = await renderAgentSelectionOption({ name: 'Codex' })
+    const name = screen.getByText('Codex')
+    const checkbox = screen.getByRole('checkbox', { name: 'Codex' })
+    const row = checkbox.element().parentElement ?? document.body
+
+    // Act — the fill fades in, so wait for its final color
+    await name.hover()
+    await vi.waitFor(() => expect(row.matches(':hover')).toBe(true))
+    await Promise.all(row.getAnimations().map(async ({ finished }) => finished))
+
+    // Assert
+    const surface = blend([
+      getComputedStyle(document.body).backgroundColor,
+      getComputedStyle(row).backgroundColor,
+    ])
+    expect(
+      wcagContrast(getComputedStyle(name.element()).color, surface),
+    ).toBeGreaterThanOrEqual(4.5)
+    expect(
+      wcagContrast(getComputedStyle(checkbox.element()).borderColor, surface),
+    ).toBeGreaterThanOrEqual(3)
   })
 })

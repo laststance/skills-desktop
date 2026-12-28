@@ -190,7 +190,6 @@ const CopyToAgentOption = function CopyToAgentOption({
       checked={checked}
       disabled={disabled}
       secondaryLabel={secondaryLabel}
-      hoverClassName="hover:bg-accent transition-colors"
       onToggle={onToggle}
     />
   )

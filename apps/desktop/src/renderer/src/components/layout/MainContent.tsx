@@ -1175,7 +1175,7 @@ export const MainContent = function MainContent(): React.ReactElement {
             type="button"
             aria-label="Collapse all skills"
             disabled={mode !== 'tree' || !treeExpanded}
-            className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => setCollapseToken((value) => value + 1)}
           >
             <ChevronsDownUp className="size-3.5" />
@@ -1392,9 +1392,7 @@ const OrphanModeToggle = function OrphanModeToggle({
           onClick={() => onToggle(active ? 'all' : 'orphan')}
           className={cn(
             'shrink-0 gap-1.5',
-            active
-              ? 'text-primary'
-              : 'text-muted-foreground hover:text-foreground',
+            active ? 'text-primary' : 'text-muted-foreground',
           )}
         >
           {/* Same destructive dot as the Orphan entry in
@@ -1468,7 +1466,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
             'shrink-0 gap-1.5 max-w-44',
             sourceFilter.selectedSources.length > 0 && !disabled
               ? 'text-primary'
-              : 'text-muted-foreground hover:text-foreground',
+              : 'text-muted-foreground',
           )}
         >
           <GitBranch className="h-4 w-4" />
@@ -1598,7 +1596,7 @@ const SkillTypeFilterMenu = function SkillTypeFilterMenu({
             'shrink-0 gap-1.5 max-w-48',
             skillTypeFilter !== 'all' || excludedSkillTypeFilters.length > 0
               ? 'text-primary'
-              : 'text-muted-foreground hover:text-foreground',
+              : 'text-muted-foreground',
           )}
         >
           <span className="max-w-36 truncate">{skillTypeTriggerLabel}</span>

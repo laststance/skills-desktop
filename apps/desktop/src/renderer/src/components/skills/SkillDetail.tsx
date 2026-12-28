@@ -367,7 +367,7 @@ const LocationPathRow = function LocationPathRow({
           size="sm"
           onClick={handleCopyClick}
           aria-label={`Copy ${copyName}`}
-          className="h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground"
+          className="h-7 shrink-0 px-2 text-xs text-muted-foreground"
         >
           {isCopied ? (
             <>
