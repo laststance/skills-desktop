@@ -4,9 +4,9 @@
  * matrix ... executed a thousand times, asserting displayed state equals
  * filesystem truth after every operation").
  *
- * Triggered by the matrix lane CLI (`--list`, `--pattern`, `--family`,
- * `--shard`) and by spec-matrix shards at startup; nothing here touches the
- * filesystem or launches Electron — it is a pure enumeration so `--list`
+ * Triggered when `spec-matrix/matrix.e2e.ts` loads, which then applies
+ * `MATRIX_LIST`, `MATRIX_PATTERN` and `MATRIX_FAMILY`; nothing here touches the
+ * filesystem or launches Electron — it is a pure enumeration so `MATRIX_LIST=1`
  * runs without booting the app.
  *
  * Design decisions absorbed from the eng outside review:
@@ -15,11 +15,11 @@
  * - Every operation carries explicit preconditions; unsatisfiable
  *   combinations are never emitted (e.g. `rename` requires a populated
  *   source — an empty source has no canonical skill to rename).
- * - IDs are stable, readable, and copy-pasteable into `--pattern <id>`.
+ * - IDs are stable, readable, and copy-pasteable into `MATRIX_PATTERN=<id>`.
  */
 
 /** App-driven operations — executed through production renderer actions. */
-export const APP_OPS = ['install', 'remove', 'update'] as const
+export const APP_OPS = ['remove'] as const
 export type AppOp = (typeof APP_OPS)[number]
 
 /** Out-of-band filesystem mutations — the app must display their aftermath correctly. */
@@ -69,7 +69,7 @@ export type Population = (typeof POPULATIONS)[number]
 
 /** One fully-specified matrix coordinate. */
 export interface MatrixPattern {
-  /** Stable readable ID, e.g. `update/single/universal/stale-lock-entry/seeded`. */
+  /** Stable readable ID, e.g. `remove/single/universal/stale-lock-entry/seeded`. */
   id: string
   operation: Operation
   cardinality: Cardinality
@@ -96,19 +96,13 @@ function isSatisfiable(
   drift: DriftState,
   population: Population,
 ): boolean {
-  // Mutations that act on an existing canonical skill need one to exist.
+  // Operations that act on an existing canonical skill need one to exist.
   const needsCanonical =
+    operation === 'remove' ||
     operation === 'rename-skill' ||
     operation === 'copy-skill' ||
     operation === 'edit-content'
   if (needsCanonical && population === 'empty') return false
-  // remove/update need an installed skill — present only in seeded populations,
-  // except `install` which creates one and is therefore meaningful in both.
-  const needsInstalled = operation === 'remove' || operation === 'update'
-  if (needsInstalled && population === 'empty') return false
-  // Multi-cardinality on an empty population cannot batch-remove/update.
-  if (needsInstalled && cardinality === 'multi' && population === 'empty')
-    return false
   // A foreign-dir drift duplicates inject-foreign's own effect — keep only one pairing.
   if (operation === 'inject-foreign' && drift === 'foreign-dir') return false
   // canonical-missing-lock drift is itself a delete-canonical aftermath; pairing
@@ -124,7 +118,7 @@ function isSatisfiable(
   // delete-canonical on an empty population has no alpha directory to delete —
   // rm -force no-ops silently and the execution is vacuous (review finding).
   if (operation === 'delete-canonical' && population === 'empty') return false
-  // Scope is meaningful for mutations on agent slots and for install/remove;
+  // Scope is meaningful for mutations on agent slots and for remove;
   // pure canonical-content edits are scope-invariant — keep only universal to halve redundancy.
   if (operation === 'edit-content' && scope === 'per-agent') return false
   return true
@@ -181,11 +175,15 @@ export const EXECUTION_FLOOR = 1000
  * Expand unique patterns into the execution plan.
  *
  * When unique satisfiable patterns fall short of the 1000-execution floor,
- * seeded variants of update/install patterns (the richest behavior surface)
- * repeat with distinct seeds; every repetition is reported separately per
- * the review's green-count semantics.
+ * the plan repeats them with distinct seeds. Each round starts with `remove`,
+ * the only operation that runs app code instead of a plain filesystem change,
+ * so a partial last round always includes it. Every repetition is reported
+ * separately per the review's green-count semantics.
  *
+ * @param patterns - Unique patterns from {@link enumerateMatrixPatterns}.
  * @returns execution entries — pattern plus variant index (0 = base).
+ * @example
+ * buildExecutionPlan(enumerateMatrixPatterns()).length // => 1000
  */
 export function buildExecutionPlan(
   patterns: MatrixPattern[],
@@ -196,21 +194,15 @@ export function buildExecutionPlan(
     executionId: pattern.id,
   }))
   if (plan.length >= EXECUTION_FLOOR) return plan
-  // Fill the floor with seeded variants, cycling richest-first operations.
-  const richFirst = [...patterns].sort((a, b) => {
-    const rank = (p: MatrixPattern) =>
-      p.operation === 'update'
-        ? 0
-        : p.operation === 'install'
-          ? 1
-          : p.operation === 'remove'
-            ? 2
-            : 3
-    return rank(a) - rank(b)
-  })
+  // Fill the floor with seeded variants: `remove` first, then the filesystem
+  // mutations in table order.
+  const removeFirst = [
+    ...patterns.filter((pattern) => pattern.operation === 'remove'),
+    ...patterns.filter((pattern) => pattern.operation !== 'remove'),
+  ]
   let variantRound = 1
   while (plan.length < EXECUTION_FLOOR) {
-    for (const pattern of richFirst) {
+    for (const pattern of removeFirst) {
       if (plan.length >= EXECUTION_FLOOR) break
       plan.push({
         pattern: { ...pattern, seed: pattern.seed + variantRound * 97 },

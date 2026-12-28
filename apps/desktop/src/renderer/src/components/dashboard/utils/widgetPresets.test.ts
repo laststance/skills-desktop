@@ -3,14 +3,13 @@ import { describe, expect, test } from 'vitest'
 import { buildDefaultDashboardPages } from './widgetPresets'
 
 describe('buildDefaultDashboardPages', () => {
-  test('lays out the default dashboard as Overview, Discovery, Actions, Personal in that tab order', () => {
+  test('lays out the default dashboard as Overview, Actions, Personal in that tab order', () => {
     // Arrange / Act
     const pages = buildDefaultDashboardPages()
 
     // Assert
     expect(pages.map((page) => page.name)).toEqual([
       'Overview',
-      'Discovery',
       'Actions',
       'Personal',
     ])

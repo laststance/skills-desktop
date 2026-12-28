@@ -4,7 +4,7 @@ const INSPECTOR_PANE_SELECTOR = '[data-inspector-pane]'
 /**
  * True when the user is working in the Inspector pane. Its element holds focus,
  * or, with focus on the page body, the text caret or selection sits inside it.
- * The Installed tab's ⌘A shortcut calls it, so the Inspector's readable file
+ * The Installed list's ⌘A shortcut calls it, so the Inspector's readable file
  * text keeps native select-all instead of ticking list rows.
  * @param activeElement - `document.activeElement` when the key was pressed.
  * @param selectionAnchor - `document.getSelection()?.anchorNode`, the caret or selection start.

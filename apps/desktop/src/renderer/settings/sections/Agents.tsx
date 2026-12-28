@@ -23,9 +23,9 @@ import { SectionFrame } from './SectionFrame'
  * double-negative "uncheck to hide".
  *
  * Important: this is a pure visibility toggle. The agent's skills
- * folder, symlinks, and Marketplace presence are unaffected — the
- * user can flip an agent back on at any time and the sidebar entry
- * (with all its counts and right-click actions) reappears intact.
+ * folder and symlinks are unaffected — the user can flip an agent
+ * back on at any time and the sidebar entry (with all its counts and
+ * right-click actions) reappears intact.
  *
  * Sync flow on every toggle:
  *  1. `useUpdateSettings` does the optimistic local dispatch +

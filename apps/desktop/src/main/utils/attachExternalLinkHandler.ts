@@ -4,7 +4,7 @@ import { type BrowserWindow, shell } from 'electron'
  * Route any `window.open()` / target="_blank" anchor click out of the
  * given BrowserWindow into the OS default browser via `shell.openExternal`.
  * Denies non-http(s) schemes (e.g. `javascript:`, `file:`) so a malicious
- * marketplace listing or About-tab content cannot pivot through this hook
+ * SKILL.md or About-tab content cannot pivot through this hook
  * to navigate the embedding window.
  *
  * Mirrors the pattern recommended by Electron's security docs and is

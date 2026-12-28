@@ -204,31 +204,6 @@ describe('uiSlice hidden agents deletion review', () => {
   })
 })
 
-describe('uiSlice activeTab', () => {
-  test('opens on the Installed tab by default', async () => {
-    // Arrange
-    const store = await createTestStore()
-
-    // Act
-    const activeTab = store.getState().ui.activeTab
-
-    // Assert
-    expect(activeTab).toBe('installed')
-  })
-
-  test('switches to the Marketplace tab when the user clicks it', async () => {
-    // Arrange
-    const store = await createTestStore()
-    const { setActiveTab } = await import('./uiSlice')
-
-    // Act
-    store.dispatch(setActiveTab('marketplace'))
-
-    // Assert
-    expect(store.getState().ui.activeTab).toBe('marketplace')
-  })
-})
-
 describe('uiSlice symlink cleanup dialog', () => {
   test('starts with the Symlink Health cleanup dialog closed', async () => {
     // Arrange
@@ -256,19 +231,6 @@ describe('uiSlice symlink cleanup dialog', () => {
     // Assert
     expect(openState).toBe(true)
     expect(closedState).toBe(false)
-  })
-
-  test('setActiveTab closes the Symlink Health cleanup dialog', async () => {
-    // Arrange
-    const store = await createTestStore()
-    const { openSymlinkCleanupDialog, setActiveTab } = await import('./uiSlice')
-    store.dispatch(openSymlinkCleanupDialog())
-
-    // Act
-    store.dispatch(setActiveTab('marketplace'))
-
-    // Assert
-    expect(store.getState().ui.symlinkCleanupDialogOpen).toBe(false)
   })
 
   test('selectAgent closes the Symlink Health cleanup dialog', async () => {
@@ -792,19 +754,6 @@ describe('uiSlice undoToast (v2.4 bulk delete)', () => {
     expect(store.getState().ui.undoToast).toBeNull()
   })
 
-  test('dismisses an active undo toast when the user switches tabs (tab switch invalidates it)', async () => {
-    // Arrange
-    const store = await createTestStore()
-    const { setUndoToast, setActiveTab } = await import('./uiSlice')
-    store.dispatch(setUndoToast(makeToast()))
-
-    // Act
-    store.dispatch(setActiveTab('marketplace'))
-
-    // Assert
-    expect(store.getState().ui.undoToast).toBeNull()
-  })
-
   test('dismisses the undo toast when a sync preview starts', async () => {
     // Arrange
     const store = await createTestStore()
@@ -1018,22 +967,6 @@ describe('uiSlice atomic-clear contract on context switch', () => {
       }),
     )
   }
-
-  test('clears the undo toast and the bulk-confirm dialog together when switching tabs', async () => {
-    // Arrange
-    const store = await createTestStore()
-    await seedAllEphemeralState(store)
-    const { setActiveTab } = await import('./uiSlice')
-
-    // Act
-    store.dispatch(setActiveTab('marketplace'))
-
-    // Assert
-    expect(store.getState().ui).toMatchObject({
-      undoToast: null,
-      bulkConfirm: null,
-    })
-  })
 
   test('clears the undo toast and the bulk-confirm dialog together when swapping agents', async () => {
     // Arrange

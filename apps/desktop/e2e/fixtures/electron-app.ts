@@ -29,8 +29,10 @@ interface ElectronFixtures {
  *
  * @param isolatedHome - The isolated HOME this launch must use.
  * @param envOverrides - Spec-specific env vars merged over the defaults —
- *   e.g. `PATH` for the sparse-GUI-path install regression, or a deliberate
- *   `E2E_DISABLE_UPDATE: ''` when a spec exercises the updater.
+ *   e.g. a deliberate `E2E_DISABLE_UPDATE: ''` when a spec exercises the
+ *   updater.
+ * @param electronArgs - Electron CLI arguments placed before the app entry,
+ *   e.g. `['-r', recorder]` to load a script before the app's own code.
  * @returns The launched Electron application; caller owns `close()`.
  * @example
  * const app = await launchIsolatedElectron(home)
@@ -39,16 +41,21 @@ interface ElectronFixtures {
 export async function launchIsolatedElectron(
   isolatedHome: string,
   envOverrides: Record<string, string> = {},
+  electronArgs: string[] = [],
 ): Promise<ElectronApplication> {
   const repoRoot = resolve(__dirname, '..', '..')
   const mainEntry = resolve(repoRoot, 'out', 'main', 'index.mjs')
   return _electron.launch({
-    args: [mainEntry],
+    args: [...electronArgs, mainEntry],
     env: {
       ...process.env,
       HOME: isolatedHome,
-      // The real skills CLI reads this independently of HOME.
+      // A CLAUDE_CONFIG_DIR from the host would move Claude Code's folder out of
+      // HOME, so pin it.
       CLAUDE_CONFIG_DIR: resolve(isolatedHome, '.claude'),
+      // The app looks for the skill lock here first. A host value would point it
+      // at the developer's real lock, and an empty one counts as unset.
+      XDG_STATE_HOME: '',
       // Force Electron's `userData` into the isolated HOME — without
       // this, `app.getPath('userData')` resolves via the OS user (NOT
       // `$HOME`) and tests writing settings.json or session storage

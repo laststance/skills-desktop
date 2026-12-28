@@ -15,7 +15,7 @@ import { toSymlinkCount } from '@/shared/types'
 
 /**
  * Which list header variant is rendering:
- *  - 'global' = no agent filter active (Installed tab, viewing all skills);
+ *  - 'global' = no agent filter active (Installed list, viewing all skills);
  *    the primary action is DELETE (tombstones the skill + cascades symlinks).
  *  - 'agent'  = agent filter active (user clicked a sidebar agent);
  *    the primary action is UNLINK (benign, does not touch the source dir).

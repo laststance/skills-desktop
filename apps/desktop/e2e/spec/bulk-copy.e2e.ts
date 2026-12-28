@@ -133,8 +133,8 @@ async function getPresentSkillNames(
  * IPC → filesystem wiring. So we drive the real click path and assert on the
  * filesystem (deterministic) rather than the toast (timing-sensitive).
  *
- * Each test pre-stages its own source skills, so no azure-* snapshot dependency
- * and no offline skip is needed.
+ * Each test pre-stages its own source skills, so none depends on the azure-*
+ * snapshot.
  */
 
 test('the bulk Copy-to-Agents modal copies every selected skill into every ticked agent', async ({

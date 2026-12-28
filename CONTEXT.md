@@ -1,6 +1,8 @@
 # Skills Desktop
 
 Desktop app for viewing and managing which Skills each AI agent has available.
+It manages skills already on the Mac and never downloads them
+([ADR 0004](docs/adr/0004-the-app-does-not-download-skills.md)).
 
 The core entities the app displays — Skill, Agent, Symlink, Universal — are
 defined in the Domain Concepts table in `AGENTS.md`. This glossary covers the

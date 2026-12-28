@@ -98,8 +98,7 @@ interface InstalledListHeaderProps {
  * its scroller so it never scrolls away. Selection is modeless: the tri-state
  * master checkbox is always here, and the rest of the row swaps on the
  * selection alone.
- *   - Rest (0 selected): the `Name` sort toggle and, with the `inline` count
- *     setting, the visible-skill count.
+ *   - Rest (0 selected): the `Name` sort toggle and the visible-skill count.
  *   - Selected: `N selected`, the `+N hidden` / `+N not eligible` indicators
  *     (or the bulk progress), then Copy to… (global view), the primary
  *     Delete/Unlink action and Clear.
@@ -371,11 +370,10 @@ interface RestHeaderContentProps {
 }
 
 /**
- * The header's rest state (nothing selected): the `Name` sort toggle, plus the
- * visible-skill count when the user keeps it in the list header rather than the
- * Installed tab badge.
+ * The header's rest state (nothing selected): the `Name` sort toggle and the
+ * visible-skill count.
  * @param props - Bulk-op busy flag; a per-row Delete can run with 0 selected.
- * @returns Sort button and the optional live count.
+ * @returns Sort button and the live count.
  * @example
  * <RestHeaderContent isBulkOpBusy={false} />
  */
@@ -385,9 +383,6 @@ const RestHeaderContent = function RestHeaderContent({
   const dispatch = useAppDispatch()
   const sortOrder = useAppSelector(selectSortOrder)
   const filteredSkillCount = useAppSelector(selectFilteredSkillCount)
-  const countDisplay = useAppSelector(
-    (state) => state.settings.installedSearchCountDisplay,
-  )
 
   const handleToggleSortOrder = (): void => {
     dispatch(toggleSortOrder())
@@ -413,16 +408,13 @@ const RestHeaderContent = function RestHeaderContent({
         {/* The arrow flips with the order; swapped letters alone are unreadable at 14px. */}
         {sortOrder === 'asc' ? <ArrowDownAZ /> : <ArrowUpAZ />}
       </Button>
-      {/* The `tab` setting moves this count onto the Installed tab badge. */}
-      {countDisplay === 'inline' ? (
-        <p
-          className="ml-auto shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          {formatInstalledSearchCount(filteredSkillCount)}
-        </p>
-      ) : null}
+      <p
+        className="ml-auto shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {formatInstalledSearchCount(filteredSkillCount)}
+      </p>
     </>
   )
 }

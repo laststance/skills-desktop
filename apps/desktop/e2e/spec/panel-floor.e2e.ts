@@ -134,15 +134,4 @@ test('keeps both panels at their 264px floor while the separator is dragged past
     return offenders
   })
   expect(crushed).toEqual([])
-
-  // Assert — the Marketplace tab shares the center panel, so the floor also
-  // bounds it; switching at the minimum window must not overflow either. Wait
-  // for the marketplace search box so the pane is measured populated, not
-  // mid-mount (an empty panel can't overflow → vacuous pass).
-  await appWindow.getByRole('tab', { name: 'Marketplace' }).click()
-  await expect(appWindow.getByPlaceholder(/Search skills/)).toBeVisible()
-  const marketplaceOverflow = await appWindow.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  )
-  expect(marketplaceOverflow).toBeLessThanOrEqual(0)
 })

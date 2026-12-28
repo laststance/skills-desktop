@@ -9,7 +9,7 @@ import {
   isSkillLockEnvelopeBytes,
   isSkillLockEnvelopeRawBytes,
 } from './skillLockEnvelope'
-import { sanitizeName } from './skillManager/copyLayout'
+import { sanitizeName } from './skillManager/skillLayout'
 
 /**
  * Shared reader for the fixed `.recovering` checkpoint written while torn-lock
@@ -1119,7 +1119,7 @@ export async function reconcileTornLockRecoveryForWrite(
   }
   // An empty union carries no information: absent and empty-envelope are the
   // same state to the CLI, so publishing the envelope would only litter the
-  // pathname a cancelled first install is supposed to leave clean.
+  // pathname a killed first `npx skills add` is supposed to leave clean.
   // Empty means the exact neutral envelope: an empty skill map can still carry
   // durable user preferences, and dropping those is deletion, not cleanup.
   const restoreIsEmpty = (() => {

@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   metadataBase: new URL('https://skills-desktop.vercel.app'),
   title: 'Skills Desktop - AI Agent Skills Manager',
   description:
-    'Visualize and manage installed Skills across 73 AI agents. See symlink status, discover skills, and manage each agent’s local skills.',
+    'Visualize and manage installed Skills across 73 AI agents. See symlink status, clean up broken links, and manage each agent’s local skills.',
   keywords: ['AI', 'Claude Code', 'Skills', 'Desktop App', 'macOS', 'Electron'],
   authors: [{ name: 'Laststance.io' }],
   openGraph: {

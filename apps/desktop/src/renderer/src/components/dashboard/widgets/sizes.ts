@@ -55,14 +55,6 @@ export const WIDGET_SIZES: Readonly<
     defaultSize: { w: toGridColumnSpan(3), h: toGridRowSpan(3) },
     minSize: { w: toGridColumnSpan(2), h: toGridRowSpan(2) },
   },
-  trending: {
-    defaultSize: { w: toGridColumnSpan(6), h: toGridRowSpan(4) },
-    minSize: { w: toGridColumnSpan(3), h: toGridRowSpan(3) },
-  },
-  'whats-new': {
-    defaultSize: { w: toGridColumnSpan(3), h: toGridRowSpan(3) },
-    minSize: { w: toGridColumnSpan(2), h: toGridRowSpan(2) },
-  },
   'quick-actions': {
     defaultSize: { w: toGridColumnSpan(6), h: toGridRowSpan(3) },
     minSize: { w: toGridColumnSpan(3), h: toGridRowSpan(3) },

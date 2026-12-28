@@ -11,8 +11,8 @@ visual QA. Keep `AGENTS.md` focused on build, release, and operational rules.
 ## Product Context
 
 Skills Desktop is a macOS Electron app for developers who use multiple AI
-coding agents. The core job is to visualize skill symlink health, install
-marketplace skills, and recover missing links for a selected agent.
+coding agents. The core job is to visualize skill symlink health, manage the
+skills already on the Mac, and recover missing links for a selected agent.
 
 Users open the app for quick operational glances during active development.
 They need confidence, control, and low-friction action. They do not need a
@@ -253,9 +253,9 @@ Layout structure:
 
 - Sidebar: fixed `w-68` (272px) in the main app.
 - Settings sidebar: compact `w-50` (200px).
-- Main content: flexible, scan-first list and marketplace areas.
-- Detail Inspector: collapsible right panel for selected skill detail,
-  marketplace preview, or dashboard widgets.
+- Main content: the flexible, scan-first skill list. It has no tab bar.
+- Detail Inspector: collapsible right panel for selected skill detail or
+  dashboard widgets.
 - Dashboard widgets use stable grid dimensions; widget content must not shift
   layout when loading, hovering, or changing state.
 
@@ -347,10 +347,9 @@ Rules:
   opaque ratio (e.g. bright yellow on black) cannot always be retained when
   white shows through, even with white text. Existing disabled / discovery
   opacity states retain their semantics and are not multiplied by this setting.
-- Settings, portals (menus, dialogs, notifications), external webviews, and
-  code (including Markdown blocks and inline snippets) own opaque surfaces. Reset both background alpha and text
+- Settings, portals (menus, dialogs, notifications), and code (including
+  Markdown blocks and inline snippets) own opaque surfaces. Reset both background alpha and text
   correction at `.opaque-surface`. Keep sticky line-number backplates opaque.
-  Expand preview by styling its existing host; do not move or recreate the webview.
 - Register the background property for a **150ms** interruptible CSS transition.
   Respect reduced motion; text never fades during intermediate frames.
 - Commit ranges on pointerup, keyup, and blur; debounce continuous changes only.
@@ -397,12 +396,11 @@ verification status and any remaining native/provider gates belong in
   subsequent selections and Clear never silently change opacity.
 - One image layer sits behind all three panes. Fill, Fit and Tile use only the
   accepted crop; Fit letterboxing and Tile repetition must not expose discarded
-  pixels. Foreground opacity and opaque menus, code, dialogs and webviews keep
-  the rules above. Do not move or recreate the preview webview.
+  pixels. Foreground opacity and opaque menus, code and dialogs keep the rules
+  above.
 - The main-window credit sits right-aligned in an in-flow Inspector footer, so it
-  owns the window's bottom-right corner, away from the titlebar tabs. Never float
-  it over panel content: that corner hosts footer controls such as the preview's
-  Copy URL. While the image fails to load, hide the credit and let the Retry
+  owns the window's bottom-right corner. Never float it over panel content: that
+  corner hosts panel controls. While the image fails to load, hide the credit and let the Retry
   notice own the corner.
 - Crop uses a fixed ratio frame, image movement and zoom; show real source-pixel
   dimensions and an inline reason for invalid Apply. No nonfunctional resize
@@ -443,7 +441,6 @@ interruptible.
 Good motion candidates:
 
 - Tab indicator and selected row color.
-- Marketplace install progress.
 - Dashboard widget add/remove in edit mode.
 - Undo toast entrance and countdown progress.
 - Inspector open/close, if the panel transition is stable and does not fight
@@ -471,13 +468,13 @@ target — there is no 44px touch inflation. Use a token below; never hard-code
 `h-11`/`min-h-11` (44px) on a visible button (see Target sizing for the one
 invisible-hit-area exception).
 
-| Variant   | Class        | Height | Use                                              |
-| --------- | ------------ | ------ | ------------------------------------------------ |
-| `xs`      | `h-6 px-2`   | 24px   | Inline / metadata-dense actions (AA floor)       |
-| `sm`      | `h-7 px-2.5` | 28px   | Row tools, toolbar buttons, filters              |
-| `default` | `h-8 px-3`   | 32px   | Primary and secondary actions (Install, Cleanup) |
-| `lg`      | `h-9 px-4`   | 36px   | Prominent / isolated hero CTAs                   |
-| `icon`    | `size-7`     | 28px   | Icon-only buttons (close, settings, row tools)   |
+| Variant   | Class        | Height | Use                                            |
+| --------- | ------------ | ------ | ---------------------------------------------- |
+| `xs`      | `h-6 px-2`   | 24px   | Inline / metadata-dense actions (AA floor)     |
+| `sm`      | `h-7 px-2.5` | 28px   | Row tools, toolbar buttons, filters            |
+| `default` | `h-8 px-3`   | 32px   | Primary and secondary actions (Cleanup)        |
+| `lg`      | `h-9 px-4`   | 36px   | Prominent / isolated hero CTAs                 |
+| `icon`    | `size-7`     | 28px   | Icon-only buttons (close, settings, row tools) |
 
 Base (all variants): `text-[13px]`, `rounded-md`, 16px glyphs (`[&_svg]:size-4`),
 `focus-visible:ring-1`.
@@ -648,8 +645,7 @@ Finder list view.)
   A `bg-primary/5` color would drop `bg-card` through tailwind-merge, and the
   ticked card would read as a hole in the list.
 - The header swaps on the selection alone. At rest it shows the `Name` sort
-  toggle (and the visible count when that setting is inline). Selected, it
-  shows `N selected`, the `+N hidden by filter` / `+N not eligible` indicators,
+  toggle and the visible count. Selected, it shows `N selected`, the `+N hidden by filter` / `+N not eligible` indicators,
   then Copy to… (global view), the primary Delete/Unlink, and Clear with its
   `Esc` hint. The header tints `bg-primary/5` while anything is selected.
 - When that swap removes the control that had keyboard focus (Clear, or ⌘A /
@@ -710,7 +706,7 @@ Finder list view.)
     list) stay to one quiet muted line. A zero-result search is a normal outcome
     — typos, narrow queries — not an error, so it must not look like one.
     (Spotlight, Linear, Raycast keep search misses understated.)
-  - Rare / terminal failures (network error, leaderboard unavailable) earn the
+  - Rare / terminal failures (network error, skill list unavailable) earn the
     fuller icon + heading + description treatment, because they signal that
     something actually broke and may need user action.
 - Never dress an expected empty as a failure: no `h-12` icon or `text-lg`
@@ -758,12 +754,12 @@ Use them on toolbar buttons where the shortcut is non-obvious:
   depends on whether the skeleton is a **primary loading surface** or a
   **decorative one in a dense grid**:
   - **Primary loading surface** — a main panel or list the user is actively
-    waiting on (e.g. the Trending panel). The skeleton container MUST carry
-    `role="status"` plus a descriptive `aria-label` (e.g. "Loading trending
-    skills"), and the inner placeholder rows are `aria-hidden`. Swapping
+    waiting on (e.g. the skill list). The skeleton container MUST carry
+    `role="status"` plus a descriptive `aria-label` (e.g. "Loading skills"),
+    and the inner placeholder rows are `aria-hidden`. Swapping
     announced text for a bare skeleton here is an accessibility regression.
   - **Decorative skeleton in a dense widget grid** — many small widgets loading
-    at once (e.g. `dashboard/widgets/*Skeleton`). It MAY instead be fully
+    at once. It MAY instead be fully
     `aria-hidden`, because announcing each of N silhouettes would fire a burst of
     competing "Loading…" messages; the surrounding region's own status copy
     covers the wait. Pick one mode — never put `role="status"` and `aria-hidden`
@@ -854,8 +850,7 @@ ring-ring`, and always use `focus-visible`, never bare `focus` — bare `focus`
   ring reads clearly against `--ring`. Do not treat a single width as mandatory.
 - Full-width or edge-adjacent controls add `focus-visible:ring-inset` so the ring
   renders inside the control instead of clipping against a container border —
-  full-width rows (`AgentItem`), the footer `skills.sh` link, and underline-style
-  tabs all use the inset ring.
+  full-width rows (`AgentItem`) and underline-style tabs both use the inset ring.
 
 Target sizing:
 
@@ -967,11 +962,11 @@ Likely app-safe improvements:
 - Add 120-180ms color/opacity transitions to selected rows and tabs.
 - Add 250-350ms width transitions to progress indicators only when they track
   real progress.
-- Recolor the native search clear control to the palette. Both the marketplace
-  and skills-tab search inputs use `type="search"`, so macOS Chromium paints the
+- Recolor the native search clear control to the palette. The skill search input
+  uses `type="search"`, so macOS Chromium paints the
   `::-webkit-search-cancel-button` in system-accent blue. A single global rule
   (`appearance: none` + masked SVG in `--muted-foreground` on the pseudo-element)
-  recolors both at once while preserving one-click clear; Electron's pinned
+  recolors it while preserving one-click clear; Electron's pinned
   Chromium keeps the mask approach low-risk. Low priority — the blue × is the
   only off-palette element in an otherwise clean search surface.
 

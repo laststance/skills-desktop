@@ -77,10 +77,6 @@ export function Footer() {
             Skills Specification
           </a>
           <span>•</span>
-          <a href="https://skills.sh" className="hover:text-foreground">
-            Skills Registry
-          </a>
-          <span>•</span>
           <a
             href="https://github.com/vercel-labs/skills"
             className="hover:text-foreground"

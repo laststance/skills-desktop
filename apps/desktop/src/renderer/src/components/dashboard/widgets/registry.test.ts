@@ -19,11 +19,11 @@ describe('listAvailableWidgets — experimental gate', () => {
     const result = listAvailableWidgets(experimentalEnabled)
     const visibleTypes = result.map((widget) => widget.type)
 
-    // Assert — the two experimental widgets are filtered out, leaving the 8
+    // Assert — the two experimental widgets are filtered out, leaving the 6
     // stable widgets the picker should offer by default.
     expect(visibleTypes).not.toContain('agent-heatmap')
     expect(visibleTypes).not.toContain('activity-timeline')
-    expect(result.length).toBe(8)
+    expect(result.length).toBe(6)
   })
 
   test('includes experimental widgets in the picker when the flag is enabled', () => {
@@ -37,6 +37,6 @@ describe('listAvailableWidgets — experimental gate', () => {
     // Assert — every widget is offered, including the two experimental ones.
     expect(visibleTypes).toContain('agent-heatmap')
     expect(visibleTypes).toContain('activity-timeline')
-    expect(result.length).toBe(10)
+    expect(result.length).toBe(8)
   })
 })

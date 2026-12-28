@@ -24,15 +24,3 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const MainWindow: Story = {}
-
-export const MarketplaceMode: Story = {
-  parameters: {
-    skillsDesktop: {
-      state: {
-        ui: {
-          activeTab: 'marketplace',
-        },
-      },
-    },
-  },
-}

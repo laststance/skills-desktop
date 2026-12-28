@@ -1,5 +1,10 @@
 # Replace the skills CLI subprocess with an in-app skill manager
 
+**Partly superseded 2026-12-28** by
+[ADR 0004](0004-the-app-does-not-download-skills.md): the app no longer installs,
+updates or searches skills. Removal, the lock file rules and lock recovery below
+still hold.
+
 Marketplace installs silently failed for any user whose `npx` was not on the
 GUI-inherited PATH (Finder-launched macOS apps get only
 `/usr/bin:/bin:/usr/sbin:/sbin`). Even a perfect PATH fallback list cannot fix

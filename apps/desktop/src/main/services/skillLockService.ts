@@ -85,10 +85,9 @@ const skillLockSchema = z.object({
 const LOCK_FILE = '.skill-lock.json'
 
 /**
- * How long evicted names sit in the queue before one batched CLI call.
+ * How long evicted names sit in the queue before one batched removal.
  * A trailing debounce: a bulk delete evicts N tombstones within a few ms of
- * each other, and one `skills remove a b c` beats N spawns that would each
- * read-modify-write the same JSON file with no temp+rename to protect them.
+ * each other, and one batch rewrites the lock file once instead of N times.
  */
 const PRUNE_FLUSH_DELAY_MS = 500
 
@@ -99,15 +98,15 @@ const pruneQueue = new Set<SkillName>()
 let pruneFlushTimer: NodeJS.Timeout | null = null
 
 /**
- * Tail of the serialized lock-write chain. Every operation that makes the CLI
- * rewrite `.skill-lock.json` (install, prune) links onto this so two spawns
- * never interleave a read-modify-write on the same file.
+ * Tail of the serialized lock-write chain. Every operation that rewrites
+ * `.skill-lock.json` (removal, prune) links onto this so two of them never
+ * interleave a read-modify-write on the same file.
  */
 let lockWriteChain: Promise<unknown> = Promise.resolve()
 
 /**
- * Serialize anything that causes the skills CLI to rewrite the global lock, and
- * undo the write when it leaves the file torn.
+ * Serialize everything this app does that rewrites the global lock, and undo the
+ * write when it leaves the file torn.
  * The manager's own lock writes are atomic (temp + fsync + rename), but the
  * user can still run `npx skills` by hand — the CLI's `writeSkillLock` is a
  * plain `writeFile` with no temp+rename, and a half-written lock parses as
@@ -118,7 +117,7 @@ let lockWriteChain: Promise<unknown> = Promise.resolve()
  * receives a checkpoint callback; batch writers invoke it after each committed
  * row so recovery restores the latest known-good lock rather than the pre-batch one.
  * @returns Whatever `operation` resolves to.
- * @example await runLockWrite((checkpoint) => skillManager.install({ ...options, onLockCommit: checkpoint }))
+ * @example await runLockWrite((checkpoint) => skillManager.remove(names, { onLockCommit: checkpoint }))
  */
 export async function runLockWrite<T>(
   operation: (
@@ -162,8 +161,8 @@ export async function runLockWrite<T>(
       if (recoveryCommittedWithinMutation !== undefined) {
         snapshot = { status: 'intact', bytes: recoveryCommittedWithinMutation }
       }
-      // `finally`, not the success path: a killed CLI is as likely to reject as
-      // to resolve with `success: false`, and both leave the same torn file.
+      // `finally`, not the success path: the user's own `npx skills` can tear the
+      // file while the operation runs, whether that operation resolves or rejects.
       await restoreLockIfTorn(snapshot)
     }
   }
@@ -200,8 +199,8 @@ type LockSnapshot =
 
 /**
  * Capture the lock exactly as it stands before an operation that may be killed.
- * Never throws: a snapshot we cannot take only costs the restore, and blocking
- * an install on a permissions quirk trades a rare corruption for a common outage.
+ * Never throws: a snapshot we cannot take only costs the restore. An operation
+ * that needs the lock reads it itself and refuses when it cannot.
  * @returns The bytes to put back, `absent` when no lock exists yet, or `untrusted`.
  * @example await snapshotLock() // => { status: 'absent' }
  */
@@ -248,7 +247,7 @@ async function restoreLockIfTorn(snapshot: LockSnapshot): Promise<void> {
   const lockPath = getSkillLockPath()
   try {
     await fs.lstat(`${lockPath}.publication-journal`)
-    // A strict publication journal owns reconciliation. Restoring even a newer
+    // A publication journal that v0.37.0 left behind owns reconciliation. Restoring even a newer
     // row-checkpoint snapshot here could hide the tree-consistent roll-forward
     // state that the journal is preserving.
     return
@@ -366,8 +365,8 @@ async function readSkillLockKeys(): Promise<LockReadResult> {
     // EIO) is not empty-lock evidence.
     if (isMissingPathError(error)) {
       try {
-        // A strict publication vacates the live pathname deliberately between
-        // journal write and vacancy fill: treating that window as an empty
+        // A v0.37.0 update that quit between moving the live lock aside and
+        // publishing the new one leaves no lock file: treating that as an empty
         // lock would report every row mid-commit as uninstalled. The fallback
         // is journal-aware and throws when a journal exists but cannot be
         // trusted — uncertainty must surface as unavailable, never as empty.
@@ -707,8 +706,8 @@ export async function scanStaleLockEntries(): Promise<StaleLockScanResult> {
   // whose trash entry is already gone can be queued, so this can never cut an
   // undo short. Draining is exact where a timed delay would only be a guess.
   await flushPruneQueue()
-  // Read through the same queue every lock write uses, so a concurrent install
-  // is never observed half-written.
+  // Read through the same queue every lock write uses, so this app's own
+  // writes are never observed half-done.
   const lock = await runLockWrite(readSkillLockKeys)
   if (lock.status !== 'ok') return { status: 'unavailable' }
   if (lock.keys.length === 0) return { status: 'ok', names: [], unprunable: [] }
@@ -790,15 +789,14 @@ export async function scanStaleLockEntries(): Promise<StaleLockScanResult> {
 }
 
 /**
- * Remove lock records by delegating to `skills remove --global -y`.
+ * Remove lock records through the in-app skill manager's `remove`.
  *
  * Runs inside {@link runLockWrite}, and revalidates INSIDE that lock: a name is
  * dropped when its record already went away, when another key has come to share
  * its directory name, and when its directory came back
  * (a reinstall during the undo window would otherwise be destroyed by a delete
  * request that is no longer true). Success is decided by re-reading the lock
- * afterwards, never by the child's exit code — `skills remove` logs per-item
- * failures and still exits 0.
+ * afterwards, because `remove` reports a failure per skill and does not throw.
  * @param requested - Raw lock keys to remove.
  * @returns Which names were pruned, skipped as no longer applicable, or failed.
  * @example await pruneLockEntries(['old-skill']) // => { pruned: ['old-skill'], skipped: [], failed: [] }

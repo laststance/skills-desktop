@@ -1,5 +1,4 @@
 {
-  "cliVersion": "1.5.1",
   "repo": "microsoft/azure-skills",
   "skillNames": [
     "azure-ai",

@@ -60,9 +60,6 @@ test('global Sync is absent while source tools and Quick Actions remain availabl
     appWindow.getByRole('button', { name: 'Refresh', exact: true }),
   ).toBeVisible()
   await expect(
-    appWindow.getByRole('button', { name: 'Marketplace', exact: true }),
-  ).toBeVisible()
-  await expect(
     appWindow.getByRole('button', { name: 'Reset Layout', exact: true }),
   ).toBeVisible()
 })

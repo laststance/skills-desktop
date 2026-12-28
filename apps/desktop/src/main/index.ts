@@ -3,7 +3,6 @@ import { join } from 'path'
 import { app, BrowserWindow, Menu, nativeImage, screen } from 'electron'
 
 import { MACOS_TRAFFIC_LIGHT_POSITION_PX } from '@/shared/constants'
-import { isAllowedSkillsUrl } from '@/shared/marketplaceUrlPolicy'
 import { toPixelHeight, toPixelWidth } from '@/shared/types'
 
 import { registerAllHandlers } from './ipc/handlers'
@@ -113,12 +112,7 @@ function createWindow(): void {
     transparent: true,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION_PX,
-    webPreferences: {
-      ...getSecureWebPreferences(),
-      // Main-window-only: <webview> is used by the marketplace tab to
-      // embed skills.sh; Settings window doesn't need it.
-      webviewTag: true,
-    },
+    webPreferences: getSecureWebPreferences(),
   })
   setMainWindow(window)
 
@@ -140,26 +134,6 @@ function createWindow(): void {
     }
     window.show()
   })
-
-  /** Enforce safe webview options before attachment (Electron security recommendation).
-   * Deny-by-default: only allow https://skills.sh origins.
-   * @param event - Prevents webview attachment when URL is disallowed
-   * @param webPreferences - Hardened to disable node integration
-   * @param params - Contains the src URL to validate
-   */
-  window.webContents.on(
-    'will-attach-webview',
-    (event, webPreferences, params) => {
-      if (!isAllowedSkillsUrl(params.src)) {
-        event.preventDefault()
-        return
-      }
-
-      webPreferences.nodeIntegration = false
-      webPreferences.contextIsolation = true
-      delete webPreferences.preload
-    },
-  )
 
   attachExternalLinkHandler(window)
 

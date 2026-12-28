@@ -1,12 +1,9 @@
-import { LayoutGrid, RefreshCw, Store } from 'lucide-react'
+import { LayoutGrid, RefreshCw } from 'lucide-react'
 import type React from 'react'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { resetToDefaults } from '@/renderer/src/redux/slices/dashboardSlice'
-import {
-  selectIsRefreshing,
-  setActiveTab,
-} from '@/renderer/src/redux/slices/uiSlice'
+import { selectIsRefreshing } from '@/renderer/src/redux/slices/uiSlice'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
 
 // ----------------------------------------------------------------------------
@@ -66,11 +63,10 @@ const ActionTile = function ActionTile({
 /**
  * Quick Actions widget body.
  *
- * Three shortcuts the user needs most often from a cold start:
+ * Two shortcuts the user needs most often from a cold start:
  *   - Refresh: re-reads skills/agents/source-stats in parallel via the
  *     shared `refreshAllData` thunk.
- *   - Open Marketplace: flips the main tab so the user lands on search.
- *   - Reset Layout: restores the default 4-page dashboard arrangement,
+ *   - Reset Layout: restores the default 3-page dashboard arrangement,
  *     preserving `welcomeDismissed` so reset is a "layout" thing, not a
  *     "settings wipe".
  *
@@ -86,10 +82,6 @@ export const QuickActionsWidget =
       refreshAllData(dispatch)
     }
 
-    const handleOpenMarketplace = (): void => {
-      dispatch(setActiveTab('marketplace'))
-    }
-
     const handleResetLayout = (): void => {
       // No confirm dialog here by design — `welcomeDismissed` is preserved,
       // so reset is reversible (re-arrange manually) and data-safe.
@@ -98,7 +90,7 @@ export const QuickActionsWidget =
 
     return (
       <div className="h-full w-full flex flex-col justify-center p-3">
-        <div className="grid grid-cols-2 gap-2 [&>button:last-child:nth-child(odd)]:col-span-2">
+        <div className="grid grid-cols-2 gap-2">
           <ActionTile
             icon={RefreshCw}
             label="Refresh"
@@ -106,13 +98,6 @@ export const QuickActionsWidget =
             onClick={handleRefresh}
             isBusy={isRefreshing}
             accentClass="text-emerald-400"
-          />
-
-          <ActionTile
-            icon={Store}
-            label="Marketplace"
-            description="Browse skills.sh"
-            onClick={handleOpenMarketplace}
           />
 
           <ActionTile

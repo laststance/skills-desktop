@@ -414,8 +414,8 @@ export const toBatchItemCount = (value: number): BatchItemCount =>
  * - Health tallies — the Symlink Health widget counts symlink records by
  *   status, so every status bucket (valid/broken/inaccessible/missing) is a
  *   `SymlinkCount`.
- * Distinguishes "number of symlinks" from other counts (skill counts,
- * install counts) at sync IPC boundaries and skill-list rendering.
+ * Distinguishes "number of symlinks" from other counts (skill
+ * counts) at sync IPC boundaries and skill-list rendering.
  * @example 12
  */
 export type SymlinkCount = Brand<number, 'SymlinkCount'>
@@ -429,36 +429,7 @@ export const toSymlinkCount = (value: number): SymlinkCount =>
   value as SymlinkCount
 
 /**
- * 1-indexed rank of a skill in a leaderboard listing. `1` is the top result.
- * @example 1
- */
-export type SkillRank = Brand<number, 'SkillRank'>
-
-/**
- * Construct a {@link SkillRank} from a raw number at a trust boundary
- * (marketplace registry ordering).
- * @example toSkillRank(1)
- */
-export const toSkillRank = (value: number): SkillRank => value as SkillRank
-
-/**
- * Total install count for a skill, scraped from skills.sh and surfaced in
- * the marketplace right-pane stats. Absent on CLI-search results that
- * lack telemetry data.
- * @example 2480
- */
-export type InstallCount = Brand<number, 'InstallCount'>
-
-/**
- * Construct a {@link InstallCount} from a raw number at a trust boundary
- * (marketplace registry JSON).
- * @example toInstallCount(2480)
- */
-export const toInstallCount = (value: number): InstallCount =>
-  value as InstallCount
-
-/**
- * Free-form marketplace search text typed by the user.
+ * Free-form search text typed by the user.
  * Not branded because the value is user input with no nominal safety payoff —
  * the alias exists so signatures read "search text" rather than "any string".
  * @example "react hooks"
@@ -889,7 +860,7 @@ export interface UpdateErrorPayload {
 /**
  * Update information from electron-updater.
  * Emitted on `update:available` and `update:downloaded` events.
- * @example { version: '0.8.0', releaseNotes: 'Added marketplace search' }
+ * @example { version: '0.8.0', releaseNotes: 'Added bookmark categories' }
  */
 export interface UpdateInfo {
   /** Semantic version string of the available update. @example "0.8.0" */
@@ -947,49 +918,13 @@ export type UpdateStatus =
   'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'
 
 /**
- * A skill surfaced by the marketplace — either from a `skills find` CLI search
- * or scraped from the skills.sh leaderboard HTML.
- * @example
- * {
- *   rank: 1,
- *   name: 'task',
- *   repo: 'vercel-labs/skills',
- *   url: 'https://skills.sh/task',
- *   installCount: 2480,
- * }
- */
-export interface SkillSearchResult {
-  /** 1-indexed rank in the source listing (CLI output order or leaderboard). @example 1 */
-  rank: SkillRank
-  /** Skill name (directory-style identifier). @example "task" */
-  name: SkillName
-  /** Source repository in GitHub owner/repo format. @example "vercel-labs/skills" */
-  repo: RepositoryId
-  /** Canonical URL to the skill on skills.sh or its GitHub source. @example "https://skills.sh/task" */
-  url: HttpUrl
-  /** Install count from skills.sh when available (absent for CLI search results). @example 2480 */
-  installCount?: InstallCount
-}
-
-/**
- * Minimal identity the install modal needs to drive an install: just the skill
- * name and its source repo. Exists so every install entry point (marketplace
- * rows AND sidebar bookmarks) can open the one shared `InstallModal` without
- * fabricating the leaderboard-only fields (`rank`, `url`, `installCount`) that
- * a bookmark has no business inventing. Set as `marketplace.selectedSkill` via
- * `selectSkillForInstall`; read by `InstallModal`.
- * @example { name: 'task', repo: 'vercel-labs/skills' }
- */
-export type InstallIntent = Pick<SkillSearchResult, 'name' | 'repo'>
-
-/**
- * A skill bookmarked for later reinstall.
+ * A skill saved to the Bookmarks list.
  * Stored in Redux and persisted to localStorage.
  * @example
  * const bookmark: BookmarkedSkill = {
  *   name: 'task',
  *   repo: 'vercel-labs/skills',
- *   url: 'https://skills.sh/task',
+ *   url: 'https://github.com/vercel-labs/skills',
  *   bookmarkedAt: '2026-04-01T08:00:00.000Z',
  * }
  */
@@ -998,28 +933,12 @@ export interface BookmarkedSkill {
   categoryId?: string
   /** Skill name (used as unique key within the bookmark list). @example "task" */
   name: SkillName
-  /** Source repository in owner/repo format — passed to InstallOptions.repo on reinstall. Empty string for local skills without a remote source. @example "vercel-labs/skills" */
+  /** Source repository in owner/repo format. Empty string for local skills without a remote source. @example "vercel-labs/skills" */
   repo: RepositoryId | ''
-  /** Canonical URL to the skill source (skills.sh or GitHub). @example "https://skills.sh/task" */
+  /** URL of the skill's source page. @example "https://github.com/vercel-labs/skills" */
   url: HttpUrl
   /** ISO 8601 timestamp of when this entry was bookmarked. @example "2026-04-01T08:00:00.000Z" */
   bookmarkedAt: IsoTimestamp
-}
-
-/**
- * Arguments passed to the `skills install` CLI through the IPC bridge.
- * @example
- * { repo: 'vercel-labs/skills', global: true, agents: ['claude-code'], skills: ['task'] }
- */
-export interface InstallOptions {
-  /** Source repository in owner/repo format. @example "vercel-labs/skills" */
-  repo: RepositoryId
-  /** When true, installs into ~/.agents/skills/ (equivalent to `--global`). */
-  global: boolean
-  /** Target agent IDs (translated to `--agent` flags per entry). */
-  agents: AgentId[]
-  /** Specific skill names to install (translated to `--skill` flags). Omit to install every skill in the repo. @example ["task", "theme-generator"] */
-  skills?: SkillName[]
 }
 
 /**
@@ -1056,203 +975,6 @@ export interface CliCommandOperationResult {
   status: CliCommandStatus
   /** User-safe operation outcome. */
   message: string
-}
-
-/**
- * Streamed progress event emitted while the in-process skill manager runs an
- * install. Pushed over IPC on the `skills:cli:progress` channel.
- * @example { phase: 'fetching', message: 'Fetching vercel-labs/skills...' }
- * @example { phase: 'complete', message: '2 skills installed', percent: 100 }
- */
-export interface InstallProgress {
-  /** Current pipeline stage. */
-  phase:
-    | 'checking'
-    | 'fetching'
-    | 'extracting'
-    | 'copying'
-    | 'linking'
-    | 'writing-lock'
-    | 'complete'
-    | 'error'
-  /** Human-readable status line surfaced in the UI. */
-  message: string
-  /** Overall completion percentage (0–100) when the stage can report one. */
-  percent?: ProgressPercent
-}
-
-/**
- * Per-skill outcome entry of one in-process install run.
- * @example { name: 'azure-ai', success: true }
- */
-export interface SkillInstallItemResult {
-  /** Raw frontmatter name — the key the lock entry is written under. */
-  name: string
-  /** true only when the canonical copy, the lock entry, and every selected agent link were verified on disk. */
-  success: boolean
-  /** UI-safe failure reason; absent on success. */
-  userMessage?: string
-  /** Internal machine-readable failure class used by update orchestration. */
-  failureKind?: 'update-refusal' | 'rollback-incomplete'
-}
-
-/**
- * Whole-operation outcome of one in-process install run, returned over the
- * `skills:cli:install` IPC channel. Replaces the CLI's exit-code semantics:
- * `success` is true only when every selected skill was installed AND verified,
- * and `userMessage` is safe to render in the install dialog verbatim.
- * @example { success: false, results: [], userMessage: 'Repository "a/b" was not found on GitHub.' }
- */
-export interface SkillInstallOutcome {
-  /** true only when every selected skill installed and verified. */
-  success: boolean
-  /** Per-skill outcomes; empty when the operation failed before any skill work started. */
-  results: SkillInstallItemResult[]
-  /** UI-safe message for an operation-level failure or the first per-skill failure. Absent on success. */
-  userMessage?: string
-}
-
-/** One per-skill outcome state of an update run. */
-export type SkillUpdateItemStatus =
-  | 'updated'
-  | 'update-available'
-  | 'current'
-  | 'skipped'
-  | 'missing-upstream'
-  | 'failed'
-
-/**
- * Per-skill outcome entry of one in-process update run.
- * @example { name: 'azure-ai', status: 'updated' }
- */
-export interface SkillUpdateItemResult {
-  /** Raw lock key the update was checked under. */
-  name: string
-  /** Terminal state for this skill. */
-  status: SkillUpdateItemStatus
-  /**
-   * UI-safe explanation for skipped, missing-upstream, and failed states. On
-   * `updated` and `update-available` it names old copies the update leaves alone.
-   */
-  userMessage?: string
-}
-
-/**
- * Whole-operation outcome of one in-process update run, returned over the
- * `skills:cli:update` IPC channel. `success` is false when at least one
- * selected skill failed to check or reinstall, or when cancellation/a
- * lock-read problem failed the whole operation; skipped/current/missing
- * states are informational outcomes a future UI can render without treating
- * the whole run as broken.
- */
-export interface SkillUpdateOutcome {
-  /** true only when no selected skill ended in `failed`. */
-  success: boolean
-  /** Per-skill outcomes; empty when no lock entries matched the filter. */
-  results: SkillUpdateItemResult[]
-  /** UI-safe message for an operation-level failure or the first per-skill failure. */
-  userMessage?: string
-}
-
-/** Arguments accepted by the `skills:cli:update` IPC channel. */
-export interface UpdateSkillsOptions {
-  /** Optional exact skill-name filters; omitted means every updateable lock entry. */
-  skills?: string[]
-  /**
-   * When true, check upstream and report `update-available` without writing
-   * canonical files, agent entries, or the lock. Omitted/false is the mutating update.
-   */
-  dryRun?: boolean
-  /**
-   * Renderer-generated correlation id for this exact check/apply invocation.
-   * Main echoes it on every update-progress event so concurrent runs cannot
-   * repaint each other's UI. Optional for backward compatibility with older
-   * preload callers; main generates one when absent.
-   */
-  operationId?: string
-  /** Exact lock-key matching for Marketplace apply; legacy callers stay case-insensitive. */
-  exactSkills?: boolean
-}
-
-/** Arguments for the preload's explicitly read-only update check. */
-export interface CheckSkillUpdatesOptions {
-  /** Correlation id generated by the caller for progress and cancellation. */
-  operationId: string
-}
-
-/** Arguments for the preload's explicitly mutating update apply. */
-export interface ApplySkillUpdatesOptions {
-  /** Exact lock keys selected by the user after inspecting the check. */
-  skills: string[]
-  /** Correlation id generated by the caller for progress and cancellation. */
-  operationId: string
-}
-
-/**
- * Progress event emitted by one update check/apply invocation.
- * `operationId` is required on the wire: main always fills it, even when an
- * older caller omitted {@link UpdateSkillsOptions.operationId}.
- */
-export interface SkillUpdateProgress extends InstallProgress {
-  /** Correlation id of the exact update invocation that emitted this event. */
-  operationId: string
-}
-
-/**
- * Marketplace installation state. The install dialog and row buttons use it
- * independently of any in-flight search.
- * @example 'installing'
- */
-export type MarketplaceStatus = 'idle' | 'installing' | 'error'
-
-/**
- * Ranking tab in the marketplace leaderboard. Each value maps 1:1 to a
- * skills.sh page used as the scrape target by `fetchLeaderboard()`.
- *
- * - `all-time`: `https://skills.sh/`
- * - `trending`: `https://skills.sh/trending`
- * - `hot`: `https://skills.sh/hot`
- *
- * @example 'all-time'
- * @example 'trending'
- */
-export type RankingFilter = 'all-time' | 'trending' | 'hot'
-
-/**
- * Per-filter leaderboard fetch status. Stored alongside cached results
- * so each ranking tab tracks its own loading state independently.
- *
- * - `idle`: cache is fresh or has never been loaded.
- * - `loading`: a fetch is in flight for this filter.
- * - `error`: the last fetch failed; `LeaderboardData.error` carries the message.
- *
- * @example 'idle'
- * @example 'loading'
- */
-export type LeaderboardStatus = 'idle' | 'loading' | 'error'
-
-/**
- * Cached leaderboard data for a single ranking filter.
- * Each filter key tracks its own fetch state and TTL independently.
- * @example
- * {
- *   skills: [...],
- *   lastFetched: 1713045600000,
- *   filter: 'trending',
- *   status: 'idle',
- * }
- */
-export interface LeaderboardData {
-  /** Ranked skills parsed from skills.sh HTML */
-  skills: SkillSearchResult[]
-  /** Timestamp of last successful fetch, used for the 30-minute cache TTL. */
-  lastFetched: UnixTimestampMs
-  /** Which ranking filter this data belongs to */
-  filter: RankingFilter
-  /** Current loading state for this filter */
-  status: LeaderboardStatus
-  /** Error message if status is 'error' */
-  error?: string
 }
 
 /**

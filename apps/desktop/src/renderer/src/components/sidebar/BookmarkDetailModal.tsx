@@ -13,14 +13,22 @@ import { Separator } from '@/renderer/src/components/ui/separator'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectSelectedBookmarkForDetail } from '@/renderer/src/redux/selectors'
 import { removeBookmark } from '@/renderer/src/redux/slices/bookmarkSlice'
-import { selectSkillForInstall } from '@/renderer/src/redux/slices/marketplaceSlice'
 import {
   clearSelectedBookmarkForDetail,
   type BookmarkForDetail,
+  type BookmarkInstallStatus,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { LOCAL_SOURCE_LABEL } from '@/shared/constants'
 
 import { BookmarkCategoryPicker } from '../bookmarks/BookmarkCategoryPicker'
+
+/** What the dialog says about the local skill that shares the bookmark's name. */
+const INSTALL_STATUS_LABELS: Record<BookmarkInstallStatus, string> = {
+  installed: 'Installed',
+  'different-source': 'Installed from another source',
+  'unknown-source': 'Installed, source unknown',
+  'not-installed': 'Not installed',
+}
 
 /** Resolve the open sidebar detail by name so editing a category or rescanning skills updates the dialog.
  * @example <BookmarkDetailModal />
@@ -40,13 +48,6 @@ function BookmarkDetail({ bookmark }: { bookmark: BookmarkForDetail }) {
   const [failed, setFailed] = useState(false)
   const [picker, setPicker] = useState(false)
   const close = () => dispatch(clearSelectedBookmarkForDetail())
-  const install = (): void => {
-    if (!bookmark.repo) return
-    dispatch(
-      selectSkillForInstall({ name: bookmark.name, repo: bookmark.repo }),
-    )
-    close()
-  }
   async function openSource(
     event: React.MouseEvent<HTMLAnchorElement>,
   ): Promise<void> {
@@ -137,19 +138,21 @@ function BookmarkDetail({ bookmark }: { bookmark: BookmarkForDetail }) {
           onOpenChange={(open) => setPicker(open)}
         />
         <Separator />
-        <div className="flex items-center gap-3">
-          {bookmark.isInstalled ? (
+        <div className="flex items-center justify-between gap-3">
+          {bookmark.installStatus === 'installed' ? (
             <span className="flex items-center gap-1 text-sm text-emerald-500">
               <Check className="size-4" />
-              Installed
+              {INSTALL_STATUS_LABELS.installed}
             </span>
-          ) : bookmark.repo ? (
-            <Button onClick={install}>Install</Button>
           ) : (
-            <span className="text-sm text-muted-foreground">Not installed</span>
+            <span className="text-sm text-muted-foreground">
+              {INSTALL_STATUS_LABELS[bookmark.installStatus]}
+            </span>
           )}
           <Button
             variant="ghost"
+            // Lines the text up with the dialog edge and keeps the longest status on one line.
+            className="-mr-3"
             onClick={() => dispatch(removeBookmark(bookmark.name))}
           >
             Remove Bookmark

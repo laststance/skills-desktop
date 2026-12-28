@@ -89,7 +89,7 @@ function writeRawLock(isolatedHome: string, contents: string): void {
 
 /**
  * Read the lock keys currently on disk, so a prune result can be checked
- * against the file the CLI actually rewrote rather than only the IPC reply.
+ * against the file on disk rather than only the IPC reply.
  * @param isolatedHome - Test HOME from the Electron fixture.
  * @returns Sorted raw lock keys.
  * @example readLockKeys('/tmp/home') // => ['azure-ai']
@@ -399,9 +399,6 @@ test('removes the lock key of a deleted skill whose only agent trace is a broken
   appWindow,
   isolatedHome,
 }) => {
-  // In-process removal needs neither network nor a CLI child, so this spec
-  // runs even on an offline runner — unlike the spawn era it was written in.
-
   // Arrange: the exact shape of the reported bug — the skill is deleted, the
   // agent side is a dangling symlink, and the lock record survives and would
   // make `skills -g update` reinstall it.

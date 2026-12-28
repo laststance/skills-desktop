@@ -36,8 +36,11 @@ export const PERSIST_STORAGE_KEY = 'skills-desktop-state'
  *    The migration wraps each persisted name; it cannot invent an inode, so
  *    upgraded locks carry no identity until the first scan backfills them.
  *  - v5 → v6: introduce bookmark category definitions. Existing links retain their order and values.
+ *  - v6 → v7: the Marketplace left the app. Drop the `trending` and `whats-new`
+ *    dashboard widgets, remove a page only when that emptied it, and point
+ *    bookmarks saved from skills.sh at their GitHub repository.
  */
-export const PERSIST_STATE_VERSION = 6
+export const PERSIST_STATE_VERSION = 7
 
 /**
  * Chroma value applied to OKLCH tokens for fully-saturated (color) presets.
@@ -98,9 +101,9 @@ export const TINTED_NEUTRAL_CHROMA = 0.05
  *                `toggleMode` can flip freely.
  *  - `label`   : UI title (sentence-cased).
  *
- * The color hues stay roughly in sync with skills.sh ThemePalette plus the
+ * The color hues are a 12-hue ring plus the
  * shadcn extras (pink / red / emerald / fuchsia / magenta) that fill the
- * larger gaps in the original 12-hue ring. Tinted neutral entries are
+ * larger gaps in that ring. Tinted neutral entries are
  * explicit dark/light pairs because shadcn's baseColors have hand-tuned
  * chroma-per-mode in their published palette (we approximate with one
  * shared chroma + the L value baked into globals.css).
@@ -1094,14 +1097,6 @@ export const TERMINAL_APP_UI_LABELS: Record<
 }
 
 /**
- * Canonical hostname for skills marketplace pages used by renderer/main
- * allowlist checks.
- * @example
- * new URL('https://skills.sh/trending').hostname === SKILLS_SH_HOSTNAME
- */
-export const SKILLS_SH_HOSTNAME = 'skills.sh'
-
-/**
  * Native macOS traffic-light inset for hidden-inset BrowserWindows (px).
  * Shared by main and Settings windows so their chrome alignment cannot drift.
  */
@@ -1126,25 +1121,12 @@ export const LOCK_RESCAN_GRACE_MS = 1_000
 
 /**
  * How long a "Copied" affordance stays lit after a successful clipboard write
- * (ms). Shared by every copy-to-clipboard surface (skill Location-path rows,
- * marketplace preview URL) so the confirmation flash has one duration and a new
- * copy button can grep for the contract instead of re-picking a timeout.
+ * (ms). Shared by every copy-to-clipboard surface (skill Location-path rows)
+ * so the confirmation flash has one duration and a new copy button can grep for the contract instead of re-picking a timeout.
  * @example
  * window.setTimeout(() => setCopied(false), COPIED_FEEDBACK_DURATION_MS)
  */
 export const COPIED_FEEDBACK_DURATION_MS = 1600
-
-/**
- * Quiet period (ms) the marketplace search box waits after the last keystroke
- * before firing a remote `skills find` call. Exists because search runs as the
- * user types (incremental search) and each call spawns an `npx skills` child —
- * debouncing collapses a burst of keystrokes into one request. Consumed by
- * `useDebouncedCallback` inside `MarketplaceSearch`; tuned to feel instant while
- * sparing the CLI from per-character churn.
- * @example
- * const search = useDebouncedCallback(runSearch, SEARCH_DEBOUNCE_MS)
- */
-export const SEARCH_DEBOUNCE_MS = 300
 
 /**
  * Quiet period (ms) a Settings range slider waits after the last drag tick

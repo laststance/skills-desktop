@@ -214,18 +214,17 @@ export async function installDrift(
       return
     }
     case 'sanitized-name-collision': {
-      // Two lock rows whose raw names sanitize to ONE canonical directory —
-      // the real install-time path-competition state (sanitizeName lowercases
-      // and hyphenates, so 'My Skill' and 'my-skill' share one tree). The
-      // production regression fixture in skillManager.integration.test.ts
+      // Two lock rows whose raw names sanitize to ONE canonical directory
+      // (sanitizeName lowercases and hyphenates, so 'My Skill' and 'my-skill'
+      // share one tree), so neither row alone owns the folder. The
+      // production regression fixture in remove.integration.test.ts
       // ('removes the shared canonical tree once the final colliding owner
       // is removed') encodes exactly this shape. An earlier draft seeded two
       // directories that never compete — coverage theatre, caught in review.
       await seedCanonicalSkill(home, 'my-skill')
       await mkdir(join(home, '.agents'), { recursive: true })
-      // Rows carry the realistic install-written fields — a bare row shape
-      // the update machinery cannot even evaluate would make the drift test
-      // fixture poverty rather than collision tolerance.
+      // Rows carry the fields the skills CLI writes, so the drift tests
+      // collision tolerance rather than how the app reads an incomplete row.
       const row = {
         source: 'acme/matrix-fixture',
         sourceType: 'github',

@@ -39,7 +39,6 @@ import {
   toSearchQuery,
   toSkillCount,
   toSkillName,
-  toSkillRank,
   toSymlinkCount,
   tombstoneId,
 } from '@/shared/types'
@@ -88,20 +87,18 @@ function isUndoToastCall(
 /**
  * Short-circuit every heavy child MainContent renders so tests focus on the
  * list header wiring and the document-level keyboard shortcuts this file owns.
- * Without these mocks the default render would drag in SkillsMarketplace,
- * SkillsList (which fetches via IPC on mount), six dialogs, and the UndoToast.
+ * Without these mocks the default render would drag in SkillsList (which fetches via IPC on mount), six dialogs, and the UndoToast.
  */
 vi.mock('../skills/SkillsList', () => ({
   SkillsList: () => null,
-}))
-vi.mock('../marketplace', () => ({
-  SkillsMarketplace: () => null,
 }))
 vi.mock('../skills/SearchBox', () => ({
   SearchBox: () => null,
 }))
 vi.mock('../skills/InstalledListHeader', async () => {
   const { useAppSelector } = await import('@/renderer/src/redux/hooks')
+  const { selectFilteredSkillCount } =
+    await import('@/renderer/src/redux/selectors')
   const { selectIsBulkOpBusy } =
     await import('@/renderer/src/redux/slices/skillsSlice')
   return {
@@ -112,15 +109,17 @@ vi.mock('../skills/InstalledListHeader', async () => {
       onPrimaryAction: () => void
       onCopyAction?: () => void
     }) {
-      // The live count and busy flag double as render-commit signals: the
+      // The live counts and busy flag double as render-commit signals: the
       // keyboard shortcut refs are current once MainContent draws them.
       const selectedCount = useAppSelector(
         (state) => state.skills.selectedSkillNames.length,
       )
+      const visibleCount = useAppSelector(selectFilteredSkillCount)
       const isBulkOpBusy = useAppSelector(selectIsBulkOpBusy)
       return (
         <div role="group" aria-label="List header" aria-busy={isBulkOpBusy}>
           <span>{`${selectedCount} selected`}</span>
+          <span>{`${visibleCount} visible`}</span>
           {mockListHeaderState.enabled ? (
             <>
               <button type="button" onClick={onPrimaryAction}>
@@ -196,11 +195,6 @@ beforeEach(() => {
       unlinkManyFromAgent: mockUnlinkManyFromAgent,
       restoreDeletedSkill: mockRestoreDeletedSkill,
     },
-    // MainContent now hosts useMarketplaceProgress(), whose mount effect
-    // subscribes to install progress — stub it so the effect's cleanup is valid.
-    skillsCli: {
-      onProgress: vi.fn(() => (): void => {}),
-    },
   })
 })
 
@@ -225,8 +219,6 @@ async function createStore() {
     await import('@/renderer/src/redux/slices/agentsSlice')
   const { default: bookmarksReducer } =
     await import('@/renderer/src/redux/slices/bookmarkSlice')
-  const { default: marketplaceReducer } =
-    await import('@/renderer/src/redux/slices/marketplaceSlice')
   const { default: settingsReducer } =
     await import('@/renderer/src/redux/slices/settingsSlice')
   const { default: protectReducer } =
@@ -239,7 +231,6 @@ async function createStore() {
       skillLock: skillLockReducer,
       agents: agentsReducer,
       bookmarks: bookmarksReducer,
-      marketplace: marketplaceReducer,
       settings: settingsReducer,
       protect: protectReducer,
     },
@@ -303,10 +294,10 @@ async function waitForSelectedCount(
 }
 
 /**
- * Waits until the Installed tab badge counts `count` visible skills, so the
+ * Waits until the list header counts `count` visible skills, so the
  * ⌘A handler's visible-names ref holds the freshly loaded rows.
  * @param screen - vitest-browser-react locator root from renderMainContent
- * @param count - Visible-skill count the Installed tab should announce.
+ * @param count - Visible-skill count the mocked list header should show.
  * @example await waitForVisibleSkillCount(screen, 2)
  */
 async function waitForVisibleSkillCount(
@@ -314,12 +305,8 @@ async function waitForVisibleSkillCount(
   count: number,
 ): Promise<void> {
   await expect
-    .element(
-      screen.getByRole('tab', {
-        name: `Installed, ${count} ${count === 1 ? 'skill' : 'skills'} visible`,
-      }),
-    )
-    .toBeInTheDocument()
+    .element(screen.getByText(`${count} visible`, { exact: true }))
+    .toBeVisible()
 }
 
 /**
@@ -385,119 +372,17 @@ function makeAgentLocalSkill(name: string, agentId: AgentId): Skill {
   }
 }
 
-describe('MainContent Installed search count display', () => {
-  test('shows the current visible count in the Installed tab by default and keeps Marketplace count-free', async () => {
-    // Arrange
-    const { screen, store } = await renderMainContent()
-    const { fetchSkills } =
-      await import('@/renderer/src/redux/slices/skillsSlice')
-    store.dispatch(
-      fetchSkills.fulfilled(
-        [
-          makeSourceSkill('alpha', 'laststance/skills'),
-          makeSourceSkill('beta', 'laststance/skills'),
-          makeSourceSkill('gamma', 'pbakaus/impeccable'),
-        ],
-        'req-id',
-      ),
-    )
+describe('MainContent layout', () => {
+  test('shows the installed skills directly, with no tab bar and no Marketplace', async () => {
+    // Arrange + Act
+    const { screen } = await renderMainContent()
 
     // Assert
     await expect
-      .element(
-        screen.getByRole('tab', {
-          name: /Installed, 3 skills visible/i,
-        }),
-      )
-      .toBeInTheDocument()
-    await expect
-      .element(screen.getByRole('tab', { name: /^Marketplace$/ }))
-      .toBeInTheDocument()
-  })
-
-  test('updates the Installed tab count when search and repo filters change visible skills', async () => {
-    // Arrange
-    const { screen, store } = await renderMainContent()
-    const { fetchSkills } =
-      await import('@/renderer/src/redux/slices/skillsSlice')
-    const { setSearchQuery, setSelectedSources } =
-      await import('@/renderer/src/redux/slices/uiSlice')
-    store.dispatch(
-      fetchSkills.fulfilled(
-        [
-          makeSourceSkill('alpha', 'laststance/skills'),
-          makeSourceSkill('beta', 'laststance/skills'),
-          makeSourceSkill('gamma', 'pbakaus/impeccable'),
-        ],
-        'req-id',
-      ),
-    )
-
-    // Act
-    store.dispatch(setSearchQuery(toSearchQuery('alpha')))
-
-    // Assert
-    await expect
-      .element(
-        screen.getByRole('tab', {
-          name: /Installed, 1 skill visible/i,
-        }),
-      )
-      .toBeInTheDocument()
-
-    // Act
-    store.dispatch(setSearchQuery(toSearchQuery('')))
-    store.dispatch(setSelectedSources([repositoryId('pbakaus/impeccable')]))
-
-    // Assert
-    await expect
-      .element(
-        screen.getByRole('tab', {
-          name: /Installed, 1 skill visible/i,
-        }),
-      )
-      .toBeInTheDocument()
-
-    // Act
-    store.dispatch(setSearchQuery(toSearchQuery('missing')))
-
-    // Assert
-    await expect
-      .element(
-        screen.getByRole('tab', {
-          name: /Installed, 0 skills visible/i,
-        }),
-      )
-      .toBeInTheDocument()
-  })
-})
-
-describe('MainContent hosts the shared InstallModal', () => {
-  test('opens the Install Skill dialog when a skill is selected for install (e.g. from a sidebar bookmark)', async () => {
-    // Arrange
-    // MainContent is the always-mounted host for <InstallModal/> (hoisted out of
-    // SkillsMarketplace, which Radix unmounts when the Marketplace tab is inactive).
-    // This test deliberately does NOT mount its own InstallModal, so it fails if
-    // MainContent stops rendering it — guarding the cross-tree path that sidebar
-    // bookmark installs depend on (BookmarkItem/BookmarkDetailModal unit tests
-    // mount their own sibling and cannot catch this regression).
-    const { screen, store } = await renderMainContent()
-    const { selectSkillForInstall } =
-      await import('@/renderer/src/redux/slices/marketplaceSlice')
-
-    // Act
-    // Exactly the payload BookmarkItem/BookmarkDetailModal dispatch from the sidebar.
-    store.dispatch(
-      selectSkillForInstall({
-        name: toSkillName('task'),
-        repo: repositoryId('vercel-labs/skills'),
-      }),
-    )
-
-    // Assert
-    await expect
-      .element(screen.getByRole('dialog', { name: 'Install Skill' }))
-      .toBeInTheDocument()
+      .element(screen.getByRole('group', { name: 'List header' }))
+      .toBeVisible()
+    expect(screen.getByRole('tab').query()).toBeNull()
+    expect(screen.getByText(/marketplace/i).query()).toBeNull()
   })
 })
 
@@ -832,50 +717,6 @@ describe('MainContent keyboard shortcuts (Cmd+A)', () => {
     expect(keydown.defaultPrevented).toBe(true)
   })
 
-  test('leaves Cmd+A to the page on the Marketplace tab instead of ticking installed rows', async () => {
-    // Arrange — installed rows are loaded, so a shortcut that outlived the
-    // Installed tab would tick them unseen while the user browses Marketplace.
-    const { screen, store } = await renderMainContent()
-    const { fetchSkills } =
-      await import('@/renderer/src/redux/slices/skillsSlice')
-    const { setActiveTab } = await import('@/renderer/src/redux/slices/uiSlice')
-    const skillFixtures = [
-      {
-        name: toSkillName('task'),
-        description: '',
-        path: '/skills/task' as never,
-        filesystemIdentity: directoryIdentity,
-        symlinkCount: toSymlinkCount(0),
-        symlinks: [],
-        isSource: true,
-        isOrphan: false,
-      },
-      {
-        name: toSkillName('tdd'),
-        description: '',
-        path: '/skills/tdd' as never,
-        filesystemIdentity: directoryIdentity,
-        symlinkCount: toSymlinkCount(0),
-        symlinks: [],
-        isSource: true,
-        isOrphan: false,
-      },
-    ]
-    store.dispatch(fetchSkills.fulfilled(skillFixtures, 'req-id'))
-    await waitForVisibleSkillCount(screen, 2)
-    store.dispatch(setActiveTab('marketplace'))
-    await expect
-      .element(screen.getByRole('tab', { name: /^Marketplace$/ }))
-      .toHaveAttribute('aria-selected', 'true')
-
-    // Act
-    const keydown = dispatchKey({ key: 'a', metaKey: true })
-
-    // Assert — no rows ticked, and the browser keeps its own select-all
-    expect(store.getState().skills.selectedSkillNames).toEqual([])
-    expect(keydown.defaultPrevented).toBe(false)
-  })
-
   test('keeps native text select-all on Cmd+A inside the Inspector pane instead of selecting rows', async () => {
     // Arrange — rows are loaded, and the Inspector's file preview has focus
     const { screen, store } = await renderMainContent()
@@ -1017,33 +858,19 @@ describe('MainContent keyboard shortcuts (Esc)', () => {
     expect(keydown.defaultPrevented).toBe(true)
   })
 
-  test('does not clear the selection when Escape closes an open install modal overlaying the Installed tab', async () => {
-    // Arrange
-    // The always-mounted InstallModal (hoisted onto MainContent so sidebar
-    // bookmark installs open it on any tab) can overlay the Installed tab
-    // while rows are ticked. Escape must close ONLY the modal; without the
-    // open-dialog guard in handleKey, the same Escape would also clear the
-    // selection — a double-fire that silently wipes the user's batch.
+  test('does not clear the selection when Escape closes the open Copy to Agents dialog', async () => {
+    // Arrange — the dialog overlays the ticked rows. Escape must close ONLY
+    // the dialog; without the open-dialog guard in handleKey, the same Escape
+    // would also clear the selection and silently wipe the user's batch.
     const { screen, store } = await renderMainContent()
-    const { toggleSelection } =
+    const { setBulkCopyModalOpen, toggleSelection } =
       await import('@/renderer/src/redux/slices/skillsSlice')
-    const { selectSkillForInstall } =
-      await import('@/renderer/src/redux/slices/marketplaceSlice')
-
     store.dispatch(toggleSelection(toSkillName('task')))
     await waitForSelectedCount(screen, 1)
-
-    // Open the shared InstallModal (exactly the sidebar bookmark install path),
-    // then wait for the Radix dialog to mount with data-state="open".
-    store.dispatch(
-      selectSkillForInstall({
-        name: toSkillName('task'),
-        repo: repositoryId('vercel-labs/skills'),
-      }),
-    )
+    store.dispatch(setBulkCopyModalOpen(true))
     await expect
-      .element(screen.getByRole('dialog', { name: 'Install Skill' }))
-      .toBeInTheDocument()
+      .element(screen.getByRole('dialog', { name: 'Copy to Agents' }))
+      .toBeVisible()
 
     // Act — a real keypress: the browser runs React's close render between
     // Radix's listener and ours, so the dialog is already gone when ours runs
@@ -1051,7 +878,7 @@ describe('MainContent keyboard shortcuts (Esc)', () => {
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: 'Install Skill' }))
+      .element(screen.getByRole('dialog', { name: 'Copy to Agents' }))
       .not.toBeInTheDocument()
     expect(store.getState().skills.selectedSkillNames).toEqual(['task'])
   })
@@ -2571,32 +2398,6 @@ describe('MainContent hidden-locals caveat', () => {
   })
 })
 
-describe('MainContent toolbar quick actions', () => {
-  // The sort toggle moved into the list header; its MainContent-level test
-  // lives in MainContent.listHeader.browser.test.tsx with the real header.
-  test('switches to the Marketplace tab and clears any open skill preview', async () => {
-    // Arrange
-    const { screen, store } = await renderMainContent()
-    const { setPreviewSkill } =
-      await import('@/renderer/src/redux/slices/marketplaceSlice')
-    store.dispatch(
-      setPreviewSkill({
-        rank: toSkillRank(1),
-        name: toSkillName('task'),
-        repo: repositoryId('vercel-labs/skills'),
-        url: toHttpUrl('https://skills.sh/task'),
-      }),
-    )
-
-    // Act
-    await screen.getByRole('tab', { name: /^Marketplace$/ }).click()
-
-    // Assert
-    expect(store.getState().ui.activeTab).toBe('marketplace')
-    expect(store.getState().marketplace.previewSkill).toBeNull()
-  })
-})
-
 describe('MainContent filter pill clear actions', () => {
   test('clears the agent filter when the user clears the agent pill', async () => {
     // Arrange
@@ -2794,6 +2595,20 @@ describe('MainContent skill-type exclude toggles', () => {
 
     // Assert
     expect(store.getState().ui.excludedSkillTypeFilters).toEqual(['orphan'])
+  })
+
+  test('excludes Unique skills when its exclude checkbox is ticked', async () => {
+    // Arrange
+    const { screen, store } = await renderWithCursorAgentSelected()
+
+    // Act
+    await screen
+      .getByRole('button', { name: /Skill type filter: All/i })
+      .click()
+    await screen.getByRole('menuitemcheckbox', { name: /^Unique$/i }).click()
+
+    // Assert
+    expect(store.getState().ui.excludedSkillTypeFilters).toEqual(['unique'])
   })
 
   test('clears all excludes when the user picks "Clear excludes"', async () => {

@@ -30,7 +30,7 @@ async function renderBookmarksWidget(
     addBookmark({
       name,
       repo: 'laststance/skills' as RepositoryId,
-      url: toHttpUrl('https://skills.sh/very-long-skill-name'),
+      url: toHttpUrl('https://github.com/acme/very-long-skill-name'),
     }),
   )
 
@@ -91,7 +91,7 @@ describe('BookmarksWidget', () => {
       addBookmark({
         name: toSkillName('task'),
         repo: 'vercel-labs/skills' as RepositoryId,
-        url: toHttpUrl('https://skills.sh/task'),
+        url: toHttpUrl('https://github.com/acme/task'),
       }),
     )
 
@@ -106,7 +106,7 @@ describe('BookmarksWidget', () => {
     await expect.element(screen.getByText('vercel-labs/skills')).toBeVisible()
   })
 
-  test('omits the repository line for a bookmark saved without a source repo', async () => {
+  test('shows a bookmark saved without a source repo as plain text, not a link', async () => {
     // Arrange
     const [{ default: bookmarkReducer, addBookmark }, { BookmarksWidget }] =
       await Promise.all([
@@ -122,7 +122,7 @@ describe('BookmarksWidget', () => {
       addBookmark({
         name: toSkillName('repo-less-skill'),
         repo: '',
-        url: toHttpUrl('https://skills.sh/repo-less-skill'),
+        url: toHttpUrl('https://github.com/acme/repo-less-skill'),
       }),
     )
 
@@ -134,13 +134,8 @@ describe('BookmarksWidget', () => {
     )
 
     // Assert
-    const bookmarkLink = screen
-      .getByRole('link', { name: /repo-less-skill/i })
-      .element() as HTMLAnchorElement
     await expect.element(screen.getByText('repo-less-skill')).toBeVisible()
-    // A repo-less bookmark renders only the name span — the `{bookmark.repo &&
-    // <span>…</span>}` subtitle must not mount. Assert the visible text rather
-    // than counting <span>s so the check survives non-text additions (icons).
-    expect(bookmarkLink.textContent?.trim()).toBe('repo-less-skill')
+    // There is no source page to open, so the name must not be a link.
+    expect(screen.getByRole('link').query()).toBeNull()
   })
 })

@@ -65,7 +65,7 @@ describe('dashboardSlice', () => {
   })
 
   describe('seedDefaultsIfEmpty', () => {
-    test('lays out the four default pages and selects the first on first run', async () => {
+    test('lays out the three default pages and selects the first on first run', async () => {
       // Arrange
       const { seedDefaultsIfEmpty } = await import('./dashboardSlice')
       const store = await createTestStore()
@@ -77,7 +77,6 @@ describe('dashboardSlice', () => {
       const state = store.getState().dashboard
       expect(state.pages.map((page) => page.name)).toEqual([
         'Overview',
-        'Discovery',
         'Actions',
         'Personal',
       ])
@@ -193,8 +192,8 @@ describe('dashboardSlice', () => {
 
       // Assert
       const state = store.getState().dashboard
-      // 4 seeded pages + 1 auto-created overflow page.
-      expect(state.pages.length).toBe(5)
+      // 3 seeded pages + 1 auto-created overflow page.
+      expect(state.pages.length).toBe(4)
       // Auto-created page becomes the current page.
       expect(state.currentPageId).toBe(state.pages[state.pages.length - 1].id)
     })
@@ -375,8 +374,8 @@ describe('dashboardSlice', () => {
       store.dispatch(removeWidget(onlyWidgetId))
 
       // Assert
-      // 4 seeded pages, the emptied Actions page is dropped → 3 remain.
-      expect(store.getState().dashboard.pages.length).toBe(3)
+      // 3 seeded pages, the emptied Actions page is dropped → 2 remain.
+      expect(store.getState().dashboard.pages.length).toBe(2)
     })
 
     test('ignores removeWidget when the widget id is not found on any page', async () => {
@@ -408,40 +407,39 @@ describe('dashboardSlice', () => {
 
       // Assert
       const state = store.getState().dashboard
-      // 4 seeded pages + 1 newly added page.
-      expect(state.pages.length).toBe(5)
+      // 3 seeded pages + 1 newly added page.
+      expect(state.pages.length).toBe(4)
       const lastPage = state.pages[state.pages.length - 1]
       expect(lastPage.widgets).toEqual([])
       expect(state.currentPageId).toBe(lastPage.id)
     })
 
     test('does not reuse a page name after a middle auto-named page is deleted', async () => {
-      // Arrange: seed 4 named pages, then auto-add "Page 5" and "Page 6".
+      // Arrange: seed 3 named pages, then auto-add "Page 4" and "Page 5".
       const { addPage, removePage, seedDefaultsIfEmpty } =
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
+      store.dispatch(addPage()) // => "Page 4"
       store.dispatch(addPage()) // => "Page 5"
-      store.dispatch(addPage()) // => "Page 6"
-      const pageFive = store
+      const pageFour = store
         .getState()
-        .dashboard.pages.find((page) => page.name === 'Page 5')
-      if (!pageFive) throw new Error('expected an auto-named "Page 5"')
+        .dashboard.pages.find((page) => page.name === 'Page 4')
+      if (!pageFour) throw new Error('expected an auto-named "Page 4"')
 
-      // Act: delete the middle "Page 5", then auto-add another page.
-      store.dispatch(removePage(pageFive.id))
+      // Act: delete the middle "Page 4", then auto-add another page.
+      store.dispatch(removePage(pageFour.id))
       store.dispatch(addPage())
 
-      // Assert: the new page skips the still-present "Page 6" and becomes
-      // "Page 7", so no two tabs ever share a name.
+      // Assert: the new page skips the still-present "Page 5" and becomes
+      // "Page 6", so no two tabs ever share a name.
       const names = store.getState().dashboard.pages.map((page) => page.name)
       expect(names).toEqual([
         'Overview',
-        'Discovery',
         'Actions',
         'Personal',
+        'Page 5',
         'Page 6',
-        'Page 7',
       ])
       expect(new Set(names).size).toBe(names.length)
     })
@@ -535,7 +533,7 @@ describe('dashboardSlice', () => {
       // Assert
       // No page adopted the new name — the seeded titles stay intact.
       expect(store.getState().dashboard.pages.map((page) => page.name)).toEqual(
-        ['Overview', 'Discovery', 'Actions', 'Personal'],
+        ['Overview', 'Actions', 'Personal'],
       )
     })
 
@@ -550,8 +548,8 @@ describe('dashboardSlice', () => {
       store.dispatch(removePage('p_not_a_real_id' as DashboardPageId))
 
       // Assert
-      // All four seeded pages remain — nothing matched, nothing removed.
-      expect(store.getState().dashboard.pages.length).toBe(4)
+      // All three seeded pages remain — nothing matched, nothing removed.
+      expect(store.getState().dashboard.pages.length).toBe(3)
     })
   })
 
@@ -601,7 +599,7 @@ describe('dashboardSlice', () => {
       store.dispatch(seedDefaultsIfEmpty())
       store.dispatch(toggleEditMode())
       store.dispatch(addPage({ name: toDashboardPageName('Custom') }))
-      expect(store.getState().dashboard.pages.length).toBe(5)
+      expect(store.getState().dashboard.pages.length).toBe(4)
       expect(store.getState().dashboard.isEditMode).toBe(true)
 
       // Act
@@ -609,7 +607,7 @@ describe('dashboardSlice', () => {
 
       // Assert
       const state = store.getState().dashboard
-      expect(state.pages.length).toBe(4)
+      expect(state.pages.length).toBe(3)
       expect(state.isEditMode).toBe(false)
       expect(state.currentPageId).toBe(state.pages[0].id)
     })
@@ -629,7 +627,6 @@ describe('dashboardSlice', () => {
       // Assert
       expect(pages.map((page) => page.name)).toEqual([
         'Overview',
-        'Discovery',
         'Actions',
         'Personal',
       ])

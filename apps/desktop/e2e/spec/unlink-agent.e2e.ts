@@ -12,7 +12,6 @@ import {
 import { dirname, join } from 'node:path'
 
 import { test, expect } from '../fixtures/electron-app'
-import { isSnapshotOffline } from '../fixtures/isolated-home'
 import { expectIronRuleRefusal } from '../helpers/iron-rule'
 import {
   getStoreState,
@@ -186,7 +185,7 @@ test('unlinking one agent removes only that agent link and leaves the source ski
     AZURE_AI_NAME,
   )
   test.skip(
-    isSnapshotOffline() || !existsSync(expectedSourcePath),
+    !existsSync(expectedSourcePath),
     'azure-ai snapshot skill is required for this snapshot-backed unlink test',
   )
 

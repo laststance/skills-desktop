@@ -624,29 +624,11 @@ describe('settings:set lockstep with SettingsSchema', () => {
     expect(schema.safeParse([{ autoDownloadUpdates: true }]).success).toBe(true)
   })
 
-  test('lets the user persist the Installed search count display placement', () => {
-    // Arrange / Act / Assert
-    expect(
-      schema.safeParse([{ installedSearchCountDisplay: 'inline' }]).success,
-    ).toBe(true)
-    expect(
-      schema.safeParse([{ installedSearchCountDisplay: 'tab' }]).success,
-    ).toBe(true)
-  })
-
   test('blocks a non-boolean auto-download toggle from reaching disk', () => {
     // Arrange / Act / Assert
     expect(schema.safeParse([{ autoDownloadUpdates: 'yes' }]).success).toBe(
       false,
     )
-  })
-
-  test('blocks an unknown Installed search count display placement from reaching disk', () => {
-    // Arrange / Act / Assert
-    expect(
-      schema.safeParse([{ installedSearchCountDisplay: 'marketplace' }])
-        .success,
-    ).toBe(false)
   })
 
   test('blocks an unknown terminal preset from reaching disk', () => {
@@ -809,14 +791,6 @@ describe('settings:set lockstep with SettingsSchema', () => {
     expect('autoDownloadUpdates' in parsed[0]).toBe(false)
   })
 
-  test('does not wipe a persisted Installed search count placement when an unrelated setting is saved', () => {
-    // Arrange / Act
-    const parsed = schema.parse([{ defaultSkillTab: 'info' }]) as [object]
-
-    // Assert
-    expect('installedSearchCountDisplay' in parsed[0]).toBe(false)
-  })
-
   test('lets the user persist an explicit hiddenAgentIds list', () => {
     // Arrange / Act / Assert
     expect(
@@ -948,79 +922,4 @@ describe('agent-scoped Cleanup IPC boundary', () => {
       ])
     },
   )
-})
-
-describe('skills:cli:update schema', () => {
-  const updateSchema = IPC_ARG_SCHEMAS['skills:cli:update']!
-
-  test('accepts an empty update payload, a skill-name filtered payload, and dry-run check mode', () => {
-    // Arrange / Act / Assert
-    expect(updateSchema.safeParse([{}]).success).toBe(true)
-    expect(updateSchema.safeParse([{ skills: ['alpha-skill'] }]).success).toBe(
-      true,
-    )
-    expect(updateSchema.safeParse([{ dryRun: true }]).success).toBe(true)
-    expect(
-      updateSchema.safeParse([{ skills: ['alpha-skill'], dryRun: true }])
-        .success,
-    ).toBe(true)
-    expect(
-      updateSchema.safeParse([
-        { dryRun: true, operationId: '018f3f20-example-operation' },
-      ]).success,
-    ).toBe(true)
-  })
-
-  test('rejects malformed update payloads before they reach the lock-write path', () => {
-    // Arrange / Act / Assert
-    expect(updateSchema.safeParse([]).success).toBe(false)
-    expect(updateSchema.safeParse([null]).success).toBe(false)
-    expect(updateSchema.safeParse([{ skills: 'alpha-skill' }]).success).toBe(
-      false,
-    )
-    expect(updateSchema.safeParse([{ skills: [42] }]).success).toBe(false)
-    expect(updateSchema.safeParse([{ dryRun: 'true' }]).success).toBe(false)
-    expect(updateSchema.safeParse([{ dryrun: true }]).success).toBe(false)
-    expect(updateSchema.safeParse([{ operationId: '' }]).success).toBe(false)
-    expect(updateSchema.safeParse([{ operationId: 42 }]).success).toBe(false)
-    expect(
-      updateSchema.safeParse([
-        { dryRun: false, operationId: 'op', exactSkills: true },
-      ]).success,
-    ).toBe(false)
-    expect(
-      updateSchema.safeParse([
-        {
-          dryRun: false,
-          operationId: 'op',
-          exactSkills: true,
-          skills: ['alpha-skill'],
-        },
-      ]).success,
-    ).toBe(true)
-    expect(
-      updateSchema.safeParse([{ operationId: 'op', exactSkills: true }])
-        .success,
-    ).toBe(false)
-  })
-})
-
-describe('skills cancellation schemas', () => {
-  test('install cancel accepts no arguments and rejects stray payloads', () => {
-    // Arrange / Act / Assert
-    const schema = IPC_ARG_SCHEMAS['skills:cli:cancel']
-    expect(schema?.safeParse([]).success).toBe(true)
-    expect(schema?.safeParse([{}]).success).toBe(false)
-    expect(schema?.safeParse(['alpha-skill']).success).toBe(false)
-  })
-
-  test('update cancel requires one bounded operation id', () => {
-    // Arrange / Act / Assert
-    const schema = IPC_ARG_SCHEMAS['skills:cli:cancelUpdate']
-    expect(schema?.safeParse(['scoped-cancel-check']).success).toBe(true)
-    expect(schema?.safeParse([]).success).toBe(false)
-    expect(schema?.safeParse(['']).success).toBe(false)
-    expect(schema?.safeParse([{}]).success).toBe(false)
-    expect(schema?.safeParse(['alpha-skill', 'extra']).success).toBe(false)
-  })
 })

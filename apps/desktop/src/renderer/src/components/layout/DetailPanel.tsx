@@ -9,24 +9,22 @@ import { selectSkill } from '@/renderer/src/redux/slices/skillsSlice'
 /**
  * Collapsible Inspector panel (Apple HIG pattern)
  * Routes between:
- * - Installed tab + skill selected → SkillDetail
- * - Installed tab + no skill       → DashboardCanvas (widgets)
- * - Marketplace tab                → MarketplaceDetailPanel
+ * - skill selected → SkillDetail
+ * - no skill       → DashboardCanvas (widgets)
  */
 export const DetailPanel = function DetailPanel(): React.ReactElement {
   const dispatch = useAppDispatch()
-  const activeTab = useAppSelector((state) => state.ui.activeTab)
   const selectedSkill = useAppSelector((state) => state.skills.selectedSkill)
 
   return (
-    // `data-inspector-pane` lets the Installed tab's ⌘A leave this pane's text to
+    // `data-inspector-pane` lets the Installed list's ⌘A leave this pane's text to
     // native select-all ({@link isInspectorFocused}).
     <aside
       data-inspector-pane=""
       className="h-full border-l border-border bg-card flex flex-col overflow-hidden"
     >
       <div className="h-8 drag-region shrink-0 flex items-center justify-end pr-2">
-        {activeTab !== 'marketplace' && selectedSkill && (
+        {selectedSkill && (
           <button
             type="button"
             onClick={() => dispatch(selectSkill(null))}
@@ -37,7 +35,7 @@ export const DetailPanel = function DetailPanel(): React.ReactElement {
           </button>
         )}
       </div>
-      {resolveDetailPanelContent(activeTab, selectedSkill)}
+      {resolveDetailPanelContent(selectedSkill)}
       {/* Last in flow: the credit takes the window's bottom-right corner without covering footer controls. */}
       <BackgroundAttribution />
     </aside>

@@ -8,7 +8,7 @@ import { isBackgroundUnavailable } from '@/renderer/src/utils/isBackgroundUnavai
 import { BackgroundImage } from './BackgroundImage'
 import { BackgroundImageRetry } from './BackgroundImageRetry'
 
-/** Adds one theme-backed image below all three App panes without moving their content or webviews.
+/** Adds one theme-backed image below all three App panes without moving their content.
  * @returns An independent decorative layer and an accessible retry only when the committed image fails.
  * @example <BackgroundCanvas />
  */

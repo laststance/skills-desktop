@@ -24,7 +24,7 @@ import {
 
 import { toSkillName } from '@/shared/types'
 
-import type * as CopyLayout from './skillManager/copyLayout'
+import type * as SkillLayout from './skillManager/skillLayout'
 
 // Stamped synchronously at module load: `main/constants` computes SOURCE_DIR
 // and TRASH_DIR from homedir() at import time, so the value has to exist
@@ -65,8 +65,8 @@ const { removeSkillsMock } = vi.hoisted(() => ({
 }))
 
 vi.mock('./skillManager', async () => {
-  const copyLayout = await vi.importActual<typeof CopyLayout>(
-    './skillManager/copyLayout',
+  const skillLayout = await vi.importActual<typeof SkillLayout>(
+    './skillManager/skillLayout',
   )
   return {
     skillManager: {
@@ -74,7 +74,7 @@ vi.mock('./skillManager', async () => {
     },
     // The name canonicalization must stay real: half the service's job is
     // comparing raw lock keys against the sanitized directories they own.
-    sanitizeName: copyLayout.sanitizeName,
+    sanitizeName: skillLayout.sanitizeName,
   }
 })
 
@@ -1184,9 +1184,9 @@ describe('runLockWrite', () => {
     expect(repaired.includes(0xfe) && repaired.includes(0xff)).toBe(false)
   })
 
-  test('restores the install records a cancelled install truncated out of the lock', async () => {
+  test('restores the install records a killed `npx skills` truncated out of the lock', async () => {
     // Arrange
-    // `cancel()` SIGTERMs the CLI between its `O_TRUNC` open and its write, and
+    // The user can kill the CLI between its `O_TRUNC` open and its write, and
     // a zero-length lock reads as an empty one: every install record gone.
     const { runLockWrite } = await serviceModule
     await writeLock(['tdd-workflow', 'code-review'])
@@ -1210,24 +1210,21 @@ describe('runLockWrite', () => {
     // Arrange — `{}` parses as JSON but is not a skill-lock envelope. It must
     // not retire the richer `.recovering` checkpoint as if it were a valid lock.
     const { runLockWrite } = await serviceModule
-    const { addSkillToLock } = await import('./skillManager/lockFile')
-    await writeLock(['alpha', 'neighbor'])
+    const { removeSkillFromLock } = await import('./skillManager/lockFile')
+    await writeLock(['alpha', 'neighbor', 'retired-skill'])
     const checkpoint = await readFile(lockPath, 'utf-8')
     await writeFile(`${lockPath}.recovering`, checkpoint, 'utf-8')
     await writeFile(lockPath, '{}', 'utf-8')
 
     // Act — an ordinary mutation reconciles the checkpoint before writing.
     await runLockWrite(async () => {
-      await addSkillToLock('new-row', {
-        source: 'owner/new',
-        sourceType: 'github',
-      })
+      await removeSkillFromLock('retired-skill')
     })
 
     // Assert — rows are restored through the union, and because the invalid
     // `{}` inode moved aside may still be a slow writer, retirement waits:
     // the incident checkpoint intentionally survives for a later retry.
-    expect(await readLockKeys()).toEqual(['alpha', 'neighbor', 'new-row'])
+    expect(await readLockKeys()).toEqual(['alpha', 'neighbor'])
     await access(`${lockPath}.recovering`)
   })
 
@@ -1464,52 +1461,6 @@ describe('runLockWrite', () => {
     consoleWarn.mockRestore()
   })
 
-  test('backs a corrupt lock aside instead of discarding it when a mutation reads it', async () => {
-    // Arrange — an unparseable lock is damage evidence, not an empty lock:
-    // the forgiving read path must preserve the bytes aside before starting
-    // from an empty document.
-    const { readSkillLockForMutation } =
-      await import('./skillManager/lockFile.js')
-    await writeFile(lockPath, '{"version":3,"skills":', 'utf-8')
-
-    // Act
-    const result = await readSkillLockForMutation(false)
-
-    // Assert — the read degrades to an empty lock and the corrupt bytes
-    // survive in a same-directory backup file.
-    expect(Object.keys(result.lock.skills)).toEqual([])
-    const { readdir } = await import('node:fs/promises')
-    const siblings = await readdir(join(sharedHome, '.agents'))
-    expect(
-      siblings.some(
-        (entry) =>
-          entry.startsWith('.skill-lock.json') && entry.includes('corrupt'),
-      ),
-    ).toBe(true)
-  })
-
-  test('backs undecodable lock bytes aside instead of lossy-decoding them', async () => {
-    // Arrange — invalid UTF-8 must never be replacement-char decoded: the lossy
-    // bytes would then be certified back over rows the lock actually held.
-    const { readSkillLockForMutation } =
-      await import('./skillManager/lockFile.js')
-    await writeFile(lockPath, Buffer.from([0xff, 0xfe, 0xfd, 0x00]))
-
-    // Act
-    const result = await readSkillLockForMutation(false)
-
-    // Assert
-    expect(Object.keys(result.lock.skills)).toEqual([])
-    const { readdir } = await import('node:fs/promises')
-    const siblings = await readdir(join(sharedHome, '.agents'))
-    expect(
-      siblings.some(
-        (entry) =>
-          entry.startsWith('.skill-lock.json') && entry.includes('corrupt'),
-      ),
-    ).toBe(true)
-  })
-
   test('refuses a strict mutation against undecodable lock bytes', async () => {
     // Arrange
     const { readSkillLockForMutation } =
@@ -1517,20 +1468,20 @@ describe('runLockWrite', () => {
     await writeFile(lockPath, Buffer.from([0xff, 0xfe, 0xfd, 0x00]))
 
     // Act + Assert
-    await expect(readSkillLockForMutation(true)).rejects.toThrow(
+    await expect(readSkillLockForMutation()).rejects.toThrow(
       'refusing to discard installation records',
     )
   })
 
   test('refuses a strict mutation against corrupt lock bytes rather than discarding them', async () => {
-    // Arrange — strict callers (updates) decide row survival from what they
-    // read; a silent empty read would certify the deletion of every record.
+    // Arrange — removal writes back every row it read, so a silent empty read
+    // would delete every record.
     const { readSkillLockForMutation } =
       await import('./skillManager/lockFile.js')
     await writeFile(lockPath, '{"version":3,"skills":', 'utf-8')
 
     // Act + Assert
-    await expect(readSkillLockForMutation(true)).rejects.toThrow(
+    await expect(readSkillLockForMutation()).rejects.toThrow(
       'refusing to discard installation records',
     )
   })
@@ -1773,10 +1724,10 @@ describe('runLockWrite', () => {
     // No journal proves anyone intended to delete `removed`, so union-merge
     // keeps it crash-loss evidence while the occupant's newer rows still win.
     const { runLockWrite } = await serviceModule
-    const { addSkillToLock } = await import('./skillManager/lockFile')
+    const { removeSkillFromLock } = await import('./skillManager/lockFile')
     await writeLock(['alpha', 'removed'])
     const staleCheckpoint = await readFile(lockPath, 'utf-8')
-    await writeLock(['alpha', 'late'])
+    await writeLock(['alpha', 'late', 'retired-skill'])
     const newerOccupant = await readFile(lockPath, 'utf-8')
     const occupantPath = `${lockPath}.torn-occupant-recorded-test`
     await writeFile(occupantPath, newerOccupant, 'utf-8')
@@ -1802,20 +1753,12 @@ describe('runLockWrite', () => {
 
     // Act
     await runLockWrite(async () => {
-      await addSkillToLock('new-row', {
-        source: 'owner/new',
-        sourceType: 'github',
-      })
+      await removeSkillFromLock('retired-skill')
     })
 
-    // Assert — union precedence: checkpoint rows survive, occupant rows win
-    // for conflicts, and the mutation row lands last.
-    expect(await readLockKeys()).toEqual([
-      'alpha',
-      'removed',
-      'late',
-      'new-row',
-    ])
+    // Assert — checkpoint rows and the occupant's rows both survive, and the
+    // removal applies to the merged result.
+    expect(await readLockKeys()).toEqual(['alpha', 'removed', 'late'])
     await expect(access(`${lockPath}.recovering`)).rejects.toThrow()
     await expect(access(`${lockPath}.recovering.occupants`)).rejects.toThrow()
   })
@@ -1890,10 +1833,10 @@ describe('runLockWrite', () => {
       'utf-8',
     )
     await writeFile(lockPath, '{', 'utf-8')
-    const { readSkillLockForUpdate } = await import('./skillManager/lockFile')
+    const { readSkillLock } = await import('./skillManager/lockFile')
 
     // Act
-    const lock = await readSkillLockForUpdate()
+    const lock = await readSkillLock()
 
     // Assert
     expect(Object.keys(lock.skills)).toEqual(['alpha', 'removed', 'late'])
@@ -1904,8 +1847,8 @@ describe('runLockWrite', () => {
     // `removed` must not become authoritative merely because its bytes are valid
     // when a later checkpoint intentionally omits that row.
     const { runLockWrite } = await serviceModule
-    const { addSkillToLock } = await import('./skillManager/lockFile')
-    await writeLock(['alpha'])
+    const { removeSkillFromLock } = await import('./skillManager/lockFile')
+    await writeLock(['alpha', 'retired-skill'])
     const incidentCheckpoint = await readFile(lockPath, 'utf-8')
     await writeLock(['alpha', 'removed'])
     const staleOccupantBytes = await readFile(lockPath, 'utf-8')
@@ -1932,14 +1875,11 @@ describe('runLockWrite', () => {
 
     // Act
     await runLockWrite(async () => {
-      await addSkillToLock('new-row', {
-        source: 'owner/new',
-        sourceType: 'github',
-      })
+      await removeSkillFromLock('retired-skill')
     })
 
     // Assert
-    expect(await readLockKeys()).toEqual(['alpha', 'new-row'])
+    expect(await readLockKeys()).toEqual(['alpha'])
   })
 
   test('leaves a lock the user legitimately emptied alone', async () => {
@@ -1978,7 +1918,7 @@ describe('runLockWrite', () => {
     expect(await readLockKeys()).toEqual(['installed-by-newer-cli'])
   })
 
-  test('deletes the zero-byte lock a cancelled first install leaves behind', async () => {
+  test('deletes the zero-byte lock a killed first `npx skills add` leaves behind', async () => {
     // Arrange
     // No lock exists yet, so there are no bytes to put back — and a leftover
     // unparseable file is worse than none: a missing lock reads as empty, an
@@ -2018,6 +1958,7 @@ describe('runLockWrite', () => {
           version: 3,
           skills: {
             external: { source: 'owner/external', sourceType: 'github' },
+            'retired-skill': { source: 'owner/retired', sourceType: 'github' },
           },
         },
         null,
@@ -2025,18 +1966,15 @@ describe('runLockWrite', () => {
       ),
       'utf-8',
     )
-    const { addSkillToLock } = await import('./skillManager/lockFile')
+    const { removeSkillFromLock } = await import('./skillManager/lockFile')
 
     // Act
     await runLockWrite(async () => {
-      await addSkillToLock('new-row', {
-        source: 'owner/new',
-        sourceType: 'github',
-      })
+      await removeSkillFromLock('retired-skill')
     })
 
     // Assert
-    expect(await readLockKeys()).toEqual(['external', 'new-row'])
+    expect(await readLockKeys()).toEqual(['external'])
     await expect(access(`${lockPath}.recovering`)).rejects.toThrow()
     consoleWarn.mockRestore()
   })
@@ -2056,7 +1994,7 @@ describe('runLockWrite', () => {
     expect(await readFile(lockPath, 'utf-8')).toBe('corrupt before we ever ran')
   })
 
-  test('reports a repair it could not perform instead of failing the install', async () => {
+  test('reports a repair it could not perform instead of failing the operation', async () => {
     // Arrange
     // The repair writes a temp file next to the lock, so a directory the app
     // cannot write to is where it runs out of options.
@@ -2069,11 +2007,11 @@ describe('runLockWrite', () => {
     const ran = await runLockWrite(async () => {
       await writeFile(lockPath, '', 'utf-8')
       await chmod(agentsDir, 0o500)
-      return 'install ran'
+      return 'operation ran'
     })
 
     // Assert
-    expect(ran).toBe('install ran')
+    expect(ran).toBe('operation ran')
     expect(consoleError).toHaveBeenCalledWith(
       'skillLockService: torn lock could not be repaired',
       expect.objectContaining({ code: 'EACCES' }),
@@ -2081,20 +2019,20 @@ describe('runLockWrite', () => {
     consoleError.mockRestore()
   })
 
-  test('still runs the install when the lock cannot be snapshotted', async () => {
+  test('still runs the operation when the lock cannot be snapshotted', async () => {
     // Arrange
-    // Blocking an install on a permissions quirk trades a rare corruption for
-    // a common outage.
+    // A missing snapshot only costs the restore. Removal reads the lock itself
+    // and refuses when it cannot, so the queue does not refuse for it.
     const { runLockWrite } = await serviceModule
     await writeLock(['tdd-workflow'])
     await chmod(lockPath, 0o000)
     const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     // Act
-    const ran = await runLockWrite(async () => 'install ran')
+    const ran = await runLockWrite(async () => 'operation ran')
 
     // Assert
-    expect(ran).toBe('install ran')
+    expect(ran).toBe('operation ran')
     // Also pins that the snapshot really failed: `chmod` does not deny for
     // root, and without this the test would pass having proven nothing.
     expect(consoleWarn).toHaveBeenCalledWith(

@@ -22,8 +22,8 @@ Include:
 - macOS version and architecture
 - reproduction steps or proof of concept
 - expected impact
-- whether the issue requires local filesystem access, a malicious skill, a
-  malicious marketplace listing, or a compromised update channel
+- whether the issue requires local filesystem access, a malicious skill, or a
+  compromised update channel
 
 ## Response Targets
 
@@ -42,7 +42,8 @@ In scope:
 - Electron main/preload/renderer privilege boundary issues
 - IPC validation bypasses
 - unintended filesystem access outside configured skills directories
-- unsafe external link, webview, or marketplace preview behavior
+- unsafe external link or skill file preview behavior
+- outbound requests other than app updates and Unsplash backgrounds
 - update, signing, notarization, or release artifact integrity issues
 - the website's Unsplash proxy (`apps/website`) and the shared request contract
   (`packages/unsplash-contract`)
@@ -63,6 +64,11 @@ sandboxing and context isolation, disables Node.js integration in renderers,
 validates IPC arguments in the main process, validates filesystem paths against
 allowed skills locations, restricts external links to http(s), and notarizes
 macOS release builds with the hardened runtime enabled.
+
+The app does not search for, download or update skills. Its only outbound
+requests are the update check on GitHub Releases and Unsplash backgrounds. A lint
+rule and an end-to-end test guard this; see
+[ADR 0004](docs/adr/0004-the-app-does-not-download-skills.md).
 
 GitHub security automation is tracked in issue #241. Every pull request runs:
 

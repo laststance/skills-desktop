@@ -16,7 +16,6 @@ import {
 import type { IpcInvokeChannel } from '@/shared/ipc-contract'
 import {
   CODE_FONT_SIZE_SCHEMA,
-  INSTALLED_SEARCH_COUNT_DISPLAY_OPTIONS,
   MARKDOWN_FONT_SIZE_SCHEMA,
   WINDOW_OPACITY_PERCENT_SCHEMA,
   SettingsSchema,
@@ -203,45 +202,8 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
   'files:list': z.tuple([nonEmptyString]),
   'files:read': z.tuple([nonEmptyString]),
 
-  // CLI operations
-  'skills:cli:search': z.tuple([z.string()]),
-  'skills:cli:install': z.tuple([
-    z.object({
-      repo: nonEmptyString,
-      global: z.boolean(),
-      agents: z.array(z.string()),
-      skills: z.array(z.string()).optional(),
-    }),
-  ]),
-  'skills:cli:update': z.tuple([
-    z
-      .object({
-        skills: z.array(z.string()).optional(),
-        operationId: z.string().min(1).max(100).optional(),
-        dryRun: z.boolean().optional(),
-        exactSkills: z.boolean().optional(),
-      })
-      .strict()
-      .superRefine((value, context) => {
-        if (
-          (value.dryRun === false || value.exactSkills === true) &&
-          value.dryRun !== true &&
-          (!value.skills || value.skills.length === 0)
-        ) {
-          context.addIssue({
-            code: 'custom',
-            message:
-              'Explicit apply updates require a non-empty skills selection',
-            path: ['skills'],
-          })
-        }
-      }),
-  ]),
-  'skills:cli:cancel': z.tuple([]),
-  'skills:cli:cancelUpdate': z.tuple([z.string().min(1).max(100)]),
-
-  // Skill lock prune — names are raw lock keys, never joined into a path here,
-  // but the traversal guard stays as defense in depth for the CLI child args.
+  // Skill lock prune — names are raw lock keys. Removal turns them into folder
+  // names, so the traversal guard stays as defense in depth.
   'skills:lock:prune': z.tuple([z.object({ names: z.array(skillNameString) })]),
 
   // Skills operations
@@ -370,13 +332,6 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
     }),
   ]),
 
-  // Marketplace Leaderboard
-  'marketplace:leaderboard': z.tuple([
-    z.object({
-      filter: z.enum(['all-time', 'trending', 'hot']),
-    }),
-  ]),
-
   // Missing-link recovery always targets one known agent; legacy replacement is rejected.
   'sync:preview': z.tuple([z.object({ agentId: z.enum(AGENT_IDS) }).strict()]),
   'sync:execute': z.tuple([z.object({ agentId: z.enum(AGENT_IDS) }).strict()]),
@@ -445,11 +400,6 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
       markdownFontSizePx: MARKDOWN_FONT_SIZE_SCHEMA.optional(),
       codeFontSizePx: CODE_FONT_SIZE_SCHEMA.optional(),
       codeThemeId: z.enum(CODE_THEME_IDS).optional(),
-      // Search-count display preference. Keep this as a non-defaulting enum
-      // so unrelated partial settings writes do not reset the user's choice.
-      installedSearchCountDisplay: z
-        .enum(INSTALLED_SEARCH_COUNT_DISPLAY_OPTIONS)
-        .optional(),
       // Strict z.enum here — renderers should only ever emit valid ids.
       // Intentionally NOT chained off `SettingsSchema.shape.hiddenAgentIds`:
       // that field carries a `.default([])` for forgiving disk reads, and

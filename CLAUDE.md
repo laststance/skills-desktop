@@ -4,6 +4,7 @@ Electron desktop app (macOS) for visualizing Skills symlink status across AI age
 
 - Never use direct `fs` access in the renderer when Context Isolation is enabled; use preload IPC instead.
 - Build macOS `APPLE_KEYCHAIN_PROFILE=skills-desktop pnpm build:mac`
+- The app never downloads, searches for or updates skills. A new outbound request or child process needs a change to `docs/adr/0004-the-app-does-not-download-skills.md`; ESLint rejects it otherwise.
 - For UI, visual polish, layout, motion, and design-token changes, read `DESIGN.md` first and follow it as the design source of truth.
 
 ## Workspace
@@ -68,7 +69,6 @@ Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/do
 ## Gotchas
 
 - **`*.browser.test.tsx`** runs in the Chromium lane via vitest browser mode. Vitest 4 projects need `dedupe + optimizeDeps` duplicated inline or React context breaks across files
-- **`npx skills remove <name>` defaults to local scope** while `npx skills add` defaults to global. Always pass `--global` for uninstall hints surfaced to users — see `SkillRowMarketplace.tsx` installed badge `aria-label`
 - **Port 9222 sticks** if `pnpm dev` died unclean. `kill-port 9222` (or `pkill -f electron`) before relaunching
 - **`@laststance/redux-storage-middleware` must stay ≥ 0.5.1, and `createReportingLocalStorage` must rethrow a rejected write** — the middleware retries a failed save on the next action only when `setItem` throws. 0.5.0+ still hydrates when the startup migration write-back throws (0.4.x set hydration to `error` and booted on defaults with saves off). 0.5.1+ keeps the two instances in `store.ts` (settings + renderer preferences on one store) from reacting to each other's `HYDRATE_COMPLETE`, which cancelled the settings retry. Swallowing the error silently drops quota-failed writes. Guarded by the quota-retry tests in `rendererPreferencesPersistence.test.ts` and the full-localStorage boot tests in `store.test.ts`
 - **Keep `navigator.locks.request` callbacks `async`** — Node's Web Locks (24 and 26) never releases a lock whose callback throws synchronously, so every later request on that key hangs in node-lane tests (Chromium releases it). An `async` callback turns the throw into a rejection that frees the lock
@@ -148,13 +148,13 @@ only for the most recent snapshot.
 
 ## QA Safety
 
-During QA runs, **do NOT delete skills under `~/.claude/skills/` or `~/.cursor/skills/`** — those are the user's live Claude Code and Cursor working sets. Skills under any other agent directory are safe to delete: they can be reinstalled instantly via the Marketplace tab or per-agent Cleanup.
+During QA runs, **do NOT delete skills under `~/.claude/skills/` or `~/.cursor/skills/`** — those are the user's live Claude Code and Cursor working sets. Skills under any other agent directory are safe to delete: `npx skills add` reinstalls them, and per-agent Cleanup restores missing links.
 
 | Path                 | Deletable in QA? | Reason                                             |
 | -------------------- | ---------------- | -------------------------------------------------- |
 | `~/.claude/skills/`  | ❌               | User's live Claude Code working set                |
 | `~/.cursor/skills/`  | ❌               | User's live Cursor working set                     |
-| `~/.<other>/skills/` | ✅               | Reinstallable via Marketplace or per-agent Cleanup |
+| `~/.<other>/skills/` | ✅               | Reinstallable via `npx skills add` or per-agent Cleanup |
 
 ### Adding a test skill for QA (global install)
 

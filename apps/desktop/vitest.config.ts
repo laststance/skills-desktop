@@ -115,7 +115,7 @@ export default defineConfig({
       // them here would only ever read ~0% and make the gate meaningless.
       // `src/main/ipc/**` is excluded as a whole directory per the explicit P3
       // boot/IPC/preload scope, and the honest caveat is on the inline note
-      // below: only 4 of its 17 files carry node-lane tests, even the tested
+      // below: only 5 of its 19 files carry node-lane tests, even the tested
       // orchestration (skills.ts) is exercised-but-undercovered, and the rest
       // lean on e2e. The carve-out therefore trades IPC coverage SIGNAL for the
       // e2e boundary; the gate's real teeth are on the bulk of the domain logic
@@ -127,7 +127,7 @@ export default defineConfig({
         'src/**/*.d.ts',
         'src/renderer/src/components/ui/**',
         'src/main/index.ts', // Electron app boot + lifecycle wiring
-        'src/main/ipc/**', // ipcMain handler tree — excluded as a directory per the explicit P3 boot/IPC/preload carve-out. Honest caveat: only 4 of 17 files here carry node-lane tests (skills, folder, cliCommand, ipc-schemas), and even the tested orchestration (skills.ts) is integration-EXERCISED but only ~65% lines / ~49% branches COVERED — exercised ≠ covered. The other 13 (settings, sync, update, leaderboard, files, shell, source, skillsCli, agents, window, the typed* registration glue) are reached only by the Playwright e2e suite, which v8 does not instrument. So this carve-out trades IPC coverage SIGNAL for the e2e boundary; the gate's teeth are on the renderer + main/services + main/utils + shared, where the domain logic lives
+        'src/main/ipc/**', // ipcMain handler tree — excluded as a directory per the explicit P3 boot/IPC/preload carve-out. Honest caveat: only 5 of 19 files here carry node-lane tests (skills, folder, backgrounds, cliCommand, ipc-schemas), and even the tested orchestration (skills.ts) is integration-EXERCISED but only ~65% lines / ~49% branches COVERED — exercised ≠ covered. The others (settings, sync, update, files, shell, source, skillLock, agents, window, the typed* registration glue) are reached only by the Playwright e2e suite, which v8 does not instrument. So this carve-out trades IPC coverage SIGNAL for the e2e boundary; the gate's teeth are on the renderer + main/services + main/utils + shared, where the domain logic lives
         'src/preload/**', // contextBridge preload runtime
         'src/renderer/src/main.tsx', // main-window ReactDOM bootstrap
         'src/renderer/settings/main.tsx', // settings-window ReactDOM bootstrap

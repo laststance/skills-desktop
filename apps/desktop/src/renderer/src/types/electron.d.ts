@@ -30,17 +30,7 @@ import type {
   PruneLockEntriesOptions,
   PruneLockEntriesResult,
   StaleLockScanResult,
-  RankingFilter,
-  SkillInstallOutcome,
-  ApplySkillUpdatesOptions,
-  CheckSkillUpdatesOptions,
-  SkillUpdateOutcome,
-  SkillUpdateProgress,
-  UpdateSkillsOptions,
-  SkillSearchResult,
-  InstallOptions,
   CliCommandStatus,
-  InstallProgress,
   UnlinkFromAgentOptions,
   UnlinkResult,
   RemoveAllFromAgentOptions,
@@ -159,30 +149,6 @@ declare global {
         install: () => Promise<void>
         check: () => Promise<void>
       }
-      skillsCli: {
-        search: (query: string) => Promise<SkillSearchResult[]>
-        install: (options: InstallOptions) => Promise<SkillInstallOutcome>
-        update: (options?: UpdateSkillsOptions) => Promise<SkillUpdateOutcome>
-        checkUpdates: (
-          options: CheckSkillUpdatesOptions,
-        ) => Promise<SkillUpdateOutcome>
-        applyUpdates: (
-          options: ApplySkillUpdatesOptions,
-        ) => Promise<SkillUpdateOutcome>
-        cancel: () => Promise<void>
-        cancelUpdate: (operationId: string) => Promise<void>
-        onProgress: (
-          callback: (progress: InstallProgress) => void,
-        ) => () => void
-        onUpdateProgress: (
-          callback: (progress: SkillUpdateProgress) => void,
-        ) => () => void
-      }
-      marketplace: {
-        leaderboard: (options: {
-          filter: RankingFilter
-        }) => Promise<SkillSearchResult[]>
-      }
       sync: {
         preview: (options: SyncPreviewOptions) => Promise<SyncPreviewResult>
         execute: (options: SyncExecuteOptions) => Promise<SyncExecuteResult>
@@ -220,21 +186,3 @@ declare global {
 }
 
 export {}
-
-declare module 'react' {
-  namespace JSX {
-    interface IntrinsicElements {
-      webview: React.DetailedHTMLProps<
-        React.HTMLAttributes<HTMLElement> & {
-          src?: string
-          partition?: string
-          preload?: string
-          allowpopups?: boolean
-          httpreferrer?: string
-          useragent?: string
-        },
-        HTMLElement
-      >
-    }
-  }
-}

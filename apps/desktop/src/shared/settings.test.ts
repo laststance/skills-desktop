@@ -156,28 +156,27 @@ describe('SettingsSchema', () => {
     expect(parsed.autoDownloadUpdates).toBe(false)
   })
 
-  test('defaults the Installed search count display to the tab badge', () => {
-    // Arrange / Act
-    const parsed = SettingsSchema.parse({})
-    // Assert
-    expect(parsed.installedSearchCountDisplay).toBe('tab')
-  })
-
-  test('persists moving the Installed search count into the list header', () => {
-    // Arrange / Act
-    const parsed = SettingsSchema.parse({
-      installedSearchCountDisplay: 'inline',
-    })
-    // Assert
-    expect(parsed.installedSearchCountDisplay).toBe('inline')
-  })
-
-  test('rejects an unknown Installed search count display placement', () => {
-    // Arrange / Act / Assert
-    expect(() =>
-      SettingsSchema.parse({ installedSearchCountDisplay: 'marketplace' }),
-    ).toThrow()
-  })
+  test.each(['tab', 'inline'])(
+    'keeps every other choice when a v0.37.0 file still stores the removed count placement "%s"',
+    (installedSearchCountDisplay) => {
+      // Arrange — v0.37.0 wrote this key; the count now has one fixed place.
+      const savedByOldVersion = {
+        installedSearchCountDisplay,
+        defaultSkillTab: 'info',
+        markdownFontSizePx: 18,
+        hiddenAgentIds: ['cursor'],
+      }
+      // Act
+      const parsed = SettingsSchema.parse(savedByOldVersion)
+      // Assert
+      expect(parsed).toMatchObject({
+        defaultSkillTab: 'info',
+        markdownFontSizePx: 18,
+        hiddenAgentIds: ['cursor'],
+      })
+      expect(parsed).not.toHaveProperty('installedSearchCountDisplay')
+    },
+  )
 
   test('persists opting into background downloads', () => {
     // Arrange / Act

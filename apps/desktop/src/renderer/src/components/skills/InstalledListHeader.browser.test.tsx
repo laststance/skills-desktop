@@ -9,7 +9,7 @@ import '@/renderer/src/styles/globals.css'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import type { AgentId } from '@/shared/constants'
-import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings'
+import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Skill, SkillName, SymlinkInfo } from '@/shared/types'
 import {
   toAbsolutePath,
@@ -85,7 +85,6 @@ async function renderHeader(options: {
   selectedNames: SkillName[]
   agentId: AgentId | null
   protectedNames?: SkillName[]
-  countDisplay?: Settings['installedSearchCountDisplay']
   headerWidthPx?: number
   onCopyAction?: () => void
   agentDisplayName?: string
@@ -95,7 +94,6 @@ async function renderHeader(options: {
     selectedNames,
     agentId,
     protectedNames = [],
-    countDisplay = 'tab',
     headerWidthPx = WIDE_HEADER_WIDTH_PX,
     onCopyAction,
     agentDisplayName,
@@ -124,12 +122,7 @@ async function renderHeader(options: {
   })
 
   store.dispatch(fetchSkills.fulfilled(skills, 'skills-req'))
-  store.dispatch(
-    setSettings({
-      ...DEFAULT_SETTINGS,
-      installedSearchCountDisplay: countDisplay,
-    }),
-  )
+  store.dispatch(setSettings({ ...DEFAULT_SETTINGS }))
   if (agentId !== null) store.dispatch(selectAgent(agentId))
   for (const name of protectedNames) store.dispatch(addProtection({ name }))
   if (selectedNames.length > 0) store.dispatch(selectAll(selectedNames))
@@ -214,7 +207,6 @@ describe('InstalledListHeader rest state', () => {
       skills,
       selectedNames: [],
       agentId: null,
-      countDisplay: 'inline',
     })
 
     // Assert
@@ -231,7 +223,6 @@ describe('InstalledListHeader rest state', () => {
       ],
       selectedNames: [],
       agentId: null,
-      countDisplay: 'inline',
     })
     await expect.element(screen.getByText('3 skills')).toBeVisible()
     const { setSearchQuery } =
@@ -242,32 +233,6 @@ describe('InstalledListHeader rest state', () => {
 
     // Assert
     await expect.element(screen.getByText('2 skills')).toBeVisible()
-  })
-
-  test('leaves the count out of the header when it lives on the Installed tab badge', async () => {
-    // Arrange
-    const skills = [
-      makeCursorSkill(toSkillName('alpha'), 'valid'),
-      makeCursorSkill(toSkillName('beta'), 'valid'),
-    ]
-
-    // Act
-    const { screen } = await renderHeader({
-      skills,
-      selectedNames: [],
-      agentId: null,
-      countDisplay: 'tab',
-    })
-
-    // Assert — the sort stays; the count is the tab badge's job
-    await expect
-      .element(
-        screen.getByRole('button', {
-          name: 'Name, sorted A to Z, click to reverse',
-        }),
-      )
-      .toBeVisible()
-    expect(screen.getByText('2 skills').query()).toBeNull()
   })
 
   test('reverses the list order from the Name sort button', async () => {
@@ -468,7 +433,6 @@ describe('InstalledListHeader master checkbox', () => {
       skills,
       selectedNames: [],
       agentId: null,
-      countDisplay: 'inline',
     })
 
     // Assert
@@ -666,7 +630,7 @@ describe('InstalledListHeader selected state', () => {
     ).toBeNull()
   })
 
-  test('hides the inline skill count while skills are selected', async () => {
+  test('hides the visible skill count while skills are selected', async () => {
     // Arrange
     const skills = [
       makeCursorSkill(toSkillName('alpha'), 'valid'),
@@ -678,7 +642,6 @@ describe('InstalledListHeader selected state', () => {
       skills,
       selectedNames: [toSkillName('alpha')],
       agentId: null,
-      countDisplay: 'inline',
     })
 
     // Assert — the selection summary takes the count's place

@@ -44,8 +44,21 @@ import {
   unlinkSelectedFromAgent,
 } from './skillsSlice'
 
-/** Bookmark with install status, used for the detail modal */
-export type BookmarkForDetail = BookmarkedSkill & { isInstalled: boolean }
+/**
+ * How a bookmark relates to the local skill with the same name.
+ * - `installed`: the local skill came from the bookmarked repository.
+ * - `different-source`: the local skill was recorded under another repository.
+ * - `unknown-source`: the local skill or the bookmark has no recorded repository.
+ * - `not-installed`: no local skill has this name.
+ * @example 'installed'
+ */
+export type BookmarkInstallStatus =
+  'installed' | 'different-source' | 'unknown-source' | 'not-installed'
+
+/** Bookmark with install status, used for the sidebar row and detail modal */
+export type BookmarkForDetail = BookmarkedSkill & {
+  installStatus: BookmarkInstallStatus
+}
 
 /** The picker ID distinguishes simultaneous Installed and detail controls for the same bookmark. */
 interface BookmarkCategoryEditorTarget {
@@ -71,11 +84,6 @@ export type SkillTypeFilter =
   'all' | 'symlinked' | 'local' | 'gstack' | 'orphan' | 'unique'
 /** SkillTypeFilter minus `'all'` — the type modes that can be subtracted as excludes. */
 export type ExcludableSkillTypeFilter = Exclude<SkillTypeFilter, 'all'>
-/**
- * Which top-level main-content tab is active.
- * @example 'installed'
- */
-export type ActiveTab = 'installed' | 'marketplace'
 /**
  * Shape used by the sonner-rendered UndoToast for bulk delete/unlink.
  * - `id`: sonner toast id (string | number); stored so we can imperatively dismiss
@@ -161,10 +169,8 @@ export type BulkConfirmState =
       unlinkTargets: UnlinkSelectedSkillTarget[]
     })
 
-/** Redux state for global UI surface coordination: tabs, filters, search, sync, and bulk/cleanup dialogs. */
+/** Redux state for global UI surface coordination: filters, search, sync, and bulk/cleanup dialogs. */
 interface UiState {
-  /** Active main content tab */
-  activeTab: ActiveTab
   searchQuery: SearchQuery
   /**
    * Repository include-filter. Empty = show all repos (and local skills).
@@ -207,12 +213,12 @@ interface UiState {
   /**
    * Active undo toast after a bulk delete/unlink. Null when no toast is live.
    * Cleared atomically when any competing surface starts: a new bulk op, a sync
-   * preview, an agent change, or a tab change (see extraReducers + reducers).
+   * preview, or an agent change (see extraReducers + reducers).
    */
   undoToast: UndoToastState | null
   /**
    * Pending bulk confirm dialog payload. Null when no dialog is open.
-   * Cleared on tab/agent change (same rationale as `undoToast`).
+   * Cleared on agent change (same rationale as `undoToast`).
    */
   bulkConfirm: BulkConfirmState | null
   /**
@@ -228,7 +234,7 @@ interface UiState {
   /**
    * Whether the Dashboard Symlink Health cleanup dialog is open. The dialog
    * keeps scan plan and row selection locally; Redux owns only foreground
-   * surface coordination with tabs, sync, and bulk operations.
+   * surface coordination with sync and bulk operations.
    */
   symlinkCleanupDialogOpen: boolean
   lockPruneDialogOpen: boolean
@@ -249,7 +255,6 @@ interface UiState {
 }
 
 const initialState: UiState = {
-  activeTab: 'installed',
   searchQuery: toSearchQuery(''),
   selectedSources: [],
   sourceStats: null,
@@ -365,17 +370,6 @@ const uiSlice = createSlice({
   name: 'ui',
   initialState,
   reducers: {
-    setActiveTab: (state, action: PayloadAction<ActiveTab>) => {
-      state.activeTab = action.payload
-      // Tab switch is a hard context change; any surviving undo toast from the
-      // previous tab is stale (user moved away from the list that owned it).
-      state.undoToast = null
-      // Same reasoning for an open bulk confirm — the ticked rows belong to
-      // the previous tab's list.
-      state.bulkConfirm = null
-      // The Dashboard cleanup dialog belongs to the current dashboard context.
-      state.symlinkCleanupDialogOpen = false
-    },
     setSearchQuery: (state, action: PayloadAction<SearchQuery>) => {
       state.searchQuery = action.payload
     },
@@ -780,7 +774,6 @@ const uiSlice = createSlice({
 })
 
 export const {
-  setActiveTab,
   setSearchQuery,
   setBookmarkCategoryFilter,
   openBookmarkCategoryEditor,

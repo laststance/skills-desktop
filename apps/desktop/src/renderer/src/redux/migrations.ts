@@ -287,6 +287,135 @@ function migrateV5ToV6(state: MigratableState): void {
   }
 }
 
+/** Dashboard widgets that v7 no longer ships. Neither has a registry entry. */
+const V7_REMOVED_WIDGET_TYPES: ReadonlySet<unknown> = new Set([
+  'trending',
+  'whats-new',
+])
+
+/**
+ * Drop widgets the app no longer ships from every persisted dashboard page.
+ * A page goes away only when this step emptied it: a page the user left empty
+ * stays, and so does the last page, because the dashboard always shows one.
+ * Surviving widgets keep their saved position and size.
+ *
+ * Never throws on a malformed payload: a rejecting `migrate()` makes the
+ * storage middleware remove the whole key. Malformed entries stay as they are.
+ *
+ * @param state - migratable persisted state; `dashboard` may be any shape.
+ * @returns nothing — `state.dashboard` is mutated in place.
+ * @example
+ * // pages: [Overview, Discovery(trending, whats-new)] → [Overview]
+ * removeRetiredWidgets(state)
+ */
+function removeRetiredWidgets(state: MigratableState): void {
+  if (!state.dashboard || typeof state.dashboard !== 'object') return
+  const dashboard = state.dashboard as {
+    pages?: unknown
+    currentPageId?: unknown
+  }
+  if (!Array.isArray(dashboard.pages)) return
+
+  const emptiedPages: { id?: unknown; widgets: unknown[] }[] = []
+  for (const page of dashboard.pages as unknown[]) {
+    if (!hasWidgetList(page)) continue
+    const keptWidgets = page.widgets.filter(
+      (widget) =>
+        !widget ||
+        typeof widget !== 'object' ||
+        !V7_REMOVED_WIDGET_TYPES.has((widget as { type?: unknown }).type),
+    )
+    // Untouched pages, empty ones included, are the user's own arrangement.
+    if (keptWidgets.length === page.widgets.length) continue
+    page.widgets = keptWidgets
+    if (keptWidgets.length === 0) emptiedPages.push(page)
+  }
+  if (emptiedPages.length === 0) return
+
+  // With no other usable page left, keep the first emptied one.
+  const usablePageCount = (dashboard.pages as unknown[]).filter(
+    hasWidgetList,
+  ).length
+  const removedPages = new Set<unknown>(
+    emptiedPages.length === usablePageCount
+      ? emptiedPages.slice(1)
+      : emptiedPages,
+  )
+  dashboard.pages = (dashboard.pages as unknown[]).filter(
+    (page) => !removedPages.has(page),
+  )
+  const isCurrentPageRemoved = [...removedPages].some(
+    (page) => (page as { id?: unknown }).id === dashboard.currentPageId,
+  )
+  if (isCurrentPageRemoved) {
+    const firstPage = (dashboard.pages as unknown[]).find(hasWidgetList)
+    dashboard.currentPageId = firstPage?.id ?? null
+  }
+}
+
+/** Narrow a persisted page entry to one whose widgets can be read.
+ * @example hasWidgetList({ id: 'p_1', widgets: [] }) // => true
+ */
+function hasWidgetList(
+  page: unknown,
+): page is { id?: unknown; widgets: unknown[] } {
+  return (
+    page !== null &&
+    typeof page === 'object' &&
+    Array.isArray((page as { widgets?: unknown }).widgets)
+  )
+}
+
+/**
+ * A GitHub `owner/repo` pair, the only repository shape a link can be built from.
+ * `site/` is not an owner: skills.sh used `site/<domain>` for skills that a
+ * website hosts, and older versions saved that path as the repository.
+ */
+const GITHUB_REPOSITORY_PATTERN = /^(?!site\/)[A-Za-z0-9][\w-]*\/[\w.-]+$/
+
+/**
+ * Point bookmarks saved from skills.sh at GitHub, so no saved link opens the
+ * listing site the app stopped trusting. A bookmark without a usable
+ * repository gets the shape the app already uses for "no known repository".
+ * Entries that are not objects, or whose URL is not text, stay as they are.
+ *
+ * @param state - migratable persisted state; `bookmarks` may be any shape.
+ * @returns nothing — bookmark entries are mutated in place.
+ * @example
+ * // { repo: 'vercel-labs/skills', url: 'https://skills.sh/vercel-labs/skills/task' }
+ * // → url: 'https://github.com/vercel-labs/skills'
+ */
+function relinkRegistryBookmarks(state: MigratableState): void {
+  const items = (state.bookmarks as { items?: unknown } | null | undefined)
+    ?.items
+  if (!Array.isArray(items)) return
+  for (const item of items as unknown[]) {
+    if (!item || typeof item !== 'object') continue
+    const bookmark = item as { repo?: unknown; url?: unknown }
+    if (typeof bookmark.url !== 'string') continue
+    const hostname = URL.parse(bookmark.url)?.hostname
+    if (hostname !== 'skills.sh' && hostname !== 'www.skills.sh') continue
+    if (
+      typeof bookmark.repo === 'string' &&
+      GITHUB_REPOSITORY_PATTERN.test(bookmark.repo)
+    ) {
+      bookmark.url = `https://github.com/${bookmark.repo}`
+      continue
+    }
+    bookmark.repo = ''
+    bookmark.url = 'https://github.com/'
+  }
+}
+
+/**
+ * v6 → v7 migration for the Marketplace removal. Clears what the removed
+ * screens left behind: their dashboard widgets and their skills.sh links.
+ */
+function migrateV6ToV7(state: MigratableState): void {
+  removeRetiredWidgets(state)
+  relinkRegistryBookmarks(state)
+}
+
 /**
  * Chain migrations up to `PERSIST_STATE_VERSION`. Each `case` must advance
  * `current` to the next schema version; unknown sources throw so bumping
@@ -327,6 +456,10 @@ export function migrateState<T extends MigratableState>(
       case 5:
         migrateV5ToV6(state)
         current = 6
+        break
+      case 6:
+        migrateV6ToV7(state)
+        current = 7
         break
       default:
         throw new Error(

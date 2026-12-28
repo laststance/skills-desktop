@@ -14,8 +14,7 @@ import {
 } from '@/shared/types'
 
 /**
- * Build a not-yet-installed sidebar bookmark fixture (so the Install affordance
- * renders rather than the "Installed" check).
+ * Build a sidebar bookmark fixture that no local skill matches yet.
  * @param overrides - Fields that differ from the default fixture.
  * @returns Complete BookmarkForDetail accepted by BookmarkItem.
  * @example makeBookmark({ name: 'lint' })
@@ -26,29 +25,22 @@ function makeBookmark(
   return {
     name: toSkillName('task'),
     repo: repositoryId('vercel-labs/skills'),
-    url: toHttpUrl('https://skills.sh/task'),
+    url: toHttpUrl('https://github.com/acme/task'),
     bookmarkedAt: toIsoTimestamp('2026-04-01T08:00:00.000Z'),
-    isInstalled: false,
+    installStatus: 'not-installed',
     ...overrides,
   }
 }
 
 beforeEach(() => {
-  // InstallModal reads only Redux state on mount, but stub the IPC bridge so any
-  // incidental window.electron access never throws in the Chromium lane.
+  // Stub the IPC bridge so any incidental window.electron access never throws
+  // in the Chromium lane.
   vi.stubGlobal('electron', {
-    skillsCli: {
-      search: vi.fn(),
-      install: vi.fn(),
-      cancel: vi.fn(),
-      onProgress: vi.fn(() => (): void => {}),
-    },
     skills: {
       getAll: vi.fn().mockResolvedValue([]),
       onDeleteProgress: vi.fn(() => (): void => {}),
     },
     agents: { getAll: vi.fn().mockResolvedValue([]) },
-    marketplace: { leaderboard: vi.fn().mockResolvedValue([]) },
   })
 })
 
@@ -57,19 +49,17 @@ afterEach(() => {
 })
 
 /**
- * Build the reducer store shared by BookmarkItem and the hoisted InstallModal.
+ * Build the reducer store BookmarkItem dispatches into.
  * Includes bookmarks + ui slices so the remove/open-detail dispatches are observable.
- * @returns Redux store with marketplace, agents, skills, bookmarks, and ui slices.
+ * @returns Redux store with agents, skills, bookmarks, and ui slices.
  */
 async function createStore() {
   const [
-    { default: marketplaceReducer },
     { default: agentsReducer },
     { default: skillsReducer },
     { default: bookmarkReducer },
     { default: uiReducer },
   ] = await Promise.all([
-    import('@/renderer/src/redux/slices/marketplaceSlice'),
     import('@/renderer/src/redux/slices/agentsSlice'),
     import('@/renderer/src/redux/slices/skillsSlice'),
     import('@/renderer/src/redux/slices/bookmarkSlice'),
@@ -78,7 +68,6 @@ async function createStore() {
 
   return configureStore({
     reducer: {
-      marketplace: marketplaceReducer,
       agents: agentsReducer,
       skills: skillsReducer,
       bookmarks: bookmarkReducer,
@@ -87,62 +76,80 @@ async function createStore() {
   })
 }
 
-describe('BookmarkItem install', () => {
-  test('opens the shared Install Skill modal seeded with the bookmark', async () => {
+describe('BookmarkItem install status', () => {
+  test('marks a bookmark whose own source is installed with a check', async () => {
     // Arrange
     const store = await createStore()
     const { BookmarkItem } = await import('./BookmarkItem')
-    const { InstallModal } =
-      await import('@/renderer/src/components/marketplace/InstallModal')
-    const bookmark = makeBookmark()
+
+    // Act
     const screen = await render(
       <Provider store={store}>
         <TooltipProvider>
-          <BookmarkItem bookmark={bookmark} />
-          <InstallModal />
+          <BookmarkItem
+            bookmark={makeBookmark({ installStatus: 'installed' })}
+          />
         </TooltipProvider>
       </Provider>,
     )
-
-    // Act
-    await screen.getByRole('button', { name: 'Install task' }).click()
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: 'Install Skill' }))
-      .toBeInTheDocument()
-    expect(store.getState().marketplace.selectedSkill).toEqual({
-      name: 'task',
-      repo: 'vercel-labs/skills',
-    })
+      .element(screen.getByRole('img', { name: 'Installed' }))
+      .toBeVisible()
   })
 
-  test('does not open the install modal for a bookmark with no source repo', async () => {
+  test.each(['different-source', 'unknown-source', 'not-installed'] as const)(
+    'shows no check and no install button for a %s bookmark',
+    async (installStatus) => {
+      // Arrange
+      const store = await createStore()
+      const { BookmarkItem } = await import('./BookmarkItem')
+
+      // Act
+      const screen = await render(
+        <Provider store={store}>
+          <TooltipProvider>
+            <BookmarkItem bookmark={makeBookmark({ installStatus })} />
+          </TooltipProvider>
+        </Provider>,
+      )
+
+      // Assert
+      await expect
+        .element(screen.getByRole('button', { name: 'View details for task' }))
+        .toBeVisible()
+      expect(screen.getByRole('img', { name: 'Installed' }).query()).toBeNull()
+      expect(
+        screen.getByRole('button', { name: /^Install/ }).query(),
+      ).toBeNull()
+    },
+  )
+})
+
+describe('BookmarkItem source', () => {
+  test('names a bookmark without a repository "Local" instead of a placeholder link', async () => {
     // Arrange
     const store = await createStore()
     const { BookmarkItem } = await import('./BookmarkItem')
-    const { InstallModal } =
-      await import('@/renderer/src/components/marketplace/InstallModal')
-    // A repo-less bookmark still shows the Install affordance, but the empty-repo
-    // guard must make the click a no-op (there is nothing to install from).
-    const localBookmark = makeBookmark({ repo: '' })
     const screen = await render(
       <Provider store={store}>
-        <TooltipProvider>
-          <BookmarkItem bookmark={localBookmark} />
-          <InstallModal />
+        <TooltipProvider delayDuration={0}>
+          <BookmarkItem
+            bookmark={makeBookmark({
+              repo: repositoryId(''),
+              url: toHttpUrl('https://github.com/'),
+            })}
+          />
         </TooltipProvider>
       </Provider>,
     )
 
     // Act
-    await screen.getByRole('button', { name: 'Install task' }).click()
+    await screen.getByText('Local').hover()
 
     // Assert
-    expect(store.getState().marketplace.selectedSkill).toBeNull()
-    expect(
-      screen.getByRole('dialog', { name: 'Install Skill' }).query(),
-    ).toBeNull()
+    await expect.element(screen.getByRole('tooltip')).toHaveTextContent('Local')
   })
 })
 

@@ -28,12 +28,6 @@ describe('IPC contract alignment', () => {
       [IPC_CHANNELS.FILES_LIST]: true,
       [IPC_CHANNELS.FILES_READ]: true,
       [IPC_CHANNELS.FILES_READ_BINARY]: true,
-      [IPC_CHANNELS.SKILLS_CLI_SEARCH]: true,
-      [IPC_CHANNELS.SKILLS_CLI_INSTALL]: true,
-      [IPC_CHANNELS.SKILLS_CLI_UPDATE]: true,
-      [IPC_CHANNELS.SKILLS_CLI_CANCEL]: true,
-      [IPC_CHANNELS.SKILLS_CLI_CANCEL_UPDATE]: true,
-      [IPC_CHANNELS.MARKETPLACE_LEADERBOARD]: true,
       [IPC_CHANNELS.SKILLS_LOCK_SCAN_STALE]: true,
       [IPC_CHANNELS.SKILLS_LOCK_PRUNE]: true,
       [IPC_CHANNELS.SYNC_PREVIEW]: true,
@@ -75,15 +69,13 @@ describe('IPC contract alignment', () => {
     // the trip-wire that forces a human PR diff when a channel is added.
     // Assert
     // Detailed listing/read are allowlist-validated; cancellation is sender/frame and generation scoped.
-    expect(invokeChannelKeys).toHaveLength(55)
+    expect(invokeChannelKeys).toHaveLength(49)
   })
 
   test('forces a review by tripping when a push-event channel is added or removed', () => {
     // Exhaustive compile-time check: missing or extra keys fail compilation
     // Arrange
     const eventMapping = {
-      [IPC_CHANNELS.SKILLS_CLI_PROGRESS]: true,
-      [IPC_CHANNELS.SKILLS_CLI_UPDATE_PROGRESS]: true,
       [IPC_CHANNELS.SKILLS_DELETE_PROGRESS]: true,
       [IPC_CHANNELS.UPDATE_CHECKING]: true,
       [IPC_CHANNELS.UPDATE_AVAILABLE]: true,
@@ -102,6 +94,6 @@ describe('IPC contract alignment', () => {
 
     // Runtime assertion: mapping covers exactly the contract keys
     // Assert
-    expect(eventChannelKeys).toHaveLength(13)
+    expect(eventChannelKeys).toHaveLength(11)
   })
 })

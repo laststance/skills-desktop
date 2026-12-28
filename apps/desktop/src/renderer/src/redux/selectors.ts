@@ -40,6 +40,7 @@ import {
   selectSortOrder,
 } from './slices/uiSlice'
 import type {
+  BookmarkInstallStatus,
   ExcludableSkillTypeFilter,
   SkillTypeFilter,
 } from './slices/uiSlice'
@@ -532,11 +533,11 @@ export const selectSourceFilterViewModel = createSelector(
 )
 
 /**
- * Index the scanner's occupied skill names for Marketplace and bookmarks.
+ * Index the scanner's occupied skill names for bookmarks.
  * A dangling agent link alone does not establish an installation.
  * @example selectInstalledSkillsByName(state).get(skill.name)
  */
-export const selectInstalledSkillsByName = createSelector(
+const selectInstalledSkillsByName = createSelector(
   [selectSkillsItems],
   (skills) =>
     new Map(
@@ -546,35 +547,27 @@ export const selectInstalledSkillsByName = createSelector(
     ),
 )
 
-export type MarketplaceInstallStatus =
-  'available' | 'installed' | 'different-source' | 'unknown-source'
-
 /**
- * Compare the candidate repository with the local skill occupying the same name.
- * A repository-less bookmark identifies a local skill, while a Marketplace entry always has a repo.
- * @example getMarketplaceInstallStatus(candidate.repo, selectInstalledSkillsByName(state).get(candidate.name))
+ * Compare a bookmark's repository with the local skill occupying the same name.
+ * A repository-less bookmark matches only a local skill that has none either.
+ * @example getBookmarkInstallStatus(bookmark.repo, selectInstalledSkillsByName(state).get(bookmark.name))
  */
-export function getMarketplaceInstallStatus(
+function getBookmarkInstallStatus(
   repo: RepositoryId | '',
   local: Skill | undefined,
-): MarketplaceInstallStatus {
-  if (!local) return 'available'
+): BookmarkInstallStatus {
+  if (!local) return 'not-installed'
+  // Neither side names a repository, so the bookmark was made from this skill.
+  if (repo === '' && !local.source) return 'installed'
+  // With one side missing, a shared name does not prove a shared source.
+  if (repo === '' || !local.source) return 'unknown-source'
   // GitHub owner/repo identifiers are case-insensitive, including older lock records.
-  if ((local.source ?? '').toLowerCase() === repo.toLowerCase())
-    return 'installed'
-  return local.source ? 'different-source' : 'unknown-source'
+  return local.source.toLowerCase() === repo.toLowerCase()
+    ? 'installed'
+    : 'different-source'
 }
 
-/** Whether the install modal offers the side-by-side source comparison table.
- * @example shouldCompareSources(status) // 'different-source' | 'unknown-source' → true
- */
-export function shouldCompareSources(
-  status: MarketplaceInstallStatus,
-): boolean {
-  return status === 'different-source' || status === 'unknown-source'
-}
-
-/** Derive the same installation identity for saved entries as for live results.
+/** Attach the latest scan's install status to every saved bookmark.
  * @example const bookmarks = useAppSelector(selectBookmarksWithInstallStatus)
  */
 export const selectBookmarksWithInstallStatus = createSelector(
@@ -582,11 +575,10 @@ export const selectBookmarksWithInstallStatus = createSelector(
   (bookmarks, installedByName) =>
     bookmarks.map((bookmark) => ({
       ...bookmark,
-      isInstalled:
-        getMarketplaceInstallStatus(
-          bookmark.repo,
-          installedByName.get(bookmark.name),
-        ) === 'installed',
+      installStatus: getBookmarkInstallStatus(
+        bookmark.repo,
+        installedByName.get(bookmark.name),
+      ),
     })),
 )
 

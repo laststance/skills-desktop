@@ -30,7 +30,6 @@ async function createTestStore() {
   const { default: agentsReducer } = await import('./agentsSlice')
   const { default: bookmarkReducer } = await import('./bookmarkSlice')
   const { default: dashboardReducer } = await import('./dashboardSlice')
-  const { default: marketplaceReducer } = await import('./marketplaceSlice')
   const { default: protectReducer } = await import('./protectSlice')
   const { default: settingsReducer } = await import('./settingsSlice')
   const { default: skillLockReducer } = await import('./skillLockSlice')
@@ -49,7 +48,6 @@ async function createTestStore() {
       protect: protectReducer,
       ui: uiReducer,
       update: updateReducer,
-      marketplace: marketplaceReducer,
       dashboard: dashboardReducer,
       widgetPicker: widgetPickerReducer,
       settings: settingsReducer,

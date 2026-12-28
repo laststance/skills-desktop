@@ -5,7 +5,8 @@ import { defineConfig } from '@playwright/test'
 const e2eRoot = __dirname
 
 export default defineConfig({
-  // Deliberately separate from `spec/`: the default lane must stay hermetic.
+  // Separate from `spec/` because this lane seeds its own HOME and so needs no
+  // snapshot from global-setup.
   testDir: resolve(e2eRoot, 'spec-real'),
   testMatch: '**/*.e2e.ts',
   fullyParallel: false,

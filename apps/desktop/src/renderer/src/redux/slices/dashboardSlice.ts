@@ -96,14 +96,14 @@ const dashboardSlice = createSlice({
   initialState,
   reducers: {
     /**
-     * Populate the default 4-page dashboard on first launch.
+     * Populate the default 3-page dashboard on first launch.
      * No-op if already initialized — subsequent calls are safe.
      */
     seedDefaultsIfEmpty: (state) => {
       if (state.initialized) return
       const pages = buildDefaultDashboardPages()
       state.pages = pages
-      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 4-page preset); the ?? null fallback never fires */
+      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 3-page preset); the ?? null fallback never fires */
       state.currentPageId = pages[0]?.id ?? null
       state.initialized = true
     },
@@ -282,7 +282,7 @@ const dashboardSlice = createSlice({
     resetToDefaults: (state) => {
       const pages = buildDefaultDashboardPages()
       state.pages = pages
-      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 4-page preset); the ?? null fallback never fires */
+      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 3-page preset); the ?? null fallback never fires */
       state.currentPageId = pages[0]?.id ?? null
       state.isEditMode = false
       state.initialized = true

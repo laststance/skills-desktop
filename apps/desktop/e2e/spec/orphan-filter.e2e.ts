@@ -2,7 +2,6 @@ import { existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { test, expect } from '../fixtures/electron-app'
-import { isSnapshotOffline } from '../fixtures/isolated-home'
 import {
   dispatchAction,
   getStoreState,
@@ -20,15 +19,6 @@ import {
  * is non-universal, so the orphan's only `'broken'` slot lands on a
  * single agent, which makes the negative-control under cursor meaningful).
  */
-
-// Negative-control assertion below references azure-ai by name; an empty
-// snapshot would silently invalidate it.
-test.beforeEach(() => {
-  test.skip(
-    isSnapshotOffline(),
-    'azure-* skills required to seed non-orphan rows for the negative-control assertion; runner is offline (global-setup wrote snapshot.offline=true)',
-  )
-})
 
 /**
  * Checks agent-slot-gated orphan filtering in Node for both agents' `getStoreState` assertions.

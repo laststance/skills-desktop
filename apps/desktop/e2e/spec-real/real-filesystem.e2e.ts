@@ -1,473 +1,413 @@
-import { readFile, rm } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import {
-  expect,
-  test as baseTest,
-  type ElectronApplication,
-  type Page,
-} from '@playwright/test'
+import { expect, test as baseTest, type Page } from '@playwright/test'
 
+import { launchIsolatedElectron } from '../fixtures/electron-app'
 import {
   countSourceSkillDirs,
   countValidSymlinks,
   entryKind,
-  filesystemIdentitiesEqual,
-  filesystemIdentityForPath,
-  lockHasSkill,
   readSkillLock,
-  stableSerialize,
+  snapshotProtectedDirectory,
   trashEntriesForSkill,
-  type FilesystemEntryIdentity,
 } from '../helpers/filesystem-truth'
-import {
-  captureProtectedSnapshots,
-  createDisposableHome,
-  createRealHomeLaunchContext,
-  launchRealHomeElectron,
-  preflightRealHome,
-} from '../helpers/real-home'
-import { dispatchAction, getStoreState } from '../helpers/redux'
+import { getStoreState, waitForInitialScan } from '../helpers/redux'
 
-const SKILL_NAME = 'azure-ai'
-const REPO = 'microsoft/azure-skills'
+/** Mirrors `UNDO_WINDOW_MS` in `src/shared/constants.ts`. */
 const UNDO_WINDOW_MS_FOR_TEST = 15_000
-const useRealHome = process.env['E2E_REAL_HOME'] === '1'
+
+/** Time allowed after the undo window for the app to rewrite the skill lock. */
+const LOCK_REWRITE_MARGIN_MS = 3_000
+
+const AZURE_AI_SKILL_MD =
+  '---\nname: azure-ai\ndescription: Skill the real-filesystem lane deletes\n---\n\n# Azure AI\n'
+
+/** Relative link target, the form the skills CLI writes for Continue. */
+const AZURE_AI_LINK_TARGET = '../../.agents/skills/azure-ai'
+
+const SAMPLE_SKILL_LOCK_ROW = {
+  source: 'acme/sample-skills',
+  sourceType: 'github',
+  sourceUrl: 'https://github.com/acme/sample-skills.git',
+  skillPath: 'skills/sample-skill/SKILL.md',
+  skillFolderHash: '1111111111111111111111111111111111111111',
+  installedAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+}
+
+/** Skill lock before the test deletes anything: azure-ai plus one other row. */
+const SEEDED_LOCK = {
+  version: 3,
+  skills: {
+    'azure-ai': {
+      source: 'microsoft/azure-skills',
+      sourceType: 'github',
+      sourceUrl: 'https://github.com/microsoft/azure-skills.git',
+      skillPath: 'skills/azure-ai/SKILL.md',
+      skillFolderHash: '0000000000000000000000000000000000000000',
+      installedAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    'sample-skill': SAMPLE_SKILL_LOCK_ROW,
+  },
+  dismissed: {},
+}
 
 /**
- * Gives the test the HOME to run against: a throwaway one that is deleted
- * afterwards, or the real one when `E2E_REAL_HOME=1` opts in.
+ * Creates the throwaway HOME the lane runs in, before the app launches.
+ *
+ * It holds `azure-ai` as an installed skill (folder, lock row, Continue link).
+ * It also holds `sample-skill` and one skill each for Claude Code and Cursor,
+ * so a delete that removes too much is visible.
+ *
+ * @returns Absolute path of the new HOME; the caller deletes it.
+ * @example const home = await createSeededHome()
  */
-const test = baseTest.extend<{ laneHome: string }>({
+async function createSeededHome(): Promise<string> {
+  // The real path, because macOS reaches its temp folder through a symlink.
+  const home = await realpath(
+    await mkdtemp(join(tmpdir(), 'skills-desktop-real-fs-home-')),
+  )
+  for (const [agentDir, skillName, skillMd] of [
+    ['.agents', 'azure-ai', AZURE_AI_SKILL_MD],
+    [
+      '.agents',
+      'sample-skill',
+      '---\nname: sample-skill\ndescription: Must survive\n---\n',
+    ],
+    [
+      '.claude',
+      'claude-only',
+      '---\nname: claude-only\ndescription: Must survive\n---\n',
+    ],
+    [
+      '.cursor',
+      'cursor-only',
+      '---\nname: cursor-only\ndescription: Must survive\n---\n',
+    ],
+  ]) {
+    const skillDir = join(home, agentDir, 'skills', skillName)
+    await mkdir(skillDir, { recursive: true })
+    await writeFile(join(skillDir, 'SKILL.md'), skillMd)
+  }
+  const continueSkillsDir = join(home, '.continue', 'skills')
+  await mkdir(continueSkillsDir, { recursive: true })
+  await symlink(AZURE_AI_LINK_TARGET, join(continueSkillsDir, 'azure-ai'))
+  await symlink(
+    '../../.agents/skills/sample-skill',
+    join(continueSkillsDir, 'sample-skill'),
+  )
+  await writeFile(
+    join(home, '.agents', '.skill-lock.json'),
+    JSON.stringify(SEEDED_LOCK),
+  )
+  return home
+}
+
+/** Runs the app against a seeded throwaway HOME that is deleted afterwards. */
+const test = baseTest.extend<{ laneHome: string; appWindow: Page }>({
   // Playwright reads the destructured fixture names, so `{}` must stay.
   // eslint-disable-next-line no-empty-pattern
   laneHome: async ({}, use) => {
-    if (useRealHome) {
-      // Playwright's fixture callback is named `use`; this is not a React Hook.
-      // react-doctor-disable-next-line react-hooks/rules-of-hooks
-      await use(homedir())
-      return
-    }
-    // The app inherits this process's environment, and this variable would move
-    // the skill lock out of the throwaway HOME.
-    delete process.env['XDG_STATE_HOME']
-    const home = await createDisposableHome()
+    const home = await createSeededHome()
+    // Playwright's fixture callback is named `use`; this is not a React Hook.
     // react-doctor-disable-next-line react-hooks/rules-of-hooks
     await use(home)
     await rm(home, { recursive: true, force: true })
   },
+  appWindow: async ({ laneHome }, use) => {
+    const emptyPathDir = join(laneHome, 'empty-path')
+    await mkdir(emptyPathDir)
+    const app = await launchIsolatedElectron(laneHome, {
+      // Deleting must work without npx, node, git or gh on PATH.
+      PATH: emptyPathDir,
+    })
+    try {
+      const window = await app.firstWindow()
+      await waitForInitialScan(window)
+      // react-doctor-disable-next-line react-hooks/rules-of-hooks
+      await use(window)
+    } finally {
+      await app.close()
+    }
+  },
 })
 
-interface DisplayTruth {
-  azurePresent: boolean
-  azurePath: string | null
-  continueStatus: string | undefined
-  sourceSkillCount: number | null
-  continueLinkedCount: number | null
-}
-
 /**
- * Select the display facts this lane compares with independent filesystem truth.
+ * Selects what the app shows about azure-ai, the source folder and Continue.
  * @param state - Serialized renderer Redux state.
- * @returns Azure row, source count, and Continue count in plain serializable form.
- * @example selectDisplayTruth(store.getState())
+ * @returns The azure-ai row plus the two counts, in plain serializable form.
+ * @example selectDisplayedState(store.getState())
  */
-function selectDisplayTruth(state: unknown): DisplayTruth {
+function selectDisplayedState(state: unknown) {
   const root = state as {
-    skills?: {
-      items?: Array<{
+    skills: {
+      items: Array<{
         name: string
-        path: string
-        symlinks?: Array<{ agentId: string; status: string }>
+        symlinks: Array<{ agentId: string; status: string }>
       }>
     }
-    agents?: { items?: Array<{ id: string; skillCount: number }> }
-    ui?: { sourceStats?: { skillCount: number } | null }
+    agents: { items: Array<{ id: string; skillCount: number }> }
+    ui: { sourceStats: { skillCount: number } | null }
   }
-  const azure = root.skills?.items?.find((skill) => skill.name === SKILL_NAME)
-  const continueAgent = root.agents?.items?.find(
-    (agent) => agent.id === 'continue',
-  )
+  const azureAi = root.skills.items.find((skill) => skill.name === 'azure-ai')
   return {
-    azurePresent: Boolean(azure),
-    azurePath: azure?.path ?? null,
-    continueStatus: azure?.symlinks?.find((slot) => slot.agentId === 'continue')
-      ?.status,
-    sourceSkillCount: root.ui?.sourceStats?.skillCount ?? null,
-    continueLinkedCount: continueAgent?.skillCount ?? null,
+    azureAiListed: Boolean(azureAi),
+    continueLinkStatus:
+      azureAi?.symlinks.find((link) => link.agentId === 'continue')?.status ??
+      null,
+    sourceSkillCount: root.ui.sourceStats?.skillCount ?? null,
+    continueLinkedCount:
+      root.agents.items.find((agent) => agent.id === 'continue')?.skillCount ??
+      null,
   }
 }
 
 /**
- * Wait until Redux agrees with direct filesystem measurements.
+ * Measures the disk directly and reads what the app displays, side by side, so
+ * every step of the test can compare both with one expected value.
  * @param page - Electron renderer page.
- * @param home - Real host home directory.
- * @param continueSkillsDir - Continue skills directory selected as the sacrificial target.
- * @param azurePresent - Whether azure-ai should be displayed.
- * @returns Nothing; assertions carry the failure.
- * @example await waitForDisplayTruth(page, home, continueDir, true)
+ * @param home - Throwaway HOME the app runs in.
+ * @returns Disk facts under `disk`, Redux facts under `displayed`.
+ * @example expect(await measureDiskAndDisplay(page, home)).toEqual({ ... })
  */
-async function waitForDisplayTruth(
-  page: Page,
-  home: string,
-  continueSkillsDir: string,
-  azurePresent: boolean,
-): Promise<{ sourceCount: number; continueCount: number }> {
-  const sourceCount = await countSourceSkillDirs(
-    join(home, '.agents', 'skills'),
-  )
-  const continueCount = await countValidSymlinks(continueSkillsDir)
-  const expected: DisplayTruth = {
-    azurePresent,
-    azurePath: azurePresent
-      ? join(home, '.agents', 'skills', SKILL_NAME)
-      : null,
-    continueStatus: azurePresent ? 'valid' : undefined,
-    sourceSkillCount: sourceCount,
-    continueLinkedCount: continueCount,
+async function measureDiskAndDisplay(page: Page, home: string) {
+  const sourceSkillsDir = join(home, '.agents', 'skills')
+  const continueSkillsDir = join(home, '.continue', 'skills')
+  const appTrashDir = join(home, '.agents', '.trash')
+  return {
+    disk: {
+      azureAiFolder: await entryKind(join(sourceSkillsDir, 'azure-ai')),
+      azureAiContinueLink: await entryKind(join(continueSkillsDir, 'azure-ai')),
+      azureAiTrashEntries: (await trashEntriesForSkill(appTrashDir, 'azure-ai'))
+        .length,
+      sourceSkillCount: await countSourceSkillDirs(sourceSkillsDir),
+      continueLinkedCount: await countValidSymlinks(continueSkillsDir),
+      lock: await readSkillLock(join(home, '.agents', '.skill-lock.json')),
+    },
+    displayed: await getStoreState(page, selectDisplayedState),
   }
+}
+
+/**
+ * Deletes azure-ai the way a user does: tick the row, press the list header's
+ * delete button, confirm.
+ * @param page - Electron renderer page.
+ * @returns Resolves once the confirmation is clicked, not once the delete ends.
+ * @example await deleteAzureAiFromTheList(page)
+ */
+async function deleteAzureAiFromTheList(page: Page): Promise<void> {
+  const azureAiCard = page.locator('[data-skill-name="azure-ai"]')
+  await azureAiCard.hover()
+  await azureAiCard.getByRole('checkbox', { name: 'Select azure-ai' }).click()
+  await page
+    .getByRole('group', { name: 'List header' })
+    .getByRole('button', { name: 'Move selected skill to app trash' })
+    .click()
+  await expect(
+    page.getByRole('heading', { name: 'Delete 1 skill?' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+}
+
+/**
+ * Fails when the Claude Code or Cursor skills folder differs from what the lane
+ * seeded. Runs after every delete and undo, because neither may touch them.
+ * @param home - Throwaway HOME the app runs in.
+ * @returns Nothing; the assertions carry the failure.
+ * @example await expectClaudeAndCursorSkillsUntouched(home)
+ */
+async function expectClaudeAndCursorSkillsUntouched(
+  home: string,
+): Promise<void> {
+  expect(
+    await snapshotProtectedDirectory(join(home, '.claude', 'skills')),
+  ).toEqual({
+    status: 'present',
+    entries: [{ name: 'claude-only', kind: 'directory', target: null }],
+  })
+  expect(
+    await snapshotProtectedDirectory(join(home, '.cursor', 'skills')),
+  ).toEqual({
+    status: 'present',
+    entries: [{ name: 'cursor-only', kind: 'directory', target: null }],
+  })
+}
+
+test('Undo keeps a deleted skill with its lock row, and letting the undo window end removes folder, link and lock row', async ({
+  laneHome,
+  appWindow,
+}) => {
+  // protects: the chain from the production delete UI to the real folder,
+  // Continue symlink, app trash, skill lock and displayed state.
+  // fails_when: a delete drops the lock row while Undo is still possible, Undo
+  // loses the folder, link or row, an expired delete leaves any of them behind,
+  // another skill is touched, or the display disagrees with the disk.
+  // no_claim: this single lifecycle does not prove every matrix permutation,
+  // and an empty PATH cannot detect a subprocess started by absolute path.
+
+  // Arrange — the seeded skill is installed, locked and displayed.
   await expect
-    .poll(async () => getStoreState(page, selectDisplayTruth), {
+    .poll(async () => measureDiskAndDisplay(appWindow, laneHome), {
       timeout: 20_000,
     })
-    .toEqual(expected)
-  return { sourceCount, continueCount }
-}
+    .toEqual({
+      disk: {
+        azureAiFolder: 'directory',
+        azureAiContinueLink: 'symlink',
+        azureAiTrashEntries: 0,
+        sourceSkillCount: 2,
+        continueLinkedCount: 2,
+        lock: SEEDED_LOCK,
+      },
+      displayed: {
+        azureAiListed: true,
+        continueLinkStatus: 'valid',
+        sourceSkillCount: 2,
+        continueLinkedCount: 2,
+      },
+    })
+  const agentSidebar = appWindow.getByRole('complementary', {
+    name: 'Agent sidebar',
+  })
+  await expect(
+    agentSidebar.getByText('2 skills', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    agentSidebar.getByRole('button', {
+      name: /^Filter skills by Continue \(2 linked/,
+    }),
+  ).toBeVisible()
+  const azureAiCard = appWindow.locator('[data-skill-name="azure-ai"]')
+  await expect(azureAiCard).toBeVisible()
 
-/**
- * Wait for the app's own undo-window eviction to remove the azure-ai tombstone
- * and prune its lock record.
- * @param home - Real host home directory.
- * @param lockPath - Lock path visible to the app.
- * @returns Nothing; assertions carry the failure.
- * @example await waitForUndoEviction(home, lockPath)
- */
-async function waitForUndoEviction(
-  home: string,
-  lockPath: string,
-): Promise<void> {
-  const trashDir = join(home, '.agents', '.trash')
+  // Act — first delete.
+  await deleteAzureAiFromTheList(appWindow)
+
+  // Assert — folder and link are gone, but the lock row stays while Undo works.
   await expect
-    .poll(
-      async () => ({
-        trashEntries: await trashEntriesForSkill(trashDir, SKILL_NAME),
-        locked: lockHasSkill(await readSkillLock(lockPath), SKILL_NAME),
-      }),
-      { timeout: UNDO_WINDOW_MS_FOR_TEST + 15_000 },
-    )
-    .toEqual({ trashEntries: [], locked: false })
-}
+    .poll(async () => measureDiskAndDisplay(appWindow, laneHome), {
+      timeout: 10_000,
+    })
+    .toEqual({
+      disk: {
+        azureAiFolder: null,
+        azureAiContinueLink: null,
+        azureAiTrashEntries: 1,
+        sourceSkillCount: 1,
+        continueLinkedCount: 1,
+        lock: SEEDED_LOCK,
+      },
+      displayed: {
+        azureAiListed: false,
+        continueLinkStatus: null,
+        sourceSkillCount: 1,
+        continueLinkedCount: 1,
+      },
+    })
+  await expect(azureAiCard).toHaveCount(0)
+  await expectClaudeAndCursorSkillsUntouched(laneHome)
 
-/**
- * Best-effort cleanup of only the azure-ai installation whose filesystem
- * identity this test captured. Ambiguous ownership is reported, never deleted.
- * @param page - Electron renderer page.
- * @param home - Real host home directory.
- * @param lockPath - Lock path visible to the app.
- * @param createdIdentity - Identity captured immediately after install.
- * @returns True when cleanup was invoked and eviction finished.
- * @example await cleanupOwnedInstall(page, home, lockPath, identity)
- */
-async function cleanupOwnedInstall(
-  page: Page,
-  home: string,
-  lockPath: string,
-  createdIdentity: FilesystemEntryIdentity,
-): Promise<boolean> {
-  const sourcePath = join(home, '.agents', 'skills', SKILL_NAME)
-  if (!(await entryKind(sourcePath))) return false
-  const currentIdentity = await filesystemIdentityForPath(sourcePath)
-  if (!filesystemIdentitiesEqual(createdIdentity, currentIdentity)) {
-    throw new Error(
-      'azure-ai ownership became ambiguous during the real-filesystem test; manual inspection required, no cleanup delete attempted',
-    )
-  }
-  const result = await page.evaluate(
-    async (payload) => {
-      return window.electron.skills.deleteSkill(payload)
-    },
-    {
-      skillName: SKILL_NAME,
-      skillPath: sourcePath,
-      filesystemIdentity: currentIdentity,
-    },
+  // Act — undo the first delete, then wait past the undo window it opened. An
+  // eviction timer that Undo failed to cancel would fire inside this wait.
+  await appWindow
+    .getByRole('button', { name: 'Undo delete of 1 skill' })
+    .click()
+  await expect(azureAiCard).toBeVisible()
+  await appWindow.waitForTimeout(
+    UNDO_WINDOW_MS_FOR_TEST + LOCK_REWRITE_MARGIN_MS,
   )
-  if (!result.success) {
-    throw new Error(`cleanup delete failed: ${result.error ?? 'unknown error'}`)
-  }
-  await waitForUndoEviction(home, lockPath)
-  return true
-}
 
-test('azure-ai install and delete keep app display equal to filesystem truth', async ({
-  laneHome: home,
-}) => {
-  // protects: the real end-to-end user chain from production UI through the
-  // in-process manager to the real filesystem, lock, agent symlink, display,
-  // deletion, and undo-window cleanup.
-  // fails_when: display state diverges from independently measured filesystem
-  // truth, PATH-resolved CLI delegation is required, protected directories are
-  // touched, or test-created artifacts survive eviction.
-  // no_claim: this single lifecycle does not prove every matrix permutation,
-  // and an empty PATH cannot detect a hypothetical absolute-path subprocess.
-  let preflight: Awaited<ReturnType<typeof preflightRealHome>>
-  try {
-    preflight = await preflightRealHome(home)
-  } catch (error) {
-    test.skip(
-      useRealHome,
-      `real-HOME preflight could not safely inspect the host: ${error instanceof Error ? error.message : String(error)}`,
-    )
-    throw error
-  }
-  // On the real HOME an unclear state means "do not touch it". A throwaway HOME
-  // has no such state, so there a skip would only hide that nothing ran.
-  test.skip(
-    useRealHome && !preflight.ok,
-    `real-HOME preflight failed without mutation: ${preflight.reasons.join('; ')}`,
-  )
-  expect(preflight.reasons).toEqual([])
+  // Assert — everything is back as seeded, including the lock row.
+  expect(await measureDiskAndDisplay(appWindow, laneHome)).toEqual({
+    disk: {
+      azureAiFolder: 'directory',
+      azureAiContinueLink: 'symlink',
+      azureAiTrashEntries: 0,
+      sourceSkillCount: 2,
+      continueLinkedCount: 2,
+      lock: SEEDED_LOCK,
+    },
+    displayed: {
+      azureAiListed: true,
+      continueLinkStatus: 'valid',
+      sourceSkillCount: 2,
+      continueLinkedCount: 2,
+    },
+  })
+  expect(
+    await readFile(
+      join(laneHome, '.agents', 'skills', 'azure-ai', 'SKILL.md'),
+      'utf8',
+    ),
+  ).toBe(AZURE_AI_SKILL_MD)
+  expect(
+    await readlink(join(laneHome, '.continue', 'skills', 'azure-ai')),
+  ).toBe(AZURE_AI_LINK_TARGET)
+  await expectClaudeAndCursorSkillsUntouched(laneHome)
 
-  const baselineLock = await readSkillLock(preflight.lockPath)
-  const baselineProtected = preflight.protectedSnapshots
-  const context = await createRealHomeLaunchContext()
-  const sourcePath = join(home, '.agents', 'skills', SKILL_NAME)
-  const continueLinkPath = join(preflight.continueSkillsDir, SKILL_NAME)
-  let app: ElectronApplication | undefined
-  let page: Page | undefined
-  let createdIdentity: FilesystemEntryIdentity | undefined
-  let deletionStarted = false
-  let evictionComplete = false
+  // Act — second delete, left alone until its undo window ends.
+  await deleteAzureAiFromTheList(appWindow)
 
-  try {
-    // Arrange — production build, temporary userData, and a PATH containing no
-    // npx/node/git/gh executable.
-    app = await launchRealHomeElectron(home, context)
-    page = await app.firstWindow()
-    const appPage = page
-    await page.waitForLoadState('domcontentloaded')
-    await page.waitForFunction(() => {
-      const store = window.__store__ ?? window.__store
-      const state = store?.getState() as
-        | { agents?: { items?: Array<{ id: string; exists: boolean }> } }
-        | undefined
-      const agentsReady = state?.agents?.items?.some(
-        (agent) => agent.id === 'continue' && agent.exists,
-      )
-      const skillsReady =
-        (state as { skills?: { loading?: boolean } } | undefined)?.skills
-          ?.loading === false
-      const sourceStatsReady =
-        (state as { ui?: { sourceStats?: unknown } } | undefined)?.ui
-          ?.sourceStats !== null &&
-        (state as { ui?: { sourceStats?: unknown } } | undefined)?.ui
-          ?.sourceStats !== undefined
-      return Boolean(agentsReady && skillsReady && sourceStatsReady)
+  // Assert — the skill is in the app trash first, with its lock row intact.
+  await expect
+    .poll(async () => measureDiskAndDisplay(appWindow, laneHome), {
+      timeout: 10_000,
     })
-    expect(
-      await getStoreState(
-        page,
-        (state) => selectDisplayTruth(state).azurePresent,
-      ),
-      'preflight proved no filesystem azure-ai, so the initial scan must not display one',
-    ).toBe(false)
-
-    await page.getByRole('tab', { name: 'Marketplace' }).click()
-    const marketplaceSkill = {
-      rank: 1,
-      name: SKILL_NAME,
-      repo: REPO,
-      url: `https://skills.sh/${REPO}/${SKILL_NAME}`,
-      installCount: 1,
-    }
-    const meta = { arg: SKILL_NAME, requestId: 'real-fs-azure-ai' }
-    await dispatchAction(page, {
-      type: 'marketplace/search/pending',
-      meta: { ...meta, requestStatus: 'pending' },
-    })
-    await dispatchAction(page, {
-      type: 'marketplace/search/fulfilled',
-      payload: [marketplaceSkill],
-      meta: { ...meta, requestStatus: 'fulfilled' },
+    .toEqual({
+      disk: {
+        azureAiFolder: null,
+        azureAiContinueLink: null,
+        azureAiTrashEntries: 1,
+        sourceSkillCount: 1,
+        continueLinkedCount: 1,
+        lock: SEEDED_LOCK,
+      },
+      displayed: {
+        azureAiListed: false,
+        continueLinkStatus: null,
+        sourceSkillCount: 1,
+        continueLinkedCount: 1,
+      },
     })
 
-    // Act — install through the real Marketplace dialog. Claude is explicitly
-    // unchecked because its live working set is protected.
-    await expect(
-      page.getByText('Found 1 skill for "azure-ai"', { exact: true }),
-    ).toBeVisible()
-    await page
-      .getByRole('button', { name: 'Install', exact: true })
-      .first()
-      .click()
-    const dialog = page.getByRole('dialog', { name: 'Install Skill' })
-    await dialog
-      .getByRole('radio', { name: 'Universal plus selected agents' })
-      .click()
-    const claudeCheckbox = dialog.getByRole('checkbox', { name: 'Claude Code' })
-    if (
-      (await claudeCheckbox.count()) > 0 &&
-      (await claudeCheckbox.isChecked())
-    ) {
-      await claudeCheckbox.click()
-    }
-    const continueCheckbox = dialog.getByRole('checkbox', { name: 'Continue' })
-    await expect(continueCheckbox).toBeVisible()
-    if (!(await continueCheckbox.isChecked())) await continueCheckbox.click()
-    await dialog.getByRole('button', { name: 'Install', exact: true }).click()
-    // Wait for the install thunk to settle rather than only for the success
-    // close. A settled failure can still leave a copied canonical tree behind,
-    // so ownership identity must be captured before any assertion can fail.
-    await expect
-      .poll(
-        async () => {
-          const installState = await getStoreState(appPage, (state) => {
-            const marketplace = (
-              state as {
-                marketplace?: {
-                  status?: string
-                  selectedSkill?: unknown
-                }
-              }
-            ).marketplace
-            return {
-              status: marketplace?.status,
-              hasSelectedSkill: Boolean(marketplace?.selectedSkill),
-            }
-          })
-          if (installState.status === 'installing') return false
-          return (
-            installState.status === 'error' || !installState.hasSelectedSkill
-          )
+  // Assert — the ended undo window empties the app trash and removes only the
+  // azure-ai row; the other skill keeps its folder, link and row.
+  await expect
+    .poll(async () => measureDiskAndDisplay(appWindow, laneHome), {
+      timeout: UNDO_WINDOW_MS_FOR_TEST + 15_000,
+    })
+    .toEqual({
+      disk: {
+        azureAiFolder: null,
+        azureAiContinueLink: null,
+        azureAiTrashEntries: 0,
+        sourceSkillCount: 1,
+        continueLinkedCount: 1,
+        lock: {
+          version: 3,
+          skills: { 'sample-skill': SAMPLE_SKILL_LOCK_ROW },
+          dismissed: {},
         },
-        { timeout: 90_000 },
-      )
-      .toBe(true)
-    const settledInstall = await getStoreState(appPage, (state) => {
-      const marketplace = (
-        state as {
-          marketplace?: {
-            status?: string
-            selectedSkill?: unknown
-          }
-        }
-      ).marketplace
-      return {
-        status: marketplace?.status,
-        hasSelectedSkill: Boolean(marketplace?.selectedSkill),
-      }
+      },
+      displayed: {
+        azureAiListed: false,
+        continueLinkStatus: null,
+        sourceSkillCount: 1,
+        continueLinkedCount: 1,
+      },
     })
-    if (settledInstall.status !== 'error' && (await entryKind(sourcePath))) {
-      createdIdentity = await filesystemIdentityForPath(sourcePath)
-    }
-    await expect(dialog).toHaveCount(0)
-
-    // Assert install truth before any tab navigation can hide a missing
-    // automatic refresh behind a user-triggered one.
-    expect(await entryKind(sourcePath)).toBe('directory')
-    expect(await readFile(join(sourcePath, 'SKILL.md'), 'utf8')).toContain(
-      'name: azure-ai',
-    )
-    expect(createdIdentity).toBeDefined()
-    expect(await entryKind(continueLinkPath)).toBe('symlink')
-    const postInstallLock = await readSkillLock(preflight.lockPath)
-    expect(lockHasSkill(postInstallLock, SKILL_NAME)).toBe(true)
-    expect(
-      (postInstallLock as { skills: Record<string, { source?: string }> })
-        .skills[SKILL_NAME]?.source,
-    ).toBe(REPO)
-    expect(await captureProtectedSnapshots(home)).toEqual(baselineProtected)
-
-    const installedTruth = await waitForDisplayTruth(
-      page,
-      home,
-      preflight.continueSkillsDir,
-      true,
-    )
-    await expect(
-      page.getByText(`${installedTruth.sourceCount} skills`, { exact: true }),
-    ).toBeVisible()
-    await expect(
-      page.getByRole('button', {
-        name: new RegExp(
-          `^Filter skills by Continue \\(${installedTruth.continueCount} linked`,
-        ),
-      }),
-    ).toBeVisible()
-    await expect(
-      page.getByRole('img', {
-        name: new RegExp(`^${SKILL_NAME} is installed`),
-      }),
-    ).toBeVisible()
-
-    await page.getByRole('tab', { name: 'Installed' }).click()
-    await dispatchAction(page, {
-      type: 'ui/setSearchQuery',
-      payload: SKILL_NAME,
-    })
-    const azureCard = page.locator(`[data-skill-name="${SKILL_NAME}"]`)
-    await expect(azureCard).toBeVisible()
-
-    // Act — delete through the visible selection and confirmation controls.
-    await azureCard.hover()
-    await azureCard
-      .getByRole('checkbox', { name: `Select ${SKILL_NAME}` })
-      .click()
-    const listHeader = page.getByRole('group', { name: 'List header' })
-    await listHeader
-      .getByRole('button', { name: 'Move selected skill to app trash' })
-      .click()
-    await page
-      .getByRole('heading', { name: 'Delete 1 skill?' })
-      .waitFor({ state: 'visible' })
-    await page.getByRole('button', { name: 'Delete', exact: true }).click()
-    deletionStarted = true
-
-    // Assert delete truth while the tombstone is still inside its undo window.
-    await expect
-      .poll(async () => entryKind(sourcePath), { timeout: 15_000 })
-      .toBeNull()
-    await expect.poll(async () => entryKind(continueLinkPath)).toBeNull()
-    expect(
-      await trashEntriesForSkill(join(home, '.agents', '.trash'), SKILL_NAME),
-    ).toHaveLength(1)
-    await waitForDisplayTruth(page, home, preflight.continueSkillsDir, false)
-    await expect(azureCard).toHaveCount(0)
-    expect(await captureProtectedSnapshots(home)).toEqual(baselineProtected)
-
-    // Assert final app-owned eviction and lock pruning, then prove the real
-    // lock and protected working sets returned to their pre-run state.
-    await waitForUndoEviction(home, preflight.lockPath)
-    evictionComplete = true
-    const finalLock = await readSkillLock(preflight.lockPath)
-    if (baselineLock === null) {
-      expect(lockHasSkill(finalLock, SKILL_NAME)).toBe(false)
-    } else {
-      expect(stableSerialize(finalLock)).toBe(stableSerialize(baselineLock))
-    }
-    expect(await captureProtectedSnapshots(home)).toEqual(baselineProtected)
-  } finally {
-    try {
-      const sourceStillExists = Boolean(await entryKind(sourcePath))
-      if (app && page && createdIdentity && sourceStillExists) {
-        deletionStarted = await cleanupOwnedInstall(
-          page,
-          home,
-          preflight.lockPath,
-          createdIdentity,
-        )
-        evictionComplete = deletionStarted
-      } else if (app && deletionStarted && !evictionComplete) {
-        await waitForUndoEviction(home, preflight.lockPath)
-      }
-    } catch (cleanupError) {
-      console.error(
-        'real-filesystem cleanup requires inspection:',
-        cleanupError,
-      )
-    }
-    await app?.close()
-    await context.cleanup()
-  }
+  await expect(azureAiCard).toHaveCount(0)
+  await expectClaudeAndCursorSkillsUntouched(laneHome)
 })

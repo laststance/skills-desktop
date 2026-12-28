@@ -19,7 +19,7 @@
   <img src="docs/screenshot.png" alt="Skills Desktop" width="800" />
 </p>
 
-Skills Desktop provides a GUI to manage and monitor skills installed via [`npx skills add <owner/repo>`](https://github.com/vercel-labs/skills). It displays the central skill repository (`~/.agents/skills/`) and shows symlink status for each supported AI agent.
+Skills Desktop provides a GUI to manage and monitor the skills already on your Mac, such as those installed with the [skills CLI](https://github.com/vercel-labs/skills). It does not search for, download or update skills ([why](docs/adr/0004-the-app-does-not-download-skills.md)). It displays the central skill repository (`~/.agents/skills/`) and shows symlink status for each supported AI agent.
 
 ## Features
 
@@ -65,8 +65,13 @@ Please report vulnerabilities through the process described in
 Skills Desktop keeps local filesystem access behind Electron preload IPC. The
 main and settings windows use sandboxed, context-isolated renderers with Node.js
 integration disabled. Main-process handlers validate IPC arguments, restrict
-file reads to known skills directories, restrict external links to http(s), and
-allow marketplace webviews only from the expected skills.sh origin.
+file reads to known skills directories, and restrict external links to http(s).
+
+The app connects to the network only to check for its own updates on GitHub
+Releases and to browse Unsplash backgrounds. It never downloads skills. Version
+0.37.0 could update skills and kept each replaced folder in
+`~/.agents/skills/.skill-backups/`; the app never deletes that folder, so remove
+it yourself when you no longer need those copies.
 
 macOS releases are built with Developer ID signing, notarization, and the
 hardened runtime enabled. The security posture tracked for
@@ -77,9 +82,9 @@ updates, SHA-pinned least-privilege Actions, and branch protection.
 
 ## Browse installed skill files
 
-In the **Installed** list, click a skill’s bookmark button. Choose a category such as **Security**, or press Escape to leave it uncategorized. To find it again, filter **Bookmarks** in the sidebar by the category you chose and open the bookmark. Click the repository link to reopen its source. When the skill has no recorded repository, its details show **Local**. Click a saved card’s category button to rename, recolor, or create a category.
+In the skill list, click a skill’s bookmark button. Choose a category such as **Security**, or press Escape to leave it uncategorized. To find it again, filter **Bookmarks** in the sidebar by the category you chose and open the bookmark. Click the repository link to reopen its source. When the skill has no recorded repository, its details show **Local**. Click a saved card’s category button to rename, recolor, or create a category.
 
-Use **List / Tree** above Installed skills to choose cards or an expandable hierarchy. Tree opens skill folders on demand. Select a file to preview it on the right, or use arrow keys to navigate and Enter to open. Space selects an eligible skill for bulk actions; files and folders never become delete targets. **Collapse all** closes the hierarchy without reloading it. Search and agent/source filters work in either view, and the view choice survives restart.
+Use **List / Tree** above the skill list to choose cards or an expandable hierarchy. Tree opens skill folders on demand. Select a file to preview it on the right, or use arrow keys to navigate and Enter to open. Space selects an eligible skill for bulk actions; files and folders never become delete targets. **Collapse all** closes the hierarchy without reloading it. Search and agent/source filters work in either view, and the view choice survives restart.
 
 ## Development
 
@@ -124,7 +129,7 @@ pnpm test:e2e
 | Unit  | `pnpm test`     | Vitest (Node + browser mode via `*.browser.test.tsx`)                      |
 | E2E   | `pnpm test:e2e` | Playwright Electron — boots the real app per spec, isolated HOME each test |
 
-E2E specs live in `apps/desktop/e2e/spec/*.e2e.ts`. The suite uses `cp -al` hardlink snapshots so each test starts from a fresh, populated `~/.agents/skills/` without re-running the skills CLI installer (~50 ms reset). CI runs on `macos-latest` (`.github/workflows/e2e.yml`); failures upload `playwright-report/` and `test-results/` as artifacts (traces + videos retained on failure).
+E2E specs live in `apps/desktop/e2e/spec/*.e2e.ts`. The suite uses `cp -al` hardlink snapshots so each test starts from a fresh, populated `~/.agents/skills/` (~50 ms reset). CI runs on `macos-latest` (`.github/workflows/e2e.yml`); failures upload `playwright-report/` and `test-results/` as artifacts (traces + videos retained on failure).
 
 > **⚠️ Hardlink caveat for spec authors.** Hardlinked files share inodes
 > across every working HOME, so in-place edits (`writeFileSync` over an
@@ -197,7 +202,6 @@ Every pull request runs these workflows: [Test](.github/workflows/test.yml),
 
 - [Changelog](CHANGELOG.md) - Changes planned for the next release
 - [Skills CLI](https://github.com/vercel-labs/skills) - Install skills via CLI
-- [Skills Registry](https://skills.sh) - Browse available skills
 - [Skills宝](https://skilery.com) - Chinese search and install hub for skills
 - [Agent Skills Spec](https://agentskills.io) - Skills specification
 

@@ -2,7 +2,6 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { test, expect } from '../fixtures/electron-app'
-import { isSnapshotOffline } from '../fixtures/isolated-home'
 import { refreshAgentsState, waitForInitialScan } from '../helpers/redux'
 
 /**
@@ -23,18 +22,6 @@ import { refreshAgentsState, waitForInitialScan } from '../helpers/redux'
  * tests under `src/main/ipc/folder.test.ts` because they never touch the
  * renderer tree.
  */
-
-// All three tests need at least the SOURCE_DIR in the snapshot to surface
-// universal agents (and SourceCard rows) in the sidebar. Skipping mirrors
-// the offline-skip pattern in regression.e2e.ts so an offline runner does
-// not produce a confusing "menu item not found" failure when the real
-// cause is empty fixture state.
-test.beforeEach(() => {
-  test.skip(
-    isSnapshotOffline(),
-    'snapshot SOURCE_DIR required to render the sidebar; runner is offline (global-setup wrote snapshot.offline=true)',
-  )
-})
 
 test('the source folder menu offers Reveal in Finder and Open in Terminal', async ({
   appWindow,

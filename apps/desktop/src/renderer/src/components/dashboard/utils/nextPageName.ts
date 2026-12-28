@@ -14,11 +14,11 @@ import { toDashboardPageName } from '@/renderer/src/components/dashboard/types'
  * @param pages - the dashboard's current pages
  * @returns a `Page N` name guaranteed not to equal any `pages[i].name`
  * @example
- * // 4 preset pages (Overview/Discovery/Actions/Personal), none named "Page N"
- * nextPageName(presetPages) // => "Page 5"
+ * // 3 preset pages (Overview/Actions/Personal), none named "Page N"
+ * nextPageName(presetPages) // => "Page 4"
  * @example
- * // Overview, Discovery, Actions, Personal, "Page 6"  ("Page 5" was deleted)
- * nextPageName(pages) // => "Page 7"  (skips the still-present "Page 6")
+ * // Overview, Actions, Personal, "Page 5"  ("Page 4" was deleted)
+ * nextPageName(pages) // => "Page 6"  (skips the still-present "Page 5")
  */
 export function nextPageName(
   pages: readonly DashboardPage[],

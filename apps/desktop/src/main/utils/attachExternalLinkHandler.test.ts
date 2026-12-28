@@ -79,7 +79,7 @@ describe('attachExternalLinkHandler', () => {
     expect(result).toEqual({ action: 'deny' })
   })
 
-  test('refuses to launch a javascript: scheme so marketplace content cannot pivot through the link hook', () => {
+  test('refuses to launch a javascript: scheme so skill content cannot pivot through the link hook', () => {
     // Arrange
     const { window, getHandler } = makeWindowStub()
     attachExternalLinkHandler(window)

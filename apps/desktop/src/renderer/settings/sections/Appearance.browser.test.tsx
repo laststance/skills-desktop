@@ -136,30 +136,6 @@ describe('Settings → Appearance', () => {
       rightSectionOpacityPercent: 100,
     })
   })
-  test('persists List header when the Installed search count display is changed', async () => {
-    // Arrange
-    const store = await createStore()
-    const { Appearance } = await import('./Appearance')
-    const screen = await render(
-      <Provider store={store}>
-        <Appearance />
-      </Provider>,
-    )
-
-    // Act
-    await screen.getByRole('radio', { name: /List header/i }).click()
-
-    // Assert
-    await expect.poll(() => mockSettingsSet.mock.calls.length).toBe(1)
-    expect(mockSettingsSet).toHaveBeenCalledWith({
-      installedSearchCountDisplay: 'inline',
-    })
-    const settingsState = store.getState() as {
-      settings: typeof DEFAULT_SETTINGS
-    }
-    expect(settingsState.settings.installedSearchCountDisplay).toBe('inline')
-  })
-
   test('persists the new background opacity percentage when the opacity slider moves', async () => {
     // Arrange
     const store = await createStore()
@@ -319,31 +295,6 @@ describe('Settings → Appearance', () => {
         .getByRole('button', { name: /Reset to default: Reading font size/i })
         .element(),
     ).toBeDisabled()
-  })
-
-  test('ignores deselecting the already-active Installed search count toggle', async () => {
-    // Arrange — default is the 'tab' display, so 'Tab badge' is the active toggle.
-    const store = await createStore()
-    const { Appearance } = await import('./Appearance')
-    const screen = await render(
-      <Provider store={store}>
-        <Appearance />
-      </Provider>,
-    )
-
-    // Act — re-clicking the active single-select toggle makes Radix emit '',
-    // which the change handler must drop rather than persist a blank display.
-    await screen.getByRole('radio', { name: /Tab badge/i }).click()
-
-    // Assert — the change handler is synchronous (the '' guard returns before
-    // any persist), and awaiting .click() has already flushed Radix's
-    // onValueChange, so no fixed delay is needed: nothing persisted, display
-    // stays 'tab'.
-    expect(mockSettingsSet).not.toHaveBeenCalled()
-    const settingsState = store.getState() as {
-      settings: typeof DEFAULT_SETTINGS
-    }
-    expect(settingsState.settings.installedSearchCountDisplay).toBe('tab')
   })
 
   test('does not persist a slider drag that an incoming settings broadcast overrides', async () => {

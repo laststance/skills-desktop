@@ -19,8 +19,6 @@ export type WidgetType =
   | 'health'
   | 'coverage'
   | 'bookmarks'
-  | 'trending'
-  | 'whats-new'
   | 'quick-actions'
   | 'welcome'
   | 'agent-heatmap'

@@ -16,7 +16,6 @@ import activityReducer from './slices/activitySlice'
 import agentsReducer from './slices/agentsSlice'
 import bookmarkReducer from './slices/bookmarkSlice'
 import dashboardReducer from './slices/dashboardSlice'
-import marketplaceReducer from './slices/marketplaceSlice'
 import protectReducer from './slices/protectSlice'
 import rendererPreferencesReducer from './slices/rendererPreferencesSlice'
 import settingsReducer from './slices/settingsSlice'
@@ -36,7 +35,6 @@ const rootReducer = combineReducers({
   rendererPreferences: rendererPreferencesReducer,
   ui: uiReducer,
   update: updateReducer,
-  marketplace: marketplaceReducer,
   dashboard: dashboardReducer,
   // Mirrors the skills CLI lock file on disk. Intentionally NOT persisted —
   // a cached stale count is wrong the moment a skill is deleted outside the app.

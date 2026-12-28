@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+### Removed
+
+- Remove the skill ranking, the Marketplace, and skill install and update. Attackers listed about 10,000 malicious skills on skills.sh and inflated their install counts to rank them higher ([JFrog](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/), [Vercel](https://vercel.com/kb/bulletin/security-bulletin-malicious-agent-skills-listed-on-skills-sh)). The app now only manages skills already on your Mac, and it never downloads skills.
+- Remove the Trending and What's New widgets and the Discovery dashboard page. Your other widgets and pages stay.
+- Remove the "Installed search count" setting. The list header always shows the count.
+
 ### Added
 
 - Hover an agent in the sidebar to see how many skills are left in a folder that agent used before.
-- Skill updates now names old copies of a skill that an update does not change, such as one in `~/.cursor/skills/`.
-- Check globally installed skills for upstream updates from the Marketplace, review current/skipped/failed outcomes, and apply selected updates without leaving the app.
 - Optional Installed Tree view with lazy skill folders, nested file previews, keyboard navigation, shared file discovery and persistent List/Tree preference.
 
 - Skills Desktop is now MIT licensed, with contributing and code-of-conduct guides and an architecture overview for new contributors.
@@ -14,6 +18,9 @@
 
 ### Changed
 
+- Skills already on your Mac stay where they are. Copies that v0.37.0 kept before an update are still in `~/.agents/skills/.skill-backups/`; the app never deletes that folder.
+- Bookmark details say when the installed skill comes from another repository or from an unknown one. Bookmarks that opened a skills.sh page now open the GitHub repository.
+- The skill list and the dashboard fill the window without a tab bar.
 - Refresh desktop, website, and test/build dependencies, including Electron 45, electron-vite 6, Next.js 16.4.2, React 19.3.1, and Happy DOM 21. The renderer-preferences middleware stays on 0.4.0 because 0.4.1 skips retry saves after a failed write (upstream issue filed).
 - Markdown preview mode and release-note history now persist through Redux storage middleware, retaining existing preferences while keeping simultaneous window changes in sync.
 - Remove all-agent Sync from the source card and Dashboard Quick Actions. Per-agent "Cleanup missing skills" remains available, preserves local folders, and reports its results without conflict replacement.
@@ -29,14 +36,12 @@
 - Skill-type filters (Orphan, Local, Symlinked, G-Stack, Unique, and the excluded types) now stay selected when switching agents, so auditing the same category across agents no longer reselects it each time. Clicking the source card's "show all" path still clears everything.
 - After a Delete or Unlink from the list header, rows that failed stay selected and flash, ready to retry.
 - List header tooltips show the keyboard shortcut for their action.
-- The Name sort toggle shows A→Z and Z→A icons, and the "Toolbar text" option for the Installed search count is now called "List header".
+- The Name sort toggle shows A→Z and Z→A icons.
 - Settings descriptions, help, status and error text are now 14px instead of 12px, the same size as row labels, so Settings is easier to read. Nested labels like "Image layout" stay the same size and are dimmed, and inline links such as "Adjust opacity" match the sentence around them.
 
 ### Fixed
 
-- A Marketplace install no longer deletes a real file or folder that sits in a picked agent's folder. It stops before writing anything and says what to move.
 - Removing a skill now also clears links to it that older installs left in agent folders.
-- Repository installs find skills in all 59 agent folders the skills CLI searches, up from 30.
 - Antigravity CLI now lists the skills in its own `~/.gemini/antigravity-cli/skills/` folder.
 - A crafted `.skill-lock.json` carrying a non-http(s) `sourceUrl` (e.g. `javascript:`) can no longer reach a rendered link: the URL is dropped at scan time and the skill still lists its source name.
 - Switching files in Markdown Reading Mode now starts at the top of the document, including when two files share the same name in different folders.

@@ -875,6 +875,301 @@ describe('v5 saved bookmark upgrades', () => {
   })
 })
 
+describe('migrateState — v6 → v7 Marketplace removal', () => {
+  /**
+   * Build a persisted dashboard page the way v6 stored it.
+   * @param id - Page id.
+   * @param types - Widget types on the page, in saved order.
+   * @example makePage('p_overview', ['stats', 'trending'])
+   */
+  function makePage(id: string, types: string[]) {
+    return {
+      id,
+      name: id,
+      widgets: types.map((type, index) => ({
+        id: `${id}_${type}`,
+        type,
+        x: 0,
+        y: index * 3,
+        w: 6,
+        h: 3,
+      })),
+    }
+  }
+
+  test('removes the Discovery page and opens the first remaining page in its place', () => {
+    // Arrange
+    const state = {
+      dashboard: {
+        pages: [
+          makePage('p_overview', ['stats', 'health']),
+          makePage('p_discovery', ['trending', 'whats-new']),
+          makePage('p_personal', ['bookmarks']),
+        ],
+        currentPageId: 'p_discovery',
+      },
+    }
+
+    // Act
+    migrateState(state, 6)
+
+    // Assert
+    expect(state.dashboard).toEqual({
+      pages: [
+        makePage('p_overview', ['stats', 'health']),
+        makePage('p_personal', ['bookmarks']),
+      ],
+      currentPageId: 'p_overview',
+    })
+  })
+
+  test('changes nothing on a second run, as after a downgrade to v0.37.0 and back', () => {
+    // Arrange
+    const state = {
+      dashboard: {
+        pages: [
+          makePage('p_discovery', ['trending']),
+          makePage('p_custom', ['stats', 'whats-new']),
+        ],
+        currentPageId: 'p_discovery',
+      },
+      bookmarks: {
+        items: [
+          {
+            name: 'task',
+            repo: 'vercel-labs/skills',
+            url: 'https://skills.sh/task',
+          },
+        ],
+      },
+    }
+    migrateState(state, 6)
+
+    // Act
+    migrateState(state, 6)
+
+    // Assert
+    expect(state).toEqual({
+      dashboard: {
+        pages: [makePage('p_custom', ['stats'])],
+        currentPageId: 'p_custom',
+      },
+      bookmarks: {
+        items: [
+          {
+            name: 'task',
+            repo: 'vercel-labs/skills',
+            url: 'https://github.com/vercel-labs/skills',
+          },
+        ],
+      },
+    })
+  })
+
+  test('keeps the other widgets of a custom page exactly where the user put them', () => {
+    // Arrange
+    const state = {
+      dashboard: {
+        pages: [makePage('p_custom', ['stats', 'trending', 'coverage'])],
+        currentPageId: 'p_custom',
+      },
+    }
+
+    // Act
+    migrateState(state, 6)
+
+    // Assert
+    expect(state.dashboard).toEqual({
+      pages: [
+        {
+          id: 'p_custom',
+          name: 'p_custom',
+          widgets: [
+            { id: 'p_custom_stats', type: 'stats', x: 0, y: 0, w: 6, h: 3 },
+            {
+              id: 'p_custom_coverage',
+              type: 'coverage',
+              x: 0,
+              y: 6,
+              w: 6,
+              h: 3,
+            },
+          ],
+        },
+      ],
+      currentPageId: 'p_custom',
+    })
+  })
+
+  test('keeps a page the user left empty and stays on the page the user had open', () => {
+    // Arrange
+    const state = {
+      dashboard: {
+        pages: [
+          makePage('p_empty', []),
+          makePage('p_discovery', ['trending']),
+          makePage('p_actions', ['quick-actions']),
+        ],
+        currentPageId: 'p_actions',
+      },
+    }
+
+    // Act
+    migrateState(state, 6)
+
+    // Assert
+    expect(state.dashboard).toEqual({
+      pages: [
+        makePage('p_empty', []),
+        makePage('p_actions', ['quick-actions']),
+      ],
+      currentPageId: 'p_actions',
+    })
+  })
+
+  test('leaves one empty page when every page held only removed widgets', () => {
+    // Arrange
+    const state = {
+      dashboard: {
+        pages: [
+          makePage('p_first', ['trending']),
+          makePage('p_second', ['whats-new']),
+        ],
+        currentPageId: 'p_second',
+      },
+    }
+
+    // Act
+    migrateState(state, 6)
+
+    // Assert
+    expect(state.dashboard).toEqual({
+      pages: [makePage('p_first', [])],
+      currentPageId: 'p_first',
+    })
+  })
+
+  test('points bookmarks saved from skills.sh at GitHub and keeps their name, category, and date', () => {
+    // Arrange
+    const state = {
+      bookmarks: {
+        items: [
+          {
+            name: 'task',
+            repo: 'vercel-labs/skills',
+            url: 'https://skills.sh/vercel-labs/skills/task',
+            categoryId: 'planning',
+            bookmarkedAt: '2026-04-01T08:00:00.000Z',
+          },
+          {
+            name: 'www-task',
+            repo: 'acme/tools',
+            url: 'https://www.skills.sh/acme/tools/www-task',
+            bookmarkedAt: '2026-04-02T08:00:00.000Z',
+          },
+          {
+            name: 'saved-from-github',
+            repo: 'acme/tools',
+            url: 'https://github.com/acme/tools/tree/main/skills/x',
+            bookmarkedAt: '2026-04-03T08:00:00.000Z',
+          },
+        ],
+        categories: [],
+      },
+    }
+
+    // Act
+    migrateState(state, 6)
+
+    // Assert
+    expect(state.bookmarks.items).toEqual([
+      {
+        name: 'task',
+        repo: 'vercel-labs/skills',
+        url: 'https://github.com/vercel-labs/skills',
+        categoryId: 'planning',
+        bookmarkedAt: '2026-04-01T08:00:00.000Z',
+      },
+      {
+        name: 'www-task',
+        repo: 'acme/tools',
+        url: 'https://github.com/acme/tools',
+        bookmarkedAt: '2026-04-02T08:00:00.000Z',
+      },
+      {
+        name: 'saved-from-github',
+        repo: 'acme/tools',
+        url: 'https://github.com/acme/tools/tree/main/skills/x',
+        bookmarkedAt: '2026-04-03T08:00:00.000Z',
+      },
+    ])
+  })
+
+  test.each([
+    { repo: '' },
+    { repo: 'not-a-repository' },
+    { repo: 'owner/repo/extra' },
+    { repo: 'site/open.feishu.cn' },
+    { repo: 42 },
+    {},
+  ])(
+    'turns a skills.sh bookmark without a usable repository ($repo) into one with no known source',
+    (saved) => {
+      // Arrange
+      const state = {
+        bookmarks: {
+          items: [{ name: 'task', url: 'https://skills.sh/task', ...saved }],
+        },
+      }
+
+      // Act
+      migrateState(state, 6)
+
+      // Assert
+      expect(state.bookmarks.items).toEqual([
+        { name: 'task', url: 'https://github.com/', repo: '' },
+      ])
+    },
+  )
+
+  test('leaves malformed pages, widgets, and bookmarks alone so no other setting is lost', () => {
+    // Arrange
+    const theme = makeCurrentTheme()
+    const makeDamagedState = () => ({
+      theme,
+      dashboard: {
+        pages: [null, 'page', { id: 'p_no_widgets' }, { widgets: [null, 7] }],
+        currentPageId: null,
+      },
+      bookmarks: { items: [null, 'task', { name: 'no-url' }, { url: 'nope' }] },
+    })
+    const state = makeDamagedState()
+
+    // Act
+    migrateState(state, 6)
+
+    // Assert
+    expect(state).toEqual(makeDamagedState())
+  })
+
+  test.each([
+    { dashboard: undefined, bookmarks: undefined },
+    { dashboard: null, bookmarks: null },
+    { dashboard: 'broken', bookmarks: 'broken' },
+    { dashboard: { pages: 'broken' }, bookmarks: { items: 'broken' } },
+  ])(
+    'opens a profile whose dashboard and bookmarks are unreadable (%o)',
+    (saved) => {
+      // Arrange
+      const state = { theme: makeCurrentTheme(), ...saved }
+
+      // Act + Assert
+      expect(() => migrateState(state, 6)).not.toThrow()
+      expect(state.theme).toEqual(makeCurrentTheme())
+    },
+  )
+})
+
 describe('migrateState — drift guard', () => {
   test('migrates from every supported version without throwing when a new schema version ships', () => {
     // Act & Assert — if PERSIST_STATE_VERSION is bumped without adding a

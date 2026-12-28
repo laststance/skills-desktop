@@ -16,9 +16,9 @@ import {
 /**
  * Payload for the `addBookmark` action — every BookmarkedSkill field
  * except `bookmarkedAt`, which the reducer stamps with `new Date().toISOString()`.
- * Named so callers (BookmarkButton, install handlers) reference one shape
+ * Named so callers (e.g. BookmarkButton) reference one shape
  * instead of repeating `Omit<BookmarkedSkill, 'bookmarkedAt'>` inline.
- * @example { name: 'task', repo: 'vercel-labs/skills', url: 'https://skills.sh/task' }
+ * @example { name: 'task', repo: 'vercel-labs/skills', url: 'https://github.com/vercel-labs/skills' }
  */
 type AddBookmarkPayload = Omit<BookmarkedSkill, 'bookmarkedAt' | 'categoryId'>
 
@@ -45,7 +45,7 @@ const bookmarkSlice = createSlice({
      * Add a skill to bookmarks. Ignores duplicates by name.
      * @param action.payload - Skill info without bookmarkedAt (auto-set)
      * @example
-     * dispatch(addBookmark({ name: 'task', repo: 'vercel-labs/skills', url: 'https://skills.sh/task' }))
+     * dispatch(addBookmark({ name: 'task', repo: 'vercel-labs/skills', url: 'https://github.com/vercel-labs/skills' }))
      */
     addBookmark: (state, action: PayloadAction<AddBookmarkPayload>) => {
       const exists = state.items.some((b) => b.name === action.payload.name)

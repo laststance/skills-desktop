@@ -11,7 +11,6 @@ import {
 import { join } from 'node:path'
 
 import { test, expect } from '../fixtures/electron-app'
-import { isSnapshotOffline } from '../fixtures/isolated-home'
 import {
   getStoreState,
   refreshSkillsState,
@@ -173,16 +172,15 @@ const azureSnapshotSelector = (state: unknown): AzureSnapshot => {
  */
 
 /**
- * Skip specs that depend on the azure skill snapshot installed by global setup.
+ * Skip specs that depend on the azure skill snapshot from global setup.
  * @param isolatedHome - E2E fixture HOME to inspect for the azure source dir.
- * @returns void; Playwright marks the current test as skipped when offline.
+ * @returns void; Playwright skips the current test when it is missing.
  * @example skipWhenAzureSnapshotUnavailable('/tmp/home')
  */
 function skipWhenAzureSnapshotUnavailable(isolatedHome: string): void {
   test.skip(
-    isSnapshotOffline() ||
-      !existsSync(join(isolatedHome, '.agents', 'skills', AZURE_AI_NAME)),
-    'azure-* skills required for this suite; snapshot is offline or install was skipped',
+    !existsSync(join(isolatedHome, '.agents', 'skills', AZURE_AI_NAME)),
+    'azure-* skills required for this suite; the snapshot HOME is empty (E2E_SKIP_INSTALL=1)',
   )
 }
 

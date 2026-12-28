@@ -38,29 +38,20 @@ import type {
   DownloadProgress,
   FolderActionResult,
   HttpUrl,
-  InstallOptions,
-  InstallProgress,
   PixelHeight,
   PixelWidth,
   PruneLockEntriesOptions,
   PruneLockEntriesResult,
-  RankingFilter,
   RemoveAllFromAgentOptions,
   RemoveAllFromAgentResult,
   RemoveEmptyAgentFolderOptions,
   RemoveEmptyAgentFolderResult,
   RestoreDeletedSkillOptions,
   RestoreDeletedSkillResult,
-  SearchQuery,
   Skill,
   SkillBinaryContent,
   SkillFile,
   SkillFileContent,
-  SkillInstallOutcome,
-  SkillUpdateOutcome,
-  SkillUpdateProgress,
-  UpdateSkillsOptions,
-  SkillSearchResult,
   SourceStats,
   StaleLockScanResult,
   SyncExecuteOptions,
@@ -149,18 +140,6 @@ export interface IpcInvokeContract {
     args: [AbsolutePath]
     result: SkillBinaryContent | null
   }
-  'skills:cli:search': { args: [SearchQuery]; result: SkillSearchResult[] }
-  'skills:cli:install': { args: [InstallOptions]; result: SkillInstallOutcome }
-  'skills:cli:update': {
-    args: [UpdateSkillsOptions]
-    result: SkillUpdateOutcome
-  }
-  'skills:cli:cancel': { args: []; result: void }
-  'skills:cli:cancelUpdate': { args: [operationId: string]; result: void }
-  'marketplace:leaderboard': {
-    args: [{ filter: RankingFilter }]
-    result: SkillSearchResult[]
-  }
   'sync:preview': { args: [SyncPreviewOptions]; result: SyncPreviewResult }
   'sync:execute': { args: [SyncExecuteOptions]; result: SyncExecuteResult }
   'update:download': { args: []; result: void }
@@ -217,7 +196,7 @@ export interface IpcInvokeContract {
 
 /**
  * Contract mapping IPC event channels (one-way, main -> renderer) to their payload types.
- * Used for push notifications like update progress and CLI install progress.
+ * Used for push notifications like app-update and bulk-delete progress.
  * @example
  * // Main process sends:
  * win.webContents.send('update:available', { version: '1.2.0' })
@@ -225,8 +204,6 @@ export interface IpcInvokeContract {
  * ipcRenderer.on('update:available', (_, info) => ...)
  */
 export interface IpcEventContract {
-  'skills:cli:progress': InstallProgress
-  'skills:cli:updateProgress': SkillUpdateProgress
   'skills:deleteProgress': DeleteProgressPayload
   'update:checking': void
   'update:available': UpdateInfo

@@ -15,7 +15,7 @@ import { BookmarkItem } from './BookmarkItem'
 
 /**
  * Bookmarks section in the sidebar.
- * Shows bookmarked skills with install/remove actions.
+ * Shows bookmarked skills with a remove action.
  * Only renders when bookmarks exist.
  */
 export const BookmarksSection =
@@ -44,7 +44,7 @@ export const BookmarksSection =
               <EmptyCategoryFilter surface="sidebar" />
             ) : (
               <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-                Save a skill from Installed to find it here.
+                Bookmark a skill to find it here.
               </p>
             ))}
           {bookmarks.map((bookmark) => (

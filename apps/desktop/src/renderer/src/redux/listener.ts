@@ -14,12 +14,7 @@ import { fetchStaleLockEntries } from './slices/skillLockSlice'
 import { clearSelection, fetchSkills } from './slices/skillsSlice'
 import { setModePreference, setTheme, syncTheme } from './slices/themeSlice'
 import type { ThemeState } from './slices/themeSlice'
-import {
-  fetchSyncPreview,
-  selectAgent,
-  setActiveTab,
-  setUndoToast,
-} from './slices/uiSlice'
+import { fetchSyncPreview, selectAgent, setUndoToast } from './slices/uiSlice'
 
 export const listenerMiddleware = createListenerMiddleware()
 
@@ -210,9 +205,9 @@ listenerMiddleware.startListening({
 /**
  * Cross-slice atomic clear: dispatches `clearSelection` from skillsSlice on any
  * context switch that uiSlice already clears its own ephemeral state for
- * (undoToast and bulkConfirm on tab/agent/sync switches; bulkConfirm alone on a
+ * (undoToast and bulkConfirm on agent/sync switches; bulkConfirm alone on a
  * failed refresh). Without this bridge the selection survives across
- * tab/agent changes, enabling the "action-over-hidden-state" anti-pattern: the
+ * agent changes, enabling the "action-over-hidden-state" anti-pattern: the
  * InstalledListHeader shows Delete/Unlink whenever anything is selected, and it
  * would commit against ticks the user can no longer audit. A failed skills
  * refresh clears too: {@link SkillsList} then draws only the error text, so no
@@ -228,12 +223,7 @@ listenerMiddleware.startListening({
  * ({@link narrowSelection}).
  */
 listenerMiddleware.startListening({
-  matcher: isAnyOf(
-    setActiveTab,
-    selectAgent,
-    fetchSyncPreview.pending,
-    fetchSkills.rejected,
-  ),
+  matcher: isAnyOf(selectAgent, fetchSyncPreview.pending, fetchSkills.rejected),
   effect: (_action, listenerApi) => {
     listenerApi.dispatch(clearSelection())
   },
@@ -271,8 +261,8 @@ listenerMiddleware.startListening({
  *
  * Deleting a skill only moves it to the trash, so the record is still
  * restorable and deliberately not counted as stale. Main prunes it when the
- * tombstone is evicted, but that prune is best effort — if it fails (no `npx`
- * on PATH, CLI error) the record really is stale and nothing else would tell
+ * tombstone is evicted, but that prune is best effort — if it fails (a
+ * damaged or unwritable lock file) the record really is stale and nothing else would tell
  * the dashboard. Mount and `refreshAllData` are the only other scan triggers,
  * so without this the user would have to navigate away and back to see it.
  *

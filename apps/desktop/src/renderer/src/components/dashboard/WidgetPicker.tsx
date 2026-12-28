@@ -37,7 +37,7 @@ import { WidgetShell } from './WidgetShell'
 // One stable id reused for whatever widget is previewed. Reuse is safe because
 // nothing keys off a preview instance's id — the object is never dispatched to
 // Redux. NOTE `inert` (see the wrapper below) only blocks pointer/focus/a11y,
-// not mount effects: Trending/What's New still fetch the leaderboard on preview.
+// not mount effects.
 const PREVIEW_INSTANCE_ID = newWidgetInstanceId()
 
 interface WidgetPickerProps {

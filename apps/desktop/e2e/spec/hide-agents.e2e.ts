@@ -2,7 +2,6 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { test, expect, launchIsolatedElectron } from '../fixtures/electron-app'
-import { isSnapshotOffline } from '../fixtures/isolated-home'
 import {
   getStoreState,
   refreshAgentsState,
@@ -48,19 +47,6 @@ import { readSettingsFile, writeSettingsFile } from '../helpers/settings-file'
  * UI flow would require dispatching synthetic actions and writing files
  * mid-flow — making the failure mode of each ambiguous.
  */
-
-test.beforeEach(() => {
-  // The UI test (case 1) needs Cursor's `exists=true`, which means the
-  // `~/.cursor/skills` dir must be present when the renderer scans. The
-  // sidebar render path also depends on the SOURCE_DIR (`~/.agents/skills`)
-  // being populated by `installAzureSkills`. Skip when offline so a network
-  // blip degrades to "skipped" rather than a confusing "Cursor row not
-  // found" failure mid-spec.
-  test.skip(
-    isSnapshotOffline(),
-    'snapshot SOURCE_DIR required to render the sidebar; runner is offline (global-setup wrote snapshot.offline=true)',
-  )
-})
 
 test('toggling Cursor in Settings → Agents hides it from the sidebar and persists to disk', async ({
   appWindow,

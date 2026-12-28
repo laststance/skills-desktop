@@ -14,34 +14,26 @@ import type { SkillFilesRequest } from '@/shared/skillFiles'
 import type { ThemeState } from '@/shared/theme'
 import type {
   AbsolutePath,
-  ApplySkillUpdatesOptions,
   ClearOrphanSymlinksOptions,
   ClearBrokenSymlinkSlotsOptions,
   CliCommandOperationResult,
   CliCommandStatus,
   CopyToAgentsOptions,
-  CheckSkillUpdatesOptions,
   CreateSymlinksOptions,
   DeleteProgressPayload,
   DeleteSkillOptions,
   DeleteSkillsOptions,
   DownloadProgress,
   HttpUrl,
-  InstallOptions,
-  InstallProgress,
   PruneLockEntriesOptions,
-  RankingFilter,
   RemoveAllFromAgentOptions,
   RemoveEmptyAgentFolderOptions,
   RestoreDeletedSkillOptions,
-  SearchQuery,
   SyncExecuteOptions,
   SyncPreviewOptions,
   UnlinkFromAgentOptions,
   UnlinkManyFromAgentOptions,
   UpdateInfo,
-  UpdateSkillsOptions,
-  SkillUpdateProgress,
 } from '@/shared/types'
 
 import { createIpcListener } from './ipcListener'
@@ -50,43 +42,6 @@ import { typedInvoke } from './typedInvoke'
 
 // Generated before IPC dispatch, so even an already-sent older reply can be discarded on receipt.
 let latestSettingsRequestId: string | undefined
-
-/**
- * Reject renderer payloads carrying keys the wrapper does not understand.
- * Wrapper-side checking catches JavaScript callers and stale preload bundles
- * before the main-process schema ever sees a silently narrowed payload.
- * @param payload - Runtime object received from the renderer wrapper call.
- * @param allowedKeys - Exact key set the wrapper knows how to forward.
- * @param label - Operation name used in the rejection message.
- * @throws Error when any unknown key is present.
- * @example assertOnlyKeys({ operationId: 'op' }, ['operationId'], 'update')
- */
-function assertOnlyKeys(
-  payload: object,
-  allowedKeys: readonly string[],
-  label: string,
-): void {
-  const unknown = Object.keys(payload).find((key) => !allowedKeys.includes(key))
-  if (unknown !== undefined)
-    throw new Error(`Unknown ${label} option: ${unknown}`)
-}
-
-/**
- * Require the caller-owned correlation ID used for progress and cancellation.
- * @param operationId - Runtime value supplied by the renderer.
- * @param label - Operation name used in the rejection message.
- * @throws Error when the ID is missing, empty, or outside the IPC bound.
- * @example assertOperationId('op-1', 'skill update check')
- */
-function assertOperationId(operationId: unknown, label: string): void {
-  if (
-    typeof operationId !== 'string' ||
-    operationId.length === 0 ||
-    operationId.length > 100
-  ) {
-    throw new Error(`${label} requires a valid operationId.`)
-  }
-}
 
 // Expose protected methods to renderer process
 contextBridge.exposeInMainWorld('electron', {
@@ -179,50 +134,6 @@ contextBridge.exposeInMainWorld('electron', {
     download: async () => typedInvoke('update:download'),
     install: async () => typedInvoke('update:install'),
     check: async () => typedInvoke('update:check'),
-  },
-  // Skills CLI API (Marketplace)
-  skillsCli: {
-    search: async (query: SearchQuery) =>
-      typedInvoke('skills:cli:search', query),
-    install: async (options: InstallOptions) =>
-      typedInvoke('skills:cli:install', options),
-    update: async (options: UpdateSkillsOptions = {}) =>
-      typedInvoke('skills:cli:update', options),
-    checkUpdates: async (options: CheckSkillUpdatesOptions) => {
-      assertOnlyKeys(options, ['operationId'], 'skill update check')
-      assertOperationId(options.operationId, 'skill update check')
-      return typedInvoke('skills:cli:update', {
-        dryRun: true,
-        operationId: options.operationId,
-      })
-    },
-    applyUpdates: async (options: ApplySkillUpdatesOptions) => {
-      assertOnlyKeys(options, ['skills', 'operationId'], 'skill update apply')
-      assertOperationId(options.operationId, 'skill update apply')
-      if (!Array.isArray(options.skills) || options.skills.length === 0) {
-        throw new Error('Apply updates requires a non-empty skills selection.')
-      }
-      return typedInvoke('skills:cli:update', {
-        skills: options.skills,
-        operationId: options.operationId,
-        dryRun: false,
-        exactSkills: true,
-      })
-    },
-    cancel: async () => typedInvoke('skills:cli:cancel'),
-    cancelUpdate: async (operationId: string) =>
-      typedInvoke('skills:cli:cancelUpdate', operationId),
-    onProgress: createIpcListener<InstallProgress>(
-      IPC_CHANNELS.SKILLS_CLI_PROGRESS,
-    ),
-    onUpdateProgress: createIpcListener<SkillUpdateProgress>(
-      IPC_CHANNELS.SKILLS_CLI_UPDATE_PROGRESS,
-    ),
-  },
-  // Marketplace Leaderboard
-  marketplace: {
-    leaderboard: async (options: { filter: RankingFilter }) =>
-      typedInvoke('marketplace:leaderboard', options),
   },
   // Sync API
   sync: {

@@ -1223,8 +1223,8 @@ describe('SkillItem bookmark toggle', () => {
     await screen.getByRole('button', { name: /^Bookmark task$/i }).click()
 
     // Assert
-    // addBookmark stores the derived repo + .git-stripped url so the Marketplace
-    // tab can re-offer the source later. (bookmarkedAt is stamped by the reducer
+    // addBookmark stores the derived repo + .git-stripped url, so the bookmark
+    // can reopen its source later. (bookmarkedAt is stamped by the reducer
     // and intentionally left out of the assertion.)
     const bookmarks = store.getState().bookmarks.items
     expect(bookmarks).toHaveLength(1)
