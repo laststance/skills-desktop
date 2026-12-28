@@ -19,12 +19,13 @@ export function skillTreeFileId(root: string, file: SkillFile): string {
  * Identifies one skill row in Tree. Two agent links to one folder are two skills
  * with the same path, and List shows both, so the path alone is not enough.
  * {@link SkillsTree} and {@link buildSkillTree} call it for every row.
- * @returns The path and the name in one string.
+ * @returns The path and the name in one string that no other pair can give; a
+ *   folder name may hold any separator, also a line break.
  * @example
  * getSkillTreeKey(linkSkill) === getSkillTreeKey(otherLinkToTheSameFolder) // => false
  */
 export function getSkillTreeKey(skill: Pick<Skill, 'name' | 'path'>): string {
-  return `${skill.path}\n${skill.name}`
+  return JSON.stringify([skill.path, skill.name])
 }
 
 /** Builds input for Pierre's hierarchy model without maintaining a second expansion engine.

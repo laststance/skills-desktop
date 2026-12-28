@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
 
 import { test, expect } from '../fixtures/electron-app'
 
@@ -9,26 +9,52 @@ import { test, expect } from '../fixtures/electron-app'
  */
 
 /**
- * Ask the page to leave, then report where the window is and what it shows.
- * Playwright locators cannot answer: they wait for the navigation to finish, and
- * a cancelled one never does.
+ * Ask the page to leave, and report what became of it.
+ *
+ * The listener runs after the app's own, so it sees the app's decision. Without
+ * it a slow website would look like a blocked one. Playwright locators cannot
+ * read the page afterwards: they wait for the navigation to finish, and a
+ * cancelled one never does.
+ * @param electronApp - Running app that owns the window.
  * @param page - Main or Settings window.
- * @returns Address and visible text after the attempt.
- * @example await tryToLeave(appWindow) // => { url: 'file:///…/index.html', text: 'Skills Desktop …' }
+ * @returns Whether the app cancelled the navigation, and the page after it.
+ * @example await tryToLeave(electronApp, appWindow) // => { isCancelled: true, url: 'file:///…/index.html', text: 'Skills Desktop …' }
  */
-async function tryToLeave(page: Page): Promise<{ url: string; text: string }> {
+async function tryToLeave(
+  electronApp: ElectronApplication,
+  page: Page,
+): Promise<{ isCancelled: boolean; url: string; text: string }> {
+  const listener = await electronApp.evaluateHandle(
+    ({ BrowserWindow }, url) => {
+      const window = BrowserWindow.getAllWindows().find(
+        ({ webContents }) => webContents.getURL() === url,
+      )
+      if (!window) throw new Error(`no window shows ${url}`)
+      return {
+        isCancelled: new Promise<boolean>((resolve) => {
+          window.webContents.once('will-navigate', (details) =>
+            resolve(details.defaultPrevented),
+          )
+        }),
+      }
+    },
+    page.url(),
+  )
   await page.evaluate(() => {
     window.location.href = 'https://example.com/'
   })
-  // The navigation starts after the script returns, so give it time to happen.
-  await page.waitForTimeout(500)
-  return page.evaluate(() => ({
+  const isCancelled = await listener.evaluate(
+    async (state) => state.isCancelled,
+  )
+  const after = await page.evaluate(() => ({
     url: window.location.href,
     text: document.body.innerText,
   }))
+  return { isCancelled, ...after }
 }
 
 test('the main window stays on the app page when a script tries to open a website', async ({
+  electronApp,
   appWindow,
 }) => {
   // Arrange
@@ -36,9 +62,10 @@ test('the main window stays on the app page when a script tries to open a websit
   const appUrl = appWindow.url()
 
   // Act
-  const after = await tryToLeave(appWindow)
+  const after = await tryToLeave(electronApp, appWindow)
 
   // Assert
+  expect(after.isCancelled).toBe(true)
   expect(after.url).toBe(appUrl)
   expect(after.text).toContain('Skills Desktop')
 })
@@ -57,9 +84,10 @@ test('the Settings window stays on the app page when a script tries to open a we
   const settingsUrl = settingsWindow.url()
 
   // Act
-  const after = await tryToLeave(settingsWindow)
+  const after = await tryToLeave(electronApp, settingsWindow)
 
   // Assert
+  expect(after.isCancelled).toBe(true)
   expect(after.url).toBe(settingsUrl)
   expect(after.text).toContain('Appearance')
 })

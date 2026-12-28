@@ -91,3 +91,18 @@ test('places depth and unreadable markers under their actual directories and ign
     'r0/private/$notice',
   ])
 })
+
+test('gives every skill its own row when folder names hold line breaks', () => {
+  // Arrange — joined by a line break, both pairs would read the same
+  const titled = {
+    name: toSkillName('r'),
+    path: toAbsolutePath('/skills/m\nr\nm'),
+  }
+  const untitled = {
+    name: toSkillName('m\nr'),
+    path: toAbsolutePath('/skills/m\nr'),
+  }
+
+  // Act / Assert
+  expect(getSkillTreeKey(titled)).not.toBe(getSkillTreeKey(untitled))
+})
