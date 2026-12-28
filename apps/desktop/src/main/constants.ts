@@ -70,8 +70,8 @@ export const AGENTS = AGENT_DEFINITIONS.map((agent) => ({
 /**
  * Paths where a "delete everything under this agent" op would destroy data
  * that belongs to more than just that agent — either the Universal source
- * itself, or a directory that multiple agent rows point at on disk
- * (e.g. `~/.gemini/config/skills`, shared by antigravity/antigravity-cli).
+ * itself, or a directory that multiple agent rows point at on disk. No shipped
+ * pair shares one today, but earlier syncs did and a later one can again.
  *
  * Mental model: each agent has its OWN dedicated skills dir (`AGENTS.path`,
  * derived from `scanDir`) AND additionally reads from the universal source

@@ -8,7 +8,9 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+
+import type * as SharedConstants from '@/shared/constants'
 
 import {
   AGENTS,
@@ -120,7 +122,38 @@ describe('SHARED_AGENT_PATHS', () => {
     expect(codexIsGuarded).toBe(false)
   })
 
-  test('guards ~/.gemini/config/skills so deleting antigravity or antigravity-cli cannot wipe the dir they share', () => {
+  test('guards a folder two agents scan so deleting one agent cannot wipe the other', async () => {
+    // Arrange — no shipped pair shares a folder today, so pin one.
+    vi.resetModules()
+    vi.doMock('@/shared/constants', async (importOriginal) => {
+      const actual = await importOriginal<typeof SharedConstants>()
+      return {
+        ...actual,
+        AGENT_DEFINITIONS: actual.AGENT_DEFINITIONS.map((definition) =>
+          definition.id === 'antigravity-cli'
+            ? { ...definition, scanDir: '.gemini/config' }
+            : definition,
+        ),
+      }
+    })
+
+    try {
+      // Act
+      const constants = await import('./constants')
+
+      // Assert
+      expect(
+        constants.SHARED_AGENT_PATHS.has(
+          join(homedir(), '.gemini', 'config', 'skills'),
+        ),
+      ).toBe(true)
+    } finally {
+      vi.doUnmock('@/shared/constants')
+      vi.resetModules()
+    }
+  })
+
+  test('lets Antigravity and Antigravity CLI folders be deleted separately', () => {
     // Arrange
     const antigravity = AGENTS.find((agent) => agent.id === 'antigravity')!
     const antigravityCli = AGENTS.find(
@@ -128,16 +161,18 @@ describe('SHARED_AGENT_PATHS', () => {
     )!
 
     // Act
-    const antigravityIsGuarded = SHARED_AGENT_PATHS.has(antigravity.path)
-    const antigravityCliIsGuarded = SHARED_AGENT_PATHS.has(antigravityCli.path)
+    const guarded = [antigravity, antigravityCli].filter((agent) =>
+      SHARED_AGENT_PATHS.has(agent.path),
+    )
 
     // Assert
     expect(antigravity.path).toBe(
       join(homedir(), '.gemini', 'config', 'skills'),
     )
-    expect(antigravityCli.path).toBe(antigravity.path)
-    expect(antigravityIsGuarded).toBe(true)
-    expect(antigravityCliIsGuarded).toBe(true)
+    expect(antigravityCli.path).toBe(
+      join(homedir(), '.gemini', 'antigravity-cli', 'skills'),
+    )
+    expect(guarded).toEqual([])
   })
 
   test('lets Kimi (migrated to its own .kimi dir in CLI 1.5.10) be deleted without tripping the shared-path guard', () => {

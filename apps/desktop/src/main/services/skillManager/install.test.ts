@@ -301,9 +301,9 @@ describe('install verification', () => {
 
   test('fails the skill when an agent link cannot be verified after linking', async () => {
     // Arrange — lstat() turns hostile for the agent link path. The same
-    // failure first hits createRelativeSymlink, where a non-ENOENT lstat
-    // error only triggers the best-effort cleanup before linking proceeds;
-    // the verification afterwards is what actually fails the install.
+    // failure first hits createRelativeSymlink, which gives up on the link and
+    // leaves the copy fallback to fill the slot; the verification afterwards is
+    // what actually fails the install.
     const { skillManager } = await managerModule
     const source = await stageLocalSkill('verify-link')
     fsControl.failLstatFor = join('.claude', 'skills', 'verify-link')
@@ -1850,7 +1850,7 @@ describe('agent install targets', () => {
     await expect(
       lstat(join(sharedHome, '.zencoder', 'skills', 'antigravity-shared')),
     ).rejects.toThrow()
-    // Legacy per-variant Antigravity paths must not be created.
+    // The two agents' other folders must not get a link either.
     await expect(
       lstat(
         join(

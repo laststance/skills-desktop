@@ -8,7 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import type { Page } from '@playwright/test'
 
@@ -64,13 +64,16 @@ async function stageHiddenFolders(isolatedHome: string, appWindow: Page) {
       '# Hidden agent deletion fixture\n\nKeep source skill contents intact.\n',
     )
   }
-  for (const agentPath of [clinePath, warpPath, visiblePath, sharedPath]) {
+  for (const agentPath of [clinePath, warpPath, visiblePath]) {
     mkdirSync(agentPath, { recursive: true })
   }
+  // This agent's folder is another name for the shared source, so deleting it
+  // would take every agent's skills along.
+  mkdirSync(dirname(sharedPath), { recursive: true })
+  symlinkSync(join(isolatedHome, '.agents', 'skills'), sharedPath)
   symlinkSync(protectedSourcePath, join(clinePath, protectedName))
   symlinkSync(removableSourcePath, join(warpPath, removableName))
   symlinkSync(removableSourcePath, join(visiblePath, removableName))
-  symlinkSync(removableSourcePath, join(sharedPath, removableName))
 
   await waitForInitialScan(appWindow)
   await refreshSkillsState(appWindow)
@@ -196,11 +199,7 @@ test('hidden folder deletion keeps protected slots, visible agents, and shared s
         join(folders.visiblePath, folders.removableName),
       ).isSymbolicLink(),
     ).toBe(true)
-    expect(
-      lstatSync(
-        join(folders.sharedPath, folders.removableName),
-      ).isSymbolicLink(),
-    ).toBe(true)
+    expect(lstatSync(folders.sharedPath).isSymbolicLink()).toBe(true)
     expect(
       readFileSync(join(folders.removableSourcePath, 'SKILL.md'), 'utf8'),
     ).toBe(

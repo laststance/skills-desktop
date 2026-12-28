@@ -156,7 +156,7 @@ describe('AGENT_DEFINITIONS', () => {
     expect(zencoder?.scanDir).toBe('.zencoder')
   })
 
-  test('links Antigravity into ~/.gemini/config/skills while Antigravity CLI installs to the universal source and still scans that folder', () => {
+  test('scans the folder Antigravity CLI reads first, apart from the one Antigravity installs into', () => {
     // Arrange / Act
     const antigravity = AGENT_DEFINITIONS.find(
       (agent) => agent.id === 'antigravity',
@@ -169,7 +169,7 @@ describe('AGENT_DEFINITIONS', () => {
     expect(antigravity?.installDir).toBe('.gemini/config')
     expect(antigravity?.scanDir).toBe('.gemini/config')
     expect(antigravityCli?.installDir).toBe('.agents')
-    expect(antigravityCli?.scanDir).toBe('.gemini/config')
+    expect(antigravityCli?.scanDir).toBe('.gemini/antigravity-cli')
   })
 
   test('exposes every community agent added in CLI v1.5.5', () => {

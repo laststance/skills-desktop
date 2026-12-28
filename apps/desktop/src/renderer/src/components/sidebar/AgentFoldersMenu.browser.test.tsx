@@ -6,6 +6,7 @@ import { render } from 'vitest-browser-react'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import type { AgentFolderGroup } from '@/renderer/src/redux/slices/uiSlice'
+import type * as SharedConstants from '@/shared/constants'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Agent, FilesystemEntryIdentity, Skill } from '@/shared/types'
 import {
@@ -30,6 +31,20 @@ vi.mock('sonner', () => ({
     error: (...args: unknown[]) => mockToastError(...args),
   },
 }))
+
+// No two shipped agents scan the same folder today, but an upstream sync can make
+// that true again. Pin one pair so the shared-folder rules stay covered.
+vi.mock('@/shared/constants', async (importOriginal) => {
+  const actual = await importOriginal<typeof SharedConstants>()
+  return {
+    ...actual,
+    AGENT_DEFINITIONS: actual.AGENT_DEFINITIONS.map((definition) =>
+      definition.id === 'antigravity-cli'
+        ? { ...definition, scanDir: '.gemini/config' }
+        : definition,
+    ),
+  }
+})
 
 const directoryIdentity: FilesystemEntryIdentity = {
   kind: 'directory',

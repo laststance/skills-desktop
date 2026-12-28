@@ -675,9 +675,10 @@ export const AGENT_DEFINITIONS = [
     cliId: 'antigravity-cli',
     name: 'Antigravity CLI',
     installDir: '.agents',
-    // Antigravity CLI also reads ~/.gemini/config/skills, the folder Antigravity
-    // owns. Both rows scan it, so SHARED_AGENT_PATHS blocks deleting it.
-    scanDir: '.gemini/config',
+    // The CLI's own folder, which it reads ahead of every shared one, so a copy
+    // here wins. It also reads ~/.gemini/config/skills, the Antigravity row's folder.
+    // Source: https://antigravity.google/docs/customization-discovery?tab=cli
+    scanDir: '.gemini/antigravity-cli',
   },
   {
     id: 'astrbot',
@@ -877,6 +878,20 @@ export const AGENT_IDS = _AGENT_IDS as unknown as readonly [
   AgentId,
   ...AgentId[],
 ]
+
+/**
+ * Folders an agent used before its current `scanDir`, as home subpaths.
+ * Exists because an agent row scans one folder, so skills left in an older one
+ * would otherwise stay invisible while the agent can still load them. Read by the
+ * agent scanner (sidebar tooltip) and by the skill manager (update note, removal).
+ * Add an entry when a sync moves an agent and `scanDir` cannot keep the old folder.
+ * @example
+ * FORMER_AGENT_DIRS.kilo // => ['.kilocode']
+ */
+export const FORMER_AGENT_DIRS: Partial<Record<AgentId, readonly string[]>> = {
+  antigravity: ['.gemini/antigravity'],
+  kilo: ['.kilocode'],
+}
 
 /**
  * Agent display names shown in UI.

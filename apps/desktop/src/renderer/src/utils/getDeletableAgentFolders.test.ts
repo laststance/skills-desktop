@@ -1,9 +1,24 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
+import type * as SharedConstants from '@/shared/constants'
 import type { Agent } from '@/shared/types'
 import { toAbsolutePath, toFileSizeBytes, toSkillCount } from '@/shared/types'
 
 import { getDeletableAgentFolders } from './getDeletableAgentFolders'
+
+// No two shipped agents scan the same folder today, but an upstream sync can make
+// that true again. Pin one pair so the shared-folder rules stay covered.
+vi.mock('@/shared/constants', async (importOriginal) => {
+  const actual = await importOriginal<typeof SharedConstants>()
+  return {
+    ...actual,
+    AGENT_DEFINITIONS: actual.AGENT_DEFINITIONS.map((definition) =>
+      definition.id === 'antigravity-cli'
+        ? { ...definition, scanDir: '.gemini/config' }
+        : definition,
+    ),
+  }
+})
 
 const hiddenAgent: Agent = {
   id: 'cursor',
@@ -37,7 +52,7 @@ describe('hidden-agent bulk-delete eligibility', () => {
     expect(agents.map((agent) => agent.id)).toEqual(['cursor'])
   })
 
-  test('keeps the Antigravity and Antigravity CLI shared skills directory out of bulk deletion', () => {
+  test('keeps a skills directory that two agents scan out of bulk deletion', () => {
     // Arrange
     const hiddenAgents: Agent[] = [
       {
@@ -164,7 +179,7 @@ describe('not-installed agent empty-parent eligibility', () => {
     },
   )
 
-  test('keeps shared Antigravity and Antigravity CLI parents out of empty-parent deletion', () => {
+  test('keeps the parent of a folder two agents scan out of empty-parent deletion', () => {
     // Arrange
     const candidates: Agent[] = [
       { ...unusedAgent, id: 'antigravity' },

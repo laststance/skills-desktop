@@ -354,9 +354,8 @@ test('copying to one occupied and one free agent skips the occupied one and stil
   // running store. Hardcoding `cursor` / `gemini-cli` would couple this test
   // to AGENT_DEFINITIONS by name; the contract being verified is the
   // collision *policy*, not the survival of any particular agent in the
-  // catalog. Filtering on `seenPaths` also sidesteps the IRON RULE shared
-  // scanDirs (antigravity / antigravity-cli on .gemini/config/skills) — picking
-  // two agents that share a path would let the second mkdirSync see the
+  // catalog. Filtering on `seenPaths` also covers a sync that makes two agents
+  // scan one folder: picking both would let the second mkdirSync see the
   // first's collision and break the asymmetric setup.
   const agentSelection = await getStoreState(appWindow, (state) => {
     const root = state as {

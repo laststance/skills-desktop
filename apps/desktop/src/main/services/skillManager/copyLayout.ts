@@ -239,45 +239,82 @@ async function writeRelativeSymlink(
 }
 
 /**
- * Create or replace `linkPath` as a relative symlink to `target`. An existing
- * correct link is left alone; any other occupant — real directory included —
- * is deleted without backup, matching the CLI. The relative target is computed
- * against the symlink's real parent so config-dir symlink setups stay valid.
+ * Create `linkPath` as a relative symlink to `target`, replacing any other
+ * symlink there. Called once per picked agent by a normal install. A real file or
+ * folder is the user's own copy, so unlike the CLI this never deletes one. The
+ * relative target is computed against the symlink's real parent so config-dir
+ * symlink setups stay valid.
  * @param target - Absolute canonical skill directory the link points at.
  * @param linkPath - Absolute agent-side path to create.
- * @returns true when the link exists and points at `target` afterwards.
+ * @returns
+ * - `'linked'`: the link exists and points at `target`
+ * - `'occupied'`: a real file or folder is there and was left alone
+ * - `'failed'`: the link could not be written
+ * @example await createRelativeSymlink('/canon/a', '/home/.claude/skills/a') // => 'linked'
  */
 export async function createRelativeSymlink(
   target: string,
   linkPath: string,
-): Promise<boolean> {
+): Promise<'linked' | 'occupied' | 'failed'> {
   try {
-    const resolvedTarget = resolve(target)
-    // Already-correct links short-circuit before anything is deleted.
-    try {
-      const stats = await fs.lstat(linkPath)
-      if (stats.isSymbolicLink()) {
-        const current = await fs.readlink(linkPath)
-        if (resolve(dirname(linkPath), current) === resolvedTarget) return true
-        await fs.rm(linkPath, { force: true })
-      } else {
-        // A real directory or file occupies the slot — the CLI deletes it.
-        await fs.rm(linkPath, { recursive: true, force: true })
+    const stats = await fs.lstat(linkPath).catch((error: unknown) => {
+      // Nothing there is the normal case; anything else is a failed placement.
+      if (isMissingPathError(error)) return null
+      throw error
+    })
+    if (stats && !stats.isSymbolicLink()) return 'occupied'
+    if (stats) {
+      // Already-correct links short-circuit before anything is deleted.
+      const current = await fs.readlink(linkPath)
+      if (resolve(dirname(linkPath), current) === resolve(target)) {
+        return 'linked'
       }
-    } catch (error) {
-      // ENOENT/ENOTDIR is the expected nothing-there case. Anything else
-      // (including the CLI's ELOOP edge) is cleared best-effort — if the
-      // removal fails, the symlink creation below fails too and the caller
-      // falls back to a copy.
-      if (!isMissingPathError(error)) {
-        await fs.rm(linkPath, { recursive: true, force: true }).catch(() => {})
-      }
+      // unlink, not a recursive rm: it refuses a folder that appears meanwhile.
+      await fs.unlink(linkPath)
     }
     await writeRelativeSymlink(target, linkPath)
-    return true
+    return 'linked'
   } catch {
+    return 'failed'
+  }
+}
+
+/**
+ * Remove `linkPath` only when it is a symlink whose text names `target`. Called
+ * by removal for folders installs no longer write to, where a link to the removed
+ * skill would dangle. Compares the link text, not its realpath: `target` may be
+ * gone already, and a link that reaches the same files another way still works.
+ * @param target - Absolute canonical skill directory being removed.
+ * @param linkPath - Agent-side path that may hold a leftover link.
+ * @returns true when a link was removed; false when nothing there names `target`.
+ * @throws Error when a matching link cannot be read or removed.
+ * @example await unlinkLinkTo('/canon/a', '/home/.cursor/skills/a') // => true
+ */
+export async function unlinkLinkTo(
+  target: string,
+  linkPath: string,
+): Promise<boolean> {
+  const stats = await fs.lstat(linkPath).catch((error: unknown) => {
+    if (isMissingPathError(error)) return null
+    throw error
+  })
+  if (!stats?.isSymbolicLink()) return false
+  const linkDir = await resolvePhysicalLinkDir(dirname(linkPath))
+  const linkedPath = resolve(linkDir, await fs.readlink(linkPath))
+  // Only the parents are resolved, so `/var` vs `/private/var` cannot hide a
+  // match while the entry itself is still compared by name.
+  const [linkedParent, targetParent] = await Promise.all([
+    realpathLenient(dirname(linkedPath)),
+    realpathLenient(dirname(target)),
+  ])
+  if (
+    join(linkedParent, basename(linkedPath)) !==
+    join(targetParent, basename(target))
+  ) {
     return false
   }
+  await fs.unlink(linkPath)
+  return true
 }
 
 /**

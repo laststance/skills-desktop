@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import { SOURCE_DIR, resolveAgentSkillsPath } from '@/main/constants'
+import { SOURCE_DIR } from '@/main/constants'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
@@ -15,6 +15,11 @@ import type {
   SkillInstallOutcome,
 } from '@/shared/types'
 
+import {
+  agentInstallTargets,
+  isSourceDirAlias,
+  type AgentInstallTarget,
+} from './agentSkillsDirs'
 import {
   assertPathsDoNotOverlap,
   copySkillTree,
@@ -116,29 +121,25 @@ export async function writeEntriesToTempDir(
 }
 
 /**
- * Resolve the effective agent target directories for one install. Universal
- * agents (installDir `.agents` — the canonical source itself) need no link;
- * every other selected agent gets a symlink/copy inside its own skills dir.
+ * Resolve the folders one install links into from the agents picked in the
+ * install dialog.
+ * @param agents - App agent ids; universal agents need no link and drop out.
+ * @returns One target per folder, without any that is the shared source itself.
+ * @example await selectedInstallTargets(['claude-code', 'cursor'])
+ * // => [{ installDir: '.claude', skillsDir: '/Users/me/.claude/skills' }]
  */
-function nonUniversalTargets(
+async function selectedInstallTargets(
   agents: readonly AgentId[],
-): { installDir: string; skillsDir: string }[] {
-  const targets: { installDir: string; skillsDir: string }[] = []
-  const seenSkillsDirs = new Set<string>()
-  for (const agentId of agents) {
-    const definition = AGENT_DEFINITIONS.find((agent) => agent.id === agentId)
-    if (!definition) continue
-    if (definition.installDir === '.agents') continue
-    const skillsDir = resolveAgentSkillsPath(definition.installDir)
-    // A repeated agent id, or two agents sharing one install dir, needs one symlink write.
-    if (seenSkillsDirs.has(skillsDir)) continue
-    seenSkillsDirs.add(skillsDir)
-    targets.push({
-      installDir: definition.installDir,
-      skillsDir,
-    })
-  }
-  return targets
+): Promise<AgentInstallTarget[]> {
+  const targets = agentInstallTargets(
+    AGENT_DEFINITIONS.filter((definition) => agents.includes(definition.id)),
+  )
+  const aliases = await Promise.all(
+    targets.map(async (target) => isSourceDirAlias(target.skillsDir)),
+  )
+  // Through an alias the agent already sees the shared copy, and linking there
+  // would replace that copy with a link to itself.
+  return targets.filter((_, index) => !aliases[index])
 }
 
 interface VerifiedInstall {
@@ -195,7 +196,7 @@ interface InstallOneSkillSafety {
   expectedCanonicalCopyHash?: string
   /** Lock row update resolved at check time; commit must not overwrite a changed row. */
   expectedLockEntry?: SkillLockEntry
-  /** Never delete a real agent-side file or directory while refreshing links. */
+  /** Update mode: keep every agent-side entry, including links that point elsewhere. */
   preserveRealAgentEntries?: boolean
   /** Commit checkpoint receiving the exact lock bytes accepted by the atomic writer. */
   onLockCommit?: (committedLockBytes: string) => Promise<void>
@@ -214,24 +215,51 @@ interface CanonicalReplacementState {
 class AutomaticUpdateRefusalError extends Error {}
 
 /**
- * Reject real agent occupants before update replacement enters its canonical
- * absent window. Symlinks are rechecked later by non-destructive placement.
+ * Build the error for a real file or folder sitting where an agent link goes.
+ * Shared by the check before any write and the placement after it, for both
+ * install and update, so each says the same thing.
+ * @param linkPath - Occupied agent-side path.
+ * @param skillName - Raw skill name used in the update message.
+ * @param isUpdate - True for an automatic update, which reports a skip instead.
+ * @returns Error whose message is safe to show.
+ * @example throw occupiedSlotError('/Users/me/.claude/skills/a', 'a', false)
+ */
+function occupiedSlotError(
+  linkPath: string,
+  skillName: string,
+  isUpdate: boolean,
+): Error {
+  return isUpdate
+    ? new AutomaticUpdateRefusalError(
+        `"${skillName}" has a real file or directory in an agent slot (${linkPath}), so automatic update refused to replace it. Move that copy aside or remove it before updating.`,
+      )
+    : new Error(
+        `${linkPath} is a real file or folder, and installing would delete it. Move or delete it, then install again.`,
+      )
+}
+
+/**
+ * Stop before the first write when a real file or folder sits in an agent slot:
+ * it may be the user's only copy. Runs ahead of the canonical absent window.
+ * Symlinks are rechecked later by non-destructive placement.
  * @param agentTargets - Agent slots selected for this skill.
  * @param sanitized - Canonical directory basename.
  * @param skillName - Raw skill name used in the user-facing error.
+ * @param isUpdate - True for an automatic update.
+ * @throws Error naming the occupied path.
+ * @example await assertAgentSlotsAreReplaceable(targets, 'a', 'a', false)
  */
-async function assertUpdateAgentSlotsAreReplaceable(
-  agentTargets: readonly { installDir: string; skillsDir: string }[],
+async function assertAgentSlotsAreReplaceable(
+  agentTargets: readonly { skillsDir: string }[],
   sanitized: string,
   skillName: string,
+  isUpdate: boolean,
 ): Promise<void> {
   for (const target of agentTargets) {
     const linkPath = join(target.skillsDir, sanitized)
     const stats = await fs.lstat(linkPath).catch(() => null)
     if (stats && !stats.isSymbolicLink()) {
-      throw new AutomaticUpdateRefusalError(
-        `"${skillName}" has a real file or directory in an agent slot (${linkPath}), so automatic update refused to replace it. Move that copy aside or remove it before updating.`,
-      )
+      throw occupiedSlotError(linkPath, skillName, isUpdate)
     }
   }
 }
@@ -410,8 +438,9 @@ async function publishStagedCanonical(
 }
 
 /**
- * Place one canonical skill in every selected agent slot. Update mode never
- * deletes occupants; normal install matches the CLI and falls back to copy.
+ * Place one canonical skill in every selected agent slot. Neither mode deletes a
+ * real file or folder. Normal install also replaces symlinks that point
+ * elsewhere, like the CLI, and falls back to a copy.
  */
 async function placeSkillInAgents(
   skill: DiscoveredSkill,
@@ -426,15 +455,17 @@ async function placeSkillInAgents(
     if (preserveRealAgentEntries) {
       const placement = await placeUpdateSymlink(canonicalDir, linkPath)
       if (placement === 'occupied') {
-        throw new AutomaticUpdateRefusalError(
-          `"${skill.name}" has a real file or directory in an agent slot (${linkPath}), so automatic update refused to replace it. Move that copy aside or remove it before updating.`,
-        )
+        throw occupiedSlotError(linkPath, skill.name, true)
       }
       if (placement === 'failed') linkFailures.push(target.installDir)
       continue
     }
-    const linked = await createRelativeSymlink(canonicalDir, linkPath)
-    if (!linked) {
+    const placement = await createRelativeSymlink(canonicalDir, linkPath)
+    // Appeared after the check that ran before the first write.
+    if (placement === 'occupied') {
+      throw occupiedSlotError(linkPath, skill.name, false)
+    }
+    if (placement === 'failed') {
       // Symlink failed — fall back to a full copy, exactly like the CLI. Once
       // canonical replacement has started this row must finish.
       try {
@@ -610,13 +641,12 @@ export async function installOneSkill(
       // Agent occupants are checked before the canonical path enters its
       // short absent window, and placement below re-checks without deleting.
       throwIfAborted(signal)
-      if (safety.preserveRealAgentEntries) {
-        await assertUpdateAgentSlotsAreReplaceable(
-          agentTargets,
-          sanitized,
-          skill.name,
-        )
-      }
+      await assertAgentSlotsAreReplaceable(
+        agentTargets,
+        sanitized,
+        skill.name,
+        safety.preserveRealAgentEntries === true,
+      )
 
       // While the canonical path is absent, writes through agent symlinks
       // cannot land inside it; verifying the displaced tree in that window
@@ -832,7 +862,7 @@ export async function installSkills(
     }
 
     // --- Install each skill serially: lock read-modify-write must not race itself ---
-    const agentTargets = nonUniversalTargets(options.agents)
+    const agentTargets = await selectedInstallTargets(options.agents)
     const results: SkillInstallItemResult[] = []
     for (const skill of selected) {
       throwIfAborted(signal)

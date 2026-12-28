@@ -44,7 +44,7 @@ interface UnlinkCopy {
  * other agents remain untouched.
  * @param agentId - Agent currently targeted by the unlink confirmation.
  * @returns Peer agent display names sharing the same `scanDir`, or empty.
- * @example getSharedScanDirPeerNames('antigravity') // => ['Antigravity CLI']
+ * @example getSharedScanDirPeerNames('cursor') // => [] while no other agent scans ~/.cursor/skills
  */
 function getSharedScanDirPeerNames(agentId: AgentId | undefined): string[] {
   if (!agentId) return []

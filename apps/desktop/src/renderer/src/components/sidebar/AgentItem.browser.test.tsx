@@ -68,13 +68,16 @@ async function createStore(hiddenAgentIds: AgentId[] = []) {
   })
 }
 
-async function renderItem(hiddenAgentIds: AgentId[] = []) {
+async function renderItem(
+  hiddenAgentIds: AgentId[] = [],
+  agent: Agent = FIXTURE_AGENT,
+) {
   const store = await createStore(hiddenAgentIds)
   const { AgentItem } = await import('./AgentItem')
   const screen = await render(
     <Provider store={store}>
       <TooltipProvider>
-        <AgentItem agent={FIXTURE_AGENT} />
+        <AgentItem agent={agent} />
       </TooltipProvider>
     </Provider>,
   )
@@ -406,5 +409,31 @@ describe('Sidebar → AgentItem navigation', () => {
     // Assert
     expect(store.getState().ui.activeTab).toBe('installed')
     expect(store.getState().ui.selectedAgentId).toBe('claude-code')
+  })
+
+  test('names an older folder that still holds skills when the agent row gets focus', async () => {
+    // Arrange
+    const { screen } = await renderItem([], {
+      ...FIXTURE_AGENT,
+      id: 'antigravity',
+      name: 'Antigravity',
+      path: toAbsolutePath('/Users/test/.gemini/config/skills'),
+      formerFolders: [
+        {
+          path: toAbsolutePath('/Users/test/.gemini/antigravity/skills'),
+          skillCount: toSkillCount(1),
+        },
+      ],
+    })
+
+    // Act
+    await userEvent.keyboard('{Tab}')
+
+    // Assert
+    await expect
+      .element(screen.getByRole('tooltip'))
+      .toHaveTextContent(
+        '/Users/test/.gemini/config/skills/1 skill left in older folder /Users/test/.gemini/antigravity/skills/',
+      )
   })
 })
