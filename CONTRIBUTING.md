@@ -56,7 +56,7 @@ Run package scripts from the repository root. The root `package.json` delegates 
    pnpm test:e2e
    ```
 
-   `pnpm validate` runs sherif, lint, unit and browser tests, type checks, the website checks, Fallow and the Storybook build in parallel. On a slower machine, bound it the same way hosted CI does: `VITEST_MAX_WORKERS=1 pnpm validate --max-parallel 1`. Run the Electron E2E suite only after `validate` passes.
+   `pnpm validate` runs sherif, lint, unit and browser tests, type checks, the website checks, Fallow and the Storybook build in parallel. On a slower machine, run one gate and one test worker at a time: `VITEST_MAX_WORKERS=1 pnpm validate --max-parallel 1`. Run the Electron E2E suite only after `validate` passes.
 
 5. Open a pull request that fills in the template's Test Plan and Security Checklist.
 

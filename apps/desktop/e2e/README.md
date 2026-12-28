@@ -31,6 +31,11 @@ pnpm test:e2e          # build + run (uses the committed fixture, hermetic)
 pnpm test:e2e:headed   # same, headed
 ```
 
+CI splits the suite over two macOS jobs with `--shard=1/2` and `--shard=2/2`, one
+worker each. `fullyParallel` is off, so Playwright assigns whole spec files to a
+shard and splits by test count, not by time. Do not start several Playwright
+processes in one checkout: they overwrite each other's `.snapshot/info.json`.
+
 `spec/update-detection.e2e.ts` uses a loopback update feed and isolated updater
 metadata. It seeds the legacy `autoDownloadUpdates: true` setting and verifies
 that startup, repeated checks and live settings changes request no artifact until
@@ -59,7 +64,7 @@ The test never skips, needs no setup or network, and deletes its `HOME`
 afterwards. It takes about 40 seconds because it waits for two real undo windows.
 `PATH` points at an empty directory, so a delete that needs `npx`, Node, git or gh
 from `PATH` fails; this does not detect a subprocess started by absolute path. CI
-runs it after `pnpm test:e2e`.
+runs it after `pnpm test:e2e` in shard 2.
 
 ## QA matrix lane (hermetic, ADR-0003 endgame gate)
 

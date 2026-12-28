@@ -36,3 +36,6 @@ jobs:
 
       - name: Build Website
         run: pnpm --filter skills-desktop-website build
+
+      - name: Build Storybook
+        run: pnpm storybook:build

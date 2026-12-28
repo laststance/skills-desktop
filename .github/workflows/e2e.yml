@@ -26,6 +26,11 @@ jobs:
   e2e:
     runs-on: macos-latest
     timeout-minutes: 30
+    # Two shards keep two overlapping runs within the limit of five concurrent macOS jobs.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
     steps:
       - name: Checkout
@@ -47,36 +52,28 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm --filter skills-desktop exec playwright install chromium
 
-      # Use the same ordered gate as local development; Website contracts also affect Electron.
-      - name: Run fast validation
-        # Run one validation gate at a time; each Vitest project also gets one worker.
-        env:
-          VITEST_MAX_WORKERS: '1'
-        run: |
-          node --input-type=module -e '
-            import os from "node:os";
-            console.log(JSON.stringify({
-              node: process.version,
-              architecture: process.arch,
-              availableParallelism: os.availableParallelism(),
-              totalMemoryMiB: Math.round(os.totalmem() / 1024 / 1024),
-              vitestMaxWorkers: process.env.VITEST_MAX_WORKERS,
-            }));
-          '
-          pnpm validate --max-parallel 1
+      # Linux skips this file's resource fork test, and only macOS has resource forks.
+      # Every other fast gate runs in the Linux workflows.
+      - name: Run the macOS-only unit test
+        if: matrix.shard == 2
+        run: pnpm --filter skills-desktop exec vitest run --project node src/main/services/skillManager/lockFile.recovery.test.ts
 
-      - name: Run E2E tests after fast validation
-        run: pnpm test:e2e
+      # Keep the default single worker. With 2 or 3 workers on this 3-core runner,
+      # background-gallery missed its 5s limit and passed only on retry.
+      - name: Run E2E tests
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
 
       # Reuses the build above. Deletes a seeded skill in a throwaway HOME.
+      # Runs in shard 2 because shard 1 holds the slowest specs.
       - name: Run the real-filesystem E2E test
+        if: matrix.shard == 2
         run: pnpm --filter skills-desktop exec playwright test --config=e2e/playwright.real-fs.config.ts
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: apps/desktop/e2e/playwright-report/
           retention-days: 7
 
@@ -84,7 +81,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-test-results
+          name: e2e-test-results-${{ matrix.shard }}
           path: |
             apps/desktop/e2e/test-results/
             apps/desktop/e2e/test-results-real-fs/
