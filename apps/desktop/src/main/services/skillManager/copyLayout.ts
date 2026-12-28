@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import {
   basename,
@@ -10,6 +11,8 @@ import {
 } from 'node:path'
 
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
+import { restoreQuarantinedPath } from '@/main/utils/restoreQuarantinedPath'
+import { toAbsolutePath } from '@/shared/types'
 
 /**
  * Filesystem layout primitives for the skill manager: the wipe-and-recopy
@@ -203,6 +206,133 @@ export async function copySkillTree(
 }
 
 /**
+ * Copy a skill tree into an agent slot that must be empty. Called when a link
+ * cannot be written there. Unlike {@link copySkillTree} it never deletes what is
+ * in the slot: the plain mkdir claims it and fails when anything, even a link,
+ * is there. The copy is built beside the slot and renamed in when complete, so
+ * one that stops halfway leaves nothing that would block the next install.
+ * @param srcDir - Source tree (extracted repo subdir or local skill dir).
+ * @param destDir - Agent slot, e.g. `~/.claude/skills/<name>`.
+ * @throws Error when the slot is taken or cannot be written.
+ * @example await copySkillTreeIntoEmptySlot('/tmp/src/a', '/home/.claude/skills/a')
+ */
+export async function copySkillTreeIntoEmptySlot(
+  srcDir: string,
+  destDir: string,
+): Promise<void> {
+  await assertPathsDoNotOverlap(srcDir, destDir)
+  await fs.mkdir(dirname(destDir), { recursive: true })
+  await fs.mkdir(destDir)
+  // Hidden, so no scan lists it, and in the same folder, so rename can move it.
+  const stagingDir = join(dirname(destDir), `.incoming-${randomUUID()}`)
+  try {
+    await copySkillTree(srcDir, stagingDir)
+    // Replaces the claimed folder only while it is still empty.
+    await fs.rename(stagingDir, destDir)
+  } catch (error) {
+    // Only this call uses the random name, so nothing of the user's is in it.
+    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {})
+    // rmdir refuses a folder that another process has filled meanwhile.
+    await fs.rmdir(destDir).catch(() => {})
+    throw error
+  }
+}
+
+/**
+ * An entry was renamed aside and could not be moved back. Its own class because
+ * install and removal must stop here: carrying on would leave the user's entry
+ * under a name nobody told them about.
+ */
+export class DisplacedEntryError extends Error {}
+
+/**
+ * Remove one link only if it is still the reviewed one. The link is renamed
+ * aside and checked again before the unlink, so an entry another process put
+ * there in between is moved back instead of deleted. A link that cannot be
+ * deleted is moved back too. `trashService` removes reviewed links the same way.
+ * @param linkPath - Link that already passed `isReviewedLink` once.
+ * @param isReviewedLink - Repeats that check on the renamed path.
+ * @returns true when the link was removed; false when a newer entry was kept.
+ * @throws Error when the check or unlink fails, or {@link DisplacedEntryError}
+ * naming where the entry is when it could not be moved back.
+ * @example await unlinkReviewedLink('/home/.cursor/skills/a', async (path) => linkNames(path, '/canon/a'))
+ */
+async function unlinkReviewedLink(
+  linkPath: string,
+  isReviewedLink: (path: string) => Promise<boolean>,
+): Promise<boolean> {
+  // Leaves the skill name out: a long one plus a suffix can pass the name limit.
+  const asidePath = join(dirname(linkPath), `.cleanup-${randomUUID()}`)
+  await fs.rename(linkPath, asidePath)
+  let cleanupError: unknown
+  try {
+    if (await isReviewedLink(asidePath)) {
+      await fs.unlink(asidePath)
+      return true
+    }
+  } catch (error) {
+    cleanupError = error
+  }
+  const isRestored = await restoreQuarantinedPath(
+    toAbsolutePath(asidePath),
+    toAbsolutePath(linkPath),
+  )
+  if (!isRestored) {
+    throw new DisplacedEntryError(
+      `${linkPath} could not be moved back. It is kept at ${asidePath}.`,
+    )
+  }
+  if (cleanupError) throw cleanupError
+  return false
+}
+
+/**
+ * Read a link's text, treating "nothing there" and "not a link" as normal.
+ * @param path - Path that may hold a symlink.
+ * @returns The link text, or null for a missing path or a real file or folder.
+ * @throws Error when the path cannot be inspected, e.g. for lack of permission.
+ * @example await readLinkText('/home/.cursor/skills/a') // => '../../.agents/skills/a'
+ */
+async function readLinkText(path: string): Promise<string | null> {
+  try {
+    return await fs.readlink(path)
+  } catch (error) {
+    // EINVAL is how readlink reports an entry that is not a link.
+    if (isMissingPathError(error) || errorCode(error) === 'EINVAL') return null
+    throw error
+  }
+}
+
+/**
+ * True when a symlink's own text names `target`, even when `target` is gone.
+ * The folder part goes through realpath, which follows `..` and nested links the
+ * way the OS does; plain text math would misread `/shared/jump/../a`.
+ * @param linkPath - Path that may hold a symlink.
+ * @param target - Absolute path the link has to name.
+ * @returns false when it is no link, names something else, or its folder is gone.
+ * @throws Error when the link or its folder cannot be inspected.
+ * @example await linkNames('/home/.cursor/skills/a', '/home/.agents/skills/a') // => true
+ */
+async function linkNames(linkPath: string, target: string): Promise<boolean> {
+  const linkText = await readLinkText(linkPath)
+  if (linkText === null || basename(linkText) !== basename(target)) return false
+  // Joined as plain text on purpose: `join` would already fold the `..` away.
+  const linkedFolder = isAbsolute(linkText)
+    ? dirname(linkText)
+    : `${dirname(linkPath)}${sep}${dirname(linkText)}`
+  try {
+    const [linkedReal, targetReal] = await Promise.all([
+      fs.realpath(linkedFolder),
+      fs.realpath(dirname(target)),
+    ])
+    return linkedReal === targetReal
+  } catch (error) {
+    if (isMissingPathError(error)) return false
+    throw error
+  }
+}
+
+/**
  * Resolve the physical directory that will contain a new symlink. Prefer the
  * final directory's realpath; if that fails, resolve its parent and fall back
  * to the lexical path only when even that is unavailable.
@@ -239,54 +369,74 @@ async function writeRelativeSymlink(
 }
 
 /**
- * Create or replace `linkPath` as a relative symlink to `target`. An existing
- * correct link is left alone; any other occupant — real directory included —
- * is deleted without backup, matching the CLI. The relative target is computed
- * against the symlink's real parent so config-dir symlink setups stay valid.
+ * Create `linkPath` as a relative symlink to `target`, replacing any other
+ * symlink there. Called once per picked agent by a normal install. A real file or
+ * folder is the user's own copy, so unlike the CLI this never deletes one. The
+ * relative target is computed against the symlink's real parent so config-dir
+ * symlink setups stay valid.
  * @param target - Absolute canonical skill directory the link points at.
  * @param linkPath - Absolute agent-side path to create.
- * @returns true when the link exists and points at `target` afterwards.
+ * @returns
+ * - `'linked'`: the link exists and opens `target`
+ * - `'occupied'`: a real file or folder is there and was left alone
+ * - `'failed'`: the link could not be written
+ * @throws DisplacedEntryError when a newer entry could not be put back.
+ * @example await createRelativeSymlink('/canon/a', '/home/.claude/skills/a') // => 'linked'
  */
 export async function createRelativeSymlink(
   target: string,
   linkPath: string,
-): Promise<boolean> {
+): Promise<'linked' | 'occupied' | 'failed'> {
   try {
-    const resolvedTarget = resolve(target)
+    // Read before the check, so the link removed below is the one checked here.
+    const current = await readLinkText(linkPath)
+    const occupant = await classifyUpdateSymlink(target, linkPath)
     // Already-correct links short-circuit before anything is deleted.
-    try {
-      const stats = await fs.lstat(linkPath)
-      if (stats.isSymbolicLink()) {
-        const current = await fs.readlink(linkPath)
-        if (resolve(dirname(linkPath), current) === resolvedTarget) return true
-        await fs.rm(linkPath, { force: true })
-      } else {
-        // A real directory or file occupies the slot — the CLI deletes it.
-        await fs.rm(linkPath, { recursive: true, force: true })
-      }
-    } catch (error) {
-      // ENOENT/ENOTDIR is the expected nothing-there case. Anything else
-      // (including the CLI's ELOOP edge) is cleared best-effort — if the
-      // removal fails, the symlink creation below fails too and the caller
-      // falls back to a copy.
-      if (!isMissingPathError(error)) {
-        await fs.rm(linkPath, { recursive: true, force: true }).catch(() => {})
-      }
+    if (occupant === 'correct') return 'linked'
+    if (occupant === 'occupied' || occupant === 'failed') return occupant
+    if (occupant === 'incorrect') {
+      const isRemoved = await unlinkReviewedLink(
+        linkPath,
+        async (path) => (await readLinkText(path)) === current,
+      )
+      if (!isRemoved) return 'occupied'
     }
     await writeRelativeSymlink(target, linkPath)
-    return true
-  } catch {
-    return false
+    return 'linked'
+  } catch (error) {
+    if (error instanceof DisplacedEntryError) throw error
+    return 'failed'
   }
 }
 
 /**
- * Classify an update symlink without mutating it. Targets are compared after
- * realpath resolution so a symlinked agent parent cannot make a correct link
- * look incorrect merely because its text is lexically different.
+ * Remove `linkPath` only when it is a symlink that names `target`. Called by
+ * removal for folders installs no longer write to, where a link to the removed
+ * skill would dangle. Compares what the link names, not where it ends: `target`
+ * may be gone already, and a link that reaches the same files another way still
+ * works afterwards.
+ * @param target - Absolute canonical skill directory being removed.
+ * @param linkPath - Agent-side path that may hold a leftover link.
+ * @returns true when a link was removed; false when nothing there names `target`.
+ * @throws Error when the slot cannot be inspected or a matching link removed.
+ * @example await unlinkLinkTo('/canon/a', '/home/.cursor/skills/a') // => true
+ */
+export async function unlinkLinkTo(
+  target: string,
+  linkPath: string,
+): Promise<boolean> {
+  if (!(await linkNames(linkPath, target))) return false
+  return unlinkReviewedLink(linkPath, async (path) => linkNames(path, target))
+}
+
+/**
+ * Classify an agent-side symlink without mutating it, for updates and normal
+ * installs. Targets are compared after realpath resolution so a symlinked agent
+ * parent cannot make a correct link look incorrect merely because its text is
+ * lexically different.
  * @param target - Canonical skill directory the link should point at.
  * @param linkPath - Agent-side path to inspect.
- * @returns The occupant shape relevant to safe update placement.
+ * @returns The occupant shape relevant to safe placement.
  * @example await classifyUpdateSymlink('/canon/a', '/home/.claude/skills/a')
  */
 export async function classifyUpdateSymlink(

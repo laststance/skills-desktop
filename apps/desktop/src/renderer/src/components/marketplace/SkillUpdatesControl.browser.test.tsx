@@ -211,6 +211,51 @@ describe('SkillUpdatesControl', () => {
       .toBeNull()
   })
 
+  test('keeps the finished update open when it names an old copy that was not updated', async () => {
+    // Arrange
+    const oldCopyMessage =
+      'This update does not change /Users/test/.cursor/skills/alpha-skill. An agent that reads it from there can still load the old version.'
+    mockCheckUpdates.mockResolvedValueOnce(
+      makeOutcome({
+        results: [
+          {
+            name: 'alpha-skill',
+            status: 'update-available',
+            userMessage: oldCopyMessage,
+          },
+        ],
+      }),
+    )
+    mockApplyUpdates.mockResolvedValueOnce(
+      makeOutcome({
+        results: [
+          {
+            name: 'alpha-skill',
+            status: 'updated',
+            userMessage: oldCopyMessage,
+          },
+        ],
+      }),
+    )
+    const screen = await renderControl()
+    await screen.getByRole('button', { name: 'Check for updates' }).click()
+
+    // Act
+    await screen.getByRole('button', { name: 'Update all (1)' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByText('Updated', { exact: true }))
+      .toBeVisible()
+    await expect.element(screen.getByText(oldCopyMessage)).toBeVisible()
+    await screen.getByRole('button', { name: 'Close' }).first().click()
+    await expect
+      .poll(() =>
+        document.querySelector('[data-testid="skill-updates-dialog"]'),
+      )
+      .toBeNull()
+  })
+
   test('keeps the dialog open with the backend failure when updating fails', async () => {
     // Arrange
     mockCheckUpdates.mockResolvedValueOnce(

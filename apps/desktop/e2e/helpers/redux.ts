@@ -10,6 +10,9 @@ import type { Page } from '@playwright/test'
  */
 const SKILLS_FETCH_ALL_FULFILLED_TYPE = 'skills/fetchAll/fulfilled'
 
+/** Same as {@link SKILLS_FETCH_ALL_FULFILLED_TYPE}, for the agents slice. */
+const AGENTS_FETCH_ALL_FULFILLED_TYPE = 'agents/fetchAll/fulfilled'
+
 /**
  * E2E specs read renderer state snapshots and run selectors in Node without dynamic code evaluation.
  * @param page - The Electron renderer page built with E2E store access.
@@ -352,5 +355,35 @@ export async function refreshSkillsState(page: Page): Promise<void> {
       })
     },
     { actionType: SKILLS_FETCH_ALL_FULFILLED_TYPE },
+  )
+}
+
+/**
+ * Refresh `state.agents.items` from disk. Used after a spec creates an agent
+ * folder: the fixture launches the app first, so the scan at launch can miss the
+ * folder and leave the agent under "not installed".
+ * @param page - The Electron renderer page built with E2E store access.
+ * @returns Promise that resolves once the store holds the new scan.
+ * @example
+ * mkdirSync(join(isolatedHome, '.cursor', 'skills'), { recursive: true })
+ * await refreshAgentsState(appWindow)
+ */
+export async function refreshAgentsState(page: Page): Promise<void> {
+  await page.evaluate(
+    async ({ actionType }) => {
+      const agents = await window.electron.agents.getAll()
+      const store = window.__store__ ?? window.__store
+      if (!store) {
+        throw new Error(
+          'window.__store__ is not exposed. Did you build with E2E_BUILD=1?',
+        )
+      }
+      store.dispatch({
+        type: actionType,
+        payload: agents,
+        meta: { requestId: 'e2e-refresh-agents', requestStatus: 'fulfilled' },
+      })
+    },
+    { actionType: AGENTS_FETCH_ALL_FULFILLED_TYPE },
   )
 }

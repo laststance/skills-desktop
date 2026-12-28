@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from 'node:fs'
+import { chmodSync, mkdtempSync, realpathSync } from 'node:fs'
 import type { PathLike } from 'node:fs'
 import type * as NodeFsPromises from 'node:fs/promises'
 import {
@@ -6,6 +6,7 @@ import {
   link,
   lstat,
   mkdir,
+  readdir,
   readFile,
   readlink,
   rename,
@@ -70,6 +71,12 @@ const fsControl = vi.hoisted(() => ({
   failRealpath: false,
   /** symlink() always rejects with EACCES. */
   failSymlink: false,
+  /** Run once right before the next symlink() call, as another process would. */
+  beforeSymlinkOnce: null as null | (() => Promise<void>),
+  /** Run once right before the next reviewed link is renamed aside. */
+  beforeLinkCleanupOnce: null as null | (() => Promise<void>),
+  /** Reject the next unlink of a link that was renamed aside with EIO. */
+  failLinkCleanupUnlink: false,
   /**
    * After this many matching realpath calls, replace the symlink with a
    * dangling one before resolving it. Null disables the race injection.
@@ -127,6 +134,16 @@ vi.mock('node:fs/promises', async () => {
       }
       return actual.rm(path, options)
     },
+    unlink: async (path: PathLike): Promise<void> => {
+      if (
+        fsControl.failLinkCleanupUnlink &&
+        String(path).includes('.cleanup-')
+      ) {
+        fsControl.failLinkCleanupUnlink = false
+        throw Object.assign(new Error('armed EIO for test'), { code: 'EIO' })
+      }
+      return actual.unlink(path)
+    },
     readFile: async (path: PathLike, options?: never) => {
       try {
         return await actual.readFile(path, options)
@@ -169,6 +186,11 @@ vi.mock('node:fs/promises', async () => {
       return actual.realpath(path)
     },
     rename: async (oldPath: PathLike, newPath: PathLike): Promise<void> => {
+      if (String(newPath).includes('.cleanup-')) {
+        const callback = fsControl.beforeLinkCleanupOnce
+        fsControl.beforeLinkCleanupOnce = null
+        await callback?.()
+      }
       const isLockVacatingRename =
         String(oldPath) === lockPath &&
         String(newPath).includes('.skill-lock.json.displaced-')
@@ -226,6 +248,9 @@ vi.mock('node:fs/promises', async () => {
     },
     symlink: async (target: PathLike, path: PathLike): Promise<void> => {
       if (fsControl.failSymlink) throw armedError()
+      const callback = fsControl.beforeSymlinkOnce
+      fsControl.beforeSymlinkOnce = null
+      await callback?.()
       return actual.symlink(target, path)
     },
   }
@@ -236,6 +261,7 @@ const managerModule = import('./index')
 beforeEach(async () => {
   await rm(join(sharedHome, '.agents'), { recursive: true, force: true })
   await rm(join(sharedHome, '.claude'), { recursive: true, force: true })
+  await rm(join(sharedHome, '.cursor'), { recursive: true, force: true })
   await rm(join(sharedHome, 'local-source'), { recursive: true, force: true })
   await mkdir(sourceDir, { recursive: true })
   delete process.env.XDG_STATE_HOME
@@ -248,6 +274,9 @@ afterEach(() => {
   fsControl.failLstatFor = null
   fsControl.failRealpath = false
   fsControl.failSymlink = false
+  fsControl.beforeSymlinkOnce = null
+  fsControl.beforeLinkCleanupOnce = null
+  fsControl.failLinkCleanupUnlink = false
   fsControl.breakLinkAfterRealpathUses = null
   fsControl.replaceLockBeforeRename = null
   fsControl.atomicReplaceLockAfterVacate = null
@@ -301,9 +330,9 @@ describe('install verification', () => {
 
   test('fails the skill when an agent link cannot be verified after linking', async () => {
     // Arrange — lstat() turns hostile for the agent link path. The same
-    // failure first hits createRelativeSymlink, where a non-ENOENT lstat
-    // error only triggers the best-effort cleanup before linking proceeds;
-    // the verification afterwards is what actually fails the install.
+    // failure first hits createRelativeSymlink, which gives up on the link and
+    // leaves the copy fallback to fill the slot; the verification afterwards is
+    // what actually fails the install.
     const { skillManager } = await managerModule
     const source = await stageLocalSkill('verify-link')
     fsControl.failLstatFor = join('.claude', 'skills', 'verify-link')
@@ -1742,6 +1771,166 @@ describe('agent link fallback', () => {
     expect((await lstat(linkPath)).isDirectory()).toBe(true)
   })
 
+  test('installs again after a full copy stopped halfway', async () => {
+    // Arrange — links never work here, and the source file turns unreadable
+    // once the shared copy exists, so the copy into the agent folder fails.
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('half-copy')
+    const skillFile = join(source, 'skills', 'half-copy', 'SKILL.md')
+    fsControl.failSymlink = true
+    const failed = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+      onProgress: ({ phase }) => {
+        if (phase === 'linking') chmodSync(skillFile, 0o000)
+      },
+    })
+    const leftovers = await readdir(claudeSkillsDir)
+    chmodSync(skillFile, 0o644)
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert — the failed copy left nothing that blocks the next install.
+    expect(failed.success).toBe(false)
+    expect(leftovers).toEqual([])
+    expect(outcome).toEqual({
+      success: true,
+      results: [{ name: 'half-copy', success: true }],
+    })
+    expect(await readdir(claudeSkillsDir)).toEqual(['half-copy'])
+    expect(await readdir(join(claudeSkillsDir, 'half-copy'))).toEqual([
+      'SKILL.md',
+    ])
+  })
+
+  test('keeps a folder another process creates at the moment the link is written', async () => {
+    // Arrange — the slot is empty at every check, then filled right before the
+    // symlink call. The copy fallback must not clear it.
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('late-folder')
+    const slot = join(claudeSkillsDir, 'late-folder')
+    fsControl.beforeSymlinkOnce = async (): Promise<void> => {
+      await mkdir(slot, { recursive: true })
+      await writeFile(join(slot, 'MINE.md'), 'my own notes\n', 'utf-8')
+    }
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toContain(
+      '"late-folder" could not be installed: Could not place the skill in: .claude',
+    )
+    expect(await readFile(join(slot, 'MINE.md'), 'utf-8')).toBe(
+      'my own notes\n',
+    )
+  })
+
+  test('keeps a file that replaces an outdated link at the moment install removes it', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('swapped-link')
+    const slot = join(claudeSkillsDir, 'swapped-link')
+    await mkdir(claudeSkillsDir, { recursive: true })
+    await symlink(join(sharedHome, 'elsewhere'), slot)
+    fsControl.beforeLinkCleanupOnce = async (): Promise<void> => {
+      await rm(slot)
+      await writeFile(slot, 'my own file\n', 'utf-8')
+    }
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toContain(
+      `${slot} is a real file or folder, and installing would delete it.`,
+    )
+    expect(await readFile(slot, 'utf-8')).toBe('my own file\n')
+  })
+
+  test('leaves an outdated link in place when install cannot delete it', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('stuck-link')
+    const slot = join(claudeSkillsDir, 'stuck-link')
+    await mkdir(claudeSkillsDir, { recursive: true })
+    await symlink('/somewhere/else', slot)
+    fsControl.failLinkCleanupUnlink = true
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert — same name, same target, and no renamed leftover beside it.
+    expect(outcome.success).toBe(false)
+    expect(await readlink(slot)).toBe('/somewhere/else')
+    expect(await readdir(claudeSkillsDir)).toEqual(['stuck-link'])
+  })
+
+  test('stops and names the place when a swapped-in file cannot be moved back', async () => {
+    // Arrange — the new file can be renamed but not read, so the copy that
+    // moves it back fails and the slot stays empty.
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('unreadable-swap')
+    const slot = join(claudeSkillsDir, 'unreadable-swap')
+    await mkdir(claudeSkillsDir, { recursive: true })
+    await symlink('/somewhere/else', slot)
+    fsControl.beforeLinkCleanupOnce = async (): Promise<void> => {
+      await rm(slot)
+      await writeFile(slot, 'my own file\n', { mode: 0o000 })
+    }
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert — nothing took the slot, and the message leads to the file.
+    const [keptName] = await readdir(claudeSkillsDir)
+    expect(keptName).toMatch(/^\.cleanup-/)
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toContain(
+      `${slot} could not be moved back. It is kept at ${join(claudeSkillsDir, keptName)}.`,
+    )
+  })
+
+  test('replaces an outdated link for a skill whose name is close to the file name limit', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    const longName = 'a'.repeat(240)
+    const source = await stageLocalSkill(longName)
+    const slot = join(claudeSkillsDir, longName)
+    await mkdir(claudeSkillsDir, { recursive: true })
+    await symlink('/somewhere/else', slot)
+
+    // Act
+    const outcome = await skillManager.install({
+      source,
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    expect(await readlink(slot)).toBe(
+      join('..', '..', '.agents', 'skills', longName),
+    )
+  })
+
   test('computes the relative symlink lexically when the parent realpath cannot resolve', async () => {
     // Arrange — realpath() is broken wholesale; link creation must degrade
     // to the lexical parent path rather than failing the install.
@@ -1765,6 +1954,39 @@ describe('agent link fallback', () => {
     expect(await readlink(linkPath)).toBe(
       join('..', '..', '.agents', 'skills', 'realpath-broken'),
     )
+  })
+})
+
+describe('removal from folders installs no longer use', () => {
+  test('stops and names the place when a swapped-in file cannot be moved back', async () => {
+    // Arrange — Cursor's old link becomes an unreadable file of the user's
+    // right before removal renames it, so it cannot be copied back.
+    const { skillManager } = await managerModule
+    const source = await stageLocalSkill('unreadable-removal')
+    await skillManager.install({ source, agents: [] })
+    const cursorSkillsDir = join(sharedHome, '.cursor', 'skills')
+    const slot = join(cursorSkillsDir, 'unreadable-removal')
+    await mkdir(cursorSkillsDir, { recursive: true })
+    await symlink(join(sourceDir, 'unreadable-removal'), slot)
+    fsControl.beforeLinkCleanupOnce = async (): Promise<void> => {
+      await rm(slot)
+      await writeFile(slot, 'my own file\n', { mode: 0o000 })
+    }
+
+    // Act
+    const outcome = await skillManager.remove(['unreadable-removal'])
+
+    // Assert — the message leads to the file, and the skill is still installed.
+    const [keptName] = await readdir(cursorSkillsDir)
+    expect(keptName).toMatch(/^\.cleanup-/)
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toBe(
+      `"unreadable-removal" could not be removed: ${slot} could not be moved back. It is kept at ${join(cursorSkillsDir, keptName)}.`,
+    )
+    expect(await readdir(join(sourceDir, 'unreadable-removal'))).toEqual([
+      'SKILL.md',
+    ])
+    expect(await readFile(lockPath, 'utf-8')).toContain('unreadable-removal')
   })
 })
 
@@ -1850,7 +2072,7 @@ describe('agent install targets', () => {
     await expect(
       lstat(join(sharedHome, '.zencoder', 'skills', 'antigravity-shared')),
     ).rejects.toThrow()
-    // Legacy per-variant Antigravity paths must not be created.
+    // The two agents' other folders must not get a link either.
     await expect(
       lstat(
         join(

@@ -5,7 +5,12 @@ import { dirname, join, relative } from 'node:path'
 
 import { shell } from 'electron'
 
-import { AGENTS, SOURCE_DIR, findAgentById } from '@/main/constants'
+import {
+  AGENTS,
+  SHARED_AGENT_PATHS,
+  SOURCE_DIR,
+  findAgentById,
+} from '@/main/constants'
 import { errorCode } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
 import { restoreQuarantinedPath } from '@/main/utils/restoreQuarantinedPath'
@@ -34,6 +39,8 @@ export async function getEmptyAgentFolder(
   agent: Pick<Agent, 'id' | 'path'>,
 ): Promise<EmptyAgentFolder | undefined> {
   const folderPath = toAbsolutePath(dirname(agent.path))
+  // Another agent reads this folder too, so its parent is not this agent's alone.
+  if (SHARED_AGENT_PATHS.has(agent.path)) return undefined
   // A custom Claude profile can point at an independently owned empty folder.
   if (agent.id === 'claude-code' && folderPath !== join(homedir(), '.claude'))
     return undefined

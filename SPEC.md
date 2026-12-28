@@ -51,81 +51,81 @@ Agent definitions are synced with [vercel-labs/skills CLI](https://github.com/ve
 > `~/.agents/skills` but scan their own folder, which avoids surfacing every
 > source skill as a "local" skill of those agents (v0.13.0 regression guard).
 
-| Agent              | CLI ID            | Detection Path                     |
-| ------------------ | ----------------- | ---------------------------------- |
-| Claude Code        | `claude-code`     | `~/.claude/skills/`                |
-| Cursor             | `cursor`          | `~/.cursor/skills/`                |
-| Codex              | `codex`           | `~/.codex/skills/`                 |
-| Gemini CLI         | `gemini-cli`      | `~/.gemini/skills/`                |
-| OpenCode           | `opencode`        | `~/.config/opencode/skills/`       |
-| GitHub Copilot     | `github-copilot`  | `~/.copilot/skills/`               |
-| Cline              | `cline`           | `~/.cline/skills/`                 |
-| Roo Code           | `roo`             | `~/.roo/skills/`                   |
-| Amp                | `amp`             | `~/.config/agents/skills/`         |
-| Goose              | `goose`           | `~/.config/goose/skills/`          |
-| Devin Desktop      | `windsurf`        | `~/.codeium/windsurf/skills/`      |
-| Continue           | `continue`        | `~/.continue/skills/`              |
-| Trae               | `trae`            | `~/.trae/skills/`                  |
-| Junie              | `junie`           | `~/.junie/skills/`                 |
-| Kilo Code          | `kilo`            | `~/.kilo/skills/`                  |
-| OpenHands          | `openhands`       | `~/.openhands/skills/`             |
-| Neovate            | `neovate`         | `~/.neovate/skills/`               |
-| Qoder              | `qoder`           | `~/.qoder/skills/`                 |
-| Zencoder           | `zencoder`        | `~/.zencoder/skills/`              |
-| Pochi              | `pochi`           | `~/.pochi/skills/`                 |
-| AdaL               | `adal`            | `~/.adal/skills/`                  |
-| Kimi Code CLI      | `kimi-code-cli`   | `~/.kimi/skills/`                  |
-| IBM Bob            | `bob`             | `~/.bob/skills/`                   |
-| Firebender         | `firebender`      | `~/.firebender/skills/`            |
-| Antigravity        | `antigravity`     | `~/.gemini/config/skills/`         |
-| Augment            | `augment`         | `~/.augment/skills/`               |
-| CodeBuddy          | `codebuddy`       | `~/.codebuddy/skills/`             |
-| Command Code       | `command-code`    | `~/.commandcode/skills/`           |
-| Cortex Code        | `cortex`          | `~/.snowflake/cortex/skills/`      |
-| Crush              | `crush`           | `~/.config/crush/skills/`          |
-| Deep Agents        | `deepagents`      | `~/.deepagents/agent/skills/`      |
-| Droid              | `droid`           | `~/.factory/skills/`               |
-| Kiro CLI           | `kiro-cli`        | `~/.kiro/skills/`                  |
-| Kode               | `kode`            | `~/.kode/skills/`                  |
-| MCPJam             | `mcpjam`          | `~/.mcpjam/skills/`                |
-| Mistral Vibe       | `mistral-vibe`    | `~/.vibe/skills/`                  |
-| Mux                | `mux`             | `~/.mux/skills/`                   |
-| OpenClaw           | `openclaw`        | `~/.openclaw/skills/`              |
-| Pi                 | `pi`              | `~/.pi/agent/skills/`              |
-| Qwen Code          | `qwen-code`       | `~/.qwen/skills/`                  |
-| Trae CN            | `trae-cn`         | `~/.trae-cn/skills/`               |
-| Warp               | `warp`            | `~/.warp/skills/`                  |
-| AiderDesk          | `aider-desk`      | `~/.aider-desk/skills/`            |
-| CodeArts Agent     | `codearts-agent`  | `~/.codeartsdoer/skills/`          |
-| Codemaker          | `codemaker`       | `~/.codemaker/skills/`             |
-| Code Studio        | `codestudio`      | `~/.codestudio/skills/`            |
-| Devin for Terminal | `devin`           | `~/.config/devin/skills/`          |
-| Dexto              | `dexto`           | `~/.dexto/skills/`                 |
-| ForgeCode          | `forgecode`       | `~/.forge/skills/`                 |
-| Hermes Agent       | `hermes-agent`    | `~/.hermes/skills/`                |
-| Rovo Dev           | `rovodev`         | `~/.rovodev/skills/`               |
-| Tabnine CLI        | `tabnine-cli`     | `~/.tabnine/agent/skills/`         |
-| Antigravity CLI    | `antigravity-cli` | `~/.gemini/config/skills/`         |
-| AstrBot            | `astrbot`         | `~/.astrbot/data/skills/`          |
-| Autohand Code CLI  | `autohand-code`   | `~/.autohand/skills/`              |
-| inference.sh       | `inference-sh`    | `~/.inferencesh/skills/`           |
-| Jazz               | `jazz`            | `~/.jazz/skills/`                  |
-| Lingma             | `lingma`          | `~/.lingma/skills/`                |
-| Loaf               | `loaf`            | `~/.loaf/skills/`                  |
-| Moxby              | `moxby`           | `~/.moxby/skills/`                 |
-| Ona                | `ona`             | `~/.ona/skills/`                   |
-| Qoder CN           | `qoder-cn`        | `~/.qoder-cn/skills/`              |
-| Reasonix           | `reasonix`        | `~/.reasonix/skills/`              |
-| Terramind          | `terramind`       | `~/.terramind/skills/`             |
-| Tinycloud          | `tinycloud`       | `~/.tinycloud/skills/`             |
-| Zed                | `zed`             | `~/.zed/skills/`                   |
-| ZCode              | `zcode`           | `~/.zcode/skills/`                 |
-| Grok Build         | `grok`            | `~/.grok/skills/`                  |
-| Kimchi             | `kimchi`          | `~/.config/kimchi/harness/skills/` |
-| MiniMax Code       | `minimax-code`    | `~/.minimax/skills/`               |
-| Posit Assistant    | `posit-assistant` | `~/.posit/assistant/skills/`       |
-| fx                 | `fx`              | `~/.fx/skills/`                    |
-| Sarvam Code        | `sarvam-code`     | `~/.sarvam-code/skills/`           |
+| Agent              | CLI ID            | Detection Path                      |
+| ------------------ | ----------------- | ----------------------------------- |
+| Claude Code        | `claude-code`     | `~/.claude/skills/`                 |
+| Cursor             | `cursor`          | `~/.cursor/skills/`                 |
+| Codex              | `codex`           | `~/.codex/skills/`                  |
+| Gemini CLI         | `gemini-cli`      | `~/.gemini/skills/`                 |
+| OpenCode           | `opencode`        | `~/.config/opencode/skills/`        |
+| GitHub Copilot     | `github-copilot`  | `~/.copilot/skills/`                |
+| Cline              | `cline`           | `~/.cline/skills/`                  |
+| Roo Code           | `roo`             | `~/.roo/skills/`                    |
+| Amp                | `amp`             | `~/.config/agents/skills/`          |
+| Goose              | `goose`           | `~/.config/goose/skills/`           |
+| Devin Desktop      | `windsurf`        | `~/.codeium/windsurf/skills/`       |
+| Continue           | `continue`        | `~/.continue/skills/`               |
+| Trae               | `trae`            | `~/.trae/skills/`                   |
+| Junie              | `junie`           | `~/.junie/skills/`                  |
+| Kilo Code          | `kilo`            | `~/.kilo/skills/`                   |
+| OpenHands          | `openhands`       | `~/.openhands/skills/`              |
+| Neovate            | `neovate`         | `~/.neovate/skills/`                |
+| Qoder              | `qoder`           | `~/.qoder/skills/`                  |
+| Zencoder           | `zencoder`        | `~/.zencoder/skills/`               |
+| Pochi              | `pochi`           | `~/.pochi/skills/`                  |
+| AdaL               | `adal`            | `~/.adal/skills/`                   |
+| Kimi Code CLI      | `kimi-code-cli`   | `~/.kimi/skills/`                   |
+| IBM Bob            | `bob`             | `~/.bob/skills/`                    |
+| Firebender         | `firebender`      | `~/.firebender/skills/`             |
+| Antigravity        | `antigravity`     | `~/.gemini/config/skills/`          |
+| Augment            | `augment`         | `~/.augment/skills/`                |
+| CodeBuddy          | `codebuddy`       | `~/.codebuddy/skills/`              |
+| Command Code       | `command-code`    | `~/.commandcode/skills/`            |
+| Cortex Code        | `cortex`          | `~/.snowflake/cortex/skills/`       |
+| Crush              | `crush`           | `~/.config/crush/skills/`           |
+| Deep Agents        | `deepagents`      | `~/.deepagents/agent/skills/`       |
+| Droid              | `droid`           | `~/.factory/skills/`                |
+| Kiro CLI           | `kiro-cli`        | `~/.kiro/skills/`                   |
+| Kode               | `kode`            | `~/.kode/skills/`                   |
+| MCPJam             | `mcpjam`          | `~/.mcpjam/skills/`                 |
+| Mistral Vibe       | `mistral-vibe`    | `~/.vibe/skills/`                   |
+| Mux                | `mux`             | `~/.mux/skills/`                    |
+| OpenClaw           | `openclaw`        | `~/.openclaw/skills/`               |
+| Pi                 | `pi`              | `~/.pi/agent/skills/`               |
+| Qwen Code          | `qwen-code`       | `~/.qwen/skills/`                   |
+| Trae CN            | `trae-cn`         | `~/.trae-cn/skills/`                |
+| Warp               | `warp`            | `~/.warp/skills/`                   |
+| AiderDesk          | `aider-desk`      | `~/.aider-desk/skills/`             |
+| CodeArts Agent     | `codearts-agent`  | `~/.codeartsdoer/skills/`           |
+| Codemaker          | `codemaker`       | `~/.codemaker/skills/`              |
+| Code Studio        | `codestudio`      | `~/.codestudio/skills/`             |
+| Devin for Terminal | `devin`           | `~/.config/devin/skills/`           |
+| Dexto              | `dexto`           | `~/.dexto/skills/`                  |
+| ForgeCode          | `forgecode`       | `~/.forge/skills/`                  |
+| Hermes Agent       | `hermes-agent`    | `~/.hermes/skills/`                 |
+| Rovo Dev           | `rovodev`         | `~/.rovodev/skills/`                |
+| Tabnine CLI        | `tabnine-cli`     | `~/.tabnine/agent/skills/`          |
+| Antigravity CLI    | `antigravity-cli` | `~/.gemini/antigravity-cli/skills/` |
+| AstrBot            | `astrbot`         | `~/.astrbot/data/skills/`           |
+| Autohand Code CLI  | `autohand-code`   | `~/.autohand/skills/`               |
+| inference.sh       | `inference-sh`    | `~/.inferencesh/skills/`            |
+| Jazz               | `jazz`            | `~/.jazz/skills/`                   |
+| Lingma             | `lingma`          | `~/.lingma/skills/`                 |
+| Loaf               | `loaf`            | `~/.loaf/skills/`                   |
+| Moxby              | `moxby`           | `~/.moxby/skills/`                  |
+| Ona                | `ona`             | `~/.ona/skills/`                    |
+| Qoder CN           | `qoder-cn`        | `~/.qoder-cn/skills/`               |
+| Reasonix           | `reasonix`        | `~/.reasonix/skills/`               |
+| Terramind          | `terramind`       | `~/.terramind/skills/`              |
+| Tinycloud          | `tinycloud`       | `~/.tinycloud/skills/`              |
+| Zed                | `zed`             | `~/.zed/skills/`                    |
+| ZCode              | `zcode`           | `~/.zcode/skills/`                  |
+| Grok Build         | `grok`            | `~/.grok/skills/`                   |
+| Kimchi             | `kimchi`          | `~/.config/kimchi/harness/skills/`  |
+| MiniMax Code       | `minimax-code`    | `~/.minimax/skills/`                |
+| Posit Assistant    | `posit-assistant` | `~/.posit/assistant/skills/`        |
+| fx                 | `fx`              | `~/.fx/skills/`                     |
+| Sarvam Code        | `sarvam-code`     | `~/.sarvam-code/skills/`            |
 
 **Detection Logic:**
 
@@ -184,6 +184,8 @@ GUI wrapper for `npx skills` CLI commands:
 - [x] Install skills via `npx skills add <repo>`
 - [x] Select target agents for installation
 - [x] Installation progress tracking
+- [x] Refuse to install over a real file or folder in a picked agent's folder, before writing anything
+- [x] **Skill updates** names old copies left in folders installs no longer use (such as `~/.cursor/skills/`), which an update does not change
 
 ### Symlink Status
 

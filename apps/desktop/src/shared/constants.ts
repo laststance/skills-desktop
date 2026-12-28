@@ -675,9 +675,10 @@ export const AGENT_DEFINITIONS = [
     cliId: 'antigravity-cli',
     name: 'Antigravity CLI',
     installDir: '.agents',
-    // Antigravity CLI also reads ~/.gemini/config/skills, the folder Antigravity
-    // owns. Both rows scan it, so SHARED_AGENT_PATHS blocks deleting it.
-    scanDir: '.gemini/config',
+    // The CLI's own folder, which it reads ahead of every shared one, so a copy
+    // here wins. SHARED_READ_DIRS holds the folder it shares with Antigravity.
+    // Source: https://antigravity.google/docs/customization-discovery?tab=cli
+    scanDir: '.gemini/antigravity-cli',
   },
   {
     id: 'astrbot',
@@ -877,6 +878,33 @@ export const AGENT_IDS = _AGENT_IDS as unknown as readonly [
   AgentId,
   ...AgentId[],
 ]
+
+/**
+ * Another agent's folder that an agent also uses as its own, as home subpaths.
+ * Exists because a row scans one folder: without this, deleting that folder from
+ * the other agent's row would silently take this agent's skills too. List only
+ * folders the agent's docs name as a main user folder, not compatibility reads.
+ * Read by the delete guards in the main process and the renderer.
+ * @example
+ * SHARED_READ_DIRS['antigravity-cli'] // => ['.gemini/config']
+ */
+export const SHARED_READ_DIRS: Partial<Record<AgentId, readonly string[]>> = {
+  'antigravity-cli': ['.gemini/config'],
+}
+
+/**
+ * Folders an agent used before its current `scanDir`, as home subpaths.
+ * Exists because an agent row scans one folder, so skills left in an older one
+ * would otherwise stay invisible while the agent can still load them. Read by the
+ * agent scanner (sidebar tooltip) and by the skill manager (update note, removal).
+ * Add an entry when a sync moves an agent and `scanDir` cannot keep the old folder.
+ * @example
+ * FORMER_AGENT_DIRS.kilo // => ['.kilocode']
+ */
+export const FORMER_AGENT_DIRS: Partial<Record<AgentId, readonly string[]>> = {
+  antigravity: ['.gemini/antigravity'],
+  kilo: ['.kilocode'],
+}
 
 /**
  * Agent display names shown in UI.

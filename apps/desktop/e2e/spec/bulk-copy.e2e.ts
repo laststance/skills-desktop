@@ -57,8 +57,8 @@ function preStageSourceSkills(isolatedHome: string, names: string[]): void {
  * Excludes the universal source dir itself — universal agents share
  * `~/.agents/skills`, so copying a source skill "into" one of them resolves to
  * `<sourceDir>/<skill>` (the source) and the handler reports `Already exists`
- * (skills.ts:1158-1166). Dedups by path so IRON-RULE shared scan dirs (antigravity /
- * antigravity-cli) cannot let one tick write into another target's space. No
+ * (skills.ts:1158-1166). Dedups by path so two agents scanning one folder
+ * cannot let one tick write into another target's space. No
  * `exists` filter: the handler `mkdir -p`s the destination (skills.ts:1161), so
  * a not-installed agent is still a valid, faithful target.
  *

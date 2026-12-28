@@ -68,6 +68,13 @@ jobs:
       - name: Run E2E tests after fast validation
         run: pnpm test:e2e
 
+      # Reuses the build above. Downloads one real skill into a throwaway HOME.
+      - name: Run the real-filesystem E2E test
+        env:
+          # Hosted runners share an IP, so anonymous GitHub API calls hit the limit.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm --filter skills-desktop exec playwright test --config=e2e/playwright.real-fs.config.ts
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -81,5 +88,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-test-results
-          path: apps/desktop/e2e/test-results/
+          path: |
+            apps/desktop/e2e/test-results/
+            apps/desktop/e2e/test-results-real-fs/
           retention-days: 7

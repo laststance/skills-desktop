@@ -42,40 +42,71 @@ const SKIP_DIRS = new Set([
 ])
 
 /**
- * Agent-specific skill container directories the CLI scans at depth 3, ported
- * verbatim so repos laid out for one agent still surface their skills.
+ * Agent-specific skill container directories the CLI scans at depth 3, so repos
+ * laid out for one agent still surface their skills. Mirrors the CLI's
+ * AGENT_PROJECT_SKILL_DIRS, order included: the first skill of a name wins. The
+ * skills-cli-sync skill checks this list with `check-discovery-dirs.mjs`.
  */
 const AGENT_PROJECT_SKILL_DIRS = [
+  '.adal/skills',
   '.agents/skills',
+  '.aider-desk/skills',
+  '.augment/skills',
+  '.autohand/skills',
+  '.bob/skills',
   '.claude/skills',
   '.cline/skills',
+  '.codeartsdoer/skills',
   '.codebuddy/skills',
+  '.codemaker/skills',
+  '.codestudio/skills',
   '.codex/skills',
   '.commandcode/skills',
   '.continue/skills',
+  '.cortex/skills',
+  '.crush/skills',
+  '.devin/skills',
   '.factory/skills',
+  '.forge/skills',
   '.github/skills',
   '.goose/skills',
   '.grok/skills',
-  '.iflow/skills',
+  '.hermes/skills',
+  '.inferencesh/skills',
+  '.jazz/skills',
   '.junie/skills',
   '.kilo/skills',
   '.kilocode/skills',
   '.kimchi/skills',
   '.kiro/skills',
+  '.kode/skills',
+  '.lingma/skills',
+  '.mcpjam/skills',
   '.minimax/skills',
+  '.moxby/skills',
   '.mux/skills',
   '.neovate/skills',
+  '.ona/skills',
   '.opencode/skills',
   '.openhands/skills',
   '.pi/skills',
+  '.pochi/skills',
   '.posit/assistant/skills',
   '.qoder/skills',
+  '.qwen/skills',
+  '.reasonix/skills',
   '.roo/skills',
+  '.rovodev/skills',
+  '.tabnine/agent/skills',
+  '.terramind/skills',
+  '.tinycloud/skills',
   '.trae/skills',
+  '.vibe/skills',
   '.windsurf/skills',
   '.zcode/skills',
   '.zencoder/skills',
+  'agent/skills',
+  'data/skills',
 ] as const
 
 // Terminal-escape stripping, ported from the CLI's sanitizeMetadata chain.

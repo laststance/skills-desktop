@@ -1,11 +1,11 @@
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { SOURCE_DIR, resolveAgentSkillsPath } from '@/main/constants'
+import { SOURCE_DIR } from '@/main/constants'
 import { extractErrorMessage } from '@/main/utils/errors'
-import { AGENT_DEFINITIONS } from '@/shared/constants'
 
-import { sanitizeName } from './copyLayout'
+import { agentInstallTargets, formerAgentSkillsDirs } from './agentSkillsDirs'
+import { DisplacedEntryError, sanitizeName, unlinkLinkTo } from './copyLayout'
 import { readSkillLockForMutation, removeSkillFromLock } from './lockFile'
 
 /**
@@ -19,7 +19,8 @@ import { readSkillLockForMutation, removeSkillFromLock } from './lockFile'
  * symlink, real directory, or file. Callers that run unattended (the lock
  * prune flow) are responsible for the real-directory guard upstream; the
  * manager implements the CLI's semantics faithfully and does not second-guess
- * them.
+ * them. Folders installs no longer write to are the exception: there only links
+ * to the removed skill go, because a real folder may be the agent's own copy.
  *
  * Internal to `skillManager/` — the public seam is `index.ts`.
  */
@@ -40,22 +41,6 @@ export interface SkillRemoveOutcome {
   /** true when every requested name resolved and was removed. */
   success: boolean
   results: SkillRemoveItem[]
-}
-
-/**
- * Agent skill directories removal cleans, resolved from the app's own agent
- * definitions. Universal agents (installDir `.agents`) alias the canonical
- * source itself and are excluded up front — the CLI does the same via its
- * `pathToCleanup === canonicalPath` skip.
- */
-function nonUniversalAgentSkillsDirs(): string[] {
-  const dirs: string[] = []
-  for (const definition of AGENT_DEFINITIONS) {
-    if (definition.installDir === '.agents') continue
-    const skillsDir = resolveAgentSkillsPath(definition.installDir)
-    if (!dirs.includes(skillsDir)) dirs.push(skillsDir)
-  }
-  return dirs
 }
 
 /**
@@ -108,6 +93,46 @@ async function scanCanonicalFolderNames(): Promise<string[]> {
 }
 
 /**
+ * Clear one skill out of every app-known agent folder. Called by
+ * {@link removeSkills} before the shared source goes. A folder that refuses
+ * cleanup is logged and skipped, matching the CLI: it never fails the removal.
+ * @param sanitized - On-disk skill directory/link name.
+ * @returns Promise that resolves once every folder was tried.
+ * @throws DisplacedEntryError when a newer entry could not be put back.
+ * @example await removeAgentSlots('old-skill')
+ */
+async function removeAgentSlots(sanitized: string): Promise<void> {
+  const canonicalDir = join(SOURCE_DIR, sanitized)
+  const cleanups = [
+    // Install folders: symlinks, copies, or files all go.
+    ...agentInstallTargets().map(({ skillsDir }) => ({
+      path: join(skillsDir, sanitized),
+      clean: async (path: string): Promise<void> =>
+        fs.rm(path, { recursive: true, force: true }),
+    })),
+    // Folders installs no longer write to: only a link an older install left,
+    // which would dangle once the skill is gone.
+    ...formerAgentSkillsDirs().map((skillsDir) => ({
+      path: join(skillsDir, sanitized),
+      clean: async (path: string): Promise<void> => {
+        await unlinkLinkTo(canonicalDir, path)
+      },
+    })),
+  ]
+  for (const { path, clean } of cleanups) {
+    try {
+      await clean(path)
+    } catch (error) {
+      // The user's own file now has another name, so they must be told where.
+      if (error instanceof DisplacedEntryError) throw error
+      console.warn(
+        `skillManager: could not remove ${path}: ${extractErrorMessage(error)}`,
+      )
+    }
+  }
+}
+
+/**
  * Remove skills by name, cleaning every app-known agent directory, then the
  * canonical source, then the lock entry — in that order, so a failure mid-way
  * leaves the lock pointing at whatever still exists rather than the reverse.
@@ -152,7 +177,6 @@ export async function removeSkills(
     const source = lock.skills[key]?.source
     sourceByKey[key] = typeof source === 'string' ? source : undefined
   }
-  const agentSkillsDirs = nonUniversalAgentSkillsDirs()
   const folderNames = await scanCanonicalFolderNames()
 
   const results: SkillRemoveItem[] = []
@@ -190,23 +214,9 @@ export async function removeSkills(
             sanitizeName(other) === sanitized,
         )
 
-        // 1) Agent-side slots first: symlinks, copies, or files all go, and
-        //    a slot that aliases the canonical is never double-removed.
-        if (!siblingClaimsTree) {
-          for (const skillsDir of agentSkillsDirs) {
-            const agentPath = join(skillsDir, sanitized)
-            if (agentPath === canonicalDir) continue
-            try {
-              await fs.rm(agentPath, { recursive: true, force: true })
-            } catch (error) {
-              // Matches the CLI: a single agent that refuses cleanup warns but
-              // does not fail the removal.
-              console.warn(
-                `skillManager: could not remove ${agentPath}: ${extractErrorMessage(error)}`,
-              )
-            }
-          }
-        }
+        // 1) Agent-side slots first, so a failure later never leaves them
+        //    dangling behind a removed source.
+        if (!siblingClaimsTree) await removeAgentSlots(sanitized)
 
         // 2) Canonical source. The CLI skips this when an agent outside the
         //    target set still uses the skill; this implementation targets

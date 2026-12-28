@@ -9,6 +9,7 @@ import {
   unlinkSkillFromAgent,
 } from '@/renderer/src/redux/slices/skillsSlice'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
+import { getAgentsReadingDir } from '@/renderer/src/utils/getAgentsReadingDir'
 import { AGENT_DEFINITIONS } from '@/shared/constants'
 import type { AgentId, SkillName, SymlinkInfo } from '@/shared/types'
 import { toSkillName } from '@/shared/types'
@@ -38,21 +39,21 @@ interface UnlinkCopy {
 }
 
 /**
- * Return display names of other agents that scan the exact same skills folder.
+ * Return display names of other agents that read the exact same skills folder.
  * Used by {@link UnlinkDialog} so removing a link or local folder inside a
  * shared directory warns about every affected peer agent instead of claiming
  * other agents remain untouched.
  * @param agentId - Agent currently targeted by the unlink confirmation.
- * @returns Peer agent display names sharing the same `scanDir`, or empty.
+ * @returns Peer agent display names reading the same `scanDir`, or empty.
  * @example getSharedScanDirPeerNames('antigravity') // => ['Antigravity CLI']
  */
 function getSharedScanDirPeerNames(agentId: AgentId | undefined): string[] {
   if (!agentId) return []
   const current = AGENT_DEFINITIONS.find((agent) => agent.id === agentId)
   if (!current) return []
-  return AGENT_DEFINITIONS.filter(
-    (agent) => agent.id !== current.id && agent.scanDir === current.scanDir,
-  ).map((agent) => agent.name)
+  return getAgentsReadingDir(current.scanDir)
+    .filter((agent) => agent.id !== current.id)
+    .map((agent) => agent.name)
 }
 
 const AGENT_LIST_FORMATTER = new Intl.ListFormat('en', {

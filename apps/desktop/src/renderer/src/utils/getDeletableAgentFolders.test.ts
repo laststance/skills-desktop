@@ -37,7 +37,7 @@ describe('hidden-agent bulk-delete eligibility', () => {
     expect(agents.map((agent) => agent.id)).toEqual(['cursor'])
   })
 
-  test('keeps the Antigravity and Antigravity CLI shared skills directory out of bulk deletion', () => {
+  test('keeps the folder Antigravity CLI also reads out of bulk deletion, but offers the CLI’s own folder', () => {
     // Arrange
     const hiddenAgents: Agent[] = [
       {
@@ -48,7 +48,7 @@ describe('hidden-agent bulk-delete eligibility', () => {
       {
         ...hiddenAgent,
         id: 'antigravity-cli',
-        path: toAbsolutePath('/Users/test/.gemini/config/skills'),
+        path: toAbsolutePath('/Users/test/.gemini/antigravity-cli/skills'),
       },
     ]
 
@@ -56,8 +56,7 @@ describe('hidden-agent bulk-delete eligibility', () => {
     const agents = getDeletableAgentFolders(hiddenAgents)
 
     // Assert
-    expect(agents).toEqual([])
-    expect(getDeletableAgentFolders([hiddenAgents[0]])).toEqual([])
+    expect(agents.map((agent) => agent.id)).toEqual(['antigravity-cli'])
   })
 
   test('includes Cline and Warp own folders despite their universal install destination', () => {
@@ -164,7 +163,7 @@ describe('not-installed agent empty-parent eligibility', () => {
     },
   )
 
-  test('keeps shared Antigravity and Antigravity CLI parents out of empty-parent deletion', () => {
+  test('keeps the parent folder Antigravity CLI also reads out of empty-parent deletion', () => {
     // Arrange
     const candidates: Agent[] = [
       { ...unusedAgent, id: 'antigravity' },
@@ -175,6 +174,6 @@ describe('not-installed agent empty-parent eligibility', () => {
     const agents = getDeletableAgentFolders(candidates, 'unused')
 
     // Assert
-    expect(agents).toEqual([])
+    expect(agents.map((agent) => agent.id)).toEqual(['antigravity-cli'])
   })
 })

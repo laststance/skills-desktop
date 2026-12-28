@@ -61,7 +61,13 @@ manager reports them as unsupported instead of silently misbehaving.
   validation, `sanitizeName` folder derivation.
 - **Layout**: canonical `~/.agents/skills/<sanitized>` copy (wipe-and-recopy,
   excluding `.git`, `__pycache__`, `__pypackages__`, `metadata.json`), relative
-  symlinks into non-universal agents, universal agents need none. Mutating
+  symlinks into non-universal agents, universal agents need none. A real file or
+  folder in a picked agent's slot stops that skill's install before the first
+  write. The CLI deletes it instead, but it can be the user's only copy and the
+  app has no way to bring it back. Folders installs no longer write to (a
+  universal agent's own folder, plus `FORMER_AGENT_DIRS`) are only read: an
+  update names old copies there and still updates the shared one, and removal
+  unlinks only symlinks that name the removed skill. Mutating
   replacement is staged in a private sibling first. The displaced canonical
   tree is moved into the hidden same-volume backup directory `~/.agents/skills/.skill-backups/`
   and verified while the canonical pathname is absent; update placements reuse

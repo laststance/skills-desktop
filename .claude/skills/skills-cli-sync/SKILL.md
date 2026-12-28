@@ -86,7 +86,14 @@ upstream key set against the current `cliId` set in `AGENT_DEFINITIONS` to find
   (`constants.test.ts` checks it).
 - When `globalSkillsDir` moves to `~/.agents/skills`, keep the previous
   `installDir` as `scanDir`. Upstream lists it in `legacyGlobalSkillsDirs`, and
-  users still have links and copies there.
+  users still have links and copies there. Exception: when that folder belongs to
+  another agent's row, use the agent's own folder instead. Check its docs for the
+  folders it reads and the order.
+- When `scanDir` changes, or an agent has older folders it still reads, list the
+  folder that no row scans any more in `FORMER_AGENT_DIRS`. The sidebar tooltip,
+  Skill Updates and removal then still cover it.
+- When an agent also uses another row's folder as its own, list it in
+  `SHARED_READ_DIRS`, so deleting that folder stays blocked for both.
 
 ## Phase 4 — Exclusions
 
@@ -111,10 +118,13 @@ Skip an upstream agent when:
   and update any UI example/doc that hard-codes it (e.g. a `StatusBadge` JSDoc
   `@example`).
 - Update **`UNIVERSAL_AGENT_IDS`** per Phase 3 Rule B.
+- Update **`AGENT_PROJECT_SKILL_DIRS`** in `skillManager/discover.ts` until
+  `check-discovery-dirs.mjs` (Phase 7) is clean. It lists the folders searched in
+  a repository, so it also needs the folders of agents Phase 4 excludes.
 - **Do not hand-edit derived values.** `AgentId` / `AGENT_IDS` (z.enum) /
   `AgentName` / `SHARED_AGENT_PATHS` all derive from `AGENT_DEFINITIONS`
-  automatically (any non-universal `scanDir` shared by multiple agents is
-  guarded automatically by `SHARED_AGENT_PATHS`).
+  automatically (`SHARED_AGENT_PATHS` guards any folder that several agents read,
+  through `scanDir` or `SHARED_READ_DIRS`).
 - The app installs/removes/updates/searches skills in-process via `skillManager`
   (no CLI subprocess since ADR-0003). New upstream commands (`run` / `prompt` /
   `sync` / …) need no app change.
@@ -135,6 +145,7 @@ Skip an upstream agent when:
 
 ```bash
 node .claude/skills/skills-cli-sync/reconcile-agents.mjs   # constants ↔ SPEC drift gate
+node .claude/skills/skills-cli-sync/check-discovery-dirs.mjs /tmp/agents.ts   # discover.ts ↔ upstream (Phase 1 file)
 npx prettier --check README.md SPEC.md AGENTS.md
 pnpm validate                                              # lint + test + typecheck + dead-code
 pnpm test:e2e                                              # only after validate is green
@@ -143,7 +154,8 @@ pnpm test:e2e                                              # only after validate
 `reconcile-agents.mjs` (shipped beside this file) asserts every
 `AGENT_DEFINITIONS` entry has a matching SPEC row on `(cliId, detection-path)`
 and that no SPEC row references a removed `cliId`. It exits non-zero on drift,
-so it doubles as a CI / pre-PR gate.
+so it doubles as a CI / pre-PR gate. `check-discovery-dirs.mjs` needs the upstream
+file from Phase 1, so it runs only during a sync.
 
 Also confirm no stale references survive:
 
@@ -174,10 +186,14 @@ Do not bump `package.json` `version` — releases are owned solely by
 - **Install path moves (Rule A):** `globalSkillsDir` became `~/.agents/skills` for
   39 agents (Cursor, Gemini CLI, OpenCode, GitHub Copilot, Roo Code, Amp, Goose,
   Devin Desktop, …). `installDir` → `.agents`; every `scanDir` stays as it was.
-- **`antigravity-cli`:** installs to the universal source, but `scanDir` stays
-  `.gemini/config`. Its docs say the CLI also reads `~/.gemini/config/skills`
-  (<https://antigravity.google/docs/skills>). It is now the only shared scan dir
-  (with `antigravity`); Amp owns `~/.config/agents/skills` alone.
+- **`antigravity-cli`:** installs to the universal source and scans its own
+  `.gemini/antigravity-cli`. The first pass kept `.gemini/config`, which hid the
+  folder this CLI reads ahead of all others
+  (<https://antigravity.google/docs/customization-discovery?tab=cli>); fixed with
+  issue #442. It also reads Antigravity's `.gemini/config`, so that folder is in
+  `SHARED_READ_DIRS` and stays guarded.
+- **Discovery folders (issue #447):** `AGENT_PROJECT_SKILL_DIRS` had drifted to 30
+  missing folders and 1 extra. Now 59, checked by `check-discovery-dirs.mjs`.
 - **Universal delta (Rule B, 21 → 50):** upstream widened
   `readsCanonicalGlobally()` to accept `globalSkillsDir === '.agents/skills'`,
   which adds `forgecode` and `jazz`. Non-universal is down to 23 agents.

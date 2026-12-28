@@ -8,7 +8,7 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import {
   AGENTS,
@@ -120,7 +120,7 @@ describe('SHARED_AGENT_PATHS', () => {
     expect(codexIsGuarded).toBe(false)
   })
 
-  test('guards ~/.gemini/config/skills so deleting antigravity or antigravity-cli cannot wipe the dir they share', () => {
+  test('guards ~/.gemini/config/skills, which Antigravity CLI also reads, but not the CLI’s own folder', () => {
     // Arrange
     const antigravity = AGENTS.find((agent) => agent.id === 'antigravity')!
     const antigravityCli = AGENTS.find(
@@ -135,9 +135,29 @@ describe('SHARED_AGENT_PATHS', () => {
     expect(antigravity.path).toBe(
       join(homedir(), '.gemini', 'config', 'skills'),
     )
-    expect(antigravityCli.path).toBe(antigravity.path)
+    expect(antigravityCli.path).toBe(
+      join(homedir(), '.gemini', 'antigravity-cli', 'skills'),
+    )
     expect(antigravityIsGuarded).toBe(true)
-    expect(antigravityCliIsGuarded).toBe(true)
+    expect(antigravityCliIsGuarded).toBe(false)
+  })
+
+  test('guards a folder that a custom Claude profile shares with another agent', async () => {
+    // Arrange — the two definitions name different folders; only the resolved
+    // paths meet, once CLAUDE_CONFIG_DIR points at Cursor's folder.
+    vi.stubEnv('CLAUDE_CONFIG_DIR', join(homedir(), '.cursor'))
+    vi.resetModules()
+
+    // Act
+    const constantsWithCustomProfile = await import('./constants')
+    vi.unstubAllEnvs()
+
+    // Assert
+    expect(
+      constantsWithCustomProfile.SHARED_AGENT_PATHS.has(
+        join(homedir(), '.cursor', 'skills'),
+      ),
+    ).toBe(true)
   })
 
   test('lets Kimi (migrated to its own .kimi dir in CLI 1.5.10) be deleted without tripping the shared-path guard', () => {

@@ -187,15 +187,20 @@ function useSkillUpdates({ onClosed }: { onClosed: () => void }): {
           toast.success('Skill update complete', {
             description: `${updatedCount} ${updatedCount === 1 ? 'skill' : 'skills'} updated.`,
           })
+          // A message on an updated row names old copies the update left alone.
+          // Closing now would hide the only place that says where they are.
+          const hasOldCopies = mergedOutcome.results.some(
+            (result) => result.status === 'updated' && result.userMessage,
+          )
           setState((current) => ({
             ...current,
-            open: false,
+            open: hasOldCopies,
             outcome: mergedOutcome,
             runState: 'idle',
             progress: null,
             error: null,
           }))
-          onClosed()
+          if (!hasOldCopies) onClosed()
         } else {
           // The retry/move-copies nudge is only honest when rows the user
           // actually selected failed or were skipped: attention still owed by
@@ -398,7 +403,7 @@ function UpdateResultRow({
           </Badge>
         </div>
         {result.userMessage ? (
-          <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+          <p className="mt-1 text-xs break-words text-muted-foreground">
             {result.userMessage}
           </p>
         ) : null}

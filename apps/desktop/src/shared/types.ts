@@ -608,6 +608,20 @@ export interface Agent {
   localSkillCount: SkillCount
   /** Directory identity for destructive "remove all" confirmation guards. */
   filesystemIdentity?: FilesystemEntryIdentity
+  /** Older folders of this agent that still hold skills; absent when none do. */
+  formerFolders?: FormerAgentFolder[]
+}
+
+/**
+ * An agent's older skills folder that still holds skills. Shown in the sidebar
+ * tooltip because the agent row only scans the current folder.
+ * @example { path: '/Users/me/.kilocode/skills', skillCount: 3 }
+ */
+export interface FormerAgentFolder {
+  /** Absolute path of the older skills folder. */
+  path: AbsolutePath
+  /** Working links plus real skill folders found in it. */
+  skillCount: SkillCount
 }
 
 /** Reviewed empty parent directory that can be moved to Trash without removing agent data. */
@@ -1116,7 +1130,10 @@ export interface SkillUpdateItemResult {
   name: string
   /** Terminal state for this skill. */
   status: SkillUpdateItemStatus
-  /** UI-safe explanation for skipped, missing-upstream, and failed states. */
+  /**
+   * UI-safe explanation for skipped, missing-upstream, and failed states. On
+   * `updated` and `update-available` it names old copies the update leaves alone.
+   */
   userMessage?: string
 }
 

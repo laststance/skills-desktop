@@ -299,6 +299,7 @@ beforeEach(async () => {
   await rm(join(sharedHome, '.agents'), { recursive: true, force: true })
   await rm(join(sharedHome, '.claude'), { recursive: true, force: true })
   await rm(join(sharedHome, '.cursor'), { recursive: true, force: true })
+  await rm(join(sharedHome, '.gemini'), { recursive: true, force: true })
   await rm(join(sharedHome, 'local-source'), { recursive: true, force: true })
   await mkdir(sourceDir, { recursive: true })
   delete process.env.XDG_STATE_HOME
@@ -575,14 +576,14 @@ describe('install from a GitHub tarball', () => {
     expect(lock.skills['Beta Skill'].skillPath).toBe('plugins/beta/SKILL.md')
   })
 
-  test('replaces a real directory occupying the agent slot with the symlink', async () => {
-    // Arrange — a stale copy sits where the symlink must go; the CLI deletes
-    // it outright and so does the port.
+  test('refuses to install over a real folder in an agent slot and writes nothing', async () => {
+    // Arrange — the user's own copy sits where the link would go. The CLI
+    // deletes it; the app must not, because nothing could bring it back.
     const { skillManager } = await managerModule
     routeRepo('acme/skills', alphaFixtureEntries())
     const occupiedDir = join(sharedHome, '.claude', 'skills', 'alpha-skill')
     await mkdir(occupiedDir, { recursive: true })
-    await writeFile(join(occupiedDir, 'STALE.md'), 'stale\n', 'utf-8')
+    await writeFile(join(occupiedDir, 'MINE.md'), 'my own notes\n', 'utf-8')
 
     // Act
     const outcome = await skillManager.install({
@@ -591,11 +592,128 @@ describe('install from a GitHub tarball', () => {
     })
 
     // Assert
-    expect(outcome.success).toBe(true)
-    expect((await lstat(occupiedDir)).isSymbolicLink()).toBe(true)
-    await expect(stat(join(occupiedDir, 'STALE.md'))).rejects.toMatchObject({
+    const userMessage = `"alpha-skill" could not be installed: ${occupiedDir} is a real file or folder, and installing would delete it. Move or delete it, then install again.`
+    expect(outcome).toEqual({
+      success: false,
+      results: [{ name: 'alpha-skill', success: false, userMessage }],
+      userMessage,
+    })
+    expect(await readFile(join(occupiedDir, 'MINE.md'), 'utf-8')).toBe(
+      'my own notes\n',
+    )
+    await expect(lstat(join(sourceDir, 'alpha-skill'))).rejects.toMatchObject({
       code: 'ENOENT',
     })
+    await expect(lstat(lockPath)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  test('installs over a slot again once the user has moved their folder away', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    const slot = join(sharedHome, '.claude', 'skills', 'alpha-skill')
+    await mkdir(slot, { recursive: true })
+    const refused = await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+    await rm(slot, { recursive: true })
+
+    // Act
+    const outcome = await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(refused.success).toBe(false)
+    expect(outcome.success).toBe(true)
+    expect((await lstat(slot)).isSymbolicLink()).toBe(true)
+  })
+
+  test('keeps the shared copy intact when the picked agent folder is a link to the shared source', async () => {
+    // Arrange — `~/.claude/skills` is another name for `~/.agents/skills`, so
+    // the slot IS the shared copy. Linking there would replace it with itself.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await mkdir(join(sharedHome, '.claude'), { recursive: true })
+    await symlink(sourceDir, join(sharedHome, '.claude', 'skills'))
+    await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+
+    // Act — a reinstall meets the shared copy through the agent folder.
+    const outcome = await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome).toEqual({
+      success: true,
+      results: [{ name: 'alpha-skill', success: true }],
+    })
+    expect((await lstat(join(sourceDir, 'alpha-skill'))).isDirectory()).toBe(
+      true,
+    )
+    expect(
+      await readFile(
+        join(sharedHome, '.claude', 'skills', 'alpha-skill', 'SKILL.md'),
+        'utf-8',
+      ),
+    ).toBe(ALPHA_SKILL_MD)
+  })
+
+  test('installs for the first time through an agent folder linked to the not yet existing shared source', async () => {
+    // Arrange — a dotfiles setup made the link before any skill was installed.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await rm(sourceDir, { recursive: true })
+    await mkdir(join(sharedHome, '.claude'), { recursive: true })
+    await symlink(sourceDir, join(sharedHome, '.claude', 'skills'))
+
+    // Act
+    const outcome = await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome).toEqual({
+      success: true,
+      results: [{ name: 'alpha-skill', success: true }],
+    })
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(ALPHA_SKILL_MD)
+  })
+
+  test('fails when the link from the agent folder to the shared source is replaced during the install', async () => {
+    // Arrange — the agent folder is another name for the shared source, so it
+    // needs no link of its own, until something turns it into a plain folder.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    const claudeSkills = join(sharedHome, '.claude', 'skills')
+    await mkdir(join(sharedHome, '.claude'), { recursive: true })
+    await symlink(sourceDir, claudeSkills)
+
+    // Act
+    const outcome = await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+      onProgress: ({ phase }) => {
+        if (phase !== 'linking') return
+        rmSync(claudeSkills)
+        mkdirSync(claudeSkills)
+      },
+    })
+
+    // Assert — Claude Code cannot see the skill, so this is no success.
+    expect(outcome.success).toBe(false)
+    expect(outcome.results[0].userMessage).toContain(
+      `Install verification failed; missing: ${join(claudeSkills, 'alpha-skill')}`,
+    )
   })
 
   test('wipes stale files out of the canonical tree on reinstall and keeps installedAt', async () => {
@@ -1037,6 +1155,140 @@ describe('remove', () => {
     await expect(lstat(agentPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  test('removes links an older install left in folders installs no longer use', async () => {
+    // Arrange — Cursor reads the shared source now, and Antigravity moved to
+    // another folder, but links from older installs are still in both.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const cursorSkills = join(sharedHome, '.cursor', 'skills')
+    const oldAntigravitySkills = join(
+      sharedHome,
+      '.gemini',
+      'antigravity',
+      'skills',
+    )
+    await mkdir(cursorSkills, { recursive: true })
+    await mkdir(oldAntigravitySkills, { recursive: true })
+    await symlink(
+      join('..', '..', '.agents', 'skills', 'alpha-skill'),
+      join(cursorSkills, 'alpha-skill'),
+    )
+    await symlink(
+      join(sourceDir, 'alpha-skill'),
+      join(oldAntigravitySkills, 'alpha-skill'),
+    )
+
+    // Act
+    const outcome = await skillManager.remove(['alpha-skill'])
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    expect(await readdir(cursorSkills)).toEqual([])
+    expect(await readdir(oldAntigravitySkills)).toEqual([])
+  })
+
+  test('removes a leftover link even when the skill folder is already gone', async () => {
+    // Arrange — pruning a stale lock entry starts from exactly this state.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const leftoverLink = join(sharedHome, '.cursor', 'skills', 'alpha-skill')
+    await mkdir(join(sharedHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(
+      join('..', '..', '.agents', 'skills', 'alpha-skill'),
+      leftoverLink,
+    )
+    await rm(join(sourceDir, 'alpha-skill'), { recursive: true })
+
+    // Act
+    const outcome = await skillManager.remove(['alpha-skill'])
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    await expect(lstat(leftoverLink)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  test('keeps real folders and links to other places in folders installs no longer use', async () => {
+    // Arrange — neither entry is a link to the removed skill, so both belong to
+    // the user.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const cursorCopy = join(sharedHome, '.cursor', 'skills', 'alpha-skill')
+    await mkdir(cursorCopy, { recursive: true })
+    await writeFile(join(cursorCopy, 'SKILL.md'), 'my copy\n', 'utf-8')
+    const ownProject = join(sharedHome, 'local-source', 'alpha-skill')
+    await mkdir(ownProject, { recursive: true })
+    const geminiLink = join(sharedHome, '.gemini', 'skills', 'alpha-skill')
+    await mkdir(join(sharedHome, '.gemini', 'skills'), { recursive: true })
+    await symlink(ownProject, geminiLink)
+
+    // Act
+    const outcome = await skillManager.remove(['alpha-skill'])
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    expect(await readFile(join(cursorCopy, 'SKILL.md'), 'utf-8')).toBe(
+      'my copy\n',
+    )
+    expect(await readlink(geminiLink)).toBe(ownProject)
+  })
+
+  test('keeps a link whose text passes through another link to a different folder', async () => {
+    // Arrange — read as plain text, `<shared>/jump/../alpha-skill` looks like
+    // the removed skill. On disk, `jump` leads into the user's project, so the
+    // link opens the project's own alpha-skill.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const project = join(sharedHome, 'local-source')
+    await mkdir(join(project, 'sub'), { recursive: true })
+    await mkdir(join(project, 'alpha-skill'), { recursive: true })
+    await symlink(join(project, 'sub'), join(sourceDir, 'jump'))
+    const cursorLink = join(sharedHome, '.cursor', 'skills', 'alpha-skill')
+    await mkdir(join(sharedHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(`${sourceDir}/jump/../alpha-skill`, cursorLink)
+
+    // Act
+    const outcome = await skillManager.remove(['alpha-skill'])
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    // `.native` asks the OS; the plain version folds `jump/..` as text.
+    expect(realpathSync.native(cursorLink)).toBe(join(project, 'alpha-skill'))
+  })
+
+  test('keeps a link that reaches the same files without going through the removed skill', async () => {
+    // Arrange — the shared entry is itself a link to the user's project, and
+    // Cursor links to that project directly. Removing the shared entry leaves
+    // the Cursor link working, so it must stay.
+    const { skillManager } = await managerModule
+    const ownProject = join(sharedHome, 'local-source', 'linked-skill')
+    await mkdir(ownProject, { recursive: true })
+    await symlink(ownProject, join(sourceDir, 'linked-skill'))
+    await writeFile(
+      lockPath,
+      JSON.stringify({
+        version: 3,
+        skills: {
+          'linked-skill': { source: 'acme/skills', sourceType: 'github' },
+        },
+      }),
+      'utf-8',
+    )
+    const cursorLink = join(sharedHome, '.cursor', 'skills', 'linked-skill')
+    await mkdir(join(sharedHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(ownProject, cursorLink)
+
+    // Act
+    const outcome = await skillManager.remove(['linked-skill'])
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    expect((await stat(cursorLink)).isDirectory()).toBe(true)
+  })
+
   test('reports a per-item failure and deletes nothing when the skill lock cannot be read', async () => {
     // Arrange — a directory at the lock path makes readFile fail with EISDIR,
     // standing in for a hard I/O failure rather than a missing lock.
@@ -1428,6 +1680,27 @@ describe('agent slot replacement', () => {
     )
     // The stale directory itself was left alone — only the link was replaced.
     expect((await stat(staleTarget)).isDirectory()).toBe(true)
+  })
+
+  test('repairs a link that names the shared copy through a missing folder', async () => {
+    // Arrange — as plain text `missing/..` folds away and the link looks right,
+    // but the OS cannot follow it, so the agent never loads the skill.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    const claudeSkills = join(sharedHome, '.claude', 'skills')
+    const slot = join(claudeSkills, 'alpha-skill')
+    await mkdir(claudeSkills, { recursive: true })
+    await symlink('../../missing/../.agents/skills/alpha-skill', slot)
+
+    // Act
+    const outcome = await skillManager.install({
+      source: 'acme/skills',
+      agents: ['claude-code'],
+    })
+
+    // Assert
+    expect(outcome.success).toBe(true)
+    expect(await readFile(join(slot, 'SKILL.md'), 'utf-8')).toBe(ALPHA_SKILL_MD)
   })
 
   test('fails the skill when neither the symlink nor the copy fallback can be written', async () => {
@@ -2829,6 +3102,87 @@ Legacy local edit.
     )
     expect(await readFile(canonicalPath, 'utf-8')).toBe(beforeCanonical)
     expect(await readFile(lockPath, 'utf-8')).toBe(beforeLockBytes)
+  })
+
+  test('updates the shared copy and names an old copy left in a folder installs no longer use', async () => {
+    // Arrange — Cursor reads the shared source, but a real copy from before is
+    // still in its own folder and can keep serving the old version.
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    const oldCopy = join(sharedHome, '.cursor', 'skills', 'alpha-skill')
+    await mkdir(oldCopy, { recursive: true })
+    await writeFile(join(oldCopy, 'SKILL.md'), 'old copy\n', 'utf-8')
+    const changedSkillMd = ALPHA_SKILL_MD.replace(
+      'Body text here.',
+      'Shared copy v2.',
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(entry.path, changedSkillMd, entry.mode)
+          : entry,
+      ),
+    )
+    const userMessage = `This update does not change ${oldCopy}. An agent that reads it from there can still load the old version.`
+
+    // Act
+    const check = await skillManager.update({ dryRun: true })
+    const apply = await skillManager.update({
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+
+    // Assert — the leftover is reported, but does not block the update.
+    expect(check.results).toEqual([
+      { name: 'alpha-skill', status: 'update-available', userMessage },
+    ])
+    expect(apply).toEqual({
+      success: true,
+      results: [{ name: 'alpha-skill', status: 'updated', userMessage }],
+    })
+    expect(
+      await readFile(join(sourceDir, 'alpha-skill', 'SKILL.md'), 'utf-8'),
+    ).toBe(changedSkillMd)
+    expect(await readFile(join(oldCopy, 'SKILL.md'), 'utf-8')).toBe(
+      'old copy\n',
+    )
+  })
+
+  test('says nothing about a leftover link that already loads the shared copy', async () => {
+    // Arrange
+    const { skillManager } = await managerModule
+    routeRepo('acme/skills', alphaFixtureEntries())
+    await skillManager.install({ source: 'acme/skills', agents: [] })
+    await mkdir(join(sharedHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(
+      join('..', '..', '.agents', 'skills', 'alpha-skill'),
+      join(sharedHome, '.cursor', 'skills', 'alpha-skill'),
+    )
+    routeRepo(
+      'acme/skills',
+      alphaFixtureEntries().map((entry) =>
+        entry.path === 'skills/alpha-skill/SKILL.md'
+          ? fileEntry(
+              entry.path,
+              ALPHA_SKILL_MD.replace('Body text here.', 'Shared copy v2.'),
+              entry.mode,
+            )
+          : entry,
+      ),
+    )
+
+    // Act
+    const outcome = await skillManager.update({
+      skillNames: ['alpha-skill'],
+      exactSkills: true,
+    })
+
+    // Assert
+    expect(outcome.results).toEqual([
+      { name: 'alpha-skill', status: 'updated' },
+    ])
   })
 
   test('detects a legacy 40-hex upstream tree change but refuses replacement without a canonical digest', async () => {

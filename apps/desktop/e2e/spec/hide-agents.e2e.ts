@@ -3,7 +3,11 @@ import { join } from 'node:path'
 
 import { test, expect, launchIsolatedElectron } from '../fixtures/electron-app'
 import { isSnapshotOffline } from '../fixtures/isolated-home'
-import { getStoreState, waitForInitialScan } from '../helpers/redux'
+import {
+  getStoreState,
+  refreshAgentsState,
+  waitForInitialScan,
+} from '../helpers/redux'
 import { readSettingsFile, writeSettingsFile } from '../helpers/settings-file'
 
 /**
@@ -71,23 +75,8 @@ test('toggling Cursor in Settings → Agents hides it from the sidebar and persi
 
   await waitForInitialScan(appWindow)
 
-  // The mount-time `fetchAgents` thunk in the main window has already
-  // fired by the time the fixture hands us `appWindow` — it captured the
-  // pre-mkdir state where Cursor.exists was false. Re-fetch into the
-  // SAME store via direct IPC + a synthetic fulfilled action so the
-  // sidebar's `agents.items` reflects the now-existing `.cursor/skills`
-  // dir. Equivalent in effect to dispatching the thunk; cheaper because
-  // we skip the pending → thunk → fulfilled cycle.
-  await appWindow.evaluate(async () => {
-    const fresh = await window.electron.agents.getAll()
-    const store = window.__store__ ?? window.__store
-    if (!store) throw new Error('window.__store__ is not exposed')
-    store.dispatch({
-      type: 'agents/fetchAll/fulfilled',
-      payload: fresh,
-      meta: { requestId: 'e2e-stage-cursor', requestStatus: 'fulfilled' },
-    })
-  })
+  // The app launched before the folder existed, so its first scan can miss it.
+  await refreshAgentsState(appWindow)
 
   // Arrange sanity guard: Cursor is now installed in the main window's store.
   // If this assertion fails, the rest of the test is meaningless because the

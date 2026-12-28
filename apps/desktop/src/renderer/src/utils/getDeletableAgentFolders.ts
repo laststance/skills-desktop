@@ -1,17 +1,14 @@
 import type { AgentFolderGroup } from '@/renderer/src/redux/slices/uiSlice'
+import { getAgentsReadingDir } from '@/renderer/src/utils/getAgentsReadingDir'
 import { AGENT_DEFINITIONS } from '@/shared/constants'
 import type { Agent } from '@/shared/types'
 
-// The universal source and scan directories shared by agent definitions must stay intact.
+// The universal source and scan directories that several agents read must stay intact.
 const sharedScanDirectories = new Set<string>([
   '.agents',
-  ...AGENT_DEFINITIONS.filter((definition) =>
-    AGENT_DEFINITIONS.some(
-      (otherDefinition) =>
-        otherDefinition.id !== definition.id &&
-        otherDefinition.scanDir === definition.scanDir,
-    ),
-  ).map((definition) => definition.scanDir),
+  ...AGENT_DEFINITIONS.map((definition) => definition.scanDir).filter(
+    (scanDir) => getAgentsReadingDir(scanDir).length > 1,
+  ),
 ])
 
 /**

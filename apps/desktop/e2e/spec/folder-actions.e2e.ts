@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { test, expect } from '../fixtures/electron-app'
 import { isSnapshotOffline } from '../fixtures/isolated-home'
-import { waitForInitialScan } from '../helpers/redux'
+import { refreshAgentsState, waitForInitialScan } from '../helpers/redux'
 
 /**
  * Issues #103 / #104 — DOM-binding regression guards for the folder actions
@@ -68,6 +68,8 @@ test('right-clicking an agent shows the safe folder actions above the destructiv
   mkdirSync(join(isolatedHome, '.cursor', 'skills'), { recursive: true })
 
   await waitForInitialScan(appWindow)
+  // The app launched before the folder existed, so its first scan can miss it.
+  await refreshAgentsState(appWindow)
 
   // Act — right-click the Cursor row to open its context menu.
   // The Cursor row's aria-label is "Filter skills by Cursor (N linked, M local)";

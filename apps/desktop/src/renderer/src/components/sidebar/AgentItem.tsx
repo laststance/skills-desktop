@@ -32,6 +32,7 @@ import {
   setActiveTab,
   setCleanupAgentTarget,
 } from '@/renderer/src/redux/slices/uiSlice'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { AbsolutePath, Agent, SkillCount } from '@/shared/types'
 
 interface AgentItemProps {
@@ -82,7 +83,8 @@ function getAgentTooltipPath(
  * Single agent item in the sidebar
  * The filter and its actions menu are separate keyboard stops.
  * Shows "N linked, M local" skill counts.
- * Hover tooltip displays the agent's skills folder path.
+ * Hover tooltip displays the agent's skills folder path, plus any older folder
+ * of the agent that still holds skills this row does not count.
  */
 export const AgentItem = function AgentItem({
   agent,
@@ -210,6 +212,13 @@ export const AgentItem = function AgentItem({
         </TooltipTrigger>
         <TooltipContent side="right">
           <span>{tooltipPath}</span>
+          {agent.formerFolders?.map((folder) => (
+            <span key={folder.path} className="block">
+              {folder.skillCount} {pluralize(folder.skillCount, 'skill')} left
+              in older folder{' '}
+              {getAgentTooltipPath(folder.path, sourceStats?.path)}
+            </span>
+          ))}
         </TooltipContent>
       </Tooltip>
       {agent.exists && (

@@ -1,8 +1,19 @@
-import { access, lstat, readdir } from 'fs/promises'
+import { access, lstat, readdir, realpath } from 'fs/promises'
 import { join } from 'path'
 
-import { AGENTS } from '@/main/constants'
-import type { AbsolutePath, Agent, SkillCount } from '@/shared/types'
+import {
+  AGENTS,
+  isSharedAgentPath,
+  resolveAgentSkillsPath,
+} from '@/main/constants'
+import { FORMER_AGENT_DIRS } from '@/shared/constants'
+import type { AgentId } from '@/shared/constants'
+import type {
+  AbsolutePath,
+  Agent,
+  FormerAgentFolder,
+  SkillCount,
+} from '@/shared/types'
 import { toAbsolutePath, toSkillCount } from '@/shared/types'
 
 import { getEmptyAgentFolder } from './emptyAgentFolderService'
@@ -50,6 +61,7 @@ export async function scanAgents(): Promise<Agent[]> {
             .then((stats) => filesystemIdentityFromStats(stats))
             .catch(() => undefined)
         : undefined
+      const formerFolders = await findFormerFolders(agent)
 
       return {
         id: agent.id,
@@ -62,6 +74,7 @@ export async function scanAgents(): Promise<Agent[]> {
         emptyParentFolder: exists
           ? undefined
           : await getEmptyAgentFolder(agent),
+        ...(formerFolders.length > 0 ? { formerFolders } : {}),
       }
     }),
   )
@@ -71,6 +84,42 @@ export async function scanAgents(): Promise<Agent[]> {
     if (a.exists !== b.exists) return a.exists ? -1 : 1
     return a.name.localeCompare(b.name)
   })
+}
+
+/**
+ * Find an agent's older folders that still hold skills, so the sidebar can name
+ * them. Called once per agent by {@link scanAgents}; missing and empty folders
+ * are left out, and so is one that is only a link to a folder already scanned.
+ * @param agent - Agent whose {@link FORMER_AGENT_DIRS} entry is checked.
+ * @returns Folders holding at least one skill, or an empty array.
+ * @example
+ * await findFormerFolders({ id: 'kilo', path: '/Users/me/.kilo/skills' })
+ * // => [{ path: '/Users/me/.kilocode/skills', skillCount: 3 }]
+ */
+async function findFormerFolders(agent: {
+  id: AgentId
+  path: AbsolutePath
+}): Promise<FormerAgentFolder[]> {
+  const folders = await Promise.all(
+    (FORMER_AGENT_DIRS[agent.id] ?? []).map(async (formerDir) => {
+      const path = resolveAgentSkillsPath(formerDir)
+      const [realFormerPath, realCurrentPath] = await Promise.all([
+        realpath(path).catch(() => null),
+        realpath(agent.path).catch(() => null),
+      ])
+      // The same skills already count in the agent's row or the shared source.
+      if (realFormerPath === realCurrentPath || isSharedAgentPath(path)) {
+        return { path, skillCount: toSkillCount(0) }
+      }
+      // Both counters return 0 for a missing or unreadable folder.
+      const [linkedCount, localCount] = await Promise.all([
+        countAgentSkills(path),
+        countLocalSkills(path),
+      ])
+      return { path, skillCount: toSkillCount(linkedCount + localCount) }
+    }),
+  )
+  return folders.filter((folder) => folder.skillCount > 0)
 }
 
 /**

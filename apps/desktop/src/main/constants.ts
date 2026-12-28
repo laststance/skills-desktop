@@ -2,7 +2,7 @@ import { realpathSync } from 'fs'
 import { homedir } from 'os'
 import { join, resolve } from 'path'
 
-import { AGENT_DEFINITIONS } from '@/shared/constants'
+import { AGENT_DEFINITIONS, SHARED_READ_DIRS } from '@/shared/constants'
 import { toAbsolutePath } from '@/shared/types'
 
 /**
@@ -70,8 +70,9 @@ export const AGENTS = AGENT_DEFINITIONS.map((agent) => ({
 /**
  * Paths where a "delete everything under this agent" op would destroy data
  * that belongs to more than just that agent — either the Universal source
- * itself, or a directory that multiple agent rows point at on disk
- * (e.g. `~/.gemini/config/skills`, shared by antigravity/antigravity-cli).
+ * itself, or a directory that multiple agents read (e.g.
+ * `~/.gemini/config/skills`, see {@link SHARED_READ_DIRS}). Compares resolved
+ * paths, because `CLAUDE_CONFIG_DIR` can point at another agent's folder.
  *
  * Mental model: each agent has its OWN dedicated skills dir (`AGENTS.path`,
  * derived from `scanDir`) AND additionally reads from the universal source
@@ -89,7 +90,13 @@ export const AGENTS = AGENT_DEFINITIONS.map((agent) => ({
  */
 export const SHARED_AGENT_PATHS: ReadonlySet<string> = (() => {
   const counts = new Map<string, number>()
-  for (const a of AGENTS) counts.set(a.path, (counts.get(a.path) ?? 0) + 1)
+  for (const agent of AGENTS) {
+    const readPaths = [
+      agent.path,
+      ...(SHARED_READ_DIRS[agent.id] ?? []).map(resolveAgentSkillsPath),
+    ]
+    for (const path of readPaths) counts.set(path, (counts.get(path) ?? 0) + 1)
+  }
   const shared = new Set<string>([SOURCE_DIR])
   for (const [path, count] of counts) {
     if (count > 1) shared.add(path)

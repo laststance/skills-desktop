@@ -119,6 +119,8 @@ test('UI: clicking Undo on the bulk-delete toast restores staged source files an
   const { sourcePath: expectedSourcePath } =
     stageUndoToastSkillFixture(isolatedHome)
   await waitForInitialScan(appWindow)
+  // The app launched before the fixture existed, so its first scan can miss it.
+  await refreshSkillsState(appWindow)
 
   const trashDir = join(isolatedHome, '.agents', '.trash')
 

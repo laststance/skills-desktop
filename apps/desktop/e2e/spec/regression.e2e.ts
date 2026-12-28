@@ -107,8 +107,8 @@ function filesystemIdentityForPath(path: string): E2EFilesystemIdentity {
  *    scanner reads each agent's own home dir, not the universal source.
  *
  * 3. IRON RULE multi-agent path collision — `SHARED_AGENT_PATHS` adds any
- *    `agent.path` shared by ≥2 agent definitions (antigravity/antigravity-cli
- *    both resolve to `.gemini/config/skills`). `isSharedAgentPath` stage 1 catches
+ *    `agent.path` that ≥2 agents read (antigravity scans `.gemini/config/skills`
+ *    and antigravity-cli reads it too). `isSharedAgentPath` stage 1 catches
  *    this without realpath, distinct from the symlink-alias path covered in
  *    `unlink-agent.e2e.ts` Test 3 (stages 2/3).
  *
@@ -352,8 +352,8 @@ test('refuses to delete every skill from a directory shared by multiple agents (
   isolatedHome,
 }) => {
   // Arrange — pre-stage the shared scanDir as a real directory with a sentinel
-  // entry. antigravity and antigravity-cli both resolve to this path, so SHARED_AGENT_PATHS
-  // includes it via the multi-agent collision pass in main/constants.ts.
+  // entry. antigravity scans this path and antigravity-cli reads it too, so
+  // SHARED_AGENT_PATHS in main/constants.ts includes it.
   // No symlinking required: stage 1 (`SHARED_AGENT_PATHS.has(resolved)`) of
   // `isSharedAgentPath` short-circuits before any realpath fallback runs.
   const sharedScanDir = join(isolatedHome, '.gemini', 'config', 'skills')

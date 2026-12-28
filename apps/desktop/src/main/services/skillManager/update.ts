@@ -1,16 +1,21 @@
 import * as fs from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-import { resolveAgentSkillsPath, SOURCE_DIR } from '@/main/constants'
+import { SOURCE_DIR } from '@/main/constants'
 import { isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
-import { AGENT_DEFINITIONS } from '@/shared/constants'
 import type {
   InstallProgress,
   SkillUpdateItemResult,
   SkillUpdateOutcome,
 } from '@/shared/types'
 
+import {
+  agentInstallTargets,
+  formerAgentSkillsDirs,
+  isSourceDirAlias,
+  type AgentInstallTarget,
+} from './agentSkillsDirs'
 import { classifyUpdateSymlink, sanitizeName } from './copyLayout'
 import { discoverSkills, type DiscoveredSkill } from './discover'
 import {
@@ -335,29 +340,9 @@ function lockedItemsForGroup(
 
 interface ExistingAgentTargetScan {
   /** Slots safe to replace because only their symlink object is removed. */
-  targets: { installDir: string; skillsDir: string }[]
+  targets: AgentInstallTarget[]
   /** Real files/directories whose replacement would destroy user content. */
   unsafeSlots: string[]
-}
-
-/**
- * True when two directory paths resolve to the same physical directory. This
- * specifically detects aliases of the canonical root without treating other
- * intentionally shared agent directories as canonical.
- */
-async function isSamePhysicalDirectory(
-  left: string,
-  right: string,
-): Promise<boolean> {
-  try {
-    const [leftReal, rightReal] = await Promise.all([
-      fs.realpath(left),
-      fs.realpath(right),
-    ])
-    return leftReal === rightReal
-  } catch {
-    return false
-  }
 }
 
 /**
@@ -372,18 +357,13 @@ async function scanExistingAgentTargets(
   skillName: string,
 ): Promise<ExistingAgentTargetScan> {
   const sanitized = sanitizeName(skillName)
-  const targets: { installDir: string; skillsDir: string }[] = []
+  const targets: AgentInstallTarget[] = []
   const unsafeSlots: string[] = []
-  const seenDirs = new Set<string>()
-  for (const definition of AGENT_DEFINITIONS) {
-    if (definition.installDir === '.agents') continue
-    const skillsDir = resolveAgentSkillsPath(definition.installDir)
-    if (seenDirs.has(skillsDir)) continue
-    seenDirs.add(skillsDir)
+  for (const target of agentInstallTargets()) {
     // A directory alias of the canonical root is not an independent copy:
     // telling the user to move or remove it would operate on canonical storage.
-    if (await isSamePhysicalDirectory(skillsDir, SOURCE_DIR)) continue
-    const slotPath = join(skillsDir, sanitized)
+    if (await isSourceDirAlias(target.skillsDir)) continue
+    const slotPath = join(target.skillsDir, sanitized)
     try {
       // lstat sees symlinks, broken symlinks, real directories, and files.
       const stats = await fs.lstat(slotPath)
@@ -393,7 +373,7 @@ async function scanExistingAgentTargets(
           slotPath,
         )
         if (classification === 'correct') {
-          targets.push({ installDir: definition.installDir, skillsDir })
+          targets.push(target)
         } else {
           unsafeSlots.push(slotPath)
         }
@@ -410,6 +390,40 @@ async function scanExistingAgentTargets(
     }
   }
   return { targets, unsafeSlots }
+}
+
+/**
+ * Name the old copies an update leaves alone, so the user learns that an agent
+ * may still load the old version. Universal agents read the shared copy, so a
+ * leftover in their own folder is no reason to block its update. Called for both
+ * the check and the finished update.
+ * @param result - Successful `updated` or `update-available` result.
+ * @returns The same result, with a message when old copies exist.
+ * @example
+ * await withFormerCopyNote({ name: 'a', status: 'updated' })
+ * // => { name: 'a', status: 'updated', userMessage: 'This update does not change /Users/me/.cursor/skills/a. …' }
+ */
+async function withFormerCopyNote(
+  result: SkillUpdateItemResult,
+): Promise<SkillUpdateItemResult> {
+  const sanitized = sanitizeName(result.name)
+  const canonicalDir = join(SOURCE_DIR, sanitized)
+  const formerCopies: string[] = []
+  for (const skillsDir of formerAgentSkillsDirs()) {
+    const slotPath = join(skillsDir, sanitized)
+    const classification = await classifyUpdateSymlink(canonicalDir, slotPath)
+    // Correct links load the updated copy, and an unreadable slot proves nothing.
+    if (classification !== 'occupied' && classification !== 'incorrect')
+      continue
+    // Through another name for the shared source, the entry is the shared copy.
+    if (await isSourceDirAlias(skillsDir)) continue
+    formerCopies.push(slotPath)
+  }
+  if (formerCopies.length === 0) return result
+  return {
+    ...result,
+    userMessage: `This update does not change ${formerCopies.join(', ')}. An agent that reads it from there can still load the old version.`,
+  }
 }
 
 function firstFailureMessage(
@@ -528,7 +542,9 @@ async function reinstallItem(
       ...(onLockCommit ? { onLockCommit } : {}),
     },
   )
-  if (installResult.success) return { name: item.name, status: 'updated' }
+  if (installResult.success) {
+    return withFormerCopyNote({ name: item.name, status: 'updated' })
+  }
   if (installResult.failureKind === 'rollback-incomplete') {
     return failureResult(
       item.name,
@@ -652,8 +668,12 @@ async function processResolvedItem(
         `"${item.name}" has an agent slot (${existing.unsafeSlots.join(', ')}) that is not a correct link to the recorded installation — a real file, a copy, or a broken or misdirected symlink — so automatic update refused to replace it. Inspect the slot and move it aside or remove it before updating.`,
       )
     }
+    const available = await withFormerCopyNote({
+      name: item.name,
+      status: 'update-available',
+    })
     throwIfAborted(signal)
-    return { name: item.name, status: 'update-available' }
+    return available
   }
   return reinstallItem(item, discoveredSkill, onProgress, signal, onLockCommit)
 }

@@ -1,10 +1,10 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import {
   expect,
-  test,
+  test as baseTest,
   type ElectronApplication,
   type Page,
 } from '@playwright/test'
@@ -23,6 +23,7 @@ import {
 } from '../helpers/filesystem-truth'
 import {
   captureProtectedSnapshots,
+  createDisposableHome,
   createRealHomeLaunchContext,
   launchRealHomeElectron,
   preflightRealHome,
@@ -32,6 +33,31 @@ import { dispatchAction, getStoreState } from '../helpers/redux'
 const SKILL_NAME = 'azure-ai'
 const REPO = 'microsoft/azure-skills'
 const UNDO_WINDOW_MS_FOR_TEST = 15_000
+const useRealHome = process.env['E2E_REAL_HOME'] === '1'
+
+/**
+ * Gives the test the HOME to run against: a throwaway one that is deleted
+ * afterwards, or the real one when `E2E_REAL_HOME=1` opts in.
+ */
+const test = baseTest.extend<{ laneHome: string }>({
+  // Playwright reads the destructured fixture names, so `{}` must stay.
+  // eslint-disable-next-line no-empty-pattern
+  laneHome: async ({}, use) => {
+    if (useRealHome) {
+      // Playwright's fixture callback is named `use`; this is not a React Hook.
+      // react-doctor-disable-next-line react-hooks/rules-of-hooks
+      await use(homedir())
+      return
+    }
+    // The app inherits this process's environment, and this variable would move
+    // the skill lock out of the throwaway HOME.
+    delete process.env['XDG_STATE_HOME']
+    const home = await createDisposableHome()
+    // react-doctor-disable-next-line react-hooks/rules-of-hooks
+    await use(home)
+    await rm(home, { recursive: true, force: true })
+  },
+})
 
 interface DisplayTruth {
   azurePresent: boolean
@@ -174,7 +200,9 @@ async function cleanupOwnedInstall(
   return true
 }
 
-test('real HOME azure-ai install and delete keep app display equal to filesystem truth', async () => {
+test('azure-ai install and delete keep app display equal to filesystem truth', async ({
+  laneHome: home,
+}) => {
   // protects: the real end-to-end user chain from production UI through the
   // in-process manager to the real filesystem, lock, agent symlink, display,
   // deletion, and undo-window cleanup.
@@ -183,26 +211,23 @@ test('real HOME azure-ai install and delete keep app display equal to filesystem
   // touched, or test-created artifacts survive eviction.
   // no_claim: this single lifecycle does not prove every matrix permutation,
   // and an empty PATH cannot detect a hypothetical absolute-path subprocess.
-  test.skip(
-    process.env['E2E_REAL_HOME'] !== '1',
-    'real-HOME lane is opt-in; set E2E_REAL_HOME=1 explicitly',
-  )
-
-  const home = homedir()
   let preflight: Awaited<ReturnType<typeof preflightRealHome>>
   try {
     preflight = await preflightRealHome(home)
   } catch (error) {
     test.skip(
-      true,
+      useRealHome,
       `real-HOME preflight could not safely inspect the host: ${error instanceof Error ? error.message : String(error)}`,
     )
     throw error
   }
+  // On the real HOME an unclear state means "do not touch it". A throwaway HOME
+  // has no such state, so there a skip would only hide that nothing ran.
   test.skip(
-    !preflight.ok,
+    useRealHome && !preflight.ok,
     `real-HOME preflight failed without mutation: ${preflight.reasons.join('; ')}`,
   )
+  expect(preflight.reasons).toEqual([])
 
   const baselineLock = await readSkillLock(preflight.lockPath)
   const baselineProtected = preflight.protectedSnapshots
@@ -216,8 +241,8 @@ test('real HOME azure-ai install and delete keep app display equal to filesystem
   let evictionComplete = false
 
   try {
-    // Arrange — production build, real HOME, temporary userData, and a PATH
-    // containing no npx/node/git/gh executable.
+    // Arrange — production build, temporary userData, and a PATH containing no
+    // npx/node/git/gh executable.
     app = await launchRealHomeElectron(home, context)
     page = await app.firstWindow()
     const appPage = page
