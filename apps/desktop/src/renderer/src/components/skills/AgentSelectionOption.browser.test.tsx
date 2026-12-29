@@ -3,7 +3,7 @@ import { render } from 'vitest-browser-react'
 
 import '@/renderer/src/styles/globals.css'
 
-import { paintDarkPage, readContrast } from '@/renderer/src/test-utils/contrast'
+import { paintPage, readContrast } from '@/renderer/src/test-utils/contrast'
 import type { AgentId } from '@/shared/types'
 
 import { AgentSelectionOption } from './AgentSelectionOption'
@@ -116,7 +116,7 @@ describe('AgentSelectionOption row selection', () => {
 
 test('keeps the agent name and the empty checkbox visible on the hovered row', async () => {
   // Arrange
-  onTestFinished(paintDarkPage())
+  onTestFinished(paintPage('dark'))
   const { screen } = await renderAgentSelectionOption({ name: 'Codex' })
   const name = screen.getByText('Codex')
   const checkbox = screen.getByRole('checkbox', { name: 'Codex' })

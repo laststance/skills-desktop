@@ -157,93 +157,113 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
   }
 
   return (
-    <div className="h-full w-full flex flex-col gap-2 px-4 py-3">
-      <span className="text-2xl font-semibold tabular-nums text-foreground">
-        {percentLabel === null ? '—' : percentLabel}
-      </span>
-      <HealthBar
-        valid={totals.valid}
-        cleanupIssues={totals.broken}
-        manualReview={totals.inaccessible}
-      />
-
-      {/* Wraps rather than clipping: at the 6-col grid's `w: 2`-`w: 3` sizes in
-          a narrow panel this row is ~111px wide, and a non-wrapping legend put
-          "cleanup" and "manual" outside the shell's `overflow-hidden`, hiding
-          two of the three counts with no scrollbar or affordance to find them. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
-        <span className="inline-flex items-center gap-1 text-success">
-          <CheckCircle className="h-3 w-3" aria-hidden="true" />
-          <span className="tabular-nums">{totals.valid}</span>
-          <span className="text-muted-foreground">valid</span>
+    // The user can make this widget 72px wide, so the actions give way in steps:
+    // icon first (9rem), then the second word (6rem). A bare icon would hide
+    // what "Prune lock" deletes. The widest action needs 101px with its icon,
+    // 79px without it and 54px as one word, plus the padding of its step and the
+    // 8px scrollbar of the widget body. Below 6rem the percentage gets smaller
+    // too: "99.5%" is 73px wide at its full size.
+    <div className="@container h-full w-full">
+      <div className="h-full w-full flex flex-col gap-2 px-1 py-3 @min-[6rem]:px-2 @min-[9rem]:px-4">
+        <span className="text-base font-semibold tabular-nums text-foreground @min-[6rem]:text-2xl">
+          {percentLabel === null ? '—' : percentLabel}
         </span>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {totals.broken > 0 ? (
-            <span className="inline-flex items-center gap-1 text-amber-400">
-              <AlertCircle className="h-3 w-3" aria-hidden="true" />
-              <span className="tabular-nums">{totals.broken}</span>
-              <span className="text-muted-foreground">cleanup</span>
-            </span>
+        <HealthBar
+          valid={totals.valid}
+          cleanupIssues={totals.broken}
+          manualReview={totals.inaccessible}
+        />
+
+        {/* Wraps rather than clipping: at the 6-col grid's `w: 2`-`w: 3` sizes in
+            a narrow panel this row is ~111px wide, and a non-wrapping legend put
+            "cleanup" and "manual" outside the shell's `overflow-hidden`, hiding
+            two of the three counts with no scrollbar or affordance to find them.
+            Each count wraps too: at 72px its word goes below the number. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+          <span className="inline-flex flex-wrap items-center gap-x-1 text-success">
+            <CheckCircle className="h-3 w-3" aria-hidden="true" />
+            <span className="tabular-nums">{totals.valid}</span>
+            <span className="text-muted-foreground">valid</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {totals.broken > 0 ? (
+              <span className="inline-flex flex-wrap items-center gap-x-1 text-amber-400">
+                <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                <span className="tabular-nums">{totals.broken}</span>
+                <span className="text-muted-foreground">cleanup</span>
+              </span>
+            ) : null}
+            {totals.inaccessible > 0 ? (
+              <span className="inline-flex flex-wrap items-center gap-x-1 text-amber-400">
+                <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                <span className="tabular-nums">{totals.inaccessible}</span>
+                <span className="text-muted-foreground">manual</span>
+              </span>
+            ) : null}
+            {lockCount > 0 ? (
+              <span className="inline-flex flex-wrap items-center gap-x-1 text-foreground">
+                <FileWarning className="h-3 w-3" aria-hidden="true" />
+                <span className="tabular-nums">{lockCount}</span>
+                <span className="text-muted-foreground">lock</span>
+              </span>
+            ) : null}
+            {totals.broken === 0 &&
+            totals.inaccessible === 0 &&
+            lockCount === 0 ? (
+              <span className="inline-flex flex-wrap items-center gap-x-1 text-muted-foreground">
+                <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                <span className="tabular-nums">0</span>
+                <span>needs review</span>
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div className="min-h-8 mt-auto flex flex-wrap items-center justify-end gap-1.5">
+          {hasBrokenLinks ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={handleScanIssues}
+              className="h-8 min-h-8 px-2 text-[11px]"
+              data-symlink-cleanup-trigger="true"
+            >
+              <Search
+                className="h-3.5 w-3.5 @max-[9rem]:hidden"
+                aria-hidden="true"
+              />
+              <span>
+                Scan<span className="@max-[6rem]:sr-only"> issues</span>
+              </span>
+            </Button>
           ) : null}
-          {totals.inaccessible > 0 ? (
-            <span className="inline-flex items-center gap-1 text-amber-400">
-              <AlertCircle className="h-3 w-3" aria-hidden="true" />
-              <span className="tabular-nums">{totals.inaccessible}</span>
-              <span className="text-muted-foreground">manual</span>
-            </span>
+          {hasStaleLockEntries ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={handlePruneLock}
+              className="h-8 min-h-8 px-2 text-[11px]"
+            >
+              <FileWarning
+                className="h-3.5 w-3.5 @max-[9rem]:hidden"
+                aria-hidden="true"
+              />
+              {/* Nothing to prune means the dialog is pure explanation, and a
+                  button promising a delete would be lying about what it opens. */}
+              <span>
+                {prunableLockCount > 0 ? 'Prune' : 'Review'}
+                <span className="@max-[6rem]:sr-only"> lock</span>
+              </span>
+            </Button>
           ) : null}
-          {lockCount > 0 ? (
-            <span className="inline-flex items-center gap-1 text-foreground">
-              <FileWarning className="h-3 w-3" aria-hidden="true" />
-              <span className="tabular-nums">{lockCount}</span>
-              <span className="text-muted-foreground">lock</span>
-            </span>
+          {hasManualReview ? (
+            <span className="text-[11px] text-amber-400">Manual review</span>
           ) : null}
-          {totals.broken === 0 &&
-          totals.inaccessible === 0 &&
-          lockCount === 0 ? (
-            <span className="inline-flex items-center gap-1 text-muted-foreground">
-              <AlertCircle className="h-3 w-3" aria-hidden="true" />
-              <span className="tabular-nums">0</span>
-              <span>needs review</span>
-            </span>
+          {isHealthy ? (
+            <span className="text-[11px] text-muted-foreground">Healthy</span>
           ) : null}
         </div>
-      </div>
-      <div className="min-h-8 mt-auto flex flex-wrap items-center justify-end gap-1.5">
-        {hasBrokenLinks ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={handleScanIssues}
-            className="h-8 min-h-8 px-2 text-[11px]"
-            data-symlink-cleanup-trigger="true"
-          >
-            <Search className="h-3.5 w-3.5" aria-hidden="true" />
-            Scan issues
-          </Button>
-        ) : null}
-        {hasStaleLockEntries ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={handlePruneLock}
-            className="h-8 min-h-8 px-2 text-[11px]"
-          >
-            <FileWarning className="h-3.5 w-3.5" aria-hidden="true" />
-            {/* Nothing to prune means the dialog is pure explanation, and a
-                button promising a delete would be lying about what it opens. */}
-            {prunableLockCount > 0 ? 'Prune lock' : 'Review lock'}
-          </Button>
-        ) : null}
-        {hasManualReview ? (
-          <span className="text-[11px] text-amber-400">Manual review</span>
-        ) : null}
-        {isHealthy ? (
-          <span className="text-[11px] text-muted-foreground">Healthy</span>
-        ) : null}
       </div>
     </div>
   )

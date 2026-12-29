@@ -25,7 +25,7 @@ import ui, {
   selectAgent,
   toggleSortOrder,
 } from '@/renderer/src/redux/slices/uiSlice'
-import { paintDarkPage, readContrast } from '@/renderer/src/test-utils/contrast'
+import { paintPage, readContrast } from '@/renderer/src/test-utils/contrast'
 import type { SkillFilesListing } from '@/shared/skillFiles'
 import {
   toAbsolutePath,
@@ -650,7 +650,7 @@ describe('row text in the default dark theme', () => {
     'keeps the name and the agent count readable on a %s row',
     async (state) => {
       // Arrange
-      onTestFinished(paintDarkPage())
+      onTestFinished(paintPage('dark'))
       const { screen } = await fixture(false)
       const row = screen.getByRole('treeitem', { name: 'alpha', exact: true })
 

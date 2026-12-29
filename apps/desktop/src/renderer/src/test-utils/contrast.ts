@@ -1,18 +1,19 @@
 import { blend, type Color, parse, wcagContrast } from 'culori'
 
 /**
- * Switch the page to the dark palette and paint it, as the app does. The color
+ * Switch the page to one palette and paint it, as the app does. The color
  * tokens live under `.dark` and `.light`: without either, every tint is
  * transparent and any contrast looks fine. Contrast tests call it first.
+ * @param mode - Palette to paint.
  * @returns A function that puts the page back.
  * @example
- * onTestFinished(paintDarkPage())
+ * onTestFinished(paintPage('light'))
  */
-export function paintDarkPage(): () => void {
-  document.documentElement.classList.add('dark')
+export function paintPage(mode: 'dark' | 'light'): () => void {
+  document.documentElement.classList.add(mode)
   document.body.style.backgroundColor = 'var(--background)'
   return (): void => {
-    document.documentElement.classList.remove('dark')
+    document.documentElement.classList.remove(mode)
     document.body.style.backgroundColor = ''
   }
 }

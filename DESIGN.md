@@ -92,6 +92,12 @@ for warning affordances and the bookmark accent. Tint backgrounds always use the
 lone exception is `text-amber-300` for badge text on a denser amber tint, where
 the lighter step is needed for contrast.
 
+Status text needs 4.5:1 in both themes, also on its own tint. The hues above are
+picked for dark surfaces, so in the light theme `globals.css` caps the lightness
+of `text-success`, `text-amber-*`, `text-emerald-*` and `text-sky-300` at 0.38
+(`--status-text-max-l`). Keep one class per role: the cap needs no `dark:` pair.
+Fills (`bg-*`) keep the full color. `windowSurface.test.ts` checks every theme.
+
 Rules:
 
 - Do not make status colors follow user theme hue.
@@ -953,6 +959,10 @@ Rules:
   grid and again with the panel splitter, so widget width is decoupled from
   window width: one 800px window can hand the same widget 112px or 238px. A
   `md:` rule reads a number the widget never sees.
+- A button in a narrow widget drops its icon first, then its second word, which
+  stays for screen readers (`Scan issues` → `Scan`). It never becomes an icon
+  alone when it can delete something. Below 6rem a headline number is `text-base`.
+  The widget body has an 8px scrollbar, so leave room for it (see `HealthWidget`).
 
 ## Do and Don't
 

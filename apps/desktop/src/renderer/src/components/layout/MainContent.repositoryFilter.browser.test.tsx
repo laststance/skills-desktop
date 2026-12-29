@@ -16,7 +16,7 @@ import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import rendererPreferencesReducer from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 // These tests measure what fits in a narrow pane, so load the app stylesheet.
 import '@/renderer/src/styles/globals.css'
-import { paintDarkPage, readContrast } from '@/renderer/src/test-utils/contrast'
+import { paintPage, readContrast } from '@/renderer/src/test-utils/contrast'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Skill } from '@/shared/types'
 import {
@@ -704,7 +704,7 @@ test.each([
   /^Orphan view/,
 ])('the filter button %s stays readable under the pointer', async (name) => {
   // Arrange — the type menu shows in an agent view, the Orphan button does not
-  onTestFinished(paintDarkPage())
+  onTestFinished(paintPage('dark'))
   const { screen, selectCursor } = await renderPane([
     makeSkill('tdd', 'mattpocock/skills'),
     makeOrphan('gone'),
