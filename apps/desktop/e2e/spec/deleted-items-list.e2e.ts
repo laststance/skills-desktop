@@ -160,6 +160,10 @@ test('View after deleting hidden agents’ folders lists exactly the paths that 
     // Assert: the rows are the difference between the disk before and after.
     const dialog = appWindow.getByRole('dialog', { name: 'Deleted 6 items' })
     await expect(dialog).toBeVisible()
+    // Keys must reach the list, not the page behind it.
+    await expect(
+      dialog.getByRole('heading', { name: 'Deleted 6 items' }),
+    ).toBeFocused()
     const pathsAfter = new Set([
       ...childPaths(clinePath),
       ...childPaths(warpPath),
@@ -309,6 +313,9 @@ test('a bulk unlink counts and lists only the links it removed itself', async ({
     name: 'Unlinked 1 skill from Cursor',
   })
   await expect(dialog).toBeVisible()
+  await expect(
+    dialog.getByRole('heading', { name: 'Unlinked 1 skill from Cursor' }),
+  ).toBeFocused()
   expect(await readDeletedRows(dialog)).toEqual([
     { path: join(cursorPath, 'unlink-list-two'), kind: 'symlink' },
   ])

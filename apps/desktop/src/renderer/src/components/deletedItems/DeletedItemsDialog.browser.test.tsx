@@ -478,6 +478,9 @@ describe('dialog and toast together', () => {
     const { screen, store } = await renderApp()
     raiseToast(store.dispatch)
     const view = screen.getByRole('button', { name: 'View' })
+    // Something on the page has focus, as after a confirmation dialog. Sonner
+    // gives focus back to it as soon as its View button loses it.
+    document.querySelector<HTMLElement>('#main-content')?.focus()
 
     // Act / Assert: Return on the title must not press a button.
     await view.click()

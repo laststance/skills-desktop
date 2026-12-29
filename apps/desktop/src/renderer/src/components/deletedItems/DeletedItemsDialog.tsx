@@ -131,6 +131,9 @@ function OpenDialog({
           event.preventDefault()
           openerRef.current = document.activeElement
           titleRef.current?.focus()
+          // Sonner answers the blur of its View button by focusing what had
+          // focus before it, so the first call can end up behind the dialog.
+          titleRef.current?.focus()
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
