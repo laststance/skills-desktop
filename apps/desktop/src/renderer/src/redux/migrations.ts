@@ -99,10 +99,10 @@ function migrateV0ToV1(state: MigratableState): void {
 
 /**
  * Walk every persisted dashboard widget and clamp `{w,h}` upward to a per-type
- * floor — the engine behind the v3 → v4 dashboard migration. It raised a
- * widget's registry `minSize`, so layouts persisted on the old floor must be
- * rewritten in storage; otherwise react-grid-layout re-clamps them mid-render
- * and shoves the user's arranged neighbors. Mutates
+ * floor — the engine behind the v3 → v4 dashboard migration. When a widget's
+ * registry `minSize` grows, layouts persisted on the old floor must be rewritten
+ * in storage; otherwise react-grid-layout re-clamps them mid-render and shoves
+ * the user's arranged neighbors. Mutates
  * `state.dashboard` in place and no-ops when the slice is missing or malformed
  * (a thrown migration makes the storage middleware wipe every persisted slice).
  *
