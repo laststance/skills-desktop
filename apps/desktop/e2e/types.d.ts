@@ -4,7 +4,7 @@
  * type-check inside Playwright tests.
  */
 
-import type { BackgroundsApi } from '../src/shared/ipc-contract'
+import type { BackgroundsApi, ProtectionApi } from '../src/shared/ipc-contract'
 
 interface RecordedIpcEvent {
   channel: string
@@ -63,6 +63,7 @@ declare global {
      */
     electron: {
       backgrounds: BackgroundsApi
+      protection: ProtectionApi
       skills: {
         getAll: () => Promise<unknown[]>
         copyToAgents: (options: {

@@ -10,6 +10,9 @@ import type { Page } from '@playwright/test'
  */
 const SKILLS_FETCH_ALL_FULFILLED_TYPE = 'skills/fetchAll/fulfilled'
 
+/** Same as {@link SKILLS_FETCH_ALL_FULFILLED_TYPE}, for the protection slice. */
+const PROTECTION_CHECK_FULFILLED_TYPE = 'protection/check/fulfilled'
+
 /** Same as {@link SKILLS_FETCH_ALL_FULFILLED_TYPE}, for the agents slice. */
 const AGENTS_FETCH_ALL_FULFILLED_TYPE = 'agents/fetchAll/fulfilled'
 
@@ -386,4 +389,37 @@ export async function refreshAgentsState(page: Page): Promise<void> {
     },
     { actionType: AGENTS_FETCH_ALL_FULFILLED_TYPE },
   )
+}
+
+/**
+ * Protect Local skills on the disk, and show it in the renderer, without walking
+ * through the dialog. For specs that need a protected skill as a starting point.
+ * @param page - The Electron renderer page built with E2E store access.
+ * @param paths - Skill folders inside the isolated HOME.
+ * @returns Promise that resolves once the store holds the new state.
+ * @example await protectSkills(appWindow, [join(isolatedHome, '.agents/skills/task')])
+ */
+export async function protectSkills(
+  page: Page,
+  paths: string[],
+): Promise<void> {
+  const errors = await page.evaluate(
+    async ({ folders, actionType }) => {
+      const { items } = await window.electron.protection.protect({
+        paths: folders as Parameters<
+          typeof window.electron.protection.protect
+        >[0]['paths'],
+      })
+      const store = window.__store__ ?? window.__store
+      store?.dispatch({
+        type: actionType,
+        payload: await window.electron.protection.check(),
+        meta: { requestId: 'e2e-protect', requestStatus: 'fulfilled' },
+      })
+      return items.flatMap(({ error }) => (error ? [error] : []))
+    },
+    { folders: paths, actionType: PROTECTION_CHECK_FULFILLED_TYPE },
+  )
+  if (errors.length > 0) throw new Error(errors.join('\n'))
+  await refreshSkillsState(page)
 }

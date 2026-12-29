@@ -16,6 +16,7 @@ import {
   dispatchAction,
   getSelectionCount,
   getStoreState,
+  protectSkills,
   refreshSkillsState,
   waitForInitialScan,
   waitForSelectionCount,
@@ -979,7 +980,7 @@ test('skills list scroll position survives a background refetch (regression 5619
   })
 })
 
-test('protected cards explain why Delete is unavailable while unlocked cards remain deletable', async ({
+test('protected cards explain why Delete is unavailable while the others remain deletable', async ({
   appWindow,
   isolatedHome,
 }) => {
@@ -988,10 +989,9 @@ test('protected cards explain why Delete is unavailable while unlocked cards rem
   stageSourceSkill(isolatedHome, 'analyze-app')
   stageSourceSkill(isolatedHome, 'brainstorm-plan')
   await refreshSkillsState(appWindow)
-  await dispatchAction(appWindow, {
-    type: 'protect/addProtection',
-    payload: { name: 'analyze-app' },
-  })
+  await protectSkills(appWindow, [
+    join(isolatedHome, '.agents', 'skills', 'analyze-app'),
+  ])
 
   // Act — isolate the protected row just as a user narrows a long skill list.
   await dispatchAction(appWindow, {
@@ -1013,7 +1013,7 @@ test('protected cards explain why Delete is unavailable while unlocked cards rem
   await expect(
     appWindow
       .getByRole('tooltip')
-      .getByText('Unlock to delete', { exact: true }),
+      .getByText('Unprotect to delete', { exact: true }),
   ).toBeVisible()
   const recoveryTooltip = appWindow.getByRole('tooltip')
   const recoveryTooltipId = (await recoveryTooltip.getAttribute('id')) ?? ''
@@ -1042,24 +1042,22 @@ test('protected cards explain why Delete is unavailable while unlocked cards rem
     selectedSkill: null,
   })
 
-  // Act — show the otherwise-identical unlocked row and reveal its destructive action.
+  // Act — show the otherwise-identical row without protection and reveal its destructive action.
   await dispatchAction(appWindow, {
     type: 'ui/setSearchQuery',
     payload: 'brainstorm-plan',
   })
-  const unlockedCard = appWindow.locator('[data-skill-name="brainstorm-plan"]')
-  await expect(unlockedCard).toBeVisible()
-  await unlockedCard.hover()
+  const otherCard = appWindow.locator('[data-skill-name="brainstorm-plan"]')
+  await expect(otherCard).toBeVisible()
+  await otherCard.hover()
 
-  // Assert — no protection label leaks to the unlocked row and Delete stays enabled.
-  await expect(
-    unlockedCard.getByText('Protected', { exact: true }),
-  ).toHaveCount(0)
-  const unlockedDeleteButton = unlockedCard.getByRole('button', {
+  // Assert — no protection label leaks to the other row and Delete stays enabled.
+  await expect(otherCard.getByText('Protected', { exact: true })).toHaveCount(0)
+  const otherDeleteButton = otherCard.getByRole('button', {
     name: 'Delete brainstorm-plan',
   })
-  await expect(unlockedDeleteButton).toBeVisible()
-  await expect(unlockedDeleteButton).toBeEnabled()
+  await expect(otherDeleteButton).toBeVisible()
+  await expect(otherDeleteButton).toBeEnabled()
 
   // Act — unlock the original row through the same control available to users.
   await dispatchAction(appWindow, {
@@ -1067,7 +1065,11 @@ test('protected cards explain why Delete is unavailable while unlocked cards rem
     payload: 'analyze-app',
   })
   await protectedCard
-    .getByRole('button', { name: 'Unlock analyze-app' })
+    .getByRole('button', { name: 'Protected: analyze-app' })
+    .click()
+  await appWindow
+    .getByRole('dialog', { name: 'analyze-app is protected' })
+    .getByRole('button', { name: 'Unprotect' })
     .click()
 
   // Assert — the explanation clears and Delete becomes the normal enabled action.
