@@ -22,7 +22,7 @@ export function Download() {
 
               <div className="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
                 <a
-                  href="https://github.com/laststance/skills-desktop/releases/download/v0.41.0/skills-desktop-0.41.0-arm64.dmg"
+                  href="https://github.com/laststance/skills-desktop/releases/download/v0.42.0/skills-desktop-0.42.0-arm64.dmg"
                   className="inline-flex w-full items-center justify-center gap-3 rounded-xl bg-primary px-8 py-4 text-lg font-semibold text-primary-foreground transition-all hover:bg-primary/90 hover:scale-105 sm:w-auto"
                 >
                   <Apple className="size-6" />
