@@ -195,10 +195,12 @@ const FIRST_CONTENT = {
   'docs/notes.md': 'first notes',
 }
 
-// Each test runs one action up to 80 times.
+// Each test runs one action up to 80 times, with hundreds of disk calls each time. That
+// takes seconds, but minutes while the disk of the Mac is busy with something else. A
+// loop that never ends fails at MAX_CHANGES.
 describe.skipIf(isRoot)(
   'Protect when the app is killed',
-  { timeout: 60_000 },
+  { timeout: 240_000 },
   () => {
     beforeEach(() => {
       openRecordStore(testHome.userData)
