@@ -522,7 +522,10 @@ describe('dialog and toast together', () => {
     function UndoFromToast(): React.ReactElement {
       const { undoDeleteFromToast } = useUndoDelete()
       return (
-        <button onClick={async () => undoDeleteFromToast(deletedAlpha(12))}>
+        <button
+          type="button"
+          onClick={async () => undoDeleteFromToast(deletedAlpha(12))}
+        >
           Undo from toast
         </button>
       )
