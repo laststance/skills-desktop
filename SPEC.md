@@ -921,7 +921,7 @@ interface UpdateState {
 | Bundle ID    | `io.laststance.skills-desktop`               |
 | Notarization | electron-builder built-in (`notarize: true`) |
 | Code Signing | Hardened Runtime enabled                     |
-| Targets      | macOS arm64, macOS x64 (DMG + ZIP)           |
+| Targets      | macOS arm64 (DMG + ZIP)                      |
 | Publish      | GitHub Releases                              |
 
 **Build Command:**

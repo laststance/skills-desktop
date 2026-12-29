@@ -1,11 +1,11 @@
 /**
- * Turns a fresh `pnpm build:mac` output into the 5 publishable release assets.
+ * Turns a fresh `pnpm build:mac` output into the 3 publishable release assets.
  *
  * electron-builder staples the `.app` but not the DMG container, and stapling
  * changes the DMG bytes, so the DMG `sha512`/`size` in `latest-mac.yml` go
  * stale. Publishing them unfixed breaks DMG integrity checks. This script
- * notarizes + staples both DMGs, re-measures them into the yml, and copies the
- * space-named ZIPs to the hyphenated names the yml already references.
+ * notarizes + staples the DMG, re-measures it into the yml, and copies the
+ * space-named ZIP to the hyphenated name the yml already references.
  *
  * Run by `/electron-release` after the build: `pnpm release:prepare-assets`.
  * Idempotent: an already-stapled DMG is not resubmitted.
@@ -14,7 +14,6 @@ import { copyFile, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import {
-  ARCHES,
   assetNames,
   DIST_DIR,
   execFileAsync,
@@ -31,58 +30,59 @@ const ymlPath = join(DIST_DIR, 'latest-mac.yml')
 let yml = await readFile(ymlPath, 'utf8')
 const parsed = parseLatestMacYml(yml)
 
-// Prove the hash method on the untouched ZIPs before trusting it for the DMG rewrite.
-for (const arch of ARCHES) {
-  const spaced = join(
-    DIST_DIR,
-    names.zip[arch].replace('Skills-Desktop', 'Skills Desktop'),
-  )
-  const entry = parsed.files.find((file) => file.url === names.zip[arch])
-  if (entry?.sha512 !== sha512Base64(await readFile(spaced))) {
-    throw new Error(
-      `${names.zip[arch]}: yml sha512 does not match the built ZIP`,
-    )
-  }
-  await copyFile(spaced, join(DIST_DIR, names.zip[arch]))
-}
-
-// Arches notarize in parallel (~2 min instead of ~4).
-await Promise.all(
-  ARCHES.map(async (arch) => {
-    const dmg = join(DIST_DIR, names.dmg[arch])
-    if (await isStapled(dmg)) return
-    await execFileAsync('xcrun', [
-      'notarytool',
-      'submit',
-      dmg,
-      '--keychain-profile',
-      keychainProfile,
-      '--wait',
-    ])
-    await execFileAsync('xcrun', ['stapler', 'staple', dmg])
-    if (!(await isStapled(dmg)))
-      throw new Error(`${names.dmg[arch]}: staple did not validate`)
-  }),
+// The build config decides the architecture, so check the app that was really packaged.
+const executable = join(
+  DIST_DIR,
+  'mac-arm64',
+  'Skills Desktop.app',
+  'Contents',
+  'MacOS',
+  'Skills Desktop',
 )
+const { stdout: architectures } = await execFileAsync('lipo', [
+  '-archs',
+  executable,
+])
+if (architectures.trim() !== 'arm64')
+  throw new Error(`Expected an arm64 app, found: ${architectures.trim()}`)
 
-for (const arch of ARCHES) {
-  const bytes = await readFile(join(DIST_DIR, names.dmg[arch]))
-  const pattern = new RegExp(
-    `(- url: ${names.dmg[arch].replaceAll('.', '\\.')}\\n\\s+sha512: )\\S+(\\n\\s+size: )\\d+`,
-  )
-  if (!pattern.test(yml))
-    throw new Error(`${names.dmg[arch]} missing from latest-mac.yml`)
-  yml = yml.replace(pattern, `$1${sha512Base64(bytes)}$2${bytes.length}`)
+// Prove the hash method on the untouched ZIP before trusting it for the DMG rewrite.
+const builtZip = join(
+  DIST_DIR,
+  names.zip.replace('Skills-Desktop', 'Skills Desktop'),
+)
+const zipEntry = parsed.files.find((file) => file.url === names.zip)
+if (zipEntry?.sha512 !== sha512Base64(await readFile(builtZip)))
+  throw new Error(`${names.zip}: yml sha512 does not match the built ZIP`)
+await copyFile(builtZip, join(DIST_DIR, names.zip))
+
+const dmg = join(DIST_DIR, names.dmg)
+if (!(await isStapled(dmg))) {
+  await execFileAsync('xcrun', [
+    'notarytool',
+    'submit',
+    dmg,
+    '--keychain-profile',
+    keychainProfile,
+    '--wait',
+  ])
+  await execFileAsync('xcrun', ['stapler', 'staple', dmg])
+  if (!(await isStapled(dmg)))
+    throw new Error(`${names.dmg}: staple did not validate`)
 }
+
+const dmgBytes = await readFile(dmg)
+const dmgEntry = new RegExp(
+  `(- url: ${names.dmg.replaceAll('.', '\\.')}\\n\\s+sha512: )\\S+(\\n\\s+size: )\\d+`,
+)
+if (!dmgEntry.test(yml))
+  throw new Error(`${names.dmg} missing from latest-mac.yml`)
+yml = yml.replace(dmgEntry, `$1${sha512Base64(dmgBytes)}$2${dmgBytes.length}`)
 // Temp file + rename so an interrupted run never leaves a truncated manifest.
 await writeFile(`${ymlPath}.tmp`, yml)
 await rename(`${ymlPath}.tmp`, ymlPath)
 
 console.log(`✅ v${version} assets ready in ${DIST_DIR}:`)
-for (const asset of [
-  'latest-mac.yml',
-  ...Object.values(names.zip),
-  ...Object.values(names.dmg),
-]) {
+for (const asset of ['latest-mac.yml', names.zip, names.dmg]) {
   console.log(`  ${asset}`)
 }

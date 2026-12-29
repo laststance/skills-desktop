@@ -31,34 +31,24 @@ function delay(milliseconds) {
   return new Promise((settle) => setTimeout(settle, milliseconds))
 }
 
-/** Resolves an explicit app bundle or the current-architecture electron-builder output.
+/** Resolves an explicit app bundle or the electron-builder output, which is Apple Silicon only.
  * @param {string | undefined} requestedPath - Optional `.app` path from the CLI.
  * @returns {Promise<string>} Existing absolute app-bundle path.
  * @example await resolveAppBundle('dist/mac-arm64/Skills Desktop.app')
  */
 async function resolveAppBundle(requestedPath) {
-  const architectureDirectory = process.arch === 'arm64' ? 'mac-arm64' : 'mac'
-  const fallbackDirectory = process.arch === 'arm64' ? 'mac' : 'mac-arm64'
-  const candidates = requestedPath
-    ? [resolve(process.cwd(), requestedPath)]
-    : [
-        join(repoRoot, 'dist', architectureDirectory, 'Skills Desktop.app'),
-        join(repoRoot, 'dist', fallbackDirectory, 'Skills Desktop.app'),
-      ]
-
-  for (const candidate of candidates) {
-    try {
-      await access(candidate, constants.R_OK)
-      // LaunchServices reports the physical bundle path even when the CLI received a symlink.
-      return await realpath(candidate)
-    } catch {
-      // A release machine may have built only one architecture, so try the next known output.
-    }
+  const appBundle = requestedPath
+    ? resolve(process.cwd(), requestedPath)
+    : join(repoRoot, 'dist', 'mac-arm64', 'Skills Desktop.app')
+  try {
+    await access(appBundle, constants.R_OK)
+    // LaunchServices reports the physical bundle path even when the CLI received a symlink.
+    return await realpath(appBundle)
+  } catch {
+    throw new Error(
+      `Packaged app not found. Build it first or pass its path:\n  pnpm test:release:macos-window -- "/path/to/Skills Desktop.app"`,
+    )
   }
-
-  throw new Error(
-    `Packaged app not found. Build it first or pass its path:\n  pnpm test:release:macos-window -- "/path/to/Skills Desktop.app"`,
-  )
 }
 
 /** Reads the bundle-declared executable instead of assuming it matches a possibly renamed `.app`.

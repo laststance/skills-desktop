@@ -1,6 +1,6 @@
 'use client'
 
-import { Apple, Cpu, Download as DownloadIcon } from 'lucide-react'
+import { Apple, Download as DownloadIcon } from 'lucide-react'
 
 export function Download() {
   return (
@@ -17,8 +17,7 @@ export function Download() {
               </h2>
               <p className="mb-10 text-lg text-muted-foreground">
                 Download Skills Desktop for macOS and take control of your AI
-                agent skills today. Available for both Apple Silicon and Intel
-                Macs.
+                agent skills today. Available for Macs with Apple Silicon.
               </p>
 
               <div className="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
@@ -30,20 +29,7 @@ export function Download() {
                   <div className="text-left">
                     <div>Download for Mac</div>
                     <div className="text-xs font-normal opacity-80">
-                      Apple Silicon (M1/M2/M3)
-                    </div>
-                  </div>
-                </a>
-
-                <a
-                  href="https://github.com/laststance/skills-desktop/releases/download/v0.39.1/skills-desktop-0.39.1-x64.dmg"
-                  className="inline-flex w-full items-center justify-center gap-3 rounded-xl border border-border bg-card/50 px-8 py-4 text-lg font-semibold transition-all hover:bg-card hover:scale-105 sm:w-auto"
-                >
-                  <Cpu className="size-6" />
-                  <div className="text-left">
-                    <div>Download for Mac</div>
-                    <div className="text-xs font-normal text-muted-foreground">
-                      Intel (x64)
+                      Apple Silicon (M1 or later)
                     </div>
                   </div>
                 </a>
@@ -64,8 +50,8 @@ export function Download() {
                   System Requirements
                 </h3>
                 <p className="text-sm text-muted-foreground">
-                  macOS 13.0 (Ventura) or later • 1 GB disk space • Arm64 or x64
-                  processor
+                  macOS 13.0 (Ventura) or later • 1 GB disk space • Apple
+                  Silicon
                 </p>
               </div>
             </div>

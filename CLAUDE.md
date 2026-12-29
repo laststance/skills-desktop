@@ -41,7 +41,7 @@ APPLE_KEYCHAIN_PROFILE=skills-desktop pnpm build:mac
 
 Without `APPLE_KEYCHAIN_PROFILE`: signing succeeds but notarization fails → Gatekeeper blocks the app. Artifacts land in `apps/desktop/dist/`.
 
-`/electron-release` runs the release scripts in order: `pnpm release:prepare-assets` (notarize + staple DMGs, rewrite their `latest-mac.yml` hashes, hyphenate ZIPs) → `gh release create` → `pnpm release:bump-website` → `pnpm release:verify` (must print `LIVE_VERIFY_ALL_OK`).
+Releases are Apple Silicon (arm64) only; v0.39.1 was the last one with an Intel build. `/electron-release` runs the release scripts in order: `pnpm release:prepare-assets` (check the app is arm64, notarize + staple the DMG, rewrite its `latest-mac.yml` hash, hyphenate the ZIP) → `gh release create` → `pnpm release:bump-website` → `pnpm release:verify` (must print `LIVE_VERIFY_ALL_OK`).
 
 ## Skill Execution Contract
 

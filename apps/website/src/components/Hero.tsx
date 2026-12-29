@@ -1,6 +1,6 @@
 'use client'
 
-import { Apple, Cpu } from 'lucide-react'
+import { Apple } from 'lucide-react'
 
 export function Hero() {
   return (
@@ -33,19 +33,7 @@ export function Hero() {
               <div className="text-left">
                 <div>Download for Mac</div>
                 <div className="text-xs font-normal opacity-80">
-                  Apple Silicon (M1/M2/M3/M4)
-                </div>
-              </div>
-            </a>
-            <a
-              href="https://github.com/laststance/skills-desktop/releases/download/v0.39.1/skills-desktop-0.39.1-x64.dmg"
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card/50 px-8 py-3 text-lg font-semibold transition-all hover:bg-card hover:scale-105"
-            >
-              <Cpu className="size-5" />
-              <div className="text-left">
-                <div>Download for Mac</div>
-                <div className="text-xs font-normal text-muted-foreground">
-                  Intel (x64)
+                  Apple Silicon (M1 or later)
                 </div>
               </div>
             </a>

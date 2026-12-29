@@ -3,10 +3,10 @@
  * and checks it against the published `latest-mac.yml`.
  *
  * - The published yml is byte-identical to the local `dist/latest-mac.yml` (when present).
- * - All 4 binaries match their yml `sha512` + `size`, including the top-level
+ * - The DMG and the ZIP match their yml `sha512` + `size`, including the top-level
  *   `path`/`sha512` the updater reads.
- * - Both DMGs pass `stapler validate` and `spctl` as Notarized Developer ID.
- * - The website and `/llms.txt` link only this version's DMGs.
+ * - The DMG passes `stapler validate` and `spctl` as Notarized Developer ID.
+ * - The website and `/llms.txt` link only this version's Apple Silicon DMG.
  *
  * Run by `/electron-release` after the website URL bump deploys:
  * `pnpm release:verify [version]`. Prints LIVE_VERIFY_ALL_OK and exits 0 only when every check passes.
@@ -16,7 +16,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  ARCHES,
   assetNames,
   DIST_DIR,
   execFileAsync,
@@ -82,23 +81,21 @@ try {
     `top-level path ${yml.path} sha512`,
   )
 
-  for (const arch of ARCHES) {
-    const dmg = join(workDir, names.dmg[arch])
-    check(await isStapled(dmg), `${names.dmg[arch]} stapled`)
-    const { stderr } = await execFileAsync('spctl', [
-      '-a',
-      '-t',
-      'open',
-      '--context',
-      'context:primary-signature',
-      '-vv',
-      dmg,
-    ]).catch((error) => error)
-    check(
-      /accepted/.test(stderr) && /Notarized Developer ID/.test(stderr),
-      `${names.dmg[arch]} spctl Notarized Developer ID`,
-    )
-  }
+  const dmg = join(workDir, names.dmg)
+  check(await isStapled(dmg), `${names.dmg} stapled`)
+  const { stderr } = await execFileAsync('spctl', [
+    '-a',
+    '-t',
+    'open',
+    '--context',
+    'context:primary-signature',
+    '-vv',
+    dmg,
+  ]).catch((error) => error)
+  check(
+    /accepted/.test(stderr) && /Notarized Developer ID/.test(stderr),
+    `${names.dmg} spctl Notarized Developer ID`,
+  )
 
   for (const page of ['/', '/llms.txt']) {
     const html = (await download(`${SITE_URL}${page}`)).toString('utf8')
@@ -107,14 +104,10 @@ try {
         /releases\/download\/v([\d.]+)\/(skills-desktop-[\w.-]+\.dmg)/g,
       ),
     ]
-    const current = links.filter(([, tag]) => tag === version)
     check(
       links.length > 0 &&
-        current.length === links.length &&
-        ARCHES.every((arch) =>
-          current.some(([, , name]) => name === names.dmg[arch]),
-        ),
-      `${SITE_URL}${page} links only v${version} arm64 + x64 DMGs`,
+        links.every(([, tag, name]) => tag === version && name === names.dmg),
+      `${SITE_URL}${page} links only the v${version} arm64 DMG`,
     )
   }
 } finally {
