@@ -90,7 +90,6 @@ the main process stamps `id` (uuid) and `timestamp`.
 | ----------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Add to agents (symlink) | `skills:createSymlinks` | one `created` per successful agent                                                                                                 |
 | Copy to agents          | `skills:copyToAgents`   | one `created` per successful agent                                                                                                 |
-| Delete skill            | `skills:deleteSkill`    | one `removed` (detail = cascaded agent links)                                                                                      |
 | Bulk delete             | `skills:deleteSkills`   | one `removed` per deleted skill, batched into one write                                                                            |
 | Agent Cleanup           | `sync:execute`          | exactly one `synced` **summary** (counts in `detail`) — never per-item, or a cleanup touching dozens of skills would flood the log |
 

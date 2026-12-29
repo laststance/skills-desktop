@@ -12,6 +12,7 @@
 
 ### Added
 
+- See exactly what a delete removed. The message after a delete or a bulk unlink has a `View` button that opens a list with the full path of every item, what was kept, and what could not be deleted. You can filter and copy the paths, and undo a skill delete from the list.
 - Exclude repositories from the Installed list and search. The repository menu now has Include and Exclude modes and a `Local` row for skills with no recorded repository, and Option-click on a repository name excludes it. When the filter hides what you search for, the empty list says so and offers "Show it".
 - Hover an agent in the sidebar to see how many skills are left in a folder that agent used before.
 - Optional Installed Tree view with lazy skill folders, nested file previews, keyboard navigation, shared file discovery and persistent List/Tree preference.
@@ -48,6 +49,7 @@
 
 ### Fixed
 
+- Undo for a bulk delete now brings back every skill, also in the last second. Before, a skill late in a large delete could be removed for good while an earlier one was being restored, and a cleanup of lock records could delete a skill that had just come back. When something does not come back, the app says what and why.
 - Status text is readable in the light theme: the `orphan`, `inaccessible` and `unreadable` badges, link counts, `Manual review` and the G-Stack label. Before, their contrast was between 1.2:1 and 4.2:1; now it is at least 4.5:1.
 - In a narrow dashboard, the buttons, counts and percentage of Symlink Health stay inside the widget. Before, `Scan issues` ran past its left edge in the smallest window.
 - In the smallest window, the strip above the list keeps the name of the agent or repository readable.

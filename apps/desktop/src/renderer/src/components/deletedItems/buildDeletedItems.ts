@@ -29,7 +29,7 @@ export interface DeletedAgentFolder {
  * @returns "25 folders and 212 symlinks", or an empty string without entries.
  * @example describeKinds([{ path: '/Users/me/.cursor/skills/task', kind: 'symlink' }]) // '1 symlink'
  */
-export function describeKinds(entries: readonly RemovedEntry[]): string {
+function describeKinds(entries: readonly RemovedEntry[]): string {
   return listFormat.format(
     KIND_ORDER.flatMap((kind) => {
       const count = entries.filter((entry) => entry.kind === kind).length

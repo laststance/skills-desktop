@@ -1,4 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
+import type React from 'react'
 import { Provider } from 'react-redux'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -6,11 +7,13 @@ import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import { AppToaster } from '@/renderer/src/components/AppToaster'
+import { useAppSelector } from '@/renderer/src/redux/hooks'
 import agentsReducer from '@/renderer/src/redux/slices/agentsSlice'
 import protectReducer from '@/renderer/src/redux/slices/protectSlice'
 import skillsReducer from '@/renderer/src/redux/slices/skillsSlice'
 import themeReducer from '@/renderer/src/redux/slices/themeSlice'
 import uiReducer, {
+  selectDeletedItems,
   showDeletedItems,
   type DeletedItems,
 } from '@/renderer/src/redux/slices/uiSlice'
@@ -122,6 +125,21 @@ const HIDDEN_AGENTS: DeletedItems = {
 }
 
 /**
+ * The toaster and the dialog, wired like in `App.tsx`.
+ * @returns Both elements.
+ * @example <Notifications />
+ */
+function Notifications(): React.ReactElement {
+  const isOpen = useAppSelector((state) => selectDeletedItems(state) !== null)
+  return (
+    <>
+      <AppToaster isBelowDialog={isOpen} />
+      <DeletedItemsDialog />
+    </>
+  )
+}
+
+/**
  * Mount the dialog and the toaster as `App.tsx` does, over a page landmark.
  * @returns Screen and store.
  * @example const { screen, store } = await renderApp()
@@ -141,8 +159,7 @@ async function renderApp() {
       <main id="main-content" tabIndex={-1}>
         Skills
       </main>
-      <AppToaster />
-      <DeletedItemsDialog />
+      <Notifications />
     </Provider>,
   )
   return { screen, store }

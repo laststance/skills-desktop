@@ -942,7 +942,7 @@ export const selectSelectedBookmarkName = (
   state: RootState,
 ): SkillName | null => state.ui.selectedBookmarkForDetail
 /**
- * List shown by `DeletedItemsDialog`, or null while it is closed. `AppToaster`
+ * List shown by `DeletedItemsDialog`, or null while it is closed. `App.tsx`
  * reads it too, because toasts must not cover the open dialog.
  * @param state - Root Redux state.
  * @returns The open list, or null.

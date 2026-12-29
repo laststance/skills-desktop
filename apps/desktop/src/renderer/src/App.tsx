@@ -17,6 +17,7 @@ import { useReleaseNotesToast } from './hooks/useReleaseNotesToast'
 import { useSettingsSync } from './hooks/useSettingsSync'
 import { useUpdateNotification } from './hooks/useUpdateNotification'
 import { useAppSelector } from './redux/hooks'
+import { selectDeletedItems } from './redux/slices/uiSlice'
 import { getWindowSurfaceStyle } from './utils/getWindowSurfaceStyle'
 
 const separatorClass =
@@ -43,6 +44,9 @@ const App = function App(): React.ReactElement {
   // first launch of the new version with a link to the GitHub release notes.
   useReleaseNotesToast()
 
+  const isDeletedItemsOpen = useAppSelector(
+    (state) => selectDeletedItems(state) !== null,
+  )
   const entireOpacity = useAppSelector(
     (state) => state.settings.windowBackgroundOpacityPercent,
   )
@@ -113,7 +117,7 @@ const App = function App(): React.ReactElement {
         {/* Auto-update toast notification */}
         <UpdateToast />
         {/* Sonner toast notifications */}
-        <AppToaster />
+        <AppToaster isBelowDialog={isDeletedItemsOpen} />
         {/* List of deleted paths, opened by View in a deletion toast */}
         <DeletedItemsDialog />
       </TooltipProvider>

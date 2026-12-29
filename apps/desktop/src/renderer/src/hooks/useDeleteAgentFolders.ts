@@ -22,12 +22,195 @@ import {
   selectAgentFoldersDeleteReview,
   setAgentFoldersDeleteReview,
   type AgentFolderGroup,
+  type DeletedItems,
 } from '@/renderer/src/redux/slices/uiSlice'
+import type { AppDispatch, AppStore } from '@/renderer/src/redux/store'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
 import { getAgentFolderDeleteSuccessTitle } from '@/renderer/src/utils/getAgentFolderDeleteSuccessTitle'
 import { getDeletableAgentFolders } from '@/renderer/src/utils/getDeletableAgentFolders'
 import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { AbsolutePath, Agent } from '@/shared/types'
+
+/** A reviewed folder that no delete answer exists for. */
+interface SkippedFolder {
+  agentName: Agent['name']
+  /** Path of the folder, or the agent name when it has none any more. */
+  label: string
+  message: string
+}
+
+/** What one confirmed review came to, ready for the toasts. */
+interface FolderDeleteOutcome {
+  /** Folders without any failure. Zero means there is no success to report. */
+  completedCount: number
+  /** Folders that lost something, for the success title. */
+  deletedCount: number
+  description: string
+  /** One text per folder with a failure. */
+  failures: string[]
+  deletedItems: DeletedItems | null
+}
+
+/**
+ * Delete the empty parent folders of agents that are not installed.
+ * Empty-parent cleanup has its own IPC guard; a folder with content stays.
+ * @param agents - Reviewed agents in review order.
+ * @param store - Read again before each folder, because a scan can finish meanwhile.
+ * @returns Counts, texts and the list for the toasts.
+ * @example await deleteEmptyFolders(review.agents, store)
+ */
+async function deleteEmptyFolders(
+  agents: Agent[],
+  store: AppStore,
+): Promise<FolderDeleteOutcome> {
+  let completedCount = 0
+  const deletedPaths: AbsolutePath[] = []
+  const skipped: SkippedFolder[] = []
+
+  // Preserve review order and continue so one inaccessible folder cannot block the rest.
+  for (const { id, name, emptyParentFolder } of agents) {
+    const skip = (message: string): void => {
+      skipped.push({
+        agentName: name,
+        label: emptyParentFolder?.path ?? name,
+        message,
+      })
+    }
+    const currentAgent = store
+      .getState()
+      .agents.items.find((candidate) => candidate.id === id)
+    // Installing skills makes the folder ineligible.
+    if (currentAgent?.exists || !emptyParentFolder) {
+      skip('no longer eligible; skipped')
+      continue
+    }
+    try {
+      const result = await window.electron.agents.removeEmptyFolder({
+        agentId: id,
+        ...emptyParentFolder,
+      })
+      if (!result.success) {
+        skip(result.error)
+        continue
+      }
+      completedCount += 1
+      // A folder that had already disappeared is not our deletion.
+      if (result.deleted) deletedPaths.push(emptyParentFolder.path)
+    } catch (error) {
+      skip(error instanceof Error ? error.message : 'Folder deletion failed')
+    }
+  }
+
+  return {
+    completedCount,
+    deletedCount: deletedPaths.length,
+    description:
+      'Folders containing files, settings, history, or skills were kept.',
+    failures: skipped.map(
+      ({ agentName, message }) => `${agentName}: ${message}`,
+    ),
+    deletedItems: buildDeletedEmptyFolders(deletedPaths, skipped),
+  }
+}
+
+/**
+ * Delete the skills folders of hidden agents through the guarded thunk.
+ * @param agents - Reviewed agents in review order.
+ * @param store - Read again before each folder, because Settings can show an
+ * agent again while the previous folder is awaiting IPC.
+ * @param dispatch - App dispatch.
+ * @returns Counts, texts and the list for the toasts.
+ * @example await deleteHiddenFolders(review.agents, store, dispatch)
+ */
+async function deleteHiddenFolders(
+  agents: Agent[],
+  store: AppStore,
+  dispatch: AppDispatch,
+): Promise<FolderDeleteOutcome> {
+  const folders: DeletedAgentFolder[] = []
+  const skipped: SkippedFolder[] = []
+
+  // Preserve review order and continue so one inaccessible folder cannot block the rest.
+  for (const agent of agents) {
+    const { name: agentName, path: agentPath } = agent
+    if (!selectHiddenAgentIds(store.getState()).includes(agent.id)) {
+      skipped.push({
+        agentName,
+        label: agentPath,
+        message: 'no longer hidden; skipped',
+      })
+      continue
+    }
+    const action = await dispatch(removeAllSymlinksFromAgent(agent))
+    if (removeAllSymlinksFromAgent.fulfilled.match(action)) {
+      // Also with a failure inside: entries before it are already in the Trash.
+      folders.push({ agentName, agentPath, result: action.payload })
+    } else {
+      skipped.push({
+        agentName,
+        label: agentPath,
+        message: action.error.message ?? 'Folder deletion failed',
+      })
+    }
+  }
+
+  const removedCount = folders.flatMap(({ result }) => result.removed).length
+  const keptCount = folders.flatMap(({ result }) => result.kept).length
+  return {
+    completedCount: folders.filter(({ result }) => result.failed.length === 0)
+      .length,
+    // A protected-only or empty folder must not claim that skills were deleted.
+    deletedCount: folders.filter(({ agentPath, result }) =>
+      result.removed.some((entry) => entry.path !== agentPath),
+    ).length,
+    description: `Removed ${removedCount} ${pluralize(removedCount, 'item')}; kept ${keptCount} protected`,
+    failures: [
+      ...skipped.map(({ agentName, message }) => `${agentName}: ${message}`),
+      // The handler stops at its first failure, so that one is the cause.
+      ...folders.flatMap(({ agentName, result }) =>
+        result.failed
+          .slice(0, 1)
+          .map(({ message }) => `${agentName}: ${message}`),
+      ),
+    ],
+    deletedItems: buildDeletedAgentFolders(folders, skipped, true),
+  }
+}
+
+/**
+ * Raise the toasts of a finished folder delete: one for what worked, one for
+ * what did not. Only one of them gets `View`, since both share one list.
+ * @param dispatch - App dispatch.
+ * @param group - Reviewed sidebar group.
+ * @param outcome - Result of the delete.
+ * @example reportOutcome(dispatch, 'hidden', outcome)
+ */
+function reportOutcome(
+  dispatch: AppDispatch,
+  group: AgentFolderGroup,
+  outcome: FolderDeleteOutcome,
+): void {
+  const { completedCount, deletedCount, description, failures, deletedItems } =
+    outcome
+  const view = viewDeletedItems(dispatch, deletedItems)
+  if (completedCount > 0) {
+    toast.success(getAgentFolderDeleteSuccessTitle(group, deletedCount), {
+      description,
+      ...view,
+    })
+  }
+  if (failures.length > 0) {
+    toast.error(
+      group === 'unused'
+        ? 'Some empty agent folders could not be deleted'
+        : 'Some skills folders could not be deleted',
+      {
+        description: failures.join('; '),
+        ...(completedCount > 0 ? {} : view),
+      },
+    )
+  }
+}
 
 /**
  * Owns the reviewed folder snapshot and serial deletion when AgentFoldersMenu opens or confirms its dialog.
@@ -92,144 +275,14 @@ export function useDeleteAgentFolders(
     if (!review || deletingRef.current) return
     deletingRef.current = true
     startDeletion(async () => {
-      let completedCount = 0
-      const deletedFolders: DeletedAgentFolder[] = []
-      const deletedParentPaths: AbsolutePath[] = []
-      const failures: Array<{
-        agentName: Agent['name']
-        label: string
-        message: string
-      }> = []
-
       try {
-        // Preserve review order and continue so one inaccessible folder cannot block the rest.
-        for (const agent of review.agents) {
-          // Empty-parent cleanup has its own IPC guard; installing skills makes the folder ineligible.
-          if (group === 'unused') {
-            try {
-              const currentAgent = store
-                .getState()
-                .agents.items.find((candidate) => candidate.id === agent.id)
-              if (currentAgent?.exists || !agent.emptyParentFolder) {
-                failures.push({
-                  agentName: agent.name,
-                  label: agent.emptyParentFolder?.path ?? agent.name,
-                  message: 'no longer eligible; skipped',
-                })
-                continue
-              }
-              const result = await window.electron.agents.removeEmptyFolder({
-                agentId: agent.id,
-                ...agent.emptyParentFolder,
-              })
-              if (result.success) {
-                completedCount += 1
-                if (result.deleted) {
-                  deletedParentPaths.push(agent.emptyParentFolder.path)
-                }
-              } else {
-                failures.push({
-                  agentName: agent.name,
-                  label: agent.emptyParentFolder.path,
-                  message: result.error,
-                })
-              }
-            } catch (error) {
-              failures.push({
-                agentName: agent.name,
-                label: agent.emptyParentFolder?.path ?? agent.name,
-                message:
-                  error instanceof Error
-                    ? error.message
-                    : 'Folder deletion failed',
-              })
-            }
-            continue
-          }
-          // Settings can change visibility while the previous folder is awaiting IPC.
-          if (!selectHiddenAgentIds(store.getState()).includes(agent.id)) {
-            failures.push({
-              agentName: agent.name,
-              label: agent.path,
-              message: 'no longer hidden; skipped',
-            })
-            continue
-          }
-          const result = await dispatch(removeAllSymlinksFromAgent(agent))
-          if (!removeAllSymlinksFromAgent.fulfilled.match(result)) {
-            failures.push({
-              agentName: agent.name,
-              label: agent.path,
-              message: result.error.message ?? 'Folder deletion failed',
-            })
-            continue
-          }
-          // Also after a failure: entries before it are already in the Trash.
-          deletedFolders.push({
-            agentName: agent.name,
-            agentPath: agent.path,
-            result: result.payload,
-          })
-          if (result.payload.failed.length === 0) completedCount += 1
-        }
-
-        const removedCount = deletedFolders.reduce(
-          (count, { result }) => count + result.removed.length,
-          0,
-        )
-        const keptCount = deletedFolders.reduce(
-          (count, { result }) => count + result.kept.length,
-          0,
-        )
-        const deletedItems =
+        reportOutcome(
+          dispatch,
+          group,
           group === 'unused'
-            ? buildDeletedEmptyFolders(deletedParentPaths, failures)
-            : buildDeletedAgentFolders(deletedFolders, failures, true)
-        const view = viewDeletedItems(dispatch, deletedItems)
-
-        if (completedCount > 0) {
-          toast.success(
-            getAgentFolderDeleteSuccessTitle(
-              group,
-              group === 'unused'
-                ? deletedParentPaths.length
-                : // A protected-only or empty folder must not claim that skills were deleted.
-                  deletedFolders.filter(({ agentPath, result }) =>
-                    result.removed.some((entry) => entry.path !== agentPath),
-                  ).length,
-            ),
-            {
-              description:
-                group === 'unused'
-                  ? 'Folders containing files, settings, history, or skills were kept.'
-                  : `Removed ${removedCount} ${pluralize(removedCount, 'item')}; kept ${keptCount} protected`,
-              ...view,
-            },
-          )
-        }
-        const failureTexts = [
-          ...failures.map(
-            ({ agentName, message }) => `${agentName}: ${message}`,
-          ),
-          ...deletedFolders
-            .filter(({ result }) => result.failed.length > 0)
-            .map(
-              ({ agentName, result }) =>
-                `${agentName}: ${result.failed[0].message}`,
-            ),
-        ]
-        if (failureTexts.length > 0) {
-          toast.error(
-            group === 'unused'
-              ? 'Some empty agent folders could not be deleted'
-              : 'Some skills folders could not be deleted',
-            {
-              description: failureTexts.join('; '),
-              // One View per delete: here only when no success toast has it.
-              ...(completedCount > 0 ? {} : view),
-            },
-          )
-        }
+            ? await deleteEmptyFolders(review.agents, store)
+            : await deleteHiddenFolders(review.agents, store, dispatch),
+        )
       } finally {
         deletingRef.current = false
         dispatch(clearAgentFoldersDeleteReview())
