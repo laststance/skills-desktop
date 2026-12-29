@@ -1440,6 +1440,64 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
       .toEqual([['The orphan symlinks were already gone']])
   })
 
+  test('reports the stale skill when the only orphan of the same delete was already gone', async () => {
+    // Arrange: nothing gets removed, and one selected row needs a rescan.
+    vi.mocked(toast.error).mockClear()
+    vi.mocked(toast.info).mockClear()
+    const { screen, store } = await renderMainContent()
+    const { setBulkConfirm } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    const orphanSkill: Skill = {
+      name: toSkillName('gone-already'),
+      description: '',
+      path: toAbsolutePath('/Users/me/.agents/skills/gone-already'),
+      symlinkCount: toSymlinkCount(0),
+      symlinks: [
+        {
+          agentId: 'cursor',
+          agentName: 'Cursor',
+          linkPath: toAbsolutePath('/Users/me/.cursor/skills/gone-already'),
+          targetPath: toAbsolutePath('/Users/me/.agents/skills/gone-already'),
+          status: 'broken',
+          isLocal: false,
+        },
+      ],
+      isSource: false,
+      isOrphan: true,
+    }
+    mockClearOrphanSymlinks.mockResolvedValue({
+      items: [
+        {
+          skillName: orphanSkill.name,
+          outcome: 'orphan-cleared',
+          removed: [],
+        },
+      ],
+    })
+    const skillNames = [orphanSkill.name, toSkillName('stale')]
+    store.dispatch(
+      setBulkConfirm({
+        kind: 'delete',
+        origin: 'selection',
+        skillNames,
+        agentId: null,
+        agentName: null,
+        sourceSummary: null,
+        ...partitionGlobalDeleteTargets([orphanSkill], skillNames),
+      }),
+    )
+
+    // Act
+    await screen.getByRole('button', { name: /^Delete$/ }).click()
+
+    // Assert
+    await expect.poll(() => vi.mocked(toast.error).mock.calls.length).toBe(1)
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith('Bulk delete failed', {
+      description: expect.stringContaining('1 deletion failed.'),
+    })
+    expect(vi.mocked(toast.info)).not.toHaveBeenCalled()
+  })
+
   test('reports a failure, and still lists the link that went, when an orphan cleanup stops halfway', async () => {
     // Arrange: the link of one agent goes, then the next one fails.
     vi.mocked(toast.error).mockClear()

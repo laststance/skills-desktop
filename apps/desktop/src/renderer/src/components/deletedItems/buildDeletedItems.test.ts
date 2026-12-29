@@ -19,6 +19,7 @@ import {
   buildDeletedSkills,
   buildUnlinkedSkills,
   describeDeletedItems,
+  filterDeletedItems,
   getGroupOutcome,
 } from './buildDeletedItems'
 
@@ -502,6 +503,46 @@ describe('title and summary of a skill delete', () => {
       expect(headline).toEqual(expected)
     },
   )
+})
+
+describe('filter of the list', () => {
+  const deletedItems: DeletedItems = {
+    ...deletedAlphaAndBeta(),
+    kept: [toAbsolutePath('/Users/me/.cursor/skills/locked')],
+    notDeleted: [
+      { label: '/Users/me/.codex/skills/stuck', message: 'Trash is full' },
+    ],
+  }
+
+  test('copies exactly the red paths it shows, and never a kept or failed one', () => {
+    // Act
+    const filtered = filterDeletedItems(deletedItems, '  .CURSOR ')
+
+    // Assert
+    expect(filtered.paths).toEqual([
+      '/Users/me/.cursor/skills/alpha',
+      '/Users/me/.cursor/skills/beta',
+    ])
+    expect(filtered.groups.map(({ group }) => group.label)).toEqual([
+      'alpha',
+      'beta',
+    ])
+    expect(filtered.kept).toEqual(['/Users/me/.cursor/skills/locked'])
+    expect(filtered.notDeleted).toEqual([])
+    expect(filtered.isEmpty).toBe(false)
+  })
+
+  test('drops a group without a match, and is empty only when no section has one', () => {
+    // Act
+    const beta = filterDeletedItems(deletedItems, 'beta')
+    const stuck = filterDeletedItems(deletedItems, 'stuck')
+    const nothing = filterDeletedItems(deletedItems, 'no-such-skill')
+
+    // Assert
+    expect(beta.groups.map(({ group }) => group.label)).toEqual(['beta'])
+    expect(stuck).toMatchObject({ paths: [], isEmpty: false })
+    expect(nothing.isEmpty).toBe(true)
+  })
 })
 
 test('after Undo, names what is back, gives a lone link its reason, and gives a failed skill one reason for all rows', () => {

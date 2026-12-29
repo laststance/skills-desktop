@@ -337,6 +337,58 @@ function describeRestore(
   }
 }
 
+/** The parts of a list that a filter leaves. */
+interface FilteredDeletedItems {
+  /** Groups that still have a row, with only those rows. */
+  groups: Array<{
+    group: DeletedItems['groups'][number]
+    entries: RemovedEntry[]
+  }>
+  /** Every red path that is shown, in order. This is what Copy copies. */
+  paths: AbsolutePath[]
+  kept: DeletedItems['kept']
+  notDeleted: DeletedItems['notDeleted']
+  /** true when no section has anything to show. */
+  isEmpty: boolean
+}
+
+/**
+ * Apply the filter field of the dialog to every section of the list.
+ * @param deletedItems - The open list.
+ * @param query - Text of the field; case and outer spaces do not matter.
+ * @returns The rows to show and the paths to copy.
+ * @example filterDeletedItems(deletedItems, '.cursor').paths
+ */
+export function filterDeletedItems(
+  deletedItems: DeletedItems,
+  query: string,
+): FilteredDeletedItems {
+  const normalizedQuery = query.trim().toLowerCase()
+  const matches = (text: string): boolean =>
+    text.toLowerCase().includes(normalizedQuery)
+
+  const groups = deletedItems.groups
+    .map((group) => ({
+      group,
+      entries: group.entries.filter((entry) => matches(entry.path)),
+    }))
+    .filter(({ entries }) => entries.length > 0)
+  const paths = groups.flatMap(({ entries }) =>
+    entries.map((entry) => entry.path),
+  )
+  const kept = deletedItems.kept.filter(matches)
+  const notDeleted = deletedItems.notDeleted.filter(({ label }) =>
+    matches(label),
+  )
+  return {
+    groups,
+    paths,
+    kept,
+    notDeleted,
+    isEmpty: paths.length + kept.length + notDeleted.length === 0,
+  }
+}
+
 /** What Undo did to one group, for its header and its rows. */
 export interface GroupOutcome {
   /** Why nothing of the group came back. The header says it once for all rows. */

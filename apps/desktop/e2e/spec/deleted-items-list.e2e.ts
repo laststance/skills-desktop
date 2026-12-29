@@ -371,10 +371,18 @@ test('View opens the list in front of the skill details, and Escape closes only 
   await expect(
     appWindow.getByRole('dialog', { name: 'Restored 1 skill' }),
   ).toBeVisible()
+  // Undo takes the toast away, so its View button cannot get the focus back.
+  await expect(appWindow.locator('[data-sonner-toast]')).toHaveCount(0)
   await appWindow.keyboard.press('Escape')
   await expect(
     appWindow.getByRole('dialog', { name: 'Restored 1 skill' }),
   ).toHaveCount(0)
   await expect(details).toBeVisible()
+  // The keyboard goes on in the details, not on the page behind them.
+  await expect
+    .poll(async () =>
+      details.evaluate((dialog) => dialog.contains(document.activeElement)),
+    )
+    .toBe(true)
   expect(existsSync(join(deletedPath, 'SKILL.md'))).toBe(true)
 })

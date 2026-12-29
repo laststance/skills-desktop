@@ -36,7 +36,11 @@ import { pluralize } from '@/renderer/src/utils/pluralize'
 import { COPIED_FEEDBACK_DURATION_MS } from '@/shared/constants'
 import type { RemovedEntry } from '@/shared/types'
 
-import { describeDeletedItems, getGroupOutcome } from './buildDeletedItems'
+import {
+  describeDeletedItems,
+  filterDeletedItems,
+  getGroupOutcome,
+} from './buildDeletedItems'
 import { useUndoDelete } from './useUndoDelete'
 
 /**
@@ -81,28 +85,14 @@ function OpenDialog({
     isUndoOffered && !canUndo && !isRestoring,
   )
 
-  const normalizedQuery = query.trim().toLowerCase()
-  const matches = (text: string): boolean =>
-    text.toLowerCase().includes(normalizedQuery)
+  const { groups, paths, kept, notDeleted, isEmpty } = filterDeletedItems(
+    deletedItems,
+    query,
+  )
   const totalCount = deletedItems.groups.reduce(
     (count, group) => count + group.entries.length,
     0,
   )
-  const visibleGroups = deletedItems.groups
-    .map((group) => ({
-      group,
-      entries: group.entries.filter((entry) => matches(entry.path)),
-    }))
-    .filter(({ entries }) => entries.length > 0)
-  const visiblePaths = visibleGroups.flatMap(({ entries }) =>
-    entries.map((entry) => entry.path),
-  )
-  const keptPaths = deletedItems.kept.filter(matches)
-  const notDeleted = deletedItems.notDeleted.filter(({ label }) =>
-    matches(label),
-  )
-  const hasNoMatch =
-    visiblePaths.length + keptPaths.length + notDeleted.length === 0
 
   const handleClose = (): void => {
     // Closing mid-restore would hide which skills came back.
@@ -139,12 +129,19 @@ function OpenDialog({
           event.preventDefault()
           // The toast with the View button may have gone while the list was open.
           const opener = openerRef.current
-          const target =
+          if (
             opener instanceof HTMLElement &&
             opener.isConnected &&
             opener !== document.body
-              ? opener
-              : document.querySelector<HTMLElement>('#main-content')
+          ) {
+            opener.focus()
+            return
+          }
+          // The skill details can be open behind the list and block the page.
+          const target =
+            document.querySelector<HTMLElement>(
+              '[role="dialog"][data-state="open"]',
+            ) ?? document.querySelector<HTMLElement>('#main-content')
           target?.focus()
         }}
       >
@@ -185,17 +182,17 @@ function OpenDialog({
             onChange={(event) => setQuery(event.target.value)}
             className="h-8 pl-8 pr-24"
           />
-          {normalizedQuery !== '' && (
+          {query.trim() !== '' && (
             <span
               role="status"
               className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs tabular-nums text-muted-foreground"
             >
-              {visiblePaths.length} of {totalCount}
+              {paths.length} of {totalCount}
             </span>
           )}
         </div>
 
-        {hasNoMatch ? (
+        {isEmpty ? (
           <div className="flex min-h-35 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
             <p>No paths match “{query.trim()}”</p>
             <Button variant="ghost" size="sm" onClick={() => setQuery('')}>
@@ -204,12 +201,12 @@ function OpenDialog({
           </div>
         ) : (
           <>
-            {visibleGroups.length > 0 && (
+            {groups.length > 0 && (
               <div
                 data-testid="deleted-items-list"
                 className="overflow-y-auto rounded-md border"
               >
-                {visibleGroups.map(({ group, entries }) => (
+                {groups.map(({ group, entries }) => (
                   <DeletedGroup
                     // Agents, skills and the orphan group never share a label.
                     key={group.tombstoneId ?? group.label}
@@ -220,7 +217,7 @@ function OpenDialog({
                 ))}
               </div>
             )}
-            {keptPaths.length + notDeleted.length > 0 && (
+            {kept.length + notDeleted.length > 0 && (
               <div className="max-h-[25vh] shrink-0 space-y-2 overflow-y-auto">
                 {notDeleted.length > 0 && (
                   <OtherPaths title={`${notDeleted.length} not deleted`}>
@@ -234,12 +231,12 @@ function OpenDialog({
                     ))}
                   </OtherPaths>
                 )}
-                {keptPaths.length > 0 && (
+                {kept.length > 0 && (
                   <OtherPaths
                     icon={<Lock className="h-3 w-3" aria-hidden />}
-                    title={`Kept ${keptPaths.length} protected ${pluralize(keptPaths.length, 'item')}`}
+                    title={`Kept ${kept.length} protected ${pluralize(kept.length, 'item')}`}
                   >
-                    {keptPaths.map((path) => (
+                    {kept.map((path) => (
                       <li key={path}>
                         <PathText path={path} />
                       </li>
@@ -260,7 +257,7 @@ function OpenDialog({
 
         <div className="flex shrink-0 items-center gap-2">
           <CopyPathsButton
-            paths={visiblePaths}
+            paths={paths}
             onSettled={(copyError) => setErrorMessage(copyError)}
           />
           <div className="flex-1" />

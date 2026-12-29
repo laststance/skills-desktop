@@ -7,6 +7,11 @@ import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import { AppToaster } from '@/renderer/src/components/AppToaster'
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from '@/renderer/src/components/ui/dialog'
 import { useAppSelector } from '@/renderer/src/redux/hooks'
 import agentsReducer from '@/renderer/src/redux/slices/agentsSlice'
 import protectReducer from '@/renderer/src/redux/slices/protectSlice'
@@ -491,6 +496,46 @@ describe('dialog and toast together', () => {
     // Act / Assert
     await userEvent.keyboard('{Escape}')
     await expect.element(view).toHaveFocus()
+  })
+
+  test('puts focus into the dialog behind the list when the element that had it is gone', async () => {
+    // Arrange: the skill details are open, and their content reloads meanwhile.
+    const { screen, store } = await renderApp()
+    function DetailsBehind({
+      hasButton,
+    }: {
+      hasButton: boolean
+    }): React.ReactElement {
+      return (
+        <Dialog open>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>Skill details</DialogTitle>
+            {hasButton && <button type="button">Open file</button>}
+          </DialogContent>
+        </Dialog>
+      )
+    }
+    const details = await render(<DetailsBehind hasButton />)
+    const openFile = details.getByRole('button', { name: 'Open file' })
+    openFile.element().focus()
+    store.dispatch(showDeletedItems(deletedAlpha(12)))
+    await expect
+      .element(screen.getByRole('heading', { name: 'Deleted 1 skill' }))
+      .toHaveFocus()
+    await details.rerender(<DetailsBehind hasButton={false} />)
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert: keys must not reach the page that the details block.
+    await expect
+      .poll(() =>
+        details
+          .getByRole('dialog', { name: 'Skill details' })
+          .element()
+          .contains(document.activeElement),
+      )
+      .toBe(true)
   })
 
   test('puts focus on the page when the toast has gone while the list was open', async () => {

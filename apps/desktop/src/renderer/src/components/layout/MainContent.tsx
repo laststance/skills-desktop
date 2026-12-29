@@ -726,14 +726,13 @@ function useConfirmBulkDelete({
     if (!deletedItems?.undo) {
       // Nothing to undo: orphan links are gone for good, or nothing was removed.
       const view = viewDeletedItems(dispatch, deletedItems)
-      const isEveryItemFailed = deleteItems.every(
-        (item) => item.outcome === 'error',
-      )
-      if (isEveryItemFailed) {
+      const hasFailure = deleteItems.some((item) => item.outcome === 'error')
+      const hasSuccess = deleteItems.some((item) => item.outcome !== 'error')
+      if (deletedItems && hasSuccess) {
+        toast.success(summary, view)
+      } else if (hasFailure) {
         // Also when a link went before the failure, so the list still opens.
         toast.error('Bulk delete failed', { description: summary, ...view })
-      } else if (deletedItems) {
-        toast.success(summary, view)
       } else {
         toast.info('The orphan symlinks were already gone')
       }
