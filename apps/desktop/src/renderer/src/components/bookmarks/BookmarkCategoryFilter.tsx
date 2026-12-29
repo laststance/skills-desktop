@@ -8,6 +8,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/renderer/src/components/ui/dropdown-menu'
+import { cn } from '@/renderer/src/lib/utils'
 import {
   ALL_CATEGORIES,
   UNCATEGORIZED,
@@ -47,7 +48,11 @@ export function BookmarkCategoryFilter({
           id={surface + '-bookmark-category-filter'}
           aria-label={`${surface === 'installed' ? 'Installed' : 'Bookmarks'} category filter: ${name}`}
           title={name}
-          className="min-w-0 max-w-full"
+          className={cn(
+            'min-w-0 max-w-full',
+            // Match the sidebar's own `card` fill; the outline default matches the Installed pane.
+            surface === 'sidebar' && 'bg-card',
+          )}
         >
           <Tags aria-hidden="true" />
           <span className="truncate">{name}</span>
