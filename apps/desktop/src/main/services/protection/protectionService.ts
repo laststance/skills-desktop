@@ -39,7 +39,7 @@ import {
   PRIVATE_FOLDER_MODE,
   applyVersionLimit,
   getVersionFilesPath,
-  holdsOnlySavedFiles,
+  findUnsavedFolders,
   inspectVersion,
   keepVersion,
   listVersions,
@@ -1086,7 +1086,8 @@ async function moveOldContentOut(
   const oldContent = join(workFolder, OLD_CONTENT)
   await fs.mkdir(oldContent)
   await moveOut(path, oldContent)
-  if (!(await holdsOnlySavedFiles(record.recordFolder, oldContent))) {
+  const unsaved = await findUnsavedFolders(record.recordFolder, [oldContent])
+  if (unsaved.length > 0) {
     await moveIntoSkill(current, oldContent, path)
     await fs.rm(workFolder, { recursive: true, force: true })
     await removeWriteBits(path)
@@ -1326,12 +1327,10 @@ async function rescueWorkFolder(
     OLD_CONTENT,
     CHECKED_CONTENT,
   ]
-  await repeatUntilUnchanged(workFolder, async () => {
-    for (const name of names) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- normally none of them is there.
-      await rescueFiles(record, join(workFolder, name))
-    }
-  })
+  await rescueFiles(
+    record,
+    names.map((name) => join(workFolder, name)),
+  )
 }
 
 /**
@@ -1358,45 +1357,49 @@ async function putBack(
 }
 
 /**
- * Rescue again when a file changed meanwhile. An editor can hold an old file open and
- * save while its folder is compared, copied and flushed, right before it is deleted.
- * @param folder - Folder that is deleted next.
- * @param rescue - Keeps what no backup has. A second run keeps only what is new.
- * @throws When the files never stay the same, so that nothing is deleted.
+ * Copy folders of old content beside the versions when a file in them is kept nowhere
+ * else. It is a part of a skill, so it is no version: it would push a whole one out.
+ *
+ * An editor can hold an old file open and save while it is copied. So it looks again
+ * after every copy, and is done only when all files of all folders are kept somewhere.
+ * @throws When someone does not stop saving, so that the caller deletes nothing.
  */
-async function repeatUntilUnchanged(
-  folder: string,
-  rescue: () => Promise<void>,
+async function rescueFiles(
+  { recordFolder }: ProtectionRecord,
+  candidates: readonly string[],
 ): Promise<void> {
-  for (let attempt = 0; attempt < PROTECT_COPY_ATTEMPTS; attempt++) {
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one round, unless someone saves at this moment.
-    const before = await fingerprintTree(folder)
-    await rescue()
-    if ((await fingerprintTree(folder)) === before) return
+  const folders: string[] = []
+  for (const candidate of candidates) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- four names at most.
+    if (!(await isRealFolder(candidate))) continue
+    if ((await fs.readdir(candidate)).length > 0) folders.push(candidate)
+  }
+  // Nothing was left behind, which is the normal case.
+  if (folders.length === 0) return
+  const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
+  for (let attempt = 0; attempt <= PROTECT_COPY_ATTEMPTS; attempt++) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the second round only looks, unless someone saved.
+    const rescued = (await listRescued(rescuedFolder)).map((name) =>
+      join(rescuedFolder, name),
+    )
+    // They count from here on, so they have to survive a power cut.
+    if (rescued.length > 0) {
+      await fsyncPathOrThrow(rescuedFolder)
+      await fsyncPathOrThrow(recordFolder)
+    }
+    const unsaved = await findUnsavedFolders(recordFolder, folders, rescued)
+    if (unsaved.length === 0) return
+    if (attempt === PROTECT_COPY_ATTEMPTS) break
+    for (const folder of unsaved) await copyToRescued(rescuedFolder, folder)
   }
   throw new Error(CHANGED_DURING_COPY)
 }
 
-/**
- * Copy a folder of old content beside the versions when a file in it is kept nowhere
- * else. It is a part of a skill, so it is no version: it would push a whole one out.
- */
-async function rescueFiles(
-  { recordFolder }: ProtectionRecord,
+/** Copy one folder of old content to the rescued files, under a name of its own. */
+async function copyToRescued(
+  rescuedFolder: string,
   folder: string,
 ): Promise<void> {
-  if (!(await isRealFolder(folder))) return
-  if ((await fs.readdir(folder)).length === 0) return
-  const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
-  const rescued = (await listRescued(rescuedFolder)).map((name) =>
-    join(rescuedFolder, name),
-  )
-  // An earlier try can have failed right before this, and its copy counts below.
-  if (rescued.length > 0) {
-    await fsyncPathOrThrow(rescuedFolder)
-    await fsyncPathOrThrow(recordFolder)
-  }
-  if (await holdsOnlySavedFiles(recordFolder, folder, rescued)) return
   const name = `${Date.now()}-${randomUUID().slice(0, 8)}`
   // The name starts with a dot until the copy is proven, so no part of one counts.
   const unproven = join(rescuedFolder, `.${name}`)
@@ -1415,8 +1418,6 @@ async function rescueFiles(
       .catch(() => undefined)
     throw error
   }
-  await fsyncPathOrThrow(rescuedFolder)
-  await fsyncPathOrThrow(recordFolder)
 }
 
 /** Delete a folder of old content, after a copy of what is kept nowhere else. */
@@ -1424,9 +1425,7 @@ async function deleteSavedContent(
   record: ProtectionRecord,
   folder: string,
 ): Promise<void> {
-  if (await isRealFolder(folder)) {
-    await repeatUntilUnchanged(folder, async () => rescueFiles(record, folder))
-  }
+  await rescueFiles(record, [folder])
   await fs.rm(folder, { recursive: true, force: true })
 }
 

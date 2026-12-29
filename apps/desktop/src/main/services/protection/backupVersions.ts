@@ -417,20 +417,20 @@ export async function inspectVersion(
 }
 
 /**
- * Tell whether every file of a skill is in one of the versions that Restore works
- * with, which the limit drops last. Restore asks it before files are gone for good. After a stopped Restore the
- * folder can hold files of two versions, and that mix must not become a version.
+ * Find the folders that hold a file which is in no copy. Restore asks it right before
+ * old content is deleted. Only the versions that Restore works with count, because the
+ * limit drops them last. The copies are read first, so the folders are read at the end.
  * @param recordFolder - Folder of the record.
- * @param skillFolder - Folder whose files are about to be replaced.
+ * @param folders - Folders that are deleted next.
  * @param otherCopies - Further folders with copies that count, such as rescued files.
- * @returns true when replacing them loses nothing.
- * @example await holdsOnlySavedFiles(recordFolder, '/Users/me/.agents/skills/rex')
+ * @returns The folders to copy first; empty when deleting them loses nothing.
+ * @example await findUnsavedFolders(recordFolder, [oldContent]) // => []
  */
-export async function holdsOnlySavedFiles(
+export async function findUnsavedFolders(
   recordFolder: string,
-  skillFolder: string,
+  folders: readonly string[],
   otherCopies: readonly string[] = [],
-): Promise<boolean> {
+): Promise<string[]> {
   const saved = new Set<string>()
   const versions = await listVersions(recordFolder)
   const copies = [
@@ -447,9 +447,13 @@ export async function holdsOnlySavedFiles(
       // A version that cannot be read proves nothing, and the others still can.
     }
   }
-  return (await listFileDigests(skillFolder)).every((digest) =>
-    saved.has(digest),
-  )
+  const unsaved: string[] = []
+  for (const folder of folders) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time is enough for a skill.
+    const digests = await listFileDigests(folder)
+    if (!digests.every((digest) => saved.has(digest))) unsaved.push(folder)
+  }
+  return unsaved
 }
 
 /**

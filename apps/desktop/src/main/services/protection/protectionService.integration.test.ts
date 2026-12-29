@@ -46,6 +46,12 @@ vi.mock('os', async (importOriginal) => ({
   homedir: () => testHome.home,
 }))
 
+// Waiting for the disk matters for a power cut, which no test here has. It takes most of
+// the time, and it holds up every other test that writes files.
+vi.mock('@/main/utils/fsyncPath', () => ({
+  fsyncPathOrThrow: async () => undefined,
+}))
+
 const service = await import('./protectionService')
 const { openRecordStore } = await import('./protectionRecords')
 

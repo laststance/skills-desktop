@@ -806,6 +806,41 @@ describe.skipIf(isRoot)(
         ])
       })
 
+      test('keeps the last save also when an editor went back to it while its old file was being kept', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        await deleteByForce(rexPath)
+        const oldFile = join(
+          testHome.sourceDir,
+          `.restore-${id}`,
+          'old/SKILL.md',
+        )
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'copyFile' && String(path) === oldFile,
+          run: async (): Promise<void> => {
+            await fs.writeFile(oldFile, 'tried out')
+            killSwitch.interlude = {
+              isBefore: (name, path) =>
+                name === 'rename' && String(path).includes('/rescued/.'),
+              run: async (): Promise<void> =>
+                fs.writeFile(oldFile, 'last edit'),
+            }
+          },
+        }
+
+        // Act
+        await service.restoreVersion(id, first)
+
+        // Assert
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'last edit',
+          'second',
+          'tried out',
+        ])
+      })
+
       test('deletes nothing while an editor does not stop saving', async () => {
         // Arrange
         await stopWithEditMovedOut()
