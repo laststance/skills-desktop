@@ -446,6 +446,10 @@ describe('HealthWidget in a narrow dashboard', () => {
         const box = action.element().getBoundingClientRect()
         expect(box.left).toBeGreaterThanOrEqual(bodyBox.left + 4)
         expect(box.right).toBeLessThanOrEqual(bodyBox.right - 4)
+        action.element().scrollIntoView()
+        expect(
+          action.element().getBoundingClientRect().bottom,
+        ).toBeLessThanOrEqual(bodyBox.bottom)
         expect(readVisibleWords(action.element())).toBe(words)
         expect(action.element().querySelector('svg')?.checkVisibility()).toBe(
           false,

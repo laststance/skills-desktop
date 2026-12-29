@@ -281,8 +281,8 @@
   .light {
     --window-text-floor: 0;
     --window-text-ceiling: 0.35;
-    /* The highest value that keeps every status badge at AA 4.5:1. The `valid`
-     * badge on a selected card sets the limit; windowSurface.test.ts checks it. */
+    /* Keeps every status badge at AA 4.5:1. The `valid` badge on a selected card
+     * sets the limit: 0.39 fails. windowSurface.test.ts checks every theme. */
     --status-text-max-l: 0.38;
     /* Surface lightness ramp — see the .dark note above. The tinted-neutral
      * "deeper gray base" (.light.tone-tinted, below) lowers these L values by
