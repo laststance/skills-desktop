@@ -495,7 +495,8 @@ async function moveEntryIn(
     // Some volumes know no hard links. Then an empty file takes the name first, which
     // fails when it is taken, and the whole file replaces only that one.
     if (!NO_HARD_LINK_CODES.has(errorCode(error) ?? '')) throw error
-    await fs.writeFile(target, '', { flag: 'wx' })
+    // Private, because the file that belongs there can be.
+    await fs.writeFile(target, '', { flag: 'wx', mode: 0o600 })
     return fs.rename(source, target)
   }
   await fs.unlink(source)

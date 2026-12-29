@@ -1663,10 +1663,10 @@ async function restoreMissing(
     unfinishedRestore: null,
   })
   await fs.rename(newContent, path)
-  // Closed first, so that nothing can be added between the proof and the end.
+  // Links before the lock: a stop in between has to show Needs repair, not Protected.
+  await recreateAgentLinks(restored.agentLinks, path)
   await removeWriteBits(path)
   await assertHoldsVersion(record, path, versionId)
-  await recreateAgentLinks(restored.agentLinks, path)
   // The skill is whole by now, and the next launch deletes what is left here.
   await removeWorkFolder(workFolder).catch(() => undefined)
 }

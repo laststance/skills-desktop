@@ -1525,6 +1525,33 @@ describe.skipIf(isRoot)(
         ])
       })
 
+      test('an app that dies on a volume without hard links leaves no file that others can write into or read', async () => {
+        // Arrange
+        killSwitch.interlude = {
+          isBefore: (name) => name === 'link',
+          run: async () => {
+            killSwitch.interlude = {
+              isBefore: (name, path) =>
+                name === 'rename' && String(path).includes('/new/SKILL.md'),
+              run: async () => {
+                killSwitch.isKilled = true
+                throw new Error('killed')
+              },
+            }
+            throw Object.assign(new Error('no links'), { code: 'ENOTSUP' })
+          },
+        }
+
+        // Act
+        await expect(service.restoreVersion(id, first)).rejects.toThrow()
+        killSwitch.isKilled = false
+
+        // Assert
+        expect(readMode(join(rexPath, 'SKILL.md'))).toBe('600')
+        await service.repairFolder(id)
+        expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
+      })
+
       test('works on a volume without hard links', async () => {
         // Arrange
         killSwitch.interlude = {
@@ -1584,8 +1611,9 @@ describe.skipIf(isRoot)(
           const after = await readStatus()
           if (!after) throw new Error('The record is gone')
           if (after.state === 'protected') {
-            // Only the clean-up was cut off.
+            // Only the clean-up was cut off, so the agents have the skill too.
             expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
+            expect(await fs.readlink(linkPath)).toBe(rexPath)
           } else expect(['missing', 'needs-repair']).toContain(after.state)
           expect(
             (await fs.readdir(testHome.sourceDir)).filter((name) =>
