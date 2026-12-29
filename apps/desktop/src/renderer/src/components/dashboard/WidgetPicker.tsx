@@ -16,10 +16,7 @@ import {
 } from '@/renderer/src/components/ui/dialog'
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
-import {
-  addWidget,
-  selectWelcomeDismissed,
-} from '@/renderer/src/redux/slices/dashboardSlice'
+import { addWidget } from '@/renderer/src/redux/slices/dashboardSlice'
 import {
   resetActivePreview,
   selectActivePreviewType,
@@ -29,7 +26,6 @@ import { FEATURE_FLAGS } from '@/shared/featureFlags'
 
 import type { WidgetType } from './types'
 import { newWidgetInstanceId } from './utils/ids'
-import { resolveSeedPreviewType } from './utils/resolveSeedPreviewType'
 import { widgetPreviewSize } from './utils/widgetPreviewSize'
 import { getWidgetDefinition, listAvailableWidgets } from './widgets/registry'
 import { WidgetShell } from './WidgetShell'
@@ -69,28 +65,12 @@ export const WidgetPicker = function WidgetPicker({
     FEATURE_FLAGS.ENABLE_DASHBOARD_EXPERIMENTAL,
   )
 
-  // Welcome dismissal feeds the seed-fallthrough rule in `resolveSeedPreviewType`.
-  const isWelcomeDismissed = useAppSelector(selectWelcomeDismissed)
-
   // Live hover/focus state. Lives in `widgetPickerSlice` per the renderer rule
   // that modal/dialog state is slice-owned (not local useState). `null` means
-  // the preview falls through to the seed widget.
+  // the preview falls through to the first widget in the list.
   const activePreviewType = useAppSelector(selectActivePreviewType)
-  const seedPreviewType = resolveSeedPreviewType({
-    availableWidgets,
-    isWelcomeDismissed,
-  })
-
-  const previewType: WidgetType =
-    activePreviewType ?? seedPreviewType ?? 'welcome'
+  const previewType: WidgetType = activePreviewType ?? availableWidgets[0].type
   const previewDefinition = getWidgetDefinition(previewType)
-
-  // Radix moves focus into the dialog on open. Left to its default it grabs the
-  // FIRST row, whose `onFocus` would override the seed — so for a returning user
-  // the stage would still open on the dismissed Welcome hint. We redirect that
-  // initial focus onto the seed row so the focused row and the preview always
-  // agree (and keyboard users land on the same widget the stage shows).
-  const seedRowRef = useRef<HTMLButtonElement>(null)
 
   // One-click-add must fire at most once per open: the close animation keeps the
   // rows clickable for a frame, so a fast double-click could add the widget
@@ -102,11 +82,9 @@ export const WidgetPicker = function WidgetPicker({
   // re-render on every keystroke-driven parent update. Fires once per open
   // cycle when Radix mounts focus on DialogContent, so it doubles as our
   // open-edge event for resetting the one-click-add guard.
-  const handleOpenAutoFocus = (event: Event): void => {
+  // Radix then focuses the first row, the same widget the preview opens on.
+  const handleOpenAutoFocus = (): void => {
     hasAddedRef.current = false
-    if (!seedRowRef.current) return
-    event.preventDefault()
-    seedRowRef.current.focus()
   }
 
   // Wrap `onOpenChange` so the close transition (Esc, overlay click, X button,
@@ -165,14 +143,10 @@ export const WidgetPicker = function WidgetPicker({
             {availableWidgets.map((widgetDefinition) => {
               const WidgetIcon = widgetDefinition.icon
               const isActive = widgetDefinition.type === previewType
-              // The seed row receives the dialog's initial focus (see
-              // `handleOpenAutoFocus`) so focus and preview start in agreement.
-              const isSeedRow = widgetDefinition.type === seedPreviewType
               return (
                 <li key={widgetDefinition.type}>
                   <button
                     type="button"
-                    ref={isSeedRow ? seedRowRef : undefined}
                     onClick={() => handleAddWidget(widgetDefinition.type)}
                     onPointerMove={() => {
                       if (activePreviewType === widgetDefinition.type) return

@@ -55,7 +55,6 @@ async function renderTabs(options: {
             ? (options.pages[0]?.id ?? null)
             : options.currentPageId,
         isEditMode: options.isEditMode ?? false,
-        welcomeDismissed: false,
         lockPruneBannerDismissed: false,
         initialized: true,
       },

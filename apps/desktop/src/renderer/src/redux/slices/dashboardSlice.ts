@@ -34,23 +34,17 @@ import type { RootState } from '@/renderer/src/redux/store'
 // page the canvas shows. `isEditMode` switches the UI from "view" (widgets
 // display content only) to "edit" (headers get remove handles, grid becomes
 // draggable/resizable, WidgetPicker can open).
-//
-// `welcomeDismissed` is read by the Welcome widget to decide whether to
-// self-render — existing users don't need the intro on every launch. It
-// lives here (and persists) rather than on the widget itself so dismissal
-// survives removing + re-adding the widget.
 // ============================================================================
 
-/** Redux state for the dashboard canvas: the persisted page arrangement, the active page, edit-mode toggle, and one-time onboarding flags. */
+/** Redux state for the dashboard canvas: the persisted page arrangement, the active page, edit-mode toggle, and the one-time banner dismissal. */
 interface DashboardState {
   pages: DashboardPage[]
   currentPageId: DashboardPageId | null
   isEditMode: boolean
-  welcomeDismissed: boolean
   /**
-   * True once the user has dismissed the stale-lock announcement. Persisted
-   * alongside `welcomeDismissed`: the banner only has to introduce the feature
-   * once, and the HealthWidget row is the recurring surface after that.
+   * True once the user has dismissed the stale-lock announcement. Persisted,
+   * because the banner only has to introduce the feature once, and the
+   * HealthWidget row is the recurring surface after that.
    */
   lockPruneBannerDismissed: boolean
   /** True once defaults have been populated. Prevents re-seeding on every load. */
@@ -73,7 +67,6 @@ const initialState: DashboardState = {
   pages: [],
   currentPageId: null,
   isEditMode: false,
-  welcomeDismissed: false,
   lockPruneBannerDismissed: false,
   initialized: false,
 }
@@ -96,14 +89,14 @@ const dashboardSlice = createSlice({
   initialState,
   reducers: {
     /**
-     * Populate the default 3-page dashboard on first launch.
+     * Populate the default 2-page dashboard on first launch.
      * No-op if already initialized — subsequent calls are safe.
      */
     seedDefaultsIfEmpty: (state) => {
       if (state.initialized) return
       const pages = buildDefaultDashboardPages()
       state.pages = pages
-      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 3-page preset); the ?? null fallback never fires */
+      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 2-page preset); the ?? null fallback never fires */
       state.currentPageId = pages[0]?.id ?? null
       state.initialized = true
     },
@@ -268,11 +261,6 @@ const dashboardSlice = createSlice({
       }
     },
 
-    /** Hide the Welcome widget permanently (user clicked Dismiss). */
-    dismissWelcome: (state) => {
-      state.welcomeDismissed = true
-    },
-
     /** Hide the stale-lock announcement permanently (user clicked Dismiss). */
     dismissLockPruneBanner: (state) => {
       state.lockPruneBannerDismissed = true
@@ -282,11 +270,11 @@ const dashboardSlice = createSlice({
     resetToDefaults: (state) => {
       const pages = buildDefaultDashboardPages()
       state.pages = pages
-      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 3-page preset); the ?? null fallback never fires */
+      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 2-page preset); the ?? null fallback never fires */
       state.currentPageId = pages[0]?.id ?? null
       state.isEditMode = false
       state.initialized = true
-      // Dismissal flags intentionally preserved — reset layout, not user settings.
+      // The banner dismissal is kept on purpose — reset layout, not user settings.
     },
   },
 })
@@ -301,7 +289,6 @@ export const {
   addPage,
   renamePage,
   removePage,
-  dismissWelcome,
   dismissLockPruneBanner,
   resetToDefaults,
 } = dashboardSlice.actions
@@ -335,10 +322,6 @@ export const selectCurrentPage = (
 
 export const selectIsEditMode = (state: DashboardSelectorState): boolean =>
   state.dashboard.isEditMode
-
-export const selectWelcomeDismissed = (
-  state: DashboardSelectorState,
-): boolean => state.dashboard.welcomeDismissed
 
 export const selectIsInitialized = (state: DashboardSelectorState): boolean =>
   state.dashboard.initialized

@@ -66,7 +66,6 @@ async function renderToolbar(
         pages,
         currentPageId: pages[0]?.id ?? null,
         isEditMode: options.isEditMode ?? false,
-        welcomeDismissed: false,
         lockPruneBannerDismissed: false,
         initialized: true,
       },
@@ -187,10 +186,9 @@ describe('DashboardEditToolbar', () => {
     // Act: click Reset and confirm the destructive prompt.
     await screen.getByRole('button', { name: /reset/i }).click()
 
-    // Assert: the three default preset pages replace the custom arrangement.
+    // Assert: the two default preset pages replace the custom arrangement.
     expect(store.getState().dashboard.pages.map((page) => page.name)).toEqual([
       'Overview',
-      'Actions',
       'Personal',
     ])
   })

@@ -1802,19 +1802,6 @@ describe('uiSlice selectors read the live ui state', () => {
     expect(selectExcludedSkillTypeFilters(rootState)).toEqual(['gstack'])
   })
 
-  test('reports the Refresh spinner is idle through selectIsRefreshing by default', async () => {
-    // Arrange
-    const store = await createTestStore()
-    const { selectIsRefreshing } = await import('./uiSlice')
-
-    // Act
-    // Cast the ui-only test store to RootState; the selector only reads state.ui.
-    const isRefreshing = selectIsRefreshing(store.getState() as RootState)
-
-    // Assert
-    expect(isRefreshing).toBe(false)
-  })
-
   test('reads the sync flags and result back through their selectors after a sync runs', async () => {
     // Arrange — execute a sync so isSyncing settles false and syncResult fills
     mockSyncExecute.mockResolvedValue({

@@ -3,28 +3,31 @@ import { describe, expect, test } from 'vitest'
 import { buildDefaultDashboardPages } from './widgetPresets'
 
 describe('buildDefaultDashboardPages', () => {
-  test('lays out the default dashboard as Overview, Actions, Personal in that tab order', () => {
+  test('lays out the default dashboard as Overview, Personal in that tab order', () => {
     // Arrange / Act
     const pages = buildDefaultDashboardPages()
 
     // Assert
-    expect(pages.map((page) => page.name)).toEqual([
-      'Overview',
-      'Actions',
-      'Personal',
-    ])
+    expect(pages.map((page) => page.name)).toEqual(['Overview', 'Personal'])
   })
 
-  test('opens the Overview page on Welcome followed by the stats, health, and coverage widgets', () => {
+  test('fills Overview from the top row with stats beside health and coverage below them', () => {
     // Arrange / Act
     const [overviewPage] = buildDefaultDashboardPages()
 
     // Assert
-    expect(overviewPage.widgets.map((widget) => widget.type)).toEqual([
-      'welcome',
-      'stats',
-      'health',
-      'coverage',
+    expect(
+      overviewPage.widgets.map(({ type, x, y, w, h }) => ({
+        type,
+        x,
+        y,
+        w,
+        h,
+      })),
+    ).toEqual([
+      { type: 'stats', x: 0, y: 0, w: 3, h: 2 },
+      { type: 'health', x: 3, y: 0, w: 3, h: 3 },
+      { type: 'coverage', x: 0, y: 3, w: 6, h: 3 },
     ])
   })
 

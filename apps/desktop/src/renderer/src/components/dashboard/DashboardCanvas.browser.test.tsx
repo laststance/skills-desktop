@@ -23,7 +23,7 @@ import { newDashboardPageId, newWidgetInstanceId } from './utils/ids'
  * @param widgets - Placed widget instances on the page.
  * @returns A DashboardPage usable as preloaded dashboard state.
  * @example
- * makePage('Overview', [makeWidget('welcome', { y: 0 })]).widgets.length // => 1
+ * makePage('Overview', [makeWidget('stats', { y: 0 })]).widgets.length // => 1
  */
 function makePage(name: string, widgets: WidgetInstance[]): DashboardPage {
   return {
@@ -41,7 +41,7 @@ function makePage(name: string, widgets: WidgetInstance[]): DashboardPage {
  * @param placement - x/y/w/h overrides; defaults to a full-width origin slot.
  * @returns A WidgetInstance for preloaded dashboard state.
  * @example
- * makeWidget('welcome', { y: 5 }).y // => 5
+ * makeWidget('stats', { y: 5 }).y // => 5
  */
 function makeWidget(
   type: WidgetType,
@@ -59,7 +59,7 @@ function makeWidget(
 
 /**
  * Render DashboardCanvas inside a sized container with real dashboard + ui
- * reducers. `ui` is needed because Quick Actions reads its refresh state.
+ * reducers. `ui` is needed because Symlink Health reads its cleanup dialog state.
  * Preloaded state lets tests pin a specific page/widget set and edit mode
  * without driving the seeding effect.
  * @param options.pages - Preloaded pages; when omitted the seeding effect runs.
@@ -112,7 +112,6 @@ async function renderCanvas(
                 ? (options.pages[0]?.id ?? null)
                 : options.currentPageId,
             isEditMode: options.isEditMode ?? false,
-            welcomeDismissed: false,
             lockPruneBannerDismissed: false,
             initialized: options.initialized ?? true,
           },
@@ -132,7 +131,7 @@ async function renderCanvas(
 }
 
 describe('DashboardCanvas', () => {
-  test('seeds the three default dashboard pages on first mount', async () => {
+  test('seeds the two default dashboard pages on first mount', async () => {
     // Arrange + Act: mount with no preloaded pages so the seeding effect runs.
     const { store } = await renderCanvas()
 
@@ -140,15 +139,14 @@ describe('DashboardCanvas', () => {
     await expect.poll(() => store.getState().dashboard.initialized).toBe(true)
     expect(store.getState().dashboard.pages.map((page) => page.name)).toEqual([
       'Overview',
-      'Actions',
       'Personal',
     ])
   })
 
   test('switches the active page when its ⌘-number shortcut is pressed', async () => {
     // Arrange: two pages, starting on the first.
-    const overview = makePage('Overview', [makeWidget('welcome')])
-    const discovery = makePage('Discovery', [makeWidget('welcome')])
+    const overview = makePage('Overview', [makeWidget('stats')])
+    const discovery = makePage('Discovery', [makeWidget('stats')])
     const { store } = await renderCanvas({
       pages: [overview, discovery],
       currentPageId: overview.id,
@@ -167,15 +165,15 @@ describe('DashboardCanvas', () => {
   })
 
   test('renders the current page widget inside the grid', async () => {
-    // Arrange: a page whose only widget is the Welcome card.
-    const page = makePage('Overview', [makeWidget('welcome')])
+    // Arrange: a page whose only widget is Skill Stats.
+    const page = makePage('Overview', [makeWidget('stats')])
 
     // Act
     const { screen } = await renderCanvas({ pages: [page] })
 
-    // Assert: the Welcome widget body renders inside the grid shell.
+    // Assert: the Skill Stats widget body renders inside the grid shell.
     await expect
-      .element(screen.getByText('Welcome to Skills Desktop'))
+      .element(screen.getByText('Linked', { exact: true }))
       .toBeVisible()
   })
 
@@ -184,7 +182,7 @@ describe('DashboardCanvas', () => {
     // Grid Layout's vertical compactor pulls it up to y=0 on mount, which fires
     // onLayoutChange and must be written back to the store.
     const page = makePage('Overview', [
-      makeWidget('welcome', {
+      makeWidget('stats', {
         x: toGridColumnStart(0),
         y: toGridRowStart(5),
         w: toGridColumnSpan(6),
@@ -207,7 +205,7 @@ describe('DashboardCanvas', () => {
     const removedType = 'legacy-removed-widget' as WidgetType
     const page = makePage('Overview', [
       makeWidget(removedType),
-      makeWidget('welcome', { y: toGridRowStart(3) }),
+      makeWidget('stats', { y: toGridRowStart(3) }),
     ])
 
     // Act
@@ -216,7 +214,7 @@ describe('DashboardCanvas', () => {
     // Assert: the known widget still renders; the unknown one is silently
     // dropped (no crash, no stray frame).
     await expect
-      .element(screen.getByText('Welcome to Skills Desktop'))
+      .element(screen.getByText('Linked', { exact: true }))
       .toBeVisible()
     expect(screen.getByText('legacy-removed-widget').query()).toBeNull()
   })
@@ -224,7 +222,7 @@ describe('DashboardCanvas', () => {
   test('shows the drag handle for widgets while the canvas is in edit mode', async () => {
     // Arrange: edit mode on so DashboardGrid receives isEditMode=true, which
     // flows into the drag/resize config and the widget shell's edit chrome.
-    const page = makePage('Overview', [makeWidget('welcome')])
+    const page = makePage('Overview', [makeWidget('stats')])
 
     // Act
     const { screen } = await renderCanvas({
@@ -234,7 +232,9 @@ describe('DashboardCanvas', () => {
 
     // Assert: the per-widget remove affordance only exists in edit mode.
     await expect
-      .element(screen.getByRole('button', { name: 'Remove Welcome widget' }))
+      .element(
+        screen.getByRole('button', { name: 'Remove Skill Stats widget' }),
+      )
       .toBeVisible()
   })
 
@@ -248,6 +248,6 @@ describe('DashboardCanvas', () => {
 
     // Assert: no widget bodies render, and the empty state holds.
     expect(store.getState().dashboard.pages).toEqual([])
-    expect(screen.getByText('Welcome to Skills Desktop').query()).toBeNull()
+    expect(screen.getByText('Linked', { exact: true }).query()).toBeNull()
   })
 })

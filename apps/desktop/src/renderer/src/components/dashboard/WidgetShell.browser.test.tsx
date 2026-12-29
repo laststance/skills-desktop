@@ -25,7 +25,7 @@ import { newDashboardPageId, newWidgetInstanceId } from './utils/ids'
 function makeWidget(id: WidgetInstance['id']): WidgetInstance {
   return {
     id,
-    type: 'welcome',
+    type: 'stats',
     x: toGridColumnStart(0),
     y: toGridRowStart(0),
     w: toGridColumnSpan(6),
@@ -38,7 +38,7 @@ function makeWidget(id: WidgetInstance['id']): WidgetInstance {
  * widget body — the shell only frames whatever Component/icon it is given.
  */
 const fakeDefinition: WidgetDefinition = {
-  type: 'welcome',
+  type: 'stats',
   label: 'Fake Widget',
   description: 'A test-only widget used to exercise the shell frame.',
   icon: ({ className }: { className?: string }) => (
@@ -86,7 +86,6 @@ async function renderShell(
         pages: [page],
         currentPageId: page.id,
         isEditMode: options.isEditMode ?? false,
-        welcomeDismissed: false,
         lockPruneBannerDismissed: false,
         initialized: true,
       },
@@ -153,7 +152,6 @@ describe('WidgetShell', () => {
           pages: [page],
           currentPageId: page.id,
           isEditMode: true,
-          welcomeDismissed: false,
           lockPruneBannerDismissed: false,
           initialized: true,
         },

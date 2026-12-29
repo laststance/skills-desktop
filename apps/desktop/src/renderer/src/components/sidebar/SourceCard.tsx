@@ -22,6 +22,7 @@ import { useOpenFolder } from '@/renderer/src/hooks/useOpenFolder'
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { fetchAgents } from '@/renderer/src/redux/slices/agentsSlice'
+import { fetchStaleLockEntries } from '@/renderer/src/redux/slices/skillLockSlice'
 import { fetchSkills } from '@/renderer/src/redux/slices/skillsSlice'
 import {
   clearExcludedSkillTypeFilters,
@@ -52,6 +53,9 @@ export const SourceCard = function SourceCard(): React.ReactElement {
   })
 
   const handleRefresh = async (): Promise<void> => {
+    // Not awaited: a failed lock scan has its own state in Symlink Health, so it
+    // must not raise the "Failed to refresh data" toast.
+    void dispatch(fetchStaleLockEntries())
     try {
       await Promise.all([
         dispatch(fetchSourceStats()).unwrap(),

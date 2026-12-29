@@ -18,19 +18,18 @@ export const PERSIST_STORAGE_KEY = 'skills-desktop-state'
  *
  * History:
  *  - v0 → v1: theme `{presetType,chroma}` collapsed to a single `chroma` scalar.
- *  - v1 → v2: dashboard widget `{w,h}` clamped upward when a widget's
- *    `minSize` grew (Quick Actions h: 2 → 3 with the row-height bump). Without
- *    this clamp, persisted layouts violate the new minSize and react-grid-layout
- *    silently re-clamps them mid-render, jolting saved positions.
+ *  - v1 → v2: no change left. It clamped the size of the Quick Actions widget,
+ *    which v8 removes.
  *  - v2 → v3: theme gained `modePreference: 'light' | 'dark' | 'system'`.
  *    Existing payloads only carry `mode`, so the migration seeds
  *    `modePreference` from it (e.g. mode='dark' → modePreference='dark').
  *    "system" is opt-in, never inherited from a pre-v3 user — they explicitly
  *    picked light or dark before, so we keep that pin.
- *  - v3 → v4: dashboard widget `{w,h}` clamped upward again — the Symlink
- *    Health widget's `minSize.h` grew 2 → 3 so its action row ("Scan issues")
- *    no longer clips against the card's bottom edge. Same mechanism and
- *    rationale as v1 → v2 (see `clampPersistedWidgetSizes`).
+ *  - v3 → v4: dashboard widget `{w,h}` clamped upward — the Symlink Health
+ *    widget's `minSize.h` grew 2 → 3 so its action row ("Scan issues") no
+ *    longer clips against the card's bottom edge. Without this clamp, persisted
+ *    layouts violate the new minSize and react-grid-layout silently re-clamps
+ *    them mid-render, jolting saved positions (see `clampPersistedWidgetSizes`).
  *  - v4 → v5: `protect.items` went from `SkillName[]` to `ProtectedSkill[]`,
  *    so a lock can remember the inode behind the name and survive a rename.
  *    The migration wraps each persisted name; it cannot invent an inode, so
@@ -39,8 +38,10 @@ export const PERSIST_STORAGE_KEY = 'skills-desktop-state'
  *  - v6 → v7: the Marketplace left the app. Drop the `trending` and `whats-new`
  *    dashboard widgets, remove a page only when that emptied it, and point
  *    bookmarks saved from skills.sh at their GitHub repository.
+ *  - v7 → v8: drop the `welcome` and `quick-actions` dashboard widgets, and the
+ *    Actions page when that emptied it. Also drop `dashboard.welcomeDismissed`.
  */
-export const PERSIST_STATE_VERSION = 7
+export const PERSIST_STATE_VERSION = 8
 
 /**
  * Chroma value applied to OKLCH tokens for fully-saturated (color) presets.

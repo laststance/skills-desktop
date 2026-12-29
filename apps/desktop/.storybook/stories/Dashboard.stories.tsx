@@ -12,10 +12,8 @@ import { AgentHeatmapWidget } from '@/renderer/src/components/dashboard/widgets/
 import { BookmarksWidget } from '@/renderer/src/components/dashboard/widgets/BookmarksWidget'
 import { CoverageWidget } from '@/renderer/src/components/dashboard/widgets/CoverageWidget'
 import { HealthWidget } from '@/renderer/src/components/dashboard/widgets/HealthWidget'
-import { QuickActionsWidget } from '@/renderer/src/components/dashboard/widgets/QuickActionsWidget'
 import { getWidgetDefinition } from '@/renderer/src/components/dashboard/widgets/registry'
 import { StatsWidget } from '@/renderer/src/components/dashboard/widgets/StatsWidget'
-import { WelcomeWidget } from '@/renderer/src/components/dashboard/widgets/WelcomeWidget'
 
 import { StoryCard, StoryGrid } from '../storybook-utils'
 import {
@@ -36,15 +34,6 @@ const meta = {
 
 export default meta
 type Story = StoryObj<typeof meta>
-
-const welcomeInstance: WidgetInstance = {
-  id: 'storybook-welcome' as never,
-  type: 'welcome',
-  x: toGridColumnStart(0),
-  y: toGridRowStart(0),
-  w: toGridColumnSpan(6),
-  h: toGridRowSpan(3),
-}
 
 const statsInstance: WidgetInstance = {
   id: 'storybook-stats' as never,
@@ -104,9 +93,6 @@ export const WidgetShellFrame: Story = {
 export const WidgetBodies: Story = {
   render: () => (
     <StoryGrid columns={3}>
-      <StoryCard label="WelcomeWidget" className="h-56 overflow-hidden">
-        <WelcomeWidget instance={welcomeInstance} />
-      </StoryCard>
       <StoryCard label="StatsWidget" className="h-40 overflow-hidden">
         <StatsWidget />
       </StoryCard>
@@ -118,9 +104,6 @@ export const WidgetBodies: Story = {
       </StoryCard>
       <StoryCard label="BookmarksWidget" className="h-72 overflow-hidden">
         <BookmarksWidget />
-      </StoryCard>
-      <StoryCard label="QuickActionsWidget" className="h-56 overflow-hidden">
-        <QuickActionsWidget />
       </StoryCard>
       <StoryCard label="AgentHeatmapWidget" className="h-72 overflow-hidden">
         <AgentHeatmapWidget />
