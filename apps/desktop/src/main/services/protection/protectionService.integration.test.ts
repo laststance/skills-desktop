@@ -1284,6 +1284,37 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(linkPath)).toBe(true)
     })
 
+    test('a broken link in another skills folder is not guarded while the skill is where it was', async () => {
+      // Arrange: the shared folder leads to another one now, and the skill stayed behind.
+      const oldFolder = join(testHome.home, 'dotfiles-old')
+      const newFolder = join(testHome.home, 'dotfiles-new')
+      await fs.rename(testHome.sourceDir, oldFolder)
+      await fs.symlink(oldFolder, testHome.sourceDir)
+      await protectRex()
+      await fs.mkdir(newFolder)
+      await fs.rm(testHome.sourceDir)
+      await fs.symlink(newFolder, testHome.sourceDir)
+      const linkPath = join(testHome.cursorDir, 'rex')
+      await fs.symlink(join(newFolder, 'rex'), linkPath)
+
+      // Act & Assert
+      expect(await isGuarded(linkPath)).toBe(false)
+    })
+
+    test('a copy becomes a normal folder also when its source is gone by then', async () => {
+      // Arrange
+      await protectRex()
+      const copy = join(testHome.cursorDir, 'rex')
+      await fs.cp(rexPath, copy, { recursive: true })
+      await deleteByForce(rexPath)
+
+      // Act
+      await service.openCopiedFolder(rexPath, copy)
+
+      // Assert
+      expect(readMode(join(copy, 'docs'))).toBe('755')
+    })
+
     test('a copy for another agent keeps the rights that the user took away since', async () => {
       // Arrange
       await protectRex()

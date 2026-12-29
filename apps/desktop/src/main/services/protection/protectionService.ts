@@ -225,9 +225,18 @@ async function findByPlace(
 ): Promise<ProtectionRecord | undefined> {
   for (const record of records) {
     const { realParent, scannedParent, folderName } = record
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one lookup per record, and only for a path that leads nowhere.
-    const currentParent = await readCurrentParent(record)
-    const isPlace = [realParent, scannedParent, currentParent].some((parent) =>
+    const parents = [realParent, scannedParent]
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- two lookups per record, and only for a path that leads nowhere.
+    if (await isFree(join(realParent, folderName))) {
+      // Only then it can be the folder that moved along with its skills folder.
+      parents.push(
+        await fs.realpath(scannedParent).catch((error: unknown) => {
+          if (leadsNowhere(error)) return realParent
+          throw error
+        }),
+      )
+    }
+    const isPlace = parents.some((parent) =>
       isSamePlace(place, join(parent, folderName)),
     )
     if (isPlace) return record
@@ -1306,9 +1315,12 @@ async function rescueWorkFolder(
   if (!(await isRealFolder(workFolder))) return
   // A stop while the new content moved in can leave a file under two names, here and
   // in the skill. Then an edit in the skill is in this one too, and can be only here.
-  // Before the record names the version, it is only a copy of a backup.
+  // Before that it is only a copy of a backup.
+  const hasStartedToMoveIn =
+    record.unfinishedRestore !== null ||
+    !(await isFree(join(workFolder, CHECKED_CONTENT)))
   const names = [
-    ...(record.unfinishedRestore === null ? [] : [NEW_CONTENT]),
+    ...(hasStartedToMoveIn ? [NEW_CONTENT] : []),
     MIXED_CONTENT,
     OLD_CONTENT,
     CHECKED_CONTENT,
@@ -1357,7 +1369,10 @@ async function rescueFiles(
     join(rescuedFolder, name),
   )
   // An earlier try can have failed right before this, and its copy counts below.
-  if (rescued.length > 0) await fsyncPathOrThrow(rescuedFolder)
+  if (rescued.length > 0) {
+    await fsyncPathOrThrow(rescuedFolder)
+    await fsyncPathOrThrow(recordFolder)
+  }
   if (await holdsOnlySavedFiles(recordFolder, folder, rescued)) return
   const name = `${Date.now()}-${randomUUID().slice(0, 8)}`
   // The name starts with a dot until the copy is proven, so no part of one counts.
@@ -1535,10 +1550,11 @@ export async function openCopiedFolder(
   copy: string,
 ): Promise<void> {
   const record = await matchRecord(source, await readActiveRecords())
-  // A right that the user took from other accounts since stays taken in the copy.
+  // The copy has the modes that the source had while it was read. A right that the
+  // user took from other accounts since Protect stays taken.
   const folderModes = collectFolderModes(
     record?.folderModes ?? {},
-    await readTree(source),
+    await readTree(copy),
   )
   await restoreFolderModes(copy, folderModes)
 }
