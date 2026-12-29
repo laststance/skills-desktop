@@ -154,14 +154,13 @@ async function readKeptTexts(id: ProtectionStatus['id']): Promise<string[]> {
       await readSkill(join(versionsFolder, version, 'files')),
     ).toHaveProperty(['docs/notes.md'])
   }
-  const rescued = (await fs.readdir(recordFolder)).filter((name) =>
-    name.startsWith('rescued-'),
-  )
+  const rescuedFolder = join(recordFolder, 'rescued')
+  const rescued = await fs.readdir(rescuedFolder).catch(() => [])
   const files = [
     ...versions.map((version) =>
       join(versionsFolder, version, 'files/SKILL.md'),
     ),
-    ...rescued.map((name) => join(recordFolder, name, 'SKILL.md')),
+    ...rescued.map((name) => join(rescuedFolder, name, 'SKILL.md')),
   ]
   const texts = await Promise.all(
     files.map(async (path) => fs.readFile(path, 'utf8').catch(() => null)),
@@ -603,14 +602,76 @@ describe.skipIf(isRoot)(
 
         // Assert: a part of a skill is no version.
         const recordFolder = join(testHome.storeDir, id)
-        const rescued = (await fs.readdir(recordFolder)).find((name) =>
-          name.startsWith('rescued-'),
+        const [rescued] = await fs.readdir(join(recordFolder, 'rescued'))
+        expect(await readSkill(join(recordFolder, 'rescued', rescued))).toEqual(
+          {
+            'SKILL.md': 'last edit',
+          },
         )
-        expect(await readSkill(join(recordFolder, rescued ?? 'none'))).toEqual({
-          'SKILL.md': 'last edit',
-        })
         expect(await fs.readdir(join(recordFolder, 'versions'))).toHaveLength(2)
         expect((await readSkill(rexPath))['SKILL.md']).toBe('made again')
+        // Repair goes forward, and the file that was made again is kept too.
+        await service.repairFolder(id)
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'last edit',
+          'made again',
+          'second',
+        ])
+      })
+
+      test('Unprotect first shows the files that no backup has', async () => {
+        // Arrange: stopped in the middle of the new content, and then edited.
+        const newContent = join(testHome.sourceDir, `.restore-${id}`, 'new')
+        killSwitch.interlude = {
+          isBefore: (name, path) => name === 'readdir' && path === newContent,
+          run: async (): Promise<void> => {
+            killSwitch.interlude = {
+              isBefore: (name, path) =>
+                name === 'link' && path === join(newContent, 'SKILL.md'),
+              run: async () => {
+                killSwitch.isKilled = true
+                throw new Error('killed')
+              },
+            }
+          },
+        }
+        await expect(service.restoreVersion(id, first)).rejects.toThrow(
+          'killed',
+        )
+        killSwitch.isKilled = false
+        await fs.writeFile(join(rexPath, 'SKILL.md'), 'written later')
+
+        // Act
+        const unprotect = service.unprotectFolder(id)
+
+        // Assert
+        await expect(unprotect).rejects.toThrow(
+          'files that are in no backup were kept',
+        )
+        expect((await readStatus())?.rescuedPath).toBeDefined()
+        await service.unprotectFolder(id)
+        expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
+        expect(await readStatus()).toBeUndefined()
+      })
+
+      test('leaves the skill protected when the Restore was refused and the app starts again', async () => {
+        // Arrange
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rename' && path === join(rexPath, 'SKILL.md'),
+          run: async (): Promise<void> =>
+            fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit'),
+        }
+        await expect(service.restoreVersion(id, first)).rejects.toThrow()
+
+        // Act
+        await service.finishInterruptedWork()
+
+        // Assert
+        expect((await readStatus())?.state).toBe('protected')
+        expect(await fs.readdir(testHome.sourceDir)).toEqual(['rex'])
       })
 
       test('stops it when a new file appears, so the restored skill holds nothing else', async () => {
@@ -638,7 +699,10 @@ describe.skipIf(isRoot)(
         await service.repairFolder(id)
         await expectProtectedWithoutLink(FIRST_CONTENT)
         const rescuedPath = (await readStatus())?.rescuedPath ?? 'none'
-        expect((await readSkill(rescuedPath))['extra.md']).toBe('extra')
+        const [rescued] = await fs.readdir(rescuedPath)
+        expect((await readSkill(join(rescuedPath, rescued)))['extra.md']).toBe(
+          'extra',
+        )
       })
 
       test('works on a volume without hard links', async () => {
@@ -770,7 +834,7 @@ describe.skipIf(isRoot)(
       })
 
       // Assert
-      expect(killPoints).toBe(2)
+      expect(killPoints).toBe(3)
     })
   },
 )

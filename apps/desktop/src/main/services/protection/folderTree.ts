@@ -155,7 +155,7 @@ export async function copyTree(
 }
 
 /**
- * Flush every file of a copied tree. A version counts as complete once its
+ * Flush every file and folder of a copied tree. A version counts as complete once its
  * `version.json` is on the disk, so its files must be there before.
  * @param root - Copy to flush.
  * @returns Promise that resolves once the files survive a power cut.
@@ -164,7 +164,8 @@ export async function copyTree(
 export async function flushTree(root: string): Promise<void> {
   for (const { relativePath, kind } of await readTree(root)) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time; it runs only for a new version.
-    if (kind === 'file') await fsyncPathOrThrow(join(root, relativePath))
+    // A link has no content of its own: the folder around it holds it.
+    if (kind !== 'link') await fsyncPathOrThrow(join(root, relativePath))
   }
 }
 
@@ -381,6 +382,9 @@ export async function moveIn(from: string, to: string): Promise<void> {
   if (errors.length > 0) throw errors[0]
 }
 
+/** Answers of a volume that has no hard links. */
+const NO_HARD_LINK_CODES = new Set(['ENOTSUP', 'EOPNOTSUPP', 'EPERM'])
+
 /** Move one entry to a free name. `rename` would replace a file, `link` never does. */
 async function moveEntryIn(
   entry: Dirent,
@@ -396,8 +400,8 @@ async function moveEntryIn(
   try {
     await fs.link(source, target)
   } catch (error) {
-    if (errorCode(error) === 'EEXIST') throw error
     // Some volumes know no hard links. Then look first, and move the file whole.
+    if (!NO_HARD_LINK_CODES.has(errorCode(error) ?? '')) throw error
     const isFree = await fs.lstat(target).then(
       () => false,
       (lookupError: unknown) => isMissingPathError(lookupError),

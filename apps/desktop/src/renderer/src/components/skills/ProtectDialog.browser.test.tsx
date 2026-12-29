@@ -314,7 +314,7 @@ describe('a protected skill', () => {
   test('leads to the files that a cut-off restore kept', async () => {
     // Arrange
     const rescuedPath = toAbsolutePath(
-      '/home/me/userData/protected-skills/rex-1f2e3d4c/rescued-1',
+      '/home/me/userData/protected-skills/rex-1f2e3d4c/rescued',
     )
     revealInFinder.mockResolvedValue({ ok: true })
     const { screen, openSkill } = await renderProtect({

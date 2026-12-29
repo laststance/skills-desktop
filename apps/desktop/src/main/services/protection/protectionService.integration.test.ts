@@ -1253,6 +1253,21 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(toFolderBehindLink)).toBe(true)
     })
 
+    test('links that go round in a circle never stop a clean-up', async () => {
+      // Arrange
+      await protectRex()
+      const one = join(testHome.cursorDir, 'one')
+      const two = join(testHome.cursorDir, 'two')
+      const through = join(testHome.cursorDir, 'through')
+      await fs.symlink(two, one)
+      await fs.symlink(one, two)
+      await fs.symlink(join(one, 'rex'), through)
+
+      // Act & Assert
+      expect(await isGuarded(one)).toBe(false)
+      expect(await isGuarded(through)).toBe(false)
+    })
+
     test('a link stops a delete while nobody can tell where it leads', async () => {
       // Arrange
       await protectRex()
