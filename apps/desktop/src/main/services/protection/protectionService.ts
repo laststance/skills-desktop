@@ -46,6 +46,7 @@ import {
   collectFolderModes,
   copyTree,
   findChangeableFolder,
+  flushTree,
   fingerprintTree,
   hasWritableFolder,
   makeReadable,
@@ -88,6 +89,9 @@ const DEFAULT_FOLDER_MODE = 0o755
 const NEW_CONTENT = 'new'
 const OLD_CONTENT = 'old'
 const CHECKED_CONTENT = 'checked'
+const MIXED_CONTENT = 'mixed'
+/** Folder in the record for files that no backup has. */
+const RESCUED_PREFIX = 'rescued-'
 /** As many links as macOS follows in one path. */
 const MAX_LINK_HOPS = 32
 const CHANGED_DURING_COPY =
@@ -224,7 +228,12 @@ async function matchMissingFolder(
   if (record || target === null || hopsLeft === 0) return record ?? null
   // Not `resolve`: it takes `..` off the text, and a folder on the way can be a link.
   const next = isAbsolute(target) ? target : `${dirname(place)}/${target}`
-  return matchMissingFolder(next, records, hopsLeft - 1)
+  // `link/.` means the folder behind the link, so the link itself is the next step.
+  return matchMissingFolder(
+    next.replace(/(?:\/\.?)+$/, ''),
+    records,
+    hopsLeft - 1,
+  )
 }
 
 /**
@@ -444,10 +453,17 @@ async function toStatus(
         (link) => link.linkPath === linkPath && link.target === target,
       ),
   )
+  const rescuedName = (await fs.readdir(record.recordFolder))
+    .filter((name) => name.startsWith(RESCUED_PREFIX))
+    .sort()
+    .at(-1)
   return {
     id: record.id,
     skillName: toSkillName(record.skillName),
     ...(await describePlace(record, state, folders)),
+    ...(rescuedName && {
+      rescuedPath: toAbsolutePath(join(record.recordFolder, rescuedName)),
+    }),
     state,
     checkedAt: toIsoTimestamp(record.checkedAt),
     versions: (await listVersions(record.recordFolder)).map(
@@ -935,8 +951,12 @@ function restoredMode(modes: FolderModes) {
 
 /**
  * Restore into the existing folder. It keeps its inode, so agent links go on
- * working. The current content is saved first, so the user can go back. The record
- * names the version until the end, so {@link finishRestore} can go on after a stop.
+ * working. The current content is saved first, so the user can go back.
+ *
+ * The work folder says how far a stopped Restore came. With `old` in it, the skill
+ * goes back to what it was. With `checked`, all of the old content is in a backup and
+ * the skill can hold a mix, so a Restore goes forward and never saves the mix as a
+ * version. {@link finishRestore} goes on after a stop.
  */
 async function restoreInPlace(
   record: ProtectionRecord,
@@ -944,7 +964,10 @@ async function restoreInPlace(
   versionId: BackupVersionId,
 ): Promise<void> {
   const workFolder = getWorkFolder(dirname(path), record.id)
-  await discardWorkFolder(record, workFolder, path)
+  const isMixed =
+    record.unfinishedRestore !== null &&
+    (await isRealFolder(join(workFolder, CHECKED_CONTENT)))
+  if (!isMixed) await discardWorkFolder(record, workFolder, path)
   await makeReadable(path)
   const entries = await readTree(path)
   assertNoGitFolder(entries)
@@ -953,17 +976,12 @@ async function restoreInPlace(
     folderModes: collectFolderModes(record.folderModes, entries),
   }
   await writeRecord(current)
-  // A stopped Restore can leave files of two versions. Saving that mix would only
-  // push a real version out.
-  const isHalfRestored =
-    record.unfinishedRestore !== null &&
-    (await holdsOnlySavedFiles(record.recordFolder, path))
-  const { folderModes } = current
-  if (
-    !isHalfRestored &&
-    !(await saveVersion(record.recordFolder, path, { folderModes }))
-  ) {
-    throw new Error(CHANGED_DURING_COPY)
+  if (!isMixed) {
+    const { folderModes } = current
+    const isSaved = await saveVersion(record.recordFolder, path, {
+      folderModes,
+    })
+    if (!isSaved) throw new Error(CHANGED_DURING_COPY)
   }
   // Built next to the skill first, so a full disk stops Restore before it changes
   // anything, and what follows only moves whole files.
@@ -972,35 +990,61 @@ async function restoreInPlace(
     folderModes: await getRestoredModes(current, versionId),
   }
   const newContent = await buildNewContent(restored, versionId, workFolder)
-  const oldContent = join(workFolder, OLD_CONTENT)
-  await fs.mkdir(oldContent)
 
   // The modes of the version already count: its files can be private.
   await writeRecord({ ...restored, unfinishedRestore: versionId })
   await restoreFolderModes(path, restored.folderModes)
-  await moveOut(path, oldContent)
-  // Out of the way of every editor now. What was edited since the save is in no
-  // version yet, so it goes back.
-  if (!(await holdsOnlySavedFiles(record.recordFolder, oldContent))) {
-    await moveIntoSkill(record, oldContent, path)
-    await removeWriteBits(path)
-    await writeRecord(current)
-    throw new Error(CHANGED_DURING_COPY)
-  }
-  // From here on a stop goes forward: this name says that all of it is in a backup.
-  await fs.rename(oldContent, join(workFolder, CHECKED_CONTENT))
-  await putNewContent(restored, versionId, newContent, path)
-  await recreateAgentLinks(restored.agentLinks, path)
+  if (isMixed) await moveMixOut(record, path, workFolder)
+  else await moveOldContentOut(record, current, path, workFolder)
+  await moveIntoSkill(restored, newContent, path)
+  // Closed first, so that nothing can be added between the proof and the end.
   await removeWriteBits(path)
+  await assertHoldsVersion(record, path, versionId)
+  await recreateAgentLinks(restored.agentLinks, path)
   await writeRecord({ ...restored, unfinishedRestore: null })
   // The skill is whole by now, and the next launch deletes what is left here.
   await discardWorkFolder(record, workFolder, path).catch(() => undefined)
 }
 
 /**
+ * Move the old content out of the way of every editor, and only then compare it with
+ * the backups. What was edited since the save is in none, so then all of it goes back.
+ */
+async function moveOldContentOut(
+  record: ProtectionRecord,
+  current: ProtectionRecord,
+  path: AbsolutePath,
+  workFolder: string,
+): Promise<void> {
+  const oldContent = join(workFolder, OLD_CONTENT)
+  await fs.mkdir(oldContent)
+  await moveOut(path, oldContent)
+  if (!(await holdsOnlySavedFiles(record.recordFolder, oldContent))) {
+    await moveIntoSkill(record, oldContent, path)
+    await removeWriteBits(path)
+    await writeRecord(current)
+    throw new Error(CHANGED_DURING_COPY)
+  }
+  await fs.rename(oldContent, join(workFolder, CHECKED_CONTENT))
+}
+
+/** Clear a skill that a stopped Restore left with files of two versions. */
+async function moveMixOut(
+  record: ProtectionRecord,
+  path: AbsolutePath,
+  workFolder: string,
+): Promise<void> {
+  const mix = join(workFolder, MIXED_CONTENT)
+  await deleteSavedContent(record, mix)
+  await fs.mkdir(mix)
+  await moveOut(path, mix)
+  await deleteSavedContent(record, mix)
+}
+
+/**
  * Move content into the emptied skill folder, if that is still the same folder and
  * nobody made a file again. Otherwise the Restore stays unfinished, and the next try
- * saves what is there first.
+ * keeps what is there first.
  */
 async function moveIntoSkill(
   record: ProtectionRecord,
@@ -1011,6 +1055,8 @@ async function moveIntoSkill(
   if (!stats.isDirectory() || !isRecordedFolder(record, identity)) {
     throw new Error(CHANGED_DURING_COPY)
   }
+  // Someone can have opened the folder up meanwhile, and the files can be private.
+  await fs.chmod(path, restoredMode(record.folderModes)('') | 0o700)
   try {
     await moveIn(content, path)
   } catch (error) {
@@ -1019,17 +1065,14 @@ async function moveIntoSkill(
   }
 }
 
-/** Fill the emptied skill folder with a version, and prove that it holds just that. */
-async function putNewContent(
+/** Prove that the skill holds just the files of a version, and nothing more. */
+async function assertHoldsVersion(
   record: ProtectionRecord,
-  versionId: BackupVersionId,
-  newContent: string,
   path: AbsolutePath,
+  versionId: BackupVersionId,
 ): Promise<void> {
-  await moveIntoSkill(record, newContent, path)
-  const version = (await listVersions(record.recordFolder)).find(
-    ({ id }) => id === versionId,
-  )
+  const versions = await listVersions(record.recordFolder)
+  const version = versions.find(({ id }) => id === versionId)
   if ((await fingerprintTree(path)) !== version?.fingerprint) {
     throw new Error(CHANGED_DURING_COPY)
   }
@@ -1046,7 +1089,8 @@ async function buildNewContent(
 ): Promise<string> {
   const newContent = join(workFolder, NEW_CONTENT)
   // The skill can be private while the folder around it is not.
-  await fs.mkdir(workFolder, { mode: PRIVATE_FOLDER_MODE })
+  await fs.mkdir(workFolder, { recursive: true, mode: PRIVATE_FOLDER_MODE })
+  await fs.rm(newContent, { recursive: true, force: true })
   await copyTree(
     getVersionFilesPath(record.recordFolder, versionId),
     newContent,
@@ -1065,41 +1109,57 @@ async function getRestoredModes(
   return narrowFolderModes(folderModes, version?.folderModes ?? {})
 }
 
+/** true for a folder that is there and is no link to another one. */
+async function isRealFolder(path: string): Promise<boolean> {
+  try {
+    return (await fs.lstat(path)).isDirectory()
+  } catch (error) {
+    if (isMissingPathError(error)) return false
+    throw error
+  }
+}
+
 /**
  * Delete the folder in which Restore worked. When Restore stopped before it had
  * compared the old content with the backups, that content goes back into the skill.
- * What finds no place there is kept beside the versions, so nothing is ever lost.
+ * Whatever is left and in no backup is kept beside the versions.
  */
 async function discardWorkFolder(
-  { recordFolder, folderModes }: ProtectionRecord,
+  record: ProtectionRecord,
   workFolder: string,
-  skillPath: string | null,
+  skillPath: AbsolutePath | null,
 ): Promise<void> {
   const oldContent = join(workFolder, OLD_CONTENT)
-  const isUnchecked = await fs.lstat(oldContent).then(
-    () => true,
-    (error: unknown) => {
-      if (isMissingPathError(error)) return false
-      throw error
-    },
-  )
-  if (isUnchecked) {
-    if (skillPath !== null) {
-      // The files can be private, so the folder must not be wider than it was.
-      const { mode } = await fs.lstat(skillPath)
-      await fs.chmod(skillPath, mode & (folderModes[''] | 0o700))
-      // A name can be taken by a file that was made again.
-      await moveIn(oldContent, skillPath).catch(() => undefined)
-    }
-    if (!(await holdsOnlySavedFiles(recordFolder, oldContent))) {
-      await copyTree(
-        oldContent,
-        join(recordFolder, `rescued-${Date.now()}`),
-        () => PRIVATE_FOLDER_MODE,
-      )
-    }
+  if (skillPath !== null && (await isRealFolder(oldContent))) {
+    // A name can be taken by a file that was made again. The rest goes back.
+    await moveIntoSkill(record, oldContent, skillPath).catch(() => undefined)
+  }
+  for (const name of [OLD_CONTENT, CHECKED_CONTENT, MIXED_CONTENT]) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- normally none of the three is there.
+    await deleteSavedContent(record, join(workFolder, name))
   }
   await fs.rm(workFolder, { recursive: true, force: true })
+}
+
+/**
+ * Delete a folder of old content. When a file in it is in no backup, a copy goes into
+ * the record folder first. It is a part of a skill, so it is no version: it would push
+ * a whole one out.
+ */
+async function deleteSavedContent(
+  { recordFolder }: ProtectionRecord,
+  folder: string,
+): Promise<void> {
+  if (!(await isRealFolder(folder))) return
+  if (!(await holdsOnlySavedFiles(recordFolder, folder))) {
+    const rescued = join(recordFolder, `${RESCUED_PREFIX}${Date.now()}`)
+    await copyTree(folder, rescued, () => PRIVATE_FOLDER_MODE)
+    await flushTree(rescued)
+    if ((await fingerprintTree(rescued)) !== (await fingerprintTree(folder))) {
+      throw new Error(CHANGED_DURING_COPY)
+    }
+  }
+  await fs.rm(folder, { recursive: true, force: true })
 }
 
 /**
@@ -1206,10 +1266,17 @@ async function removeLeftovers(record: ProtectionRecord): Promise<void> {
     const place = await locateFolder(record)
     const parents = [record.realParent, await readCurrentParent(record)]
     for (const parent of new Set(parents)) {
+      const workFolder = getWorkFolder(parent, record.id)
+      // It tells Repair that the skill holds a mix.
+      const isNeeded =
+        place.kind === 'found' &&
+        record.unfinishedRestore !== null &&
+        (await isRealFolder(join(workFolder, CHECKED_CONTENT)))
+      if (isNeeded) continue
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one parent, or two after the skills folder moved.
       await discardWorkFolder(
         record,
-        getWorkFolder(parent, record.id),
+        workFolder,
         place.kind === 'found' ? place.path : null,
       )
     }

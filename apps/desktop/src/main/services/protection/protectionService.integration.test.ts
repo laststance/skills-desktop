@@ -1248,6 +1248,9 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       await fs.symlink(deep, alias)
       await fs.symlink('alias/../rex', throughAlias)
       expect(await isGuarded(throughAlias)).toBe(true)
+      const toFolderBehindLink = join(testHome.cursorDir, 'behind')
+      await fs.symlink(`${linkPath}/.`, toFolderBehindLink)
+      expect(await isGuarded(toFolderBehindLink)).toBe(true)
     })
 
     test('a link stops a delete while nobody can tell where it leads', async () => {

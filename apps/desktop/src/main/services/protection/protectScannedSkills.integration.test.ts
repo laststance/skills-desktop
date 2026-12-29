@@ -366,11 +366,14 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     },
   )
 
-  test('the upgrade takes the name before a folder on another volume', async () => {
-    // Arrange: `other` has the inode number that `mine` had elsewhere.
-    const mine = await installSkill(testHome.sourceDir, 'mine')
-    const other = await installSkill(testHome.sourceDir, 'other')
-    const { dev, ino } = await fs.stat(other)
+  test('the upgrade protects both when it cannot tell the renamed skill from the one with its old name', async () => {
+    // Arrange: another device number, as after a reboot.
+    const old = await installSkill(testHome.sourceDir, 'mine')
+    const { dev, ino } = await fs.stat(old)
+    const renamed = join(testHome.sourceDir, 'renamed')
+    await fs.rename(old, renamed)
+    await writeSkill(renamed, { 'SKILL.md': '---\nname: renamed\n---\n' })
+    const replacement = await installSkill(testHome.sourceDir, 'mine')
 
     // Act
     const { items } = await adoptSavedProtection([
@@ -378,7 +381,26 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     ])
 
     // Assert
-    expect(items).toEqual([{ name: 'mine', outcome: 'protected' }])
+    expect(items).toEqual([
+      { name: 'mine', outcome: 'protected' },
+      { name: 'mine', currentName: 'renamed', outcome: 'protected' },
+    ])
+    expect(await readProtectedPaths()).toEqual([replacement, renamed].sort())
+  })
+
+  test('the upgrade asks again while one copy of a skill cannot be read', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    const copy = await installSkill(testHome.claudeDir, 'mine')
+    await fs.chmod(copy, 0o000)
+
+    // Act
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine') },
+    ])
+
+    // Assert
+    expect(items).toEqual([{ name: 'mine', outcome: 'waiting' }])
     expect(await readProtectedPaths()).toEqual([mine])
   })
 

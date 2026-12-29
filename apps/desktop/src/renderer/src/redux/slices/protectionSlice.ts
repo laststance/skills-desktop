@@ -81,11 +81,15 @@ export const adoptSavedProtection = createAsyncThunk<
         : {}),
     }))
     const { items } = await window.electron.protection.adoptSaved({ skills })
+    // One saved name can stand for two skills, and it stays while one of them waits.
+    const waiting = new Set(
+      items
+        .filter(({ outcome }) => outcome === 'waiting')
+        .map(({ name }) => name),
+    )
     dispatch(
       forgetSavedProtection(
-        items
-          .filter(({ outcome }) => outcome !== 'waiting')
-          .map(({ name }) => name),
+        items.map(({ name }) => name).filter((name) => !waiting.has(name)),
       ),
     )
     return items

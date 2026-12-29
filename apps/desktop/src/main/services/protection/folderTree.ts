@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { constants, createReadStream, type Stats } from 'node:fs'
+import { constants, createReadStream, type Dirent, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
-import { errorCode } from '@/main/utils/errorCode'
+import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 
 import { ProtectRefusal } from './protectRefusal'
@@ -361,35 +361,51 @@ export async function moveOut(from: string, to: string): Promise<void> {
 
 /**
  * Move everything into a folder in which another program can make a file at any
- * moment. Each name must be free, and macOS checks that in the same step.
+ * moment. A name that is taken stays as it is, and macOS checks that in the same step.
  * @param from - Folder to empty.
  * @param to - Skill folder.
  * @returns Promise that resolves once everything was moved.
- * @throws When a name is taken. What is there stays, and the rest waits in `from`.
+ * @throws The first error, after all other names were tried. What failed is still in `from`.
  * @example await moveIn(join(workFolder, 'new'), skillPath)
  */
 export async function moveIn(from: string, to: string): Promise<void> {
+  const errors: unknown[] = []
   for (const entry of await fs.readdir(from, { withFileTypes: true })) {
-    const source = join(from, entry.name)
-    const target = join(to, entry.name)
-    if (entry.isDirectory()) {
-      // Refuses a folder that has content. An empty one holds nothing to lose.
+    try {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as in moveOut.
-      await fs.rename(source, target)
-      continue
+      await moveEntryIn(entry, join(from, entry.name), join(to, entry.name))
+    } catch (error) {
+      errors.push(error)
     }
-    // `rename` would replace a file, and these never do.
-    if (entry.isSymbolicLink()) {
-      await fs.symlink(await fs.readlink(source), target)
-    } else {
-      try {
-        await fs.link(source, target)
-      } catch (error) {
-        if (errorCode(error) === 'EEXIST') throw error
-        // Some volumes know no hard links.
-        await fs.copyFile(source, target, constants.COPYFILE_EXCL)
-      }
-    }
-    await fs.unlink(source)
   }
+  if (errors.length > 0) throw errors[0]
+}
+
+/** Move one entry to a free name. `rename` would replace a file, `link` never does. */
+async function moveEntryIn(
+  entry: Dirent,
+  source: string,
+  target: string,
+): Promise<void> {
+  // Refuses a folder that has content. An empty one holds nothing to lose.
+  if (entry.isDirectory()) return fs.rename(source, target)
+  if (entry.isSymbolicLink()) {
+    await fs.symlink(await fs.readlink(source), target)
+    return fs.unlink(source)
+  }
+  try {
+    await fs.link(source, target)
+  } catch (error) {
+    if (errorCode(error) === 'EEXIST') throw error
+    // Some volumes know no hard links. Then look first, and move the file whole.
+    const isFree = await fs.lstat(target).then(
+      () => false,
+      (lookupError: unknown) => isMissingPathError(lookupError),
+    )
+    if (!isFree) {
+      throw Object.assign(new Error(`${target} is taken.`), { code: 'EEXIST' })
+    }
+    return fs.rename(source, target)
+  }
+  await fs.unlink(source)
 }

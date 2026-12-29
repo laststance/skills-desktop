@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from '@/renderer/src/components/ui/dialog'
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
+import { useOpenFolder } from '@/renderer/src/hooks/useOpenFolder'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   closeProtectDialog,
@@ -422,6 +423,8 @@ function FolderSection({
 }: FolderSectionProps): React.ReactElement {
   // A missing skill has one likely answer. A present one needs a choice, so that
   // no click replaces files by accident.
+  const { revealInFinder } = useOpenFolder()
+  const rescuedPath = record?.rescuedPath
   const [pickedId, setPickedId] = useState<BackupVersionId | null>(
     record?.state === 'missing' ? (record.versions[0]?.id ?? null) : null,
   )
@@ -450,6 +453,22 @@ function FolderSection({
           isDisabled={isBusy}
           onPick={(id) => setPickedId(id)}
         />
+      ) : null}
+
+      {rescuedPath ? (
+        <div className="space-y-1.5 text-sm text-muted-foreground">
+          <p>
+            A restore was cut off. Files that are in no backup were kept in
+            their own folder.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void revealInFinder(rescuedPath)}
+          >
+            Reveal in Finder
+          </Button>
+        </div>
       ) : null}
 
       {record?.saveError ? (

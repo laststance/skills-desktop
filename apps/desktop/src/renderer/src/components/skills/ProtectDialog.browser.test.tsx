@@ -311,6 +311,29 @@ describe('a protected skill', () => {
     })
   })
 
+  test('leads to the files that a cut-off restore kept', async () => {
+    // Arrange
+    const rescuedPath = toAbsolutePath(
+      '/home/me/userData/protected-skills/rex-1f2e3d4c/rescued-1',
+    )
+    revealInFinder.mockResolvedValue({ ok: true })
+    const { screen, openSkill } = await renderProtect({
+      records: [createProtectionStatus(rex, { rescuedPath })],
+    })
+    openSkill()
+
+    // Act
+    await screen.getByRole('button', { name: 'Reveal in Finder' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('dialog'))
+      .toMatchTextContent(
+        'A restore was cut off. Files that are in no backup were kept in their own folder.',
+      )
+    expect(revealInFinder).toHaveBeenCalledExactlyOnceWith(rescuedPath)
+  })
+
   test('says when the last change is not in the backups', async () => {
     // Arrange
     const { screen, openSkill } = await renderProtect({

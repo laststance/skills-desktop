@@ -275,6 +275,11 @@ describe('the upgrade from an older version', () => {
       { name: toSkillName('rex'), outcome: 'protected' as const },
       { name: toSkillName('yomiyasu'), outcome: 'downloaded' as const },
       { name: toSkillName('on-another-disk'), outcome: 'waiting' as const },
+      {
+        name: toSkillName('on-another-disk'),
+        currentName: toSkillName('renamed'),
+        outcome: 'protected' as const,
+      },
     ]
     adoptSaved.mockResolvedValue({ items })
 

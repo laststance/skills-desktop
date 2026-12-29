@@ -141,6 +141,34 @@ async function killAtEveryStep(options: {
   throw new Error('The action never finished.')
 }
 
+/**
+ * SKILL.md of everything the app keeps: each version, which has to be a whole skill,
+ * and the files of a cut-off Restore that are in no version.
+ */
+async function readKeptTexts(id: ProtectionStatus['id']): Promise<string[]> {
+  const recordFolder = join(testHome.storeDir, id)
+  const versionsFolder = join(recordFolder, 'versions')
+  const versions = await fs.readdir(versionsFolder)
+  for (const version of versions) {
+    expect(
+      await readSkill(join(versionsFolder, version, 'files')),
+    ).toHaveProperty(['docs/notes.md'])
+  }
+  const rescued = (await fs.readdir(recordFolder)).filter((name) =>
+    name.startsWith('rescued-'),
+  )
+  const files = [
+    ...versions.map((version) =>
+      join(versionsFolder, version, 'files/SKILL.md'),
+    ),
+    ...rescued.map((name) => join(recordFolder, name, 'SKILL.md')),
+  ]
+  const texts = await Promise.all(
+    files.map(async (path) => fs.readFile(path, 'utf8').catch(() => null)),
+  )
+  return texts.filter((text) => text !== null).sort()
+}
+
 /** Prove that the folder, its link and its state are as a finished action leaves them. */
 async function expectProtectedWith(
   files: Record<string, string>,
@@ -349,13 +377,11 @@ describe.skipIf(isRoot)(
 
           // Assert
           expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
-          const saved = join(testHome.storeDir, after.id, 'versions')
-          const texts = await Promise.all(
-            (await fs.readdir(saved)).map(async (id) =>
-              fs.readFile(join(saved, id, 'files/SKILL.md'), 'utf8'),
-            ),
-          )
-          expect(texts.sort()).toEqual(['# First', 'second', 'written later'])
+          expect(await readKeptTexts(after.id)).toEqual([
+            '# First',
+            'second',
+            'written later',
+          ])
         },
       })
 
@@ -418,6 +444,46 @@ describe.skipIf(isRoot)(
       expect(after?.versions).toHaveLength(1)
     })
 
+    test('an edit after a finished Restore becomes a version, also when the clean-up was cut off', async () => {
+      // Arrange
+      await resetTestHome(testHome)
+      await writeSkill(rexPath, FIRST_FILES)
+      await protectRex()
+      await fs.writeFile(join(rexPath, 'SKILL.md'), 'second')
+      const status = await readStatus()
+      if (!status) throw new Error('rex is not protected')
+      const first = status.versions[1].id
+      const checked = join(
+        testHome.sourceDir,
+        `.restore-${status.id}`,
+        'checked',
+      )
+      killSwitch.interlude = {
+        isBefore: (name, path) => name === 'rm' && path === checked,
+        run: async (): Promise<void> => {
+          killSwitch.isKilled = true
+          throw new Error('killed')
+        },
+      }
+      await service.restoreVersion(status.id, first)
+      killSwitch.isKilled = false
+      expect((await fs.lstat(checked)).isDirectory()).toBe(true)
+      await fs.writeFile(join(rexPath, 'SKILL.md'), 'third')
+
+      // Act
+      await service.restoreVersion(status.id, first)
+
+      // Assert
+      const after = await readStatus()
+      expect(after?.versions).toHaveLength(3)
+      expect(after?.rescuedPath).toBeUndefined()
+      expect(await readKeptTexts(status.id)).toEqual([
+        '# First',
+        'second',
+        'third',
+      ])
+    })
+
     describe('an editor that saves during a Restore', () => {
       let id: ProtectionStatus['id']
       let first: ProtectionStatus['versions'][number]['id']
@@ -432,19 +498,6 @@ describe.skipIf(isRoot)(
         id = status.id
         first = status.versions[1].id
       })
-
-      /** SKILL.md of every version. Each version has to be a whole skill. */
-      async function readBackedUpTexts(): Promise<string[]> {
-        const versionsFolder = join(testHome.storeDir, id, 'versions')
-        return Promise.all(
-          (await fs.readdir(versionsFolder)).map(async (version) =>
-            fs.readFile(
-              join(versionsFolder, version, 'files/SKILL.md'),
-              'utf8',
-            ),
-          ),
-        )
-      }
 
       test('stops it when the edit came after the backup, and keeps the edit', async () => {
         // Arrange
@@ -491,7 +544,7 @@ describe.skipIf(isRoot)(
           'SKILL.md': 'last edit',
         })
         await service.repairFolder(id)
-        expect((await readBackedUpTexts()).sort()).toEqual([
+        expect(await readKeptTexts(id)).toEqual([
           '# First',
           'last edit',
           'second',
@@ -584,13 +637,8 @@ describe.skipIf(isRoot)(
         )
         await service.repairFolder(id)
         await expectProtectedWithoutLink(FIRST_CONTENT)
-        const versionsFolder = join(testHome.storeDir, id, 'versions')
-        const files = await Promise.all(
-          (await fs.readdir(versionsFolder)).map(async (version) =>
-            readSkill(join(versionsFolder, version, 'files')),
-          ),
-        )
-        expect(files.map((content) => content['extra.md'])).toContain('extra')
+        const rescuedPath = (await readStatus())?.rescuedPath ?? 'none'
+        expect((await readSkill(rescuedPath))['extra.md']).toBe('extra')
       })
 
       test('works on a volume without hard links', async () => {
@@ -626,7 +674,7 @@ describe.skipIf(isRoot)(
           'The files changed while they were copied.',
         )
         await service.repairFolder(id)
-        expect(await readBackedUpTexts()).toContain('made again')
+        expect(await readKeptTexts(id)).toContain('made again')
         await expectProtectedWithoutLink(FIRST_CONTENT)
       })
     })

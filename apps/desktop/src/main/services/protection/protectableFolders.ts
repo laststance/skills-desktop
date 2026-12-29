@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { isMissingPathError } from '@/main/utils/errorCode'
 import type { AbsolutePath, Skill } from '@/shared/types'
 
 import { resolveParent } from './agentLinks'
@@ -10,11 +11,13 @@ import { resolveParent } from './agentLinks'
  * it to decide which rows offer Protect, and the upgrade for saved names. Linked
  * folders and G-Stack skills, whose `SKILL.md` leads into another tree, are left out.
  * @param skill - Scanned row.
+ * @param failures - Gets every error that can pass, such as a folder without read rights.
  * @returns Paths as the scan names them, one per real folder, the shared one first.
  * @example await collectSkillFolders(skill) // => ['/Users/me/.agents/skills/rex']
  */
 export async function collectSkillFolders(
   skill: Pick<Skill, 'isSource' | 'path' | 'symlinks'>,
+  failures: unknown[] = [],
 ): Promise<AbsolutePath[]> {
   const candidates = [
     ...(skill.isSource ? [skill.path] : []),
@@ -33,8 +36,9 @@ export async function collectSkillFolders(
       ])
       if (!folder.isDirectory() || !manifest.isFile()) continue
       if (!folderByRealPath.has(realPath)) folderByRealPath.set(realPath, path)
-    } catch {
+    } catch (error) {
       // Gone since the scan listed it, or unreadable: nothing to protect here.
+      if (!isMissingPathError(error)) failures.push(error)
     }
   }
   return [...folderByRealPath.values()]

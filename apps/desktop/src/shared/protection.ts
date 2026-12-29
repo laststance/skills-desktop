@@ -74,6 +74,11 @@ export interface ProtectionStatus {
    * have no row in the list, and deleting an agent folder leaves them behind.
    */
   waitingLinks: AbsolutePath[]
+  /**
+   * Folder with files that are in no backup, from a Restore that was cut off. They are
+   * only a part of the skill, so the app offers them in Finder and not as a version.
+   */
+  rescuedPath?: AbsolutePath
   /** Why the last change could not be saved as a version; absent when all is saved. */
   saveError?: string
 }

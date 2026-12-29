@@ -82,45 +82,45 @@ export async function adoptSavedProtection(
   const { unreadable } = await readSkillsFolders()
   const items: AdoptSavedProtectionItem[] = []
   for (const { name, folder } of saved) {
-    const skill = findSavedSkill(skills, { name, folder })
-    if (skill) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
-      const item = await adoptSkill(skill, unreadable.size > 0)
-      items.push(
-        skill.name === name ? item : { ...item, name, currentName: skill.name },
-      )
-    } else {
+    const candidates = findSavedSkills(skills, { name, folder })
+    if (candidates.length === 0) {
       // A folder that cannot be read may hold this very skill.
       items.push({
         name,
         outcome: unreadable.size > 0 ? 'waiting' : 'not-found',
       })
     }
+    for (const skill of candidates) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
+      const item = await adoptSkill(skill, unreadable.size > 0)
+      items.push(
+        skill.name === name ? item : { ...item, name, currentName: skill.name },
+      )
+    }
   }
   return { items }
 }
 
 /**
- * Find the row of a saved skill. Its folder counts first, because a renamed skill can
- * have left its name to another one. macOS can give a volume another device number
- * after a reboot. So when the name is gone too, a single folder with that inode number
- * is taken for the renamed skill.
+ * Find the rows a saved skill can be. Its folder counts first, because a renamed skill
+ * can have left its name to another one. macOS can give a volume another device number
+ * after a reboot. Then the name and a single folder with that inode number both count:
+ * one skill too many is protected rather than one too few.
  */
-function findSavedSkill(
+function findSavedSkills(
   skills: readonly Skill[],
   { name, folder }: SavedProtectedSkill,
-): Skill | undefined {
+): Skill[] {
   const sameInode = skills.filter(
     ({ filesystemIdentity }) =>
       folder !== undefined && filesystemIdentity?.ino === folder.ino,
   )
-  return (
-    sameInode.find(
-      ({ filesystemIdentity }) => filesystemIdentity?.dev === folder?.dev,
-    ) ??
-    skills.find((candidate) => candidate.name === name) ??
-    (sameInode.length === 1 ? sameInode[0] : undefined)
+  const exact = sameInode.find(
+    ({ filesystemIdentity }) => filesystemIdentity?.dev === folder?.dev,
   )
+  if (exact) return [exact]
+  const byName = skills.filter((candidate) => candidate.name === name)
+  return [...new Set([...byName, ...(sameInode.length === 1 ? sameInode : [])])]
 }
 
 /** Protect one folder, unless a second try would take back a choice of the user. */
@@ -152,12 +152,17 @@ async function adoptSkill(
   // Not `protectableFolders`: a skill whose source cannot be read has none, and
   // losing its protection would be the worse mistake.
   const outcomes: Array<ProtectFailure | null> = []
-  for (const folder of await collectSkillFolders(skill)) {
+  const unreadableFolders: unknown[] = []
+  for (const folder of await collectSkillFolders(skill, unreadableFolders)) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the protection queue runs them one by one anyway.
     outcomes.push(await tryToAdopt(folder, name))
   }
   // Also when another folder is protected already: the name must stay until all are.
-  if (isListIncomplete || outcomes.some((failure) => failure?.canPass)) {
+  if (
+    isListIncomplete ||
+    unreadableFolders.length > 0 ||
+    outcomes.some((failure) => failure?.canPass)
+  ) {
     return { name, outcome: 'waiting' }
   }
   if (outcomes.includes(null)) return { name, outcome: 'protected' }
