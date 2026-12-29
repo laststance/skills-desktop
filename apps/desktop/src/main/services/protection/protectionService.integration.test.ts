@@ -1268,6 +1268,20 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(through)).toBe(false)
     })
 
+    test('the guard follows a skills folder that moved, before any check has seen it', async () => {
+      // Arrange
+      await protectRex()
+      const moved = join(testHome.home, 'dotfiles')
+      await fs.rename(testHome.sourceDir, moved)
+      await fs.symlink(moved, testHome.sourceDir)
+      const linkPath = join(testHome.cursorDir, 'rex')
+      await fs.symlink(rexPath, linkPath)
+
+      // Act & Assert
+      expect(await isGuarded(rexPath)).toBe(true)
+      expect(await isGuarded(linkPath)).toBe(true)
+    })
+
     test('a link stops a delete while nobody can tell where it leads', async () => {
       // Arrange
       await protectRex()

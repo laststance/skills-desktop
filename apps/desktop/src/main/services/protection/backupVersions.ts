@@ -422,22 +422,27 @@ export async function inspectVersion(
  * folder can hold files of two versions, and that mix must not become a version.
  * @param recordFolder - Folder of the record.
  * @param skillFolder - Folder whose files are about to be replaced.
+ * @param otherCopies - Further folders with copies that count, such as rescued files.
  * @returns true when replacing them loses nothing.
  * @example await holdsOnlySavedFiles(recordFolder, '/Users/me/.agents/skills/rex')
  */
 export async function holdsOnlySavedFiles(
   recordFolder: string,
   skillFolder: string,
+  otherCopies: readonly string[] = [],
 ): Promise<boolean> {
   const saved = new Set<string>()
   const versions = await listVersions(recordFolder)
-  for (const { id } of versions.slice(0, RESTORE_VERSION_COUNT)) {
+  const copies = [
+    ...versions
+      .slice(0, RESTORE_VERSION_COUNT)
+      .map(({ id }) => getVersionFilesPath(recordFolder, id)),
+    ...otherCopies,
+  ]
+  for (const copy of copies) {
     try {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a few small versions, and only around a Restore.
-      const digests = await listFileDigests(
-        getVersionFilesPath(recordFolder, id),
-      )
-      for (const digest of digests) saved.add(digest)
+      for (const digest of await listFileDigests(copy)) saved.add(digest)
     } catch {
       // A version that cannot be read proves nothing, and the others still can.
     }

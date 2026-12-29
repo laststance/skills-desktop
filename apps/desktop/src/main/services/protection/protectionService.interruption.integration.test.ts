@@ -1,6 +1,6 @@
 import type * as NodeFs from 'node:fs/promises'
 import type * as NodeOs from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -458,7 +458,7 @@ describe.skipIf(isRoot)(
         'checked',
       )
       killSwitch.interlude = {
-        isBefore: (name, path) => name === 'rm' && path === checked,
+        isBefore: (name, path) => name === 'rm' && path === dirname(checked),
         run: async (): Promise<void> => {
           killSwitch.isKilled = true
           throw new Error('killed')
@@ -722,6 +722,35 @@ describe.skipIf(isRoot)(
         ])
       })
 
+      test('keeps an edit of a file that was just put into place, also when the file is gone again', async () => {
+        // Arrange: the app dies between the two names of the file.
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'unlink' && String(path).endsWith('/new/SKILL.md'),
+          run: async () => {
+            killSwitch.isKilled = true
+            throw new Error('killed')
+          },
+        }
+        await expect(service.restoreVersion(id, first)).rejects.toThrow(
+          'killed',
+        )
+        killSwitch.isKilled = false
+        await fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit')
+        await fs.unlink(join(rexPath, 'SKILL.md'))
+
+        // Act
+        await service.repairFolder(id)
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'last edit',
+          'second',
+        ])
+      })
+
       test('Delete backups first shows the files that no backup has', async () => {
         // Arrange
         await stopWithEditMovedOut()
@@ -735,6 +764,10 @@ describe.skipIf(isRoot)(
           'Files that are in no backup were kept',
         )
         expect((await readStatus())?.rescuedPath).toBeDefined()
+        // Nothing is gone yet, because the skill can still come back.
+        expect(
+          await readSkill(join(testHome.sourceDir, `.restore-${id}`, 'old')),
+        ).toEqual({ 'SKILL.md': 'last edit' })
         await service.deleteBackups(id)
         expect(await readStatus()).toBeUndefined()
         expect(await fs.readdir(testHome.sourceDir)).toEqual([])
@@ -1035,7 +1068,7 @@ describe.skipIf(isRoot)(
       })
 
       // Assert
-      expect(killPoints).toBe(2)
+      expect(killPoints).toBe(3)
     })
   },
 )

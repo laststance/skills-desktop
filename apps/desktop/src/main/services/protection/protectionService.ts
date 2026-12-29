@@ -187,14 +187,19 @@ async function matchRecord(
   const followed = await followPath(path)
   if (followed.kind === 'reached') {
     const { identity } = followed
-    return (
-      records.find(
-        (record) =>
-          isRecordedFolder(record, identity) ||
-          // It says how far a stopped Restore came, so it stays with its skill.
-          basename(path) === getWorkFolderName(record.id),
-      ) ?? null
-    )
+    for (const record of records) {
+      // It says how far a stopped Restore came, so it stays with its skill.
+      const isWorkFolder = basename(path) === getWorkFolderName(record.id)
+      if (isWorkFolder || isRecordedFolder(record, identity)) return record
+      // The skills folder moved, and a link leads to it. The next check records that.
+      const hasMoved =
+        record.inode === identity.inode &&
+        record.birthTimeNs === identity.birthTimeNs &&
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- asked for one record at most.
+        (await readCurrentParent(record)) === identity.realParent
+      if (hasMoved) return record
+    }
+    return null
   }
   return matchMissingFolder(path, records)
 }
@@ -474,7 +479,7 @@ async function toStatus(
     id: record.id,
     skillName: toSkillName(record.skillName),
     ...(await describePlace(record, state, folders)),
-    ...((await countRescued(rescuedPath)) > 0 ? { rescuedPath } : {}),
+    ...((await listRescued(rescuedPath)).length > 0 ? { rescuedPath } : {}),
     state,
     checkedAt: toIsoTimestamp(record.checkedAt),
     versions: (await listVersions(record.recordFolder)).map(
@@ -922,12 +927,20 @@ export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
       throw new Error('The folder is there again. Unprotect it instead.')
     }
     const parents = [record.realParent, await readCurrentParent(record)]
+    const workFolders = [...new Set(parents)].map((parent) =>
+      getWorkFolder(parent, record.id),
+    )
+    // Nothing goes before the user has seen it, because the skill can still come back.
     await refuseWhenFilesWereRescued(record, async () => {
-      for (const parent of new Set(parents)) {
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one parent, or two after the skills folder moved.
-        await discardWorkFolder(record, getWorkFolder(parent, record.id), null)
+      for (const workFolder of workFolders) {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one folder, or two after the skills folder moved.
+        await rescueWorkFolder(record, workFolder)
       }
     })
+    for (const workFolder of workFolders) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
+      await fs.rm(workFolder, { recursive: true, force: true })
+    }
     return deleteRecord(record.recordFolder)
   })
 }
@@ -1145,7 +1158,7 @@ async function buildNewContent(
   }
   // The skill can be private while the folder around it is not.
   await fs.chmod(workFolder, PRIVATE_FOLDER_MODE)
-  await fs.rm(newContent, { recursive: true, force: true })
+  await deleteSavedContent(record, newContent)
   await copyTree(
     getVersionFilesPath(record.recordFolder, versionId),
     newContent,
@@ -1174,14 +1187,11 @@ async function holdsMix(
 ): Promise<boolean> {
   if (unfinishedRestore === null) return false
   if (await isRealFolder(workFolder)) {
-    return isRealFolder(join(workFolder, CHECKED_CONTENT))
+    // Whatever has the name counts: a mix that is taken for a whole skill is worse.
+    return !(await isFree(join(workFolder, CHECKED_CONTENT)))
   }
-  const isFree = await fs.lstat(workFolder).then(
-    () => false,
-    (error: unknown) => isMissingPathError(error),
-  )
-  if (!isFree) throw new Error(`${workFolder} is not a real folder.`)
-  return false
+  if (await isFree(workFolder)) return false
+  throw new Error(`${workFolder} is not a real folder.`)
 }
 
 /**
@@ -1194,20 +1204,34 @@ async function refuseWhenFilesWereRescued(
   finish: () => Promise<void>,
 ): Promise<void> {
   const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
-  const countBefore = await countRescued(rescuedFolder)
+  const { length: countBefore } = await listRescued(rescuedFolder)
   await finish()
-  if ((await countRescued(rescuedFolder)) > countBefore) {
+  if ((await listRescued(rescuedFolder)).length > countBefore) {
     throw new Error(
       'Files that are in no backup were kept from a restore that was cut off. Look at them first, then press again.',
     )
   }
 }
 
-/** Number of finished copies in the folder of rescued files; 0 when there is none. */
-async function countRescued(rescuedFolder: string): Promise<number> {
-  if (!(await isRealFolder(rescuedFolder))) return 0
+/** Names of the finished copies in the folder of rescued files. */
+async function listRescued(rescuedFolder: string): Promise<string[]> {
+  if (!(await isRealFolder(rescuedFolder))) return []
   const names = await fs.readdir(rescuedFolder)
-  return names.filter((name) => !name.startsWith('.')).length
+  return names.filter((name) => !name.startsWith('.'))
+}
+
+/**
+ * Tell whether nothing is at a path.
+ * @throws When nobody can look, because that is no proof.
+ */
+async function isFree(path: string): Promise<boolean> {
+  try {
+    await fs.lstat(path)
+    return false
+  } catch (error) {
+    if (isMissingPathError(error)) return true
+    throw error
+  }
 }
 
 /** true for a folder that is there and is no link to another one. */
@@ -1250,15 +1274,25 @@ async function discardWorkFolder(
       return
     }
   }
+  await rescueWorkFolder(record, workFolder)
+  await fs.rm(workFolder, { recursive: true, force: true })
+}
+
+/** Keep what a work folder holds and no backup has. It deletes nothing. */
+async function rescueWorkFolder(
+  record: ProtectionRecord,
+  workFolder: string,
+): Promise<void> {
+  if (!(await isRealFolder(workFolder))) return
   const names = [OLD_CONTENT, CHECKED_CONTENT, MIXED_CONTENT]
-  // A stop can leave a file under two names, here and in the skill. Without the skill
-  // this one can hold the last edit.
-  if (skillPath === null) names.push(NEW_CONTENT)
+  // A stop while the new content moved in can leave a file under two names, here and
+  // in the skill. Then an edit in the skill is in this one too, and can be only here.
+  const hasStartedToMoveIn = !(await isFree(join(workFolder, CHECKED_CONTENT)))
+  if (hasStartedToMoveIn) names.push(NEW_CONTENT)
   for (const name of names) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- normally none of them is there.
-    await deleteSavedContent(record, join(workFolder, name))
+    await rescueFiles(record, join(workFolder, name))
   }
-  await fs.rm(workFolder, { recursive: true, force: true })
 }
 
 /**
@@ -1285,34 +1319,47 @@ async function putBack(
 }
 
 /**
- * Delete a folder of old content. When a file in it is in no backup, a copy goes into
- * the record folder first. It is a part of a skill, so it is no version: it would push
- * a whole one out.
+ * Copy a folder of old content beside the versions when a file in it is kept nowhere
+ * else. It is a part of a skill, so it is no version: it would push a whole one out.
  */
-async function deleteSavedContent(
+async function rescueFiles(
   { recordFolder }: ProtectionRecord,
   folder: string,
 ): Promise<void> {
   if (!(await isRealFolder(folder))) return
-  if (!(await holdsOnlySavedFiles(recordFolder, folder))) {
-    const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
-    const name = `${Date.now()}-${randomUUID().slice(0, 8)}`
-    // The name starts with a dot until the copy is proven, so no part of one counts.
-    const unproven = join(rescuedFolder, `.${name}`)
-    await fs.mkdir(rescuedFolder, {
-      recursive: true,
-      mode: PRIVATE_FOLDER_MODE,
-    })
+  const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
+  const rescued = (await listRescued(rescuedFolder)).map((name) =>
+    join(rescuedFolder, name),
+  )
+  if (await holdsOnlySavedFiles(recordFolder, folder, rescued)) return
+  const name = `${Date.now()}-${randomUUID().slice(0, 8)}`
+  // The name starts with a dot until the copy is proven, so no part of one counts.
+  const unproven = join(rescuedFolder, `.${name}`)
+  await fs.mkdir(rescuedFolder, { recursive: true, mode: PRIVATE_FOLDER_MODE })
+  try {
     await copyTree(folder, unproven, () => PRIVATE_FOLDER_MODE)
     await flushTree(unproven)
     if ((await fingerprintTree(unproven)) !== (await fingerprintTree(folder))) {
-      await fs.rm(unproven, { recursive: true, force: true })
       throw new Error(CHANGED_DURING_COPY)
     }
     await fs.rename(unproven, join(rescuedFolder, name))
-    await fsyncPathOrThrow(rescuedFolder)
-    await fsyncPathOrThrow(recordFolder)
+  } catch (error) {
+    // The first error is the one to report, also when the clean-up fails.
+    await fs
+      .rm(unproven, { recursive: true, force: true })
+      .catch(() => undefined)
+    throw error
   }
+  await fsyncPathOrThrow(rescuedFolder)
+  await fsyncPathOrThrow(recordFolder)
+}
+
+/** Delete a folder of old content, after a copy of what is kept nowhere else. */
+async function deleteSavedContent(
+  record: ProtectionRecord,
+  folder: string,
+): Promise<void> {
+  await rescueFiles(record, folder)
   await fs.rm(folder, { recursive: true, force: true })
 }
 
