@@ -691,6 +691,37 @@ describe.skipIf(isRoot)(
         })
       })
 
+      test('goes forward when the app died between the two ways out of a stopped Restore', async () => {
+        // Arrange: a file was made again, so not everything can go back.
+        await stopWithEditMovedOut()
+        await fs.writeFile(join(rexPath, 'SKILL.md'), 'made again')
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'copyFile' && String(path).includes('/old/'),
+          run: async () => {
+            killSwitch.isKilled = true
+            throw new Error('killed')
+          },
+        }
+        await service.finishInterruptedWork()
+        killSwitch.isKilled = false
+        expect(
+          await fs.readdir(join(testHome.sourceDir, `.restore-${id}`)),
+        ).toEqual(expect.arrayContaining(['checked', 'new', 'old']))
+
+        // Act
+        await service.repairFolder(id)
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'last edit',
+          'made again',
+          'second',
+        ])
+      })
+
       test('Delete backups first shows the files that no backup has', async () => {
         // Arrange
         await stopWithEditMovedOut()
@@ -729,6 +760,29 @@ describe.skipIf(isRoot)(
           'old/b.jpg': 'mine',
         })
         expect((await readSkill(rexPath))['SKILL.md']).toBe('second')
+      })
+
+      test('repairs nothing while a link hides how far a stopped Restore came', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        const away = join(testHome.home, 'work-folder')
+        await fs.rename(workFolder, away)
+        await fs.symlink(away, workFolder)
+
+        // Act
+        const repair = service.repairFolder(id)
+
+        // Assert
+        await expect(repair).rejects.toThrow('is not a real folder.')
+        await fs.unlink(workFolder)
+        await fs.rename(away, workFolder)
+        await service.repairFolder(id)
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'last edit',
+          'second',
+        ])
       })
 
       test('keeps its work folder when the agent folder around the skill is deleted', async () => {

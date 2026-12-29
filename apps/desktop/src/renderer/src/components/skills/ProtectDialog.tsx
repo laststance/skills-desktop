@@ -94,6 +94,7 @@ export const ProtectDialog =
           id={target.id}
           name={record?.skillName ?? target.id}
           versionCount={record?.versions.length ?? null}
+          hasRescuedFiles={record?.rescuedPath !== undefined}
         />
       )
     }
@@ -603,11 +604,14 @@ function DeleteBackupsDialog({
   id,
   name,
   versionCount,
+  hasRescuedFiles,
 }: {
   id: ProtectionStatus['id']
   name: string
   /** null for a damaged record, whose versions the app does not know. */
   versionCount: number | null
+  /** A restore was cut off, and files that are in no backup go away as well. */
+  hasRescuedFiles: boolean
 }): React.ReactElement {
   const dispatch = useAppDispatch()
   const [isDeleting, setIsDeleting] = useState(false)
@@ -655,8 +659,11 @@ function DeleteBackupsDialog({
         ) : (
           <>
             <strong>{name}</strong> is missing, and its {versionCount}{' '}
-            {pluralize(versionCount, 'backup')} may be the only copy. Its
-            protection ends, and this cannot be undone.
+            {pluralize(versionCount, 'backup')} may be the only copy.{' '}
+            {hasRescuedFiles
+              ? 'Files that a cut-off restore kept, and that are in no backup, are deleted too. '
+              : ''}
+            Its protection ends, and this cannot be undone.
           </>
         )
       }

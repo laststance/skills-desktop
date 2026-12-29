@@ -511,6 +511,29 @@ describe('a missing skill', () => {
     expect(toastSuccess).toHaveBeenCalledWith('Deleted the backups of rex')
   })
 
+  test('says before the backups go that files in no backup go too', async () => {
+    // Arrange
+    const { screen } = await renderProtect({
+      skills: [],
+      records: [
+        {
+          ...missing,
+          rescuedPath: toAbsolutePath('/home/me/userData/rex/rescued'),
+        },
+      ],
+    })
+
+    // Act
+    await screen.getByRole('button', { name: 'Unprotect rex' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('dialog', { name: 'Delete backups?' }))
+      .toMatchTextContent(
+        'Files that a cut-off restore kept, and that are in no backup, are deleted too.',
+      )
+  })
+
   test('asks the same question when Unprotect is pressed inside the dialog, and Cancel keeps the backups', async () => {
     // Arrange
     const { screen, store } = await renderProtect({
