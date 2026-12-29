@@ -1222,6 +1222,24 @@ describe('migrateState — drift guard', () => {
     }
   })
 
+  test('keeps saved bookmarks when the stored version number is text', () => {
+    // Arrange — an unknown version throws, and the storage middleware then
+    // deletes every saved setting.
+    const state = {
+      bookmarks: { items: [{ name: 'task' }], categories: [] },
+      dashboard: { pages: [], currentPageId: null, welcomeDismissed: true },
+    }
+
+    // Act
+    migrateState(state, '7' as unknown as number)
+
+    // Assert
+    expect(state).toEqual({
+      bookmarks: { items: [{ name: 'task' }], categories: [] },
+      dashboard: { pages: [], currentPageId: null },
+    })
+  })
+
   test('fails fast with a clear error for a corrupted out-of-band source version', () => {
     // Arrange — a negative or out-of-band version (corrupted localStorage)
     // should fail fast with a clear error pointing at the missing branch.

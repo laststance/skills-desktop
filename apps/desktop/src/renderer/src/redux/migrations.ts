@@ -431,7 +431,9 @@ export function migrateState<T extends MigratableState>(
   state: T,
   oldVersion: number,
 ): T {
-  let current = oldVersion
+  // Storage is untyped. A version saved as text would match no case below, and
+  // the throw makes the middleware delete every saved setting.
+  let current = Number(oldVersion)
   while (current < PERSIST_STATE_VERSION) {
     switch (current) {
       case 0:
