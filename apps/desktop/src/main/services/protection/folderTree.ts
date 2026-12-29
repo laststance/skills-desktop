@@ -1,0 +1,303 @@
+import { createHash } from 'node:crypto'
+import { constants, type Stats } from 'node:fs'
+import * as fs from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
+
+import { ProtectRefusal } from './protectRefusal'
+
+/** Permission bits of a mode, without the file type. */
+const PERMISSION_BITS = 0o7777
+/** Write bits of owner, group and others. */
+const WRITE_BITS = 0o222
+/** Write bit of the owner. */
+const OWNER_WRITE_BIT = 0o200
+/** Owner bits a folder needs before its content can change. */
+const OWNER_BITS = 0o700
+/** Any of these makes a file executable. */
+const EXECUTE_BITS = 0o111
+/** Finder rewrites this file by itself, so a change in it is not an edit. */
+const FINDER_METADATA_FILE = '.DS_Store'
+
+/** One entry of a skill folder, read without following links. */
+export interface TreeEntry {
+  /** Path inside the skill folder; `''` is the folder itself. */
+  relativePath: string
+  kind: 'folder' | 'file' | 'link'
+  /** Permission bits only. */
+  mode: number
+  /** File size in bytes; 0 for folders and links. */
+  size: number
+}
+
+/** Folder modes to put back, by path inside the skill folder. */
+export type FolderModes = Readonly<Record<string, number>>
+
+/**
+ * List a skill folder and everything in it, parents before their content.
+ * Links are listed and never followed, so nothing outside the folder is read or
+ * changed. Protect, the check, backups and Restore all start from this list.
+ * @param root - Real folder to read.
+ * @returns Entries in a fixed order, the folder itself first.
+ * @throws When a folder cannot be read, or an entry is a socket, pipe or device.
+ * @example await readTree('/Users/me/.agents/skills/rex')
+ * // => [{ relativePath: '', kind: 'folder', mode: 0o755, size: 0 }, { relativePath: 'SKILL.md', kind: 'file', mode: 0o644, size: 812 }]
+ */
+export async function readTree(root: string): Promise<TreeEntry[]> {
+  const rootStats = await fs.lstat(root)
+  if (!rootStats.isDirectory()) throw new Error(`${root} is not a folder.`)
+  const entries: TreeEntry[] = [
+    {
+      relativePath: '',
+      kind: 'folder',
+      mode: rootStats.mode & PERMISSION_BITS,
+      size: 0,
+    },
+  ]
+  // Grows while it is walked: each folder adds its own content behind itself.
+  for (const entry of entries) {
+    if (entry.kind !== 'folder') continue
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a skill holds few files; one folder at a time keeps the order fixed and the open files few.
+    const names = await fs.readdir(join(root, entry.relativePath))
+    for (const name of names.sort()) {
+      const relativePath = join(entry.relativePath, name)
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- same bounded walk as above.
+      const stats = await fs.lstat(join(root, relativePath))
+      const kind = getEntryKind(stats)
+      if (kind === null) {
+        throw new ProtectRefusal(
+          `${relativePath} is not a file, folder or link.`,
+        )
+      }
+      entries.push({
+        relativePath,
+        kind,
+        mode: stats.mode & PERMISSION_BITS,
+        size: kind === 'file' ? stats.size : 0,
+      })
+    }
+  }
+  return entries
+}
+
+/** Kind of one entry; null for a socket, pipe or device, which cannot be copied. */
+function getEntryKind(stats: Stats): TreeEntry['kind'] | null {
+  if (stats.isSymbolicLink()) return 'link'
+  if (stats.isDirectory()) return 'folder'
+  return stats.isFile() ? 'file' : null
+}
+
+/** Read what a fingerprint covers of one entry: file bytes, or where a link leads. */
+async function digestEntry(
+  path: string,
+  kind: TreeEntry['kind'],
+): Promise<string> {
+  if (kind === 'folder') return ''
+  if (kind === 'link') return fs.readlink(path)
+  return createHash('sha256')
+    .update(await fs.readFile(path))
+    .digest('hex')
+}
+
+/**
+ * Fingerprint what the user wrote: paths, file bytes, link targets and whether a
+ * file is executable. Folder modes are left out because Protect changes them.
+ * Backups use it to tell versions apart and to prove that a copy is complete.
+ * @param root - Real folder to read.
+ * @returns SHA-256 in hex.
+ * @example await fingerprintTree('/Users/me/.agents/skills/rex') // => 'a3f1…'
+ */
+export async function fingerprintTree(root: string): Promise<string> {
+  const hash = createHash('sha256')
+  for (const { relativePath, kind, mode } of await readTree(root)) {
+    if (relativePath.split('/').at(-1) === FINDER_METADATA_FILE) continue
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the hash needs the entries in order, and one open file at a time is enough for a skill.
+    const content = await digestEntry(join(root, relativePath), kind)
+    const isExecutable = kind === 'file' && (mode & EXECUTE_BITS) !== 0
+    hash.update(JSON.stringify([relativePath, kind, isExecutable, content]))
+  }
+  return hash.digest('hex')
+}
+
+/**
+ * Copy a skill folder. Files are always created new, so a file that is linked
+ * to another place by a hard link is never written through.
+ * @param from - Folder to read.
+ * @param to - Folder to fill. It may exist, but none of the files may.
+ * @param folderMode - Mode for each copied folder. It must keep the owner's write bit.
+ * @returns Promise that resolves once everything is copied.
+ * @throws When a file is already there, or a read or write fails.
+ * @example await copyTree(skillPath, versionFilesPath, () => 0o700)
+ */
+export async function copyTree(
+  from: string,
+  to: string,
+  folderMode: (relativePath: string) => number,
+): Promise<void> {
+  for (const { relativePath, kind } of await readTree(from)) {
+    const source = join(from, relativePath)
+    const target = join(to, relativePath)
+    if (kind === 'folder') {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- parents must exist before their content.
+      await fs.mkdir(target, { recursive: true })
+      // `mkdir` applies the umask and keeps an existing folder as it is.
+      await fs.chmod(target, folderMode(relativePath))
+    } else if (kind === 'link') {
+      await fs.symlink(await fs.readlink(source), target)
+    } else {
+      await fs.copyFile(source, target, constants.COPYFILE_EXCL)
+    }
+  }
+}
+
+/**
+ * Flush every file of a copied tree. A version counts as complete once its
+ * `version.json` is on the disk, so its files must be there before.
+ * @param root - Copy to flush.
+ * @returns Promise that resolves once the files survive a power cut.
+ * @example await flushTree(versionFilesPath)
+ */
+export async function flushTree(root: string): Promise<void> {
+  for (const { relativePath, kind } of await readTree(root)) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time; it runs only for a new version.
+    if (kind === 'file') await fsyncPathOrThrow(join(root, relativePath))
+  }
+}
+
+/**
+ * Tell whether a folder can still be deleted, because it or a folder inside it
+ * has a write bit. The check calls it to choose between Protected and Needs repair.
+ * @param entries - Result of {@link readTree}.
+ * @returns true when at least one folder has a write bit.
+ * @example hasWritableFolder(await readTree(skillPath))
+ */
+export function hasWritableFolder(entries: readonly TreeEntry[]): boolean {
+  return entries.some(
+    ({ kind, mode }) => kind === 'folder' && (mode & WRITE_BITS) !== 0,
+  )
+}
+
+/**
+ * Record the mode every folder gets back from Unprotect. A folder that can be
+ * written has the mode its owner chose, so that one wins. A folder without write
+ * bits was closed by Protect, so its recorded mode stays.
+ * @param known - Modes recorded so far. Folders that are gone keep theirs, because a backup can bring them back.
+ * @param entries - Result of {@link readTree}.
+ * @returns Modes for all folders, always with the owner's bits.
+ * @example collectFolderModes({}, await readTree(skillPath)) // => { '': 0o755, scripts: 0o755 }
+ */
+export function collectFolderModes(
+  known: FolderModes,
+  entries: readonly TreeEntry[],
+): Record<string, number> {
+  const modes: Record<string, number> = { ...known }
+  for (const { relativePath, kind, mode } of entries) {
+    if (kind !== 'folder') continue
+    const isWritable = (mode & OWNER_WRITE_BIT) !== 0
+    if (isWritable || !Object.hasOwn(modes, relativePath)) {
+      modes[relativePath] = mode | OWNER_BITS
+    }
+  }
+  return modes
+}
+
+/**
+ * Find a folder that macOS still lets the user change. Write bits are not all: an
+ * access control list, as Finder writes one for `Read & Write`, can allow what the
+ * mode forbids. The check uses it for `Protected`, and Protect to prove its own
+ * work. A list that allows deletion and nothing else goes unseen: Node cannot read
+ * access control lists.
+ * @param root - Skill folder.
+ * @param entries - Result of {@link readTree}.
+ * @returns Path inside the skill (`''` for the skill folder), or null when nothing can change.
+ * @example await findChangeableFolder(skillPath, await readTree(skillPath)) // => null
+ */
+export async function findChangeableFolder(
+  root: string,
+  entries: readonly TreeEntry[],
+): Promise<string | null> {
+  for (const { relativePath, kind } of entries) {
+    if (kind !== 'folder') continue
+    try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- stops at the first folder that can change.
+      await fs.access(join(root, relativePath), constants.W_OK)
+      return relativePath
+    } catch {
+      // Refused, as it should be.
+    }
+  }
+  return null
+}
+
+/**
+ * Take the write bits from a skill folder and every folder in it. Then nothing
+ * in it can be deleted, added or renamed, and the files can still be edited.
+ * @param root - Real folder to protect.
+ * @returns Promise that resolves once no folder can change.
+ * @throws ProtectRefusal when an access control list still allows changes.
+ * @example await removeWriteBits('/Users/me/.agents/skills/rex')
+ */
+export async function removeWriteBits(root: string): Promise<void> {
+  for (const { relativePath, kind, mode } of await readTree(root)) {
+    if (kind !== 'folder') continue
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of folders; in order, so an error names the first one that failed.
+    await fs.chmod(join(root, relativePath), mode & ~WRITE_BITS)
+  }
+  if ((await findChangeableFolder(root, await readTree(root))) !== null) {
+    throw new ProtectRefusal(
+      'An access control list (ACL) still allows changes in this folder. Remove it, then try again.',
+    )
+  }
+}
+
+/**
+ * Give every folder of a skill its recorded mode back.
+ * @param root - Real folder to open up.
+ * @param modes - Recorded modes. A folder without one gets the owner's write bit.
+ * @returns Promise that resolves once every folder can change again.
+ * @example await restoreFolderModes(skillPath, record.folderModes)
+ */
+export async function restoreFolderModes(
+  root: string,
+  modes: FolderModes,
+): Promise<void> {
+  for (const { relativePath, kind, mode } of await readTree(root)) {
+    if (kind !== 'folder') continue
+    const recorded = Object.hasOwn(modes, relativePath)
+      ? modes[relativePath]
+      : mode
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- same bounded, ordered walk as in removeWriteBits.
+    await fs.chmod(join(root, relativePath), recorded | OWNER_BITS)
+  }
+}
+
+/**
+ * Make an existing folder equal to a saved version without replacing the folder
+ * itself, so agent links to it keep working. Restore calls it after it saved the
+ * current content and gave the folders their write bits.
+ * @param root - Skill folder to change.
+ * @param version - Folder that holds the saved files.
+ * @param folderMode - Mode for each folder of the version.
+ * @returns Promise that resolves once the content is the same.
+ * @example await replaceTreeContent(skillPath, versionFilesPath, () => 0o755)
+ */
+export async function replaceTreeContent(
+  root: string,
+  version: string,
+  folderMode: (relativePath: string) => number,
+): Promise<void> {
+  const versionFolders = new Set(
+    (await readTree(version))
+      .filter(({ kind }) => kind === 'folder')
+      .map(({ relativePath }) => relativePath),
+  )
+  // Content before its folder, so every folder is empty when its turn comes.
+  for (const { relativePath, kind } of (await readTree(root)).reverse()) {
+    const path = join(root, relativePath)
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a folder can only go after its content, so the order matters.
+    if (kind !== 'folder') await fs.unlink(path)
+    else if (!versionFolders.has(relativePath)) await fs.rmdir(path)
+  }
+  await copyTree(version, root, folderMode)
+}

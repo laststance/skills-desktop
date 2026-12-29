@@ -1,0 +1,150 @@
+import * as fs from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+
+import { getAllowedBases } from '@/main/services/pathValidation'
+import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
+import { toAbsolutePath, type AbsolutePath } from '@/shared/types'
+
+import type { AgentLink } from './protectionRecords'
+
+/** A link found in a skills folder, with the folder it leads to. */
+interface ResolvedAgentLink extends AgentLink {
+  /** Real path of the target; null when the link leads nowhere. */
+  realTarget: string | null
+}
+
+/** One look at every skills folder the app scans, shared by all records of a check. */
+export interface SkillsFolders {
+  /** Scanned folder paths by the real folder they lead to. */
+  scannedByReal: ReadonlyMap<string, readonly AbsolutePath[]>
+  links: readonly ResolvedAgentLink[]
+  /** Folders whose path or content could not be read. */
+  unreadable: ReadonlySet<string>
+}
+
+/**
+ * List the links in the shared folder and in every agent folder. The check calls
+ * it once and then picks the links of each protected folder.
+ * @returns Links with their targets, and which real folder each scanned path is.
+ * @example const folders = await readSkillsFolders()
+ */
+export async function readSkillsFolders(): Promise<SkillsFolders> {
+  const scannedByReal = new Map<string, AbsolutePath[]>()
+  const unreadable = new Set<string>()
+  for (const scanned of getAllowedBases()) {
+    try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one cheap lookup per agent; in order, so the shared folder comes first.
+      const real = await fs.realpath(scanned)
+      scannedByReal.set(real, [...(scannedByReal.get(real) ?? []), scanned])
+    } catch (error) {
+      if (!isMissingPathError(error)) unreadable.add(scanned)
+    }
+  }
+
+  const links = await Promise.all(
+    [...scannedByReal.keys()].map(async (folder) => {
+      try {
+        const entries = await fs.readdir(folder, { withFileTypes: true })
+        const found = await Promise.all(
+          entries
+            .filter((entry) => entry.isSymbolicLink())
+            .map(async ({ name }) => readLink(join(folder, name))),
+        )
+        return found.filter((link) => link !== null)
+      } catch (error) {
+        // A folder that vanished has no links. One that refuses to be read can
+        // still have them, and the caller must not forget those.
+        if (!isMissingPathError(error)) unreadable.add(folder)
+        return []
+      }
+    }),
+  )
+  return { scannedByReal, links: links.flat(), unreadable }
+}
+
+/** Read one link and follow it to its end; null when it vanished meanwhile. */
+async function readLink(linkPath: string): Promise<ResolvedAgentLink | null> {
+  const target = await fs.readlink(linkPath).catch(() => null)
+  if (target === null) return null
+  const realTarget = await fs.realpath(linkPath).catch(() => null)
+  return { linkPath, target, realTarget }
+}
+
+/**
+ * Pick the links that lead to one protected folder, for its record. A recorded
+ * link that is gone stays in the record: this app refuses to unlink a protected
+ * skill, so another program took it, and Restore brings it back. `npx skills
+ * remove` does exactly that before it fails on the protected folder.
+ * @param folders - Result of {@link readSkillsFolders}.
+ * @param realPath - Real path of the protected folder.
+ * @param recorded - Links recorded before.
+ * @returns Links to write into the record, in a stable order.
+ * @example await pickLinksTo(folders, '/Users/me/.agents/skills/rex', record.agentLinks)
+ */
+export async function pickLinksTo(
+  folders: SkillsFolders,
+  realPath: string,
+  recorded: readonly AgentLink[],
+): Promise<AgentLink[]> {
+  const picked = new Map(
+    folders.links
+      .filter(({ realTarget }) => realTarget === realPath)
+      .map(({ linkPath, target }) => [linkPath, { linkPath, target }]),
+  )
+  for (const link of recorded) {
+    if (picked.has(link.linkPath)) continue
+    // Whatever sits at the place now is the user's choice. Only an empty place,
+    // or one in a folder that cannot be read, keeps the record.
+    const isTaken =
+      !folders.unreadable.has(dirname(link.linkPath)) &&
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a skill has a few links, and nearly all of them were found above.
+      (await fs.lstat(link.linkPath).then(
+        () => true,
+        (error: unknown) => !isMissingPathError(error),
+      ))
+    if (!isTaken) picked.set(link.linkPath, link)
+  }
+  return [...picked.values()].sort((a, b) =>
+    a.linkPath.localeCompare(b.linkPath),
+  )
+}
+
+/**
+ * Put recorded agent links back whose places are empty. Restore calls it.
+ * Anything that is at the place now stays, and an agent whose own folder is gone
+ * was removed by the user, so its folder is not created again.
+ * @param links - Links of the record.
+ * @returns Promise that resolves once every link was tried.
+ * @throws When a place is empty but the link cannot be created.
+ * @example await recreateAgentLinks(record.agentLinks)
+ */
+export async function recreateAgentLinks(
+  links: readonly AgentLink[],
+): Promise<void> {
+  for (const { linkPath, target } of links) {
+    try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a skill has a few links; in order, so an error names the first one that failed.
+      await fs.mkdir(dirname(linkPath))
+    } catch (error) {
+      if (isMissingPathError(error)) continue
+      if (errorCode(error) !== 'EEXIST') throw error
+    }
+    try {
+      await fs.symlink(target, linkPath)
+    } catch (error) {
+      if (errorCode(error) !== 'EEXIST') throw error
+    }
+  }
+}
+
+/**
+ * Resolve the folder part of a path and keep its last name, so that a link is
+ * named the same way no matter which alias of the agent folder was used.
+ * @param path - Path of a link that may lead nowhere.
+ * @returns Real folder plus the name.
+ * @throws When the folder does not exist or cannot be read.
+ * @example await resolveParent('/Users/me/.cursor/skills/rex')
+ */
+export async function resolveParent(path: string): Promise<AbsolutePath> {
+  return toAbsolutePath(join(await fs.realpath(dirname(path)), basename(path)))
+}

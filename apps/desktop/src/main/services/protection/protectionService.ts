@@ -1,0 +1,920 @@
+import * as fs from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
+
+import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
+import { extractErrorMessage } from '@/main/utils/errors'
+import {
+  PROTECT_BACKUP_RETENTION_DAYS,
+  PROTECT_MAX_FOLDER_BYTES,
+} from '@/shared/constants'
+import {
+  PROTECTED_ERROR_CODE,
+  type BackupVersionId,
+  type ProtectionCheckResult,
+  type ProtectionRecordId,
+  type ProtectionState,
+  type ProtectionStatus,
+} from '@/shared/protection'
+import {
+  toAbsolutePath,
+  toIsoTimestamp,
+  toSkillName,
+  type AbsolutePath,
+  type SkillName,
+} from '@/shared/types'
+
+import {
+  pickLinksTo,
+  readSkillsFolders,
+  recreateAgentLinks,
+  resolveParent,
+  type SkillsFolders,
+} from './agentLinks'
+import {
+  applyVersionLimit,
+  getVersionFilesPath,
+  inspectVersion,
+  listVersions,
+  removeUnfinishedVersions,
+  saveVersion,
+} from './backupVersions'
+import {
+  collectFolderModes,
+  copyTree,
+  findChangeableFolder,
+  fingerprintTree,
+  hasWritableFolder,
+  readTree,
+  removeWriteBits,
+  replaceTreeContent,
+  restoreFolderModes,
+  type FolderModes,
+  type TreeEntry,
+} from './folderTree'
+import {
+  createRecord,
+  deleteRecord,
+  isRecordedFolder,
+  readFolderIdentity,
+  readRecords,
+  removeUnfinishedRecords,
+  writeRecord,
+  type FolderIdentity,
+  type ProtectionRecord,
+  type StoredRecords,
+} from './protectionRecords'
+import { ProtectRefusal } from './protectRefusal'
+
+/**
+ * Protect: takes the write bits from the folders of a skill, so that nothing can
+ * delete it by accident, inside or outside the app, and keeps backups of its files.
+ *
+ * The disk decides the state. No action writes down an unfinished step: each one
+ * can start again from the beginning, and a cut-off action leaves a state that
+ * the check knows. See docs/adr/0005-protect-removes-folder-write-permission.md.
+ */
+
+const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
+/** Mode for a folder of a backup that has no recorded mode. */
+const DEFAULT_FOLDER_MODE = 0o755
+const CHANGED_DURING_COPY =
+  'The files changed while they were copied. Try again when nothing edits them.'
+
+/** A delete or unlink that Protect refused. The code reaches the renderer. */
+class ProtectedSkillError extends Error {
+  readonly code = PROTECTED_ERROR_CODE
+}
+
+/** What keeps a path from being removed, as the sentence for the user. */
+interface Guard {
+  reason: string
+}
+
+/** Where the folder of a record is now. */
+type FolderPlace =
+  | { kind: 'found'; path: AbsolutePath; identity: FolderIdentity }
+  | { kind: 'missing' }
+  | { kind: 'unreadable' }
+
+/** Tail of the queue, see {@link runInProtectionQueue}. */
+let protectionQueue: Promise<unknown> = Promise.resolve()
+
+/**
+ * Run protection actions, checks and guarded deletes one at a time, so that a
+ * delete never looks at a folder in the middle of a Restore.
+ * Always enter this queue before `runLockWrite`, never the other way round, and
+ * never enter it twice: each of the two would wait for itself.
+ * @param operation - Work to run alone.
+ * @returns Whatever `operation` resolves to.
+ * @example await runInProtectionQueue(async () => moveToTrash(name, path, identity))
+ */
+export async function runInProtectionQueue<T>(
+  operation: () => Promise<T>,
+): Promise<T> {
+  const run = protectionQueue.then(operation, operation)
+  // A failed action must not stop the ones behind it.
+  protectionQueue = run.catch(() => undefined)
+  return run
+}
+
+/** Records whose folder is protected or should be, without the ones kept after Unprotect. */
+async function readActiveRecords(): Promise<ProtectionRecord[]> {
+  const { records } = await readRecords()
+  return records.filter(({ unprotectedAt }) => unprotectedAt === null)
+}
+
+/**
+ * Follow a path to the folder it means.
+ * @returns The real folder with its identity, `unreachable` for a link that cannot
+ *   be followed, or `absent` when nothing is at the path.
+ */
+async function followPath(
+  path: string,
+): Promise<
+  | { kind: 'reached'; realPath: string; identity: FolderIdentity }
+  | { kind: 'unreachable' | 'absent' }
+> {
+  let isLink: boolean
+  try {
+    isLink = (await fs.lstat(path)).isSymbolicLink()
+  } catch (error) {
+    if (isMissingPathError(error)) return { kind: 'absent' }
+    throw error
+  }
+  try {
+    const realPath = await fs.realpath(path)
+    return {
+      kind: 'reached',
+      realPath,
+      identity: await readFolderIdentity(realPath),
+    }
+  } catch (error) {
+    if (!isLink) throw error
+    return { kind: 'unreachable' }
+  }
+}
+
+/**
+ * Find the record that covers one path: a protected folder, a link that leads to
+ * one, a recorded link whose folder is missing, or the place of a missing folder.
+ */
+async function matchRecord(
+  requestedPath: string,
+  records: readonly ProtectionRecord[],
+): Promise<ProtectionRecord | null> {
+  const path = resolve(requestedPath)
+  const followed = await followPath(path)
+  if (followed.kind === 'reached') {
+    const { identity } = followed
+    return records.find((record) => isRecordedFolder(record, identity)) ?? null
+  }
+  const place = await resolveParent(path).catch(() => null)
+  if (followed.kind === 'absent') {
+    return (
+      records.find(
+        ({ realParent, folderName }) => join(realParent, folderName) === place,
+      ) ?? null
+    )
+  }
+  // The link cannot be followed. It is guarded only when it is a recorded one.
+  const target = await fs.readlink(path)
+  return (
+    records.find(({ agentLinks }) =>
+      agentLinks.some(
+        (link) => link.linkPath === place && link.target === target,
+      ),
+    ) ?? null
+  )
+}
+
+/**
+ * Judge a path that no record covers while another record is damaged. A folder
+ * without write bits can be the one that record was about, and doubt never allows
+ * a delete.
+ */
+async function isMaybeProtected(path: string): Promise<boolean> {
+  const followed = await followPath(resolve(path))
+  if (followed.kind !== 'reached') return false
+  const stats = await fs.lstat(followed.realPath)
+  return stats.isDirectory() && (stats.mode & 0o222) === 0
+}
+
+/** Ask everything the store knows about one path. */
+async function findGuard(
+  path: string,
+  { records, unreadable }: StoredRecords,
+): Promise<Guard | null> {
+  const active = records.filter(({ unprotectedAt }) => unprotectedAt === null)
+  const record = active.length > 0 ? await matchRecord(path, active) : null
+  if (record) {
+    const { kind } = await locateFolder(record)
+    return {
+      reason:
+        kind === 'missing'
+          ? `${record.skillName} is protected, but its folder is missing. Restore it, or delete its backups first.`
+          : `${record.skillName} is protected. Unprotect it first.`,
+    }
+  }
+  if (unreadable.length > 0 && (await isMaybeProtected(path))) {
+    return {
+      reason: `${basename(path)} may be protected, but the backup record ${unreadable[0].id} is damaged. Delete those backups first.`,
+    }
+  }
+  return null
+}
+
+/**
+ * Pick the guarded paths out of many, reading the records only once. The agent
+ * folder delete, the scan and the lock prune call it, the deletes inside
+ * {@link runInProtectionQueue}.
+ * @param paths - Paths that are about to be removed.
+ * @returns The ones that must stay.
+ * @throws When a path or the records cannot be read, so doubt never allows a delete.
+ * @example await findProtectedPaths(['/Users/me/.cursor/skills/rex'])
+ */
+export async function findProtectedPaths<P extends string>(
+  paths: readonly P[],
+): Promise<Set<P>> {
+  const stored = await readRecords()
+  const guarded = new Set<P>()
+  if (stored.records.length + stored.unreadable.length === 0) return guarded
+  for (const path of paths) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a screenful of local lookups; parallel ones would open many files at once for no gain.
+    if (await findGuard(path, stored)) guarded.add(path)
+  }
+  return guarded
+}
+
+/**
+ * Stop a delete or unlink of a guarded path. Every destructive channel asks before
+ * it changes anything, inside {@link runInProtectionQueue}.
+ * @param path - Skill folder, agent link, or a place where one used to be.
+ * @returns Promise that resolves when nothing guards the path.
+ * @throws ProtectedSkillError with the reason when Protect guards it, and any error
+ *   of reading the path or the records, so doubt never allows a delete.
+ * @example await assertNotProtected(reviewedSkillPath)
+ */
+export async function assertNotProtected(path: string): Promise<void> {
+  const guard = await findGuard(path, await readRecords())
+  if (guard) throw new ProtectedSkillError(guard.reason)
+}
+
+/** Look for a folder by identity in one skills folder, first under its recorded name. */
+async function findInParent(
+  parent: string,
+  record: ProtectionRecord,
+): Promise<FolderPlace> {
+  let names: string[]
+  try {
+    names = await fs.readdir(parent)
+  } catch (error) {
+    return { kind: isMissingPathError(error) ? 'missing' : 'unreadable' }
+  }
+  // The scan skips names with a dot, and Restore builds its copy under one. Only
+  // listed names count: macOS also finds `Rex` under `rex`, which the scan never says.
+  const candidates = names
+    .filter((name) => !name.startsWith('.'))
+    .sort(
+      (a, b) =>
+        Number(b === record.folderName) - Number(a === record.folderName),
+    )
+  for (const name of candidates) {
+    const path = toAbsolutePath(join(parent, name))
+    try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- stops at the first match, which is nearly always the recorded name.
+      const { stats, ...identity } = await readFolderIdentity(path)
+      // After the skills folder itself moved, only an exact match counts.
+      const isSameFolder =
+        identity.realParent === record.realParent
+          ? isRecordedFolder(record, identity)
+          : identity.inode === record.inode &&
+            identity.birthTimeNs === record.birthTimeNs
+      if (stats.isDirectory() && isSameFolder) {
+        return { kind: 'found', path, identity }
+      }
+    } catch (error) {
+      // An entry can vanish between the two calls. Any other error is doubt.
+      if (!isMissingPathError(error)) return { kind: 'unreadable' }
+    }
+  }
+  return { kind: 'missing' }
+}
+
+/**
+ * Find the folder of a record, also after the user renamed it, moved the whole
+ * skills folder and left a link behind, or brought it back as a copy.
+ */
+async function locateFolder(record: ProtectionRecord): Promise<FolderPlace> {
+  const place = await findInParent(record.realParent, record)
+  if (place.kind === 'found') return place
+  const currentParent = await readCurrentParent(record)
+  const movedPlace =
+    currentParent === record.realParent
+      ? place
+      : await findInParent(currentParent, record)
+  if (movedPlace.kind === 'found') return movedPlace
+  // Not being able to look in one of the two is no proof that the folder is gone.
+  if (place.kind === 'unreadable') return place
+  if (movedPlace.kind === 'unreadable') return movedPlace
+  return findCopy(join(currentParent, record.folderName), record)
+}
+
+/** Skills folder as the scan reaches it now. A link in its path can lead elsewhere since. */
+async function readCurrentParent(record: ProtectionRecord): Promise<string> {
+  return fs.realpath(record.scannedParent).catch(() => record.realParent)
+}
+
+/**
+ * Recognize a copy of the protected folder at its own place. A new Mac, Time
+ * Machine or `ditto` gives every folder another inode, and the user must not have
+ * to restore what is there. It is a copy when it lost its write bits as Protect
+ * left it, or when it holds a saved version. Anything else is another folder.
+ */
+async function findCopy(
+  path: string,
+  record: ProtectionRecord,
+): Promise<FolderPlace> {
+  try {
+    const { stats, ...identity } = await readFolderIdentity(path)
+    if (!stats.isDirectory()) return { kind: 'missing' }
+    // A renamed skill can leave its place to another protected one.
+    const { records } = await readRecords()
+    const isTaken = records.some(
+      (other) => other.id !== record.id && isRecordedFolder(other, identity),
+    )
+    if (isTaken) return { kind: 'missing' }
+    const isClosed = !hasWritableFolder(await readTree(path))
+    const isSavedVersion = async (): Promise<boolean> => {
+      const fingerprint = await fingerprintTree(path)
+      const versions = await listVersions(record.recordFolder)
+      return versions.some((version) => version.fingerprint === fingerprint)
+    }
+    return isClosed || (await isSavedVersion())
+      ? { kind: 'found', path: toAbsolutePath(path), identity }
+      : { kind: 'missing' }
+  } catch {
+    // Nothing there, or something that cannot be read: not provably the folder.
+    return { kind: 'missing' }
+  }
+}
+
+/** Take over the name and identity a folder has now. */
+function withPlace(
+  record: ProtectionRecord,
+  place: Extract<FolderPlace, { kind: 'found' }>,
+): ProtectionRecord {
+  return {
+    ...record,
+    ...place.identity,
+    folderName: basename(place.path),
+  }
+}
+
+/** Build the answer for the renderer from a record and what is saved for it. */
+async function toStatus(
+  record: ProtectionRecord,
+  state: ProtectionState,
+  folders: SkillsFolders,
+  saveError?: string,
+): Promise<ProtectionStatus> {
+  const parents = folders.scannedByReal.get(record.realParent) ?? [
+    toAbsolutePath(record.scannedParent),
+  ]
+  const scanPaths = parents.map((parent) =>
+    toAbsolutePath(join(parent, record.folderName)),
+  )
+  return {
+    id: record.id,
+    skillName: toSkillName(record.skillName),
+    path: scanPaths[0],
+    scanPaths,
+    state,
+    checkedAt: toIsoTimestamp(record.checkedAt),
+    versions: (await listVersions(record.recordFolder)).map(
+      ({ id, savedAt, isFirst }) => ({ id, savedAt, isFirst }),
+    ),
+    ...(saveError === undefined ? {} : { saveError }),
+  }
+}
+
+/** `Protected` means both: nothing can delete the folder, and a backup exists. */
+async function isFullyProtected(
+  path: string,
+  recordFolder: string,
+): Promise<boolean> {
+  try {
+    const [entries, versions] = await Promise.all([
+      readTree(path),
+      listVersions(recordFolder),
+    ])
+    return (
+      versions.length > 0 &&
+      !hasWritableFolder(entries) &&
+      (await findChangeableFolder(path, entries)) === null
+    )
+  } catch {
+    // Someone changed the permissions so far that the folder cannot be read.
+    return false
+  }
+}
+
+/** Write a record only when more than the time of the check changed. */
+async function saveIfChanged(
+  before: ProtectionRecord,
+  after: ProtectionRecord,
+): Promise<void> {
+  const isSame =
+    JSON.stringify({ ...after, checkedAt: before.checkedAt }) ===
+    JSON.stringify(before)
+  if (!isSame) await writeRecord(after)
+}
+
+/** Check one record against the disk and save a new version when it is due. */
+async function checkRecord(
+  stored: ProtectionRecord,
+  folders: SkillsFolders,
+): Promise<ProtectionStatus> {
+  const place = await locateFolder(stored)
+  // Not being able to look is no proof that the folder is gone.
+  if (place.kind === 'unreadable') {
+    return toStatus(stored, stored.lastState, folders)
+  }
+  const record = { ...stored, checkedAt: new Date().toISOString() }
+  if (place.kind === 'missing') return toStatus(record, 'missing', folders)
+
+  const found = withPlace(record, place)
+  const isProtected = await isFullyProtected(place.path, stored.recordFolder)
+  const checked: ProtectionRecord = {
+    ...found,
+    lastState: isProtected ? 'protected' : 'needs-repair',
+    // Links are only trusted while the folder is as Protect left it.
+    agentLinks: isProtected
+      ? await pickLinksTo(folders, place.path, stored.agentLinks)
+      : stored.agentLinks,
+  }
+  // Two tries of their own: a version that cannot be saved must not keep a new
+  // name or a new link out of the record.
+  await reportFailure(stored, async () => saveIfChanged(stored, checked))
+  const saveError = isProtected
+    ? await reportFailure(stored, async () => {
+        // One try: a file that is being edited right now is saved next time.
+        await saveVersion(stored.recordFolder, place.path, { attempts: 1 })
+        await applyVersionLimit(stored.recordFolder)
+      })
+    : undefined
+  return toStatus(checked, checked.lastState, folders, saveError)
+}
+
+/**
+ * Run a write of the check that may fail, for example on a full disk. The state is
+ * known by then and must be shown anyway, and the next check tries again.
+ * @returns The reason of the failure, or undefined.
+ */
+async function reportFailure(
+  { id }: ProtectionRecord,
+  write: () => Promise<unknown>,
+): Promise<string | undefined> {
+  try {
+    await write()
+    return undefined
+  } catch (error) {
+    const message = extractErrorMessage(error)
+    console.error('protection: could not save after a check', {
+      record: id,
+      message,
+    })
+    return message
+  }
+}
+
+/** Show a record whose own backups cannot be read, without hiding the others. */
+async function checkRecordSafely(
+  record: ProtectionRecord,
+  folders: SkillsFolders,
+): Promise<ProtectionStatus> {
+  try {
+    return await checkRecord(record, folders)
+  } catch (error) {
+    const { id, skillName, lastState, scannedParent, folderName } = record
+    const path = toAbsolutePath(join(scannedParent, folderName))
+    return {
+      id,
+      skillName: toSkillName(skillName),
+      path,
+      scanPaths: [path],
+      state: lastState,
+      checkedAt: toIsoTimestamp(record.checkedAt),
+      versions: [],
+      saveError: extractErrorMessage(error),
+    }
+  }
+}
+
+/** Tell whether backups kept after Unprotect have reached their age limit. */
+function isRetentionOver(unprotectedAt: string): boolean {
+  const age = Date.now() - Date.parse(unprotectedAt)
+  return age > PROTECT_BACKUP_RETENTION_DAYS * MILLISECONDS_PER_DAY
+}
+
+/**
+ * Compare every protected folder with the disk, save new versions, and drop
+ * backups whose time is over. The renderer asks at launch, after each refresh and
+ * when the window gets focus.
+ * @returns One status per protected folder, plus damaged records.
+ * @example await checkProtection() // => { records: [{ state: 'protected', … }], unreadableRecords: [] }
+ */
+export async function checkProtection(): Promise<ProtectionCheckResult> {
+  return runInProtectionQueue(async () => {
+    const { records, unreadable } = await readRecords()
+    const result: ProtectionCheckResult = {
+      records: [],
+      unreadableRecords: unreadable,
+    }
+    if (records.length === 0) return result
+    const folders = await readSkillsFolders()
+    for (const record of records) {
+      if (record.unprotectedAt === null) {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each check can copy a skill; one at a time keeps the disk quiet and the order stable.
+        result.records.push(await checkRecordSafely(record, folders))
+      } else if (isRetentionOver(record.unprotectedAt)) {
+        await deleteRecord(record.recordFolder)
+      }
+    }
+    return result
+  })
+}
+
+/**
+ * Refuse a folder that holds a Git repository: folders without write bits break
+ * commits, and Restore would delete the history.
+ * @throws With the reason that the dialog shows next to the path.
+ */
+function assertNoGitFolder(entries: readonly TreeEntry[]): void {
+  if (entries.some(({ relativePath }) => basename(relativePath) === '.git')) {
+    throw new ProtectRefusal(
+      'This folder holds a .git folder. Git needs to write in it, and it already keeps the history.',
+    )
+  }
+}
+
+/**
+ * Refuse folders that Protect would break, or that are too large to copy again
+ * and again. Restore does not ask for the size: a file that grew too large can be
+ * the very reason to restore.
+ * @throws With the reason that the dialog shows next to the path.
+ */
+function assertSuitable(entries: readonly TreeEntry[]): void {
+  assertNoGitFolder(entries)
+  const totalBytes = entries.reduce((total, { size }) => total + size, 0)
+  if (totalBytes > PROTECT_MAX_FOLDER_BYTES) {
+    throw new ProtectRefusal(
+      `This folder is larger than ${PROTECT_MAX_FOLDER_BYTES / 1024 / 1024} MB, the limit for backups.`,
+    )
+  }
+}
+
+/**
+ * Find the backups that belong to a folder about to be protected: the record of
+ * this very folder, else the one of a folder that used to be at this path.
+ */
+async function findRecordToContinue(
+  identity: FolderIdentity,
+  folderName: string,
+): Promise<ProtectionRecord | null> {
+  const { records } = await readRecords()
+  const own = records.find((record) => isRecordedFolder(record, identity))
+  if (own) return own
+  const path = join(identity.realParent, folderName)
+  for (const record of records) {
+    if (join(record.realParent, record.folderName) !== path) continue
+    // A folder that was only renamed keeps its backups for itself.
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- at most one or two records share a path.
+    const place = await locateFolder(record)
+    const isElsewhere = place.kind === 'found' && place.path !== path
+    if (!isElsewhere) return record
+  }
+  return null
+}
+
+/**
+ * Protect one skill folder: write its record, save a version, then take the
+ * write bits. The IPC handler has checked that the skill is a Local one.
+ * A stop before the last step shows as Needs repair, never as Protected without
+ * a backup.
+ * @param options - Folder as the scan named it, and the name on its card.
+ * @returns Promise that resolves once the folder is protected.
+ * @throws With a reason to show next to the path. The folder is as before then.
+ * @example await protectFolder({ path: '/Users/me/.agents/skills/rex', skillName: 'rex' })
+ */
+export async function protectFolder(options: {
+  path: AbsolutePath
+  skillName: SkillName
+}): Promise<void> {
+  const { path, skillName } = options
+  return runInProtectionQueue(async () => {
+    const { stats, ...identity } = await readFolderIdentity(path)
+    if (!stats.isDirectory()) {
+      throw new ProtectRefusal('This is not a real folder.')
+    }
+    const manifest = await fs.lstat(join(path, 'SKILL.md'))
+    if (!manifest.isFile()) {
+      throw new ProtectRefusal('Its SKILL.md is not a real file.')
+    }
+    const entries = await readTree(path)
+    assertSuitable(entries)
+
+    const realPath = await resolveParent(path)
+    const previous = await findRecordToContinue(identity, basename(path))
+    const wasActive = previous?.unprotectedAt === null
+    const isProtectedNow = wasActive && isRecordedFolder(previous, identity)
+    const file = {
+      schemaVersion: 1 as const,
+      skillName,
+      ...identity,
+      scannedParent: dirname(path),
+      folderName: basename(path),
+      folderModes: collectFolderModes(previous?.folderModes ?? {}, entries),
+      // After Unprotect the user could unlink agents on purpose.
+      agentLinks: await pickLinksTo(
+        await readSkillsFolders(),
+        realPath,
+        wasActive ? previous.agentLinks : [],
+      ),
+      lastState: 'needs-repair' as const,
+      checkedAt: new Date().toISOString(),
+      unprotectedAt: null,
+    }
+    const record = previous
+      ? { ...previous, ...file }
+      : await createRecord(file)
+    try {
+      if (previous) await writeRecord(record)
+      // Protected again after Unprotect: what is there now is the new start.
+      await saveAndClose(record, path, previous !== null && !wasActive)
+    } catch (error) {
+      // An earlier Protect holds already. Opening the folder would end it.
+      if (isProtectedNow) throw error
+      // Put everything back. The first error is the one worth showing.
+      await restoreFolderModes(path, record.folderModes).catch(() => undefined)
+      await (
+        previous ? writeRecord(previous) : deleteRecord(record.recordFolder)
+      ).catch(() => undefined)
+      throw error
+    }
+  })
+}
+
+/** Save the current content, then take the write bits. */
+async function saveAndClose(
+  record: ProtectionRecord,
+  path: string,
+  isNewFirst = false,
+): Promise<void> {
+  const isSaved = await saveVersion(record.recordFolder, path, { isNewFirst })
+  if (!isSaved) throw new Error(CHANGED_DURING_COPY)
+  await removeWriteBits(path)
+}
+
+/** Read one record that is still protected, for an action on it. */
+async function readActiveRecord(
+  id: ProtectionRecordId,
+): Promise<ProtectionRecord> {
+  const record = (await readActiveRecords()).find(
+    (candidate) => candidate.id === id,
+  )
+  if (!record) throw new Error('This skill is no longer protected.')
+  return record
+}
+
+/** Read a record together with its folder, for actions that need the folder. */
+async function readRecordWithFolder(
+  id: ProtectionRecordId,
+): Promise<{ record: ProtectionRecord; path: AbsolutePath }> {
+  const stored = await readActiveRecord(id)
+  const place = await locateFolder(stored)
+  if (place.kind === 'missing') {
+    throw new Error('The folder is missing. Restore it from a backup.')
+  }
+  if (place.kind === 'unreadable') throw unreadableParentError(stored)
+  return { record: withPlace(stored, place), path: place.path }
+}
+
+/** Say which skills folder cannot be read. */
+function unreadableParentError(record: ProtectionRecord): Error {
+  return new Error(`${record.scannedParent} cannot be read.`)
+}
+
+/**
+ * Protect a folder again whose permissions changed, or whose Protect or Restore
+ * did not finish. The current content is saved as a version first.
+ * @param id - Record of the folder.
+ * @returns Promise that resolves once the folder is protected.
+ * @throws With a reason to show in the dialog. The folder still needs repair then.
+ * @example await repairFolder(status.id)
+ */
+export async function repairFolder(id: ProtectionRecordId): Promise<void> {
+  return runInProtectionQueue(async () => {
+    const { record, path } = await readRecordWithFolder(id)
+    const entries = await readTree(path)
+    assertSuitable(entries)
+    const repaired: ProtectionRecord = {
+      ...record,
+      folderModes: collectFolderModes(record.folderModes, entries),
+    }
+    await writeRecord(repaired)
+    await saveAndClose(repaired, path)
+  })
+}
+
+/**
+ * Give the folders their own modes back and keep the backups for a while. The
+ * record is written last, so a stop in between shows as Needs repair and
+ * Unprotect works again.
+ * @param id - Record of the folder.
+ * @returns Promise that resolves once the folder can be deleted again.
+ * @throws When the folder is missing: its backups are the only copy, so only
+ *   {@link deleteBackups} may end that protection.
+ * @example await unprotectFolder(status.id)
+ */
+export async function unprotectFolder(id: ProtectionRecordId): Promise<void> {
+  return runInProtectionQueue(async () => {
+    const { record, path } = await readRecordWithFolder(id)
+    await restoreFolderModes(path, record.folderModes)
+    await writeRecord({ ...record, unprotectedAt: new Date().toISOString() })
+  })
+}
+
+/**
+ * Delete a record with all its backups, after the user confirmed it. Used for a
+ * missing skill and for a damaged record.
+ * @param id - Record to delete.
+ * @returns Promise that resolves once the backups are gone.
+ * @throws When the folder is there or may be there: then Unprotect is the way.
+ * @example await deleteBackups(status.id)
+ */
+export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
+  return runInProtectionQueue(async () => {
+    const { unreadable } = await readRecords()
+    const damaged = unreadable.find((candidate) => candidate.id === id)
+    if (damaged) return deleteRecord(damaged.path)
+    const record = await readActiveRecord(id)
+    const place = await locateFolder(record)
+    if (place.kind === 'unreadable') throw unreadableParentError(record)
+    if (place.kind === 'found') {
+      throw new Error('The folder is there again. Unprotect it instead.')
+    }
+    return deleteRecord(record.recordFolder)
+  })
+}
+
+/**
+ * Bring back a saved version, over the current files or as a new folder when the
+ * skill is missing. The write bits go last, so a stop before the end shows as
+ * Needs repair or Missing, and one more Restore finishes the work.
+ * @param id - Record of the folder.
+ * @param versionId - Version the user picked.
+ * @returns Promise that resolves once the folder holds the version and is protected.
+ * @throws With a reason to show in the dialog.
+ * @example await restoreVersion(status.id, status.versions[1].id)
+ */
+export async function restoreVersion(
+  id: ProtectionRecordId,
+  versionId: BackupVersionId,
+): Promise<void> {
+  return runInProtectionQueue(async () => {
+    const record = await readActiveRecord(id)
+    const inspection = await inspectVersion(record.recordFolder, versionId)
+    if (inspection === 'missing') {
+      throw new Error('This version is no longer saved. Pick another one.')
+    }
+    if (inspection === 'damaged') {
+      throw new Error('The files of this version changed. Pick another one.')
+    }
+    const files = getVersionFilesPath(record.recordFolder, versionId)
+    const place = await locateFolder(record)
+    if (place.kind === 'unreadable') throw unreadableParentError(record)
+    if (place.kind === 'found') {
+      await restoreInPlace(withPlace(record, place), place.path, files)
+    } else {
+      await restoreMissing(record, files)
+    }
+  })
+}
+
+/** Mode a restored folder gets, always writable until Protect closes it. */
+function restoredMode(modes: FolderModes) {
+  return (relativePath: string): number =>
+    Object.hasOwn(modes, relativePath)
+      ? modes[relativePath]
+      : DEFAULT_FOLDER_MODE
+}
+
+/**
+ * Restore into the existing folder. It keeps its inode, so agent links go on
+ * working. The current content is saved first, so the user can go back.
+ */
+async function restoreInPlace(
+  record: ProtectionRecord,
+  path: AbsolutePath,
+  files: string,
+): Promise<void> {
+  const entries = await readTree(path)
+  assertNoGitFolder(entries)
+  const current: ProtectionRecord = {
+    ...record,
+    folderModes: collectFolderModes(record.folderModes, entries),
+  }
+  await writeRecord(current)
+  if (!(await saveVersion(record.recordFolder, path))) {
+    throw new Error(CHANGED_DURING_COPY)
+  }
+  await restoreFolderModes(path, current.folderModes)
+  await replaceTreeContent(path, files, restoredMode(current.folderModes))
+  await recreateAgentLinks(current.agentLinks)
+  await removeWriteBits(path)
+}
+
+/** Hidden sibling in which a missing skill is built before it gets its name. */
+function getRestoreFolder(parent: string, id: ProtectionRecordId): string {
+  return join(parent, `.restore-${id}`)
+}
+
+/**
+ * Restore a missing folder. The copy is built under a hidden name, and its
+ * identity is recorded before it gets the real name, so the app recognizes it
+ * from the first moment on.
+ */
+async function restoreMissing(
+  record: ProtectionRecord,
+  files: string,
+): Promise<void> {
+  const parent = await readCurrentParent(record)
+  const path = join(parent, record.folderName)
+  const occupant = await fs.lstat(path).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR') {
+      return null
+    }
+    throw error
+  })
+  if (occupant) {
+    throw new Error(
+      `Another folder is at ${join(record.scannedParent, record.folderName)}. Protect that one to go on with these backups, or move it away and restore.`,
+    )
+  }
+  const restoreFolder = getRestoreFolder(parent, record.id)
+  await fs.rm(restoreFolder, { recursive: true, force: true })
+  await fs.mkdir(restoreFolder, { recursive: true })
+  await copyTree(files, restoreFolder, restoredMode(record.folderModes))
+  const { stats, ...identity } = await readFolderIdentity(restoreFolder)
+  await writeRecord({ ...record, ...identity })
+  await fs.rename(restoreFolder, path)
+  await recreateAgentLinks(record.agentLinks)
+  await removeWriteBits(path)
+}
+
+/**
+ * Finish at launch what a crash cut off: record and version deletes, half copies,
+ * and folders that a Restore was still building. No state depends on it.
+ * @returns Promise that resolves once the leftovers are gone.
+ * @example void finishInterruptedWork()
+ */
+export async function finishInterruptedWork(): Promise<void> {
+  return runInProtectionQueue(async () => {
+    try {
+      await removeUnfinishedRecords()
+      for (const record of (await readRecords()).records) {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- launch-only sweep over a few records.
+        await removeUnfinishedVersions(record.recordFolder)
+        for (const parent of new Set([
+          record.realParent,
+          await readCurrentParent(record),
+        ])) {
+          await fs.rm(getRestoreFolder(parent, record.id), {
+            recursive: true,
+            force: true,
+          })
+        }
+      }
+    } catch (error) {
+      // Leftovers cost space and nothing else, so launch goes on.
+      console.warn('protection: could not clean up', extractErrorMessage(error))
+    }
+  })
+}
+
+/**
+ * Give a copied skill folders that can change. A copy keeps the modes of its
+ * source, so the copy of a protected skill could not be changed or deleted. Copy
+ * to Agents calls it for every folder it created.
+ * @param source - Folder that was copied.
+ * @param copy - New folder.
+ * @returns Promise that resolves once the copy is a normal folder.
+ * @example await openCopiedFolder(sourcePath, destPath)
+ */
+export async function openCopiedFolder(
+  source: string,
+  copy: string,
+): Promise<void> {
+  const record = await matchRecord(source, await readActiveRecords())
+  await restoreFolderModes(copy, record?.folderModes ?? {})
+}

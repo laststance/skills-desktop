@@ -1,0 +1,269 @@
+import * as fs from 'node:fs/promises'
+import type * as NodeOs from 'node:os'
+import { join } from 'node:path'
+
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
+
+import { toAbsolutePath, toSkillName } from '@/shared/types'
+
+import {
+  createProtectionTestHome,
+  isRoot,
+  readMode,
+  removeTestHome,
+  resetTestHome,
+  writeSkill,
+} from './protectionTestHome'
+
+const testHome = createProtectionTestHome('skills-adopt-')
+
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeOs>()),
+  homedir: () => testHome.home,
+}))
+vi.mock('os', async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeOs>()),
+  homedir: () => testHome.home,
+}))
+
+const { adoptSavedProtection, protectScannedFolders } =
+  await import('./protectScannedSkills')
+const { openRecordStore } = await import('./protectionRecords')
+const { checkProtection } = await import('./protectionService')
+const { scanSkills } = await import('@/main/services/skillScanner')
+
+const lockFile = join(testHome.home, '.agents', '.skill-lock.json')
+
+/** Write a skill with a title into one of the skills folders. */
+async function installSkill(folder: string, name: string) {
+  return writeSkill(join(folder, name), {
+    'SKILL.md': `---\nname: ${name}\ndescription: A skill\n---\n`,
+  })
+}
+
+/** Record a repository for a skill, as `npx skills add` does. */
+async function recordRepository(name: string): Promise<void> {
+  const row = { source: 'nanaism/yomiyasu', sourceType: 'github' }
+  await fs.writeFile(
+    lockFile,
+    JSON.stringify({ version: 3, skills: { [name]: row } }),
+  )
+}
+
+/** Paths of every protected folder. */
+async function readProtectedPaths(): Promise<string[]> {
+  const { records } = await checkProtection()
+  return records
+    .filter(({ state }) => state === 'protected')
+    .map(({ path }) => path)
+    .sort()
+}
+
+describe.skipIf(isRoot)('which skills can be protected', () => {
+  beforeEach(async () => {
+    await resetTestHome(testHome)
+    openRecordStore(testHome.userData)
+  })
+  afterAll(async () => {
+    openRecordStore(null)
+    await removeTestHome(testHome)
+  })
+
+  test('the scan lists folders only for Local skills with their own SKILL.md', async () => {
+    // Arrange
+    const shared = await installSkill(testHome.sourceDir, 'mine')
+    const copy = await installSkill(testHome.claudeDir, 'mine')
+    await installSkill(testHome.sourceDir, 'yomiyasu')
+    await recordRepository('yomiyasu')
+    const outside = await installSkill(testHome.home, 'elsewhere')
+    await fs.symlink(outside, join(testHome.cursorDir, 'linked'))
+    const gstack = join(testHome.claudeDir, 'ship')
+    await fs.mkdir(gstack)
+    await fs.symlink(join(outside, 'SKILL.md'), join(gstack, 'SKILL.md'))
+
+    // Act
+    const skills = await scanSkills()
+
+    // Assert
+    expect(
+      skills
+        .filter(({ protectableFolders }) => protectableFolders)
+        .map(({ name, protectableFolders }) => [name, protectableFolders]),
+    ).toEqual([['mine', [shared, copy]]])
+  })
+
+  test('the scan lists one folder when an agent folder is a link to the shared folder', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    await fs.rm(testHome.cursorDir, { recursive: true })
+    await fs.symlink(testHome.sourceDir, testHome.cursorDir)
+
+    // Act
+    const [skill] = await scanSkills()
+
+    // Assert
+    expect(skill.protectableFolders).toEqual([mine])
+  })
+
+  test('the scan offers nothing while the source of a skill cannot be read', async () => {
+    // Arrange
+    await installSkill(testHome.sourceDir, 'mine')
+    await fs.writeFile(lockFile, '{ "version": 3, "skills": {')
+
+    // Act
+    const [skill] = await scanSkills()
+
+    // Assert
+    expect(skill.isSourceUnreadable).toBe(true)
+    expect(skill.protectableFolders).toBeUndefined()
+  })
+
+  test('Protect answers per folder and refuses one the scan does not offer', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    const repository = await writeSkill(join(testHome.sourceDir, 'with-git'), {
+      'SKILL.md': '# With git',
+      '.git/HEAD': 'ref',
+    })
+    const downloaded = await installSkill(testHome.sourceDir, 'yomiyasu')
+    await recordRepository('yomiyasu')
+
+    // Act
+    const { items } = await protectScannedFolders([
+      mine,
+      repository,
+      downloaded,
+      toAbsolutePath('/etc'),
+    ])
+
+    // Assert
+    const refusal =
+      'Only a Local skill with its own folder and SKILL.md can be protected.'
+    expect(items).toEqual([
+      { path: mine },
+      {
+        path: repository,
+        error:
+          'This folder holds a .git folder. Git needs to write in it, and it already keeps the history.',
+      },
+      { path: downloaded, error: refusal },
+      { path: '/etc', error: refusal },
+    ])
+    expect(await readProtectedPaths()).toEqual([mine])
+    expect(readMode(downloaded)).toBe('755')
+  })
+
+  test('the upgrade protects Local skills and tells what became of every other name', async () => {
+    // Arrange
+    const shared = await installSkill(testHome.sourceDir, 'mine')
+    const copy = await installSkill(testHome.claudeDir, 'mine')
+    await installSkill(testHome.sourceDir, 'yomiyasu')
+    await recordRepository('yomiyasu')
+    await writeSkill(join(testHome.sourceDir, 'with-git'), {
+      'SKILL.md': '# With git',
+      '.git/HEAD': 'ref',
+    })
+    await fs.symlink(
+      await installSkill(testHome.home, 'elsewhere'),
+      join(testHome.cursorDir, 'linked'),
+    )
+
+    // Act
+    const names = ['mine', 'yomiyasu', 'with-git', 'linked', 'docs'].map(
+      toSkillName,
+    )
+    const { items } = await adoptSavedProtection(names)
+
+    // Assert
+    expect(items).toEqual([
+      { name: 'mine', outcome: 'protected' },
+      { name: 'yomiyasu', outcome: 'downloaded' },
+      {
+        name: 'with-git',
+        outcome: 'not-protectable',
+        reason:
+          'This folder holds a .git folder. Git needs to write in it, and it already keeps the history.',
+      },
+      {
+        name: 'linked',
+        outcome: 'not-protectable',
+        reason: 'It has no folder with its own SKILL.md.',
+      },
+      { name: 'docs', outcome: 'not-found' },
+    ])
+    expect(await readProtectedPaths()).toEqual([shared, copy].sort())
+  })
+
+  test('the upgrade can run again after a crash and adds nothing twice', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    await adoptSavedProtection([toSkillName('mine')])
+
+    // Act
+    const { items } = await adoptSavedProtection([toSkillName('mine')])
+
+    // Assert
+    expect(items).toEqual([{ name: 'mine', outcome: 'protected' }])
+    const { records } = await checkProtection()
+    expect(records.map(({ path }) => path)).toEqual([mine])
+    expect(records[0].versions).toHaveLength(1)
+  })
+
+  test('the upgrade keeps Protect for a skill whose source cannot be read', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    await fs.writeFile(lockFile, '{ "version": 3, "skills": {')
+
+    // Act
+    const { items } = await adoptSavedProtection([toSkillName('mine')])
+
+    // Assert
+    expect(items).toEqual([{ name: 'mine', outcome: 'protected' }])
+    expect(await readProtectedPaths()).toEqual([mine])
+  })
+
+  test('the upgrade tries a skill again at the next launch when a file could not be read', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    await writeSkill(mine, { 'notes.md': 'notes' })
+    await fs.chmod(join(mine, 'notes.md'), 0o000)
+
+    // Act
+    const { items } = await adoptSavedProtection([toSkillName('mine')])
+
+    // Assert
+    expect(items).toEqual([{ name: 'mine', outcome: 'waiting' }])
+    expect(await readProtectedPaths()).toEqual([])
+  })
+
+  test('the list still loads when the backup records cannot be read', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    await fs.symlink('/nowhere', join(testHome.cursorDir, 'gone'))
+    await protectScannedFolders([mine])
+    await fs.chmod(testHome.storeDir, 0o000)
+
+    // Act
+    const skills = await scanSkills()
+
+    // Assert
+    expect(skills.map(({ name }) => name)).toEqual(['gone', 'mine'])
+  })
+
+  test.each([
+    ['the agent folder', '.cursor/skills'],
+    ['the folder above it', '.cursor'],
+  ])(
+    'the upgrade lets a missing name wait while %s cannot be read',
+    async (_what, folder) => {
+      // Arrange
+      await fs.chmod(join(testHome.home, folder), 0o000)
+
+      // Act
+      const { items } = await adoptSavedProtection([toSkillName('mine')])
+
+      // Assert
+      expect(items).toEqual([{ name: 'mine', outcome: 'waiting' }])
+    },
+  )
+})

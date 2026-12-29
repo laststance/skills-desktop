@@ -1,0 +1,333 @@
+import type * as NodeFs from 'node:fs/promises'
+import type * as NodeOs from 'node:os'
+import { join } from 'node:path'
+
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
+
+import type { ProtectionStatus } from '@/shared/protection'
+import { toAbsolutePath, toSkillName } from '@/shared/types'
+
+/**
+ * Stops the app after a chosen number of disk changes. From then on every disk
+ * call fails, because a killed process cannot tidy up either.
+ */
+const killSwitch = vi.hoisted(() => ({
+  changesLeft: Number.POSITIVE_INFINITY,
+  isKilled: false,
+}))
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof NodeFs>()
+  const changing = new Set([
+    'chmod',
+    'copyFile',
+    'mkdir',
+    'rename',
+    'rm',
+    'rmdir',
+    'symlink',
+    'unlink',
+    'writeFile',
+  ])
+  return Object.fromEntries(
+    Object.entries(actual).map(([name, value]) => {
+      if (typeof value !== 'function') return [name, value]
+      const call = async (...args: unknown[]): Promise<unknown> => {
+        if (!killSwitch.isKilled && changing.has(name)) {
+          if (killSwitch.changesLeft === 0) killSwitch.isKilled = true
+          else killSwitch.changesLeft -= 1
+        }
+        if (killSwitch.isKilled) throw new Error('killed')
+        return Reflect.apply(value, actual, args)
+      }
+      return [name, call]
+    }),
+  )
+})
+
+const {
+  createProtectionTestHome,
+  deleteByForce,
+  isRoot,
+  readMode,
+  readSkill,
+  removeTestHome,
+  resetTestHome,
+  writeSkill,
+} = await import('./protectionTestHome')
+
+const testHome = createProtectionTestHome('skills-protect-kill-')
+
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeOs>()),
+  homedir: () => testHome.home,
+}))
+vi.mock('os', async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeOs>()),
+  homedir: () => testHome.home,
+}))
+
+const fs = await import('node:fs/promises')
+const service = await import('./protectionService')
+const { openRecordStore } = await import('./protectionRecords')
+
+const rexPath = toAbsolutePath(join(testHome.sourceDir, 'rex'))
+const linkPath = join(testHome.cursorDir, 'rex')
+const FIRST_FILES = { 'SKILL.md': '# First', 'docs/notes.md': 'first notes' }
+/** Far above the longest action, so a loop that never ends fails the test. */
+const MAX_CHANGES = 200
+
+/** Protect `rex` with one agent link. */
+async function protectRex(): Promise<void> {
+  await service.protectFolder({ path: rexPath, skillName: toSkillName('rex') })
+}
+
+/** The only record, or undefined when there is none. */
+async function readStatus(): Promise<ProtectionStatus | undefined> {
+  return (await service.checkProtection()).records.at(0)
+}
+
+/**
+ * Run an action again and again, killing it one disk change later each time,
+ * until it gets through.
+ * @returns How many different kill points were tried.
+ */
+async function killAtEveryStep(options: {
+  arrange: () => Promise<void>
+  act: () => Promise<unknown>
+  assertAfterKill: () => Promise<void>
+}): Promise<number> {
+  for (let changes = 0; changes < MAX_CHANGES; changes++) {
+    await resetTestHome(testHome)
+    await writeSkill(rexPath, FIRST_FILES)
+    await fs.symlink(rexPath, linkPath)
+    await options.arrange()
+    killSwitch.changesLeft = changes
+    const wasKilled = await options.act().then(
+      () => false,
+      () => true,
+    )
+    const didReachKillPoint = killSwitch.isKilled
+    killSwitch.changesLeft = Number.POSITIVE_INFINITY
+    killSwitch.isKilled = false
+    if (!didReachKillPoint) {
+      expect(wasKilled).toBe(false)
+      return changes
+    }
+    // The next launch.
+    await service.finishInterruptedWork()
+    await options.assertAfterKill()
+  }
+  throw new Error('The action never finished.')
+}
+
+/** Prove that the folder, its link and its state are as a finished action leaves them. */
+async function expectProtectedWith(
+  files: Record<string, string>,
+): Promise<void> {
+  const status = await readStatus()
+  expect(status?.state).toBe('protected')
+  expect(await readSkill(rexPath)).toEqual(files)
+  expect(await fs.readlink(linkPath)).toBe(rexPath)
+  expect(readMode(join(rexPath, 'docs'))).toBe('555')
+  // Nothing unfinished is left in the skills folder or in the store.
+  expect(await fs.readdir(testHome.sourceDir)).toEqual(['rex'])
+  expect(await fs.readdir(testHome.storeDir)).toHaveLength(1)
+}
+
+const FIRST_CONTENT = {
+  'SKILL.md': '# First',
+  'docs/': 'folder',
+  'docs/notes.md': 'first notes',
+}
+
+// Each test runs one action up to 40 times, and every run flushes to the disk.
+describe.skipIf(isRoot)(
+  'Protect when the app is killed',
+  { timeout: 60_000 },
+  () => {
+    beforeEach(() => {
+      openRecordStore(testHome.userData)
+    })
+    afterAll(async () => {
+      openRecordStore(null)
+      await removeTestHome(testHome)
+    })
+
+    test('Protect can be pressed again after a stop at any step', async () => {
+      // Act
+      const killPoints = await killAtEveryStep({
+        arrange: async () => undefined,
+        act: protectRex,
+        assertAfterKill: async () => {
+          // Assert: the files are whole, and Protected is never claimed too early.
+          expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
+          const status = await readStatus()
+          if (status?.state === 'protected') {
+            expect(status.versions).toHaveLength(1)
+            await expect(fs.rm(rexPath, { recursive: true })).rejects.toThrow()
+          }
+          if (status?.state === 'needs-repair') {
+            await service.repairFolder(status.id)
+          } else await protectRex()
+          await expectProtectedWith(FIRST_CONTENT)
+        },
+      })
+
+      // Assert
+      expect(killPoints).toBeGreaterThan(10)
+    })
+
+    test('Restore over the current files can be pressed again after a stop at any step', async () => {
+      // Arrange
+      let chosen: ProtectionStatus['versions'][number]['id']
+      let id: ProtectionStatus['id']
+
+      // Act
+      const killPoints = await killAtEveryStep({
+        arrange: async () => {
+          await protectRex()
+          // A full list, with the chosen version next in line to be dropped.
+          for (const text of ['b', 'c', 'd', 'e', 'f']) {
+            await fs.writeFile(join(rexPath, 'SKILL.md'), text)
+            await service.checkProtection()
+          }
+          await fs.writeFile(join(rexPath, 'SKILL.md'), 'unsaved')
+          const status = await readStatus()
+          if (!status) throw new Error('rex is not protected')
+          id = status.id
+          chosen = status.versions[4].id
+          await fs.writeFile(join(rexPath, 'SKILL.md'), 'newest')
+        },
+        act: async () => service.restoreVersion(id, chosen),
+        assertAfterKill: async () => {
+          // Assert: a finished-looking folder is either untouched or restored.
+          const status = await readStatus()
+          if (status?.state === 'protected') {
+            expect(['newest', 'c']).toContain(
+              (await readSkill(rexPath))['SKILL.md'],
+            )
+          }
+          if (status?.versions.some((version) => version.id === chosen)) {
+            await service.restoreVersion(id, chosen)
+            await expectProtectedWith({ ...FIRST_CONTENT, 'SKILL.md': 'c' })
+          }
+          // The edit made just before Restore is never lost. A folder that was
+          // half emptied is a version too, and that one has no SKILL.md.
+          const texts = await Promise.all(
+            ((await readStatus())?.versions ?? []).map(async (version) =>
+              fs
+                .readFile(
+                  join(
+                    testHome.storeDir,
+                    id,
+                    'versions',
+                    version.id,
+                    'files/SKILL.md',
+                  ),
+                  'utf8',
+                )
+                .catch(() => 'no SKILL.md'),
+            ),
+          )
+          expect(texts).toContain('newest')
+          expect(texts).toContain('# First')
+        },
+      })
+
+      // Assert
+      expect(killPoints).toBeGreaterThan(15)
+    })
+
+    test('Restore of a missing skill can be pressed again after a stop at any step', async () => {
+      // Arrange
+      let status: ProtectionStatus | undefined
+
+      // Act
+      const killPoints = await killAtEveryStep({
+        arrange: async () => {
+          await protectRex()
+          status = await readStatus()
+          await deleteByForce(rexPath)
+          await fs.rm(linkPath)
+        },
+        act: async () => {
+          if (!status) throw new Error('rex is not protected')
+          await service.restoreVersion(status.id, status.versions[0].id)
+        },
+        assertAfterKill: async () => {
+          // Assert: no half copy is ever offered as the skill.
+          const after = await readStatus()
+          if (!after) throw new Error('The record is gone')
+          expect(['missing', 'needs-repair']).toContain(after.state)
+          expect(
+            (await fs.readdir(testHome.sourceDir)).filter((name) =>
+              name.startsWith('.'),
+            ),
+          ).toEqual([])
+          await service.restoreVersion(after.id, after.versions[0].id)
+          await expectProtectedWith(FIRST_CONTENT)
+        },
+      })
+
+      // Assert
+      expect(killPoints).toBeGreaterThan(10)
+    })
+
+    test('Unprotect can be pressed again after a stop at any step', async () => {
+      // Arrange
+      let id: ProtectionStatus['id']
+
+      // Act
+      const killPoints = await killAtEveryStep({
+        arrange: async () => {
+          await protectRex()
+          const status = await readStatus()
+          if (!status) throw new Error('rex is not protected')
+          id = status.id
+        },
+        act: async () => service.unprotectFolder(id),
+        assertAfterKill: async () => {
+          // Assert: until the end the app still knows about the folder.
+          expect(await readStatus()).toBeDefined()
+          await service.unprotectFolder(id)
+          expect(await readStatus()).toBeUndefined()
+          await expect(
+            fs.rm(rexPath, { recursive: true }),
+          ).resolves.toBeUndefined()
+        },
+      })
+
+      // Assert
+      expect(killPoints).toBeGreaterThan(2)
+    })
+
+    test('Delete backups leaves all backups or none after a stop at any step', async () => {
+      // Arrange
+      let id: ProtectionStatus['id']
+
+      // Act
+      const killPoints = await killAtEveryStep({
+        arrange: async () => {
+          await protectRex()
+          const status = await readStatus()
+          if (!status) throw new Error('rex is not protected')
+          id = status.id
+          await deleteByForce(rexPath)
+        },
+        act: async () => service.deleteBackups(id),
+        assertAfterKill: async () => {
+          // Assert
+          const names = await fs.readdir(testHome.storeDir)
+          expect(names.length === 0 || names[0] === id).toBe(true)
+          if (names.length > 0) {
+            expect((await readStatus())?.versions).toHaveLength(1)
+          }
+        },
+      })
+
+      // Assert
+      expect(killPoints).toBe(2)
+    })
+  },
+)

@@ -1,0 +1,41 @@
+import * as fs from 'node:fs/promises'
+import { join } from 'node:path'
+
+import type { AbsolutePath, Skill } from '@/shared/types'
+
+import { resolveParent } from './agentLinks'
+
+/**
+ * List the real folders of one row that have their own `SKILL.md`. The scan uses
+ * it to decide which rows offer Protect, and the upgrade for saved names. Linked
+ * folders and G-Stack skills, whose `SKILL.md` leads into another tree, are left out.
+ * @param skill - Scanned row.
+ * @returns Paths as the scan names them, one per real folder, the shared one first.
+ * @example await collectSkillFolders(skill) // => ['/Users/me/.agents/skills/rex']
+ */
+export async function collectSkillFolders(
+  skill: Pick<Skill, 'isSource' | 'path' | 'symlinks'>,
+): Promise<AbsolutePath[]> {
+  const candidates = [
+    ...(skill.isSource ? [skill.path] : []),
+    ...skill.symlinks
+      .filter(({ isLocal }) => isLocal)
+      .map(({ linkPath }) => linkPath),
+  ]
+  const folderByRealPath = new Map<string, AbsolutePath>()
+  for (const path of candidates) {
+    try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one or two folders per skill; in order, so the shared folder wins over its alias.
+      const [realPath, folder, manifest] = await Promise.all([
+        resolveParent(path),
+        fs.lstat(path),
+        fs.lstat(join(path, 'SKILL.md')),
+      ])
+      if (!folder.isDirectory() || !manifest.isFile()) continue
+      if (!folderByRealPath.has(realPath)) folderByRealPath.set(realPath, path)
+    } catch {
+      // Gone since the scan listed it, or unreadable: nothing to protect here.
+    }
+  }
+  return [...folderByRealPath.values()]
+}

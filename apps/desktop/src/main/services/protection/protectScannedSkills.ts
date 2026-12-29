@@ -1,0 +1,119 @@
+import { scanSkills } from '@/main/services/skillScanner'
+import { extractErrorMessage } from '@/main/utils/errors'
+import type {
+  AdoptSavedProtectionItem,
+  AdoptSavedProtectionResult,
+  ProtectFoldersResult,
+} from '@/shared/protection'
+import type { AbsolutePath, Skill, SkillName } from '@/shared/types'
+
+import { readSkillsFolders } from './agentLinks'
+import { collectSkillFolders } from './protectableFolders'
+import { protectFolder } from './protectionService'
+import { ProtectRefusal } from './protectRefusal'
+
+/**
+ * Protect folders the user picked in the dialog. Scans again first, because only
+ * the scan can tell a Local skill from a downloaded one, and the window's list can
+ * be old.
+ * @param paths - Folders as the scan reported them.
+ * @returns One result per path, in the same order.
+ * @example await protectScannedFolders(['/Users/me/.agents/skills/rex'])
+ */
+export async function protectScannedFolders(
+  paths: readonly AbsolutePath[],
+): Promise<ProtectFoldersResult> {
+  const nameByFolder = new Map<AbsolutePath, SkillName>()
+  for (const { name, protectableFolders = [] } of await scanSkills()) {
+    for (const folder of protectableFolders) nameByFolder.set(folder, name)
+  }
+  const items: ProtectFoldersResult['items'] = []
+  for (const path of paths) {
+    const skillName = nameByFolder.get(path)
+    const failure = skillName
+      ? // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the protection queue runs them one by one anyway.
+        await tryToProtect(path, skillName)
+      : {
+          reason:
+            'Only a Local skill with its own folder and SKILL.md can be protected.',
+        }
+    items.push(failure ? { path, error: failure.reason } : { path })
+  }
+  return { items }
+}
+
+/** Why a folder could not be protected. */
+interface ProtectFailure {
+  reason: string
+  /** true for an error that can pass, such as a full disk. */
+  canPass?: boolean
+}
+
+/** Protect one folder and turn an error into its reason. */
+async function tryToProtect(
+  path: AbsolutePath,
+  skillName: SkillName,
+): Promise<ProtectFailure | null> {
+  try {
+    await protectFolder({ path, skillName })
+    return null
+  } catch (error) {
+    return {
+      reason: extractErrorMessage(error),
+      canPass: !(error instanceof ProtectRefusal),
+    }
+  }
+}
+
+/**
+ * Take over the names that older versions kept as protected. Those versions only
+ * blocked buttons, so nothing on the disk was protected yet. Can run again after a
+ * crash: a folder that is protected already stays protected.
+ * @param names - Saved skill names.
+ * @returns What became of each name. The renderer forgets every name but `waiting`.
+ * @example await adoptSavedProtection(['rex', 'yomiyasu'])
+ * // => { items: [{ name: 'rex', outcome: 'protected' }, { name: 'yomiyasu', outcome: 'downloaded' }] }
+ */
+export async function adoptSavedProtection(
+  names: readonly SkillName[],
+): Promise<AdoptSavedProtectionResult> {
+  const skills = await scanSkills()
+  const { unreadable } = await readSkillsFolders()
+  const items: AdoptSavedProtectionItem[] = []
+  for (const name of names) {
+    const skill = skills.find((candidate) => candidate.name === name)
+    if (skill) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
+      items.push(await adoptSkill(skill))
+    } else {
+      // A folder that cannot be read may hold this very skill.
+      items.push({
+        name,
+        outcome: unreadable.size > 0 ? 'waiting' : 'not-found',
+      })
+    }
+  }
+  return { items }
+}
+
+/** Protect every folder of a saved skill, unless it can be downloaded again. */
+async function adoptSkill(skill: Skill): Promise<AdoptSavedProtectionItem> {
+  const { name } = skill
+  if (skill.source) return { name, outcome: 'downloaded' }
+  // Not `protectableFolders`: a skill whose source cannot be read has none, and
+  // losing its protection would be the worse mistake.
+  const outcomes: Array<ProtectFailure | null> = []
+  for (const folder of await collectSkillFolders(skill)) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the protection queue runs them one by one anyway.
+    outcomes.push(await tryToProtect(folder, name))
+  }
+  if (outcomes.includes(null)) return { name, outcome: 'protected' }
+  if (outcomes.some((failure) => failure?.canPass)) {
+    return { name, outcome: 'waiting' }
+  }
+  return {
+    name,
+    outcome: 'not-protectable',
+    reason: outcomes.at(0)?.reason ?? 'It has no folder with its own SKILL.md.',
+  }
+}

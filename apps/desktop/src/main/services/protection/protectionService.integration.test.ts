@@ -1,0 +1,1359 @@
+import { execFile } from 'node:child_process'
+import * as fs from 'node:fs/promises'
+import type * as NodeOs from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest'
+
+import {
+  toBackupVersionId,
+  toProtectionRecordId,
+  type ProtectionStatus,
+} from '@/shared/protection'
+import { toAbsolutePath, toSkillName } from '@/shared/types'
+
+import {
+  createProtectionTestHome,
+  deleteByForce,
+  isRoot,
+  openFolders,
+  readMode,
+  readSkill,
+  removeTestHome,
+  resetTestHome,
+  writeSkill,
+} from './protectionTestHome'
+
+// Created at module load, because the agent folders are read from the home
+// folder when the service is imported for the first time.
+const testHome = createProtectionTestHome('skills-protect-')
+
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeOs>()),
+  homedir: () => testHome.home,
+}))
+vi.mock('os', async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeOs>()),
+  homedir: () => testHome.home,
+}))
+
+const service = await import('./protectionService')
+const { openRecordStore } = await import('./protectionRecords')
+
+const rexPath = join(testHome.sourceDir, 'rex')
+const REX_FILES = {
+  'SKILL.md': '# Rex',
+  'scripts/run.sh': 'echo rex',
+  'docs/deep/notes.md': 'notes',
+}
+
+/** Create the skill `rex` in the shared folder and protect it. */
+async function protectRex(files: Record<string, string> = REX_FILES) {
+  const path = await writeSkill(rexPath, files)
+  await service.protectFolder({ path, skillName: toSkillName('rex') })
+  return path
+}
+
+/** Ask the guard about one path, as a delete does. */
+async function isGuarded(path: string): Promise<boolean> {
+  return (await service.findProtectedPaths([path])).has(path)
+}
+
+/** Run the check and return its only record. */
+async function checkOne(): Promise<ProtectionStatus> {
+  const { records } = await service.checkProtection()
+  expect(records).toHaveLength(1)
+  return records[0]
+}
+
+/**
+ * Run a command the way a user or an AI agent would run it in Terminal.
+ * @returns true when it exited with 0.
+ */
+async function runShell(command: string): Promise<boolean> {
+  return promisify(execFile)('/bin/sh', ['-c', command]).then(
+    () => true,
+    () => false,
+  )
+}
+
+describe.skipIf(isRoot)('Protect on real folders', () => {
+  beforeEach(async () => {
+    await resetTestHome(testHome)
+    openRecordStore(testHome.userData)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  afterAll(async () => {
+    openRecordStore(null)
+    await removeTestHome(testHome)
+  })
+
+  describe('a protected skill outside the app', () => {
+    test.each([
+      ['rm -rf on the skill', `rm -rf '${rexPath}'`],
+      ['rm -rf on the whole skills folder', `rm -rf '${testHome.sourceDir}'`],
+      [
+        'moving it to another folder',
+        `mv '${rexPath}' '${testHome.home}/rex-moved'`,
+      ],
+      ['deleting one file', `rm -f '${rexPath}/SKILL.md'`],
+      ['adding a file', `touch '${rexPath}/new.md'`],
+      [
+        'deleting a file in a subfolder',
+        `rm -f '${rexPath}/docs/deep/notes.md'`,
+      ],
+    ])('keeps every file after %s', async (_action, command) => {
+      // Arrange
+      await protectRex()
+
+      // Act
+      const didSucceed = await runShell(command)
+
+      // Assert
+      expect(didSucceed).toBe(false)
+      expect(await readSkill(rexPath)).toEqual({
+        'SKILL.md': '# Rex',
+        'docs/': 'folder',
+        'docs/deep/': 'folder',
+        'docs/deep/notes.md': 'notes',
+        'scripts/': 'folder',
+        'scripts/run.sh': 'echo rex',
+      })
+      expect((await checkOne()).state).toBe('protected')
+    })
+
+    test('keeps every file when npx skills remove deletes with Node fs.rm', async () => {
+      // Arrange
+      await protectRex()
+
+      // Act
+      const deletion = fs.rm(rexPath, { recursive: true, force: true })
+
+      // Assert
+      await expect(deletion).rejects.toThrow()
+      expect(Object.keys(await readSkill(rexPath))).toHaveLength(6)
+    })
+
+    test('can still be edited, and the edit is saved as a new version', async () => {
+      // Arrange
+      await protectRex()
+
+      // Act
+      await fs.writeFile(join(rexPath, 'SKILL.md'), '# Rex 2')
+
+      // Assert
+      const status = await checkOne()
+      expect(status.state).toBe('protected')
+      expect(status.versions).toHaveLength(2)
+      expect(status.versions.map(({ isFirst }) => isFirst)).toEqual([
+        false,
+        true,
+      ])
+    })
+
+    test('stays protected under its new name after a rename', async () => {
+      // Arrange
+      await protectRex()
+      await fs.rename(rexPath, join(testHome.sourceDir, 'rex-two'))
+
+      // Act
+      const status = await checkOne()
+
+      // Assert
+      expect(status.state).toBe('protected')
+      expect(status.path).toBe(join(testHome.sourceDir, 'rex-two'))
+      expect(await isGuarded(join(testHome.sourceDir, 'rex-two'))).toBe(true)
+    })
+
+    test('is found again after the skills folder moved and a link took its place', async () => {
+      // Arrange
+      await protectRex()
+      const movedFolder = join(testHome.home, 'dotfiles-skills')
+      await fs.rename(testHome.sourceDir, movedFolder)
+      await fs.symlink(movedFolder, testHome.sourceDir)
+
+      // Act
+      const status = await checkOne()
+
+      // Assert
+      expect(status.state).toBe('protected')
+      expect(status.path).toBe(rexPath)
+    })
+
+    test('is still recognized after a tool set an older modification time', async () => {
+      // Arrange
+      await protectRex()
+
+      // Act: macOS moves the birth time back together with this time.
+      await fs.utimes(rexPath, new Date('2020-01-01'), new Date('2020-01-01'))
+
+      // Assert
+      expect((await checkOne()).state).toBe('protected')
+    })
+  })
+
+  describe('pressing Protect', () => {
+    test('closes every folder and leaves file modes and link targets alone', async () => {
+      // Arrange
+      const outside = await writeSkill(join(testHome.home, 'outside'), {
+        'shared.md': 'shared',
+      })
+      await writeSkill(rexPath, REX_FILES)
+      await fs.symlink(outside, join(rexPath, 'shared'))
+      await fs.chmod(join(rexPath, 'scripts/run.sh'), 0o755)
+      const outsideMode = readMode(outside)
+
+      // Act
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      expect(readMode(rexPath)).toBe('555')
+      expect(readMode(join(rexPath, 'docs/deep'))).toBe('555')
+      expect(readMode(join(rexPath, 'scripts/run.sh'))).toBe('755')
+      expect(readMode(outside)).toBe(outsideMode)
+    })
+
+    test('does not make a private folder readable to others, also after Unprotect', async () => {
+      // Arrange
+      await writeSkill(rexPath, REX_FILES)
+      await fs.chmod(rexPath, 0o700)
+
+      // Act
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      const protectedMode = readMode(rexPath)
+      await service.unprotectFolder((await checkOne()).id)
+
+      // Assert
+      expect(protectedMode).toBe('500')
+      expect(readMode(rexPath)).toBe('700')
+    })
+
+    test.each([
+      [
+        'a Git repository',
+        { 'SKILL.md': '# Rex', '.git/HEAD': 'ref' },
+        'This folder holds a .git folder. Git needs to write in it, and it already keeps the history.',
+      ],
+      [
+        'more than 10 MB',
+        { 'SKILL.md': '# Rex', 'big.bin': 'x'.repeat(10 * 1024 * 1024) },
+        'This folder is larger than 10 MB, the limit for backups.',
+      ],
+    ])(
+      'refuses a folder with %s and says why',
+      async (_what, files, reason) => {
+        // Arrange
+        const path = await writeSkill(rexPath, files)
+
+        // Act
+        const protection = service.protectFolder({
+          path,
+          skillName: toSkillName('rex'),
+        })
+
+        // Assert
+        await expect(protection).rejects.toThrow(reason)
+        expect(readMode(rexPath)).toBe('755')
+        expect((await service.checkProtection()).records).toEqual([])
+      },
+    )
+
+    test('refuses a skill whose SKILL.md is a link, such as a G-Stack skill', async () => {
+      // Arrange
+      const original = await writeSkill(join(testHome.home, 'gstack'), {
+        'SKILL.md': '# Ship',
+      })
+      await fs.mkdir(rexPath)
+      await fs.symlink(join(original, 'SKILL.md'), join(rexPath, 'SKILL.md'))
+
+      // Act
+      const protection = service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      await expect(protection).rejects.toThrow(
+        'Its SKILL.md is not a real file.',
+      )
+    })
+
+    test('refuses a linked skill folder', async () => {
+      // Arrange
+      const original = await writeSkill(join(testHome.home, 'rex'), REX_FILES)
+      await fs.symlink(original, rexPath)
+
+      // Act
+      const protection = service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      await expect(protection).rejects.toThrow('This is not a real folder.')
+    })
+
+    test('leaves no record and an open folder when the skill holds something that cannot be copied', async () => {
+      // Arrange
+      await writeSkill(rexPath, REX_FILES)
+      await runShell(`mkfifo '${rexPath}/pipe'`)
+
+      // Act
+      const protection = service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      await expect(protection).rejects.toThrow(
+        'pipe is not a file, folder or link.',
+      )
+      expect(readMode(rexPath)).toBe('755')
+      expect((await service.checkProtection()).records).toEqual([])
+    })
+
+    test('leaves no record and an open folder when a file cannot be read', async () => {
+      // Arrange
+      await writeSkill(rexPath, REX_FILES)
+      await fs.chmod(join(rexPath, 'scripts/run.sh'), 0o000)
+
+      // Act
+      const protection = service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      await expect(protection).rejects.toThrow('EACCES')
+      expect(readMode(rexPath)).toBe('755')
+      expect(await fs.readdir(testHome.storeDir)).toEqual([])
+    })
+
+    test('keeps an older protection in place when a second Protect fails', async () => {
+      // Arrange
+      await protectRex()
+      await fs.chmod(join(rexPath, 'scripts/run.sh'), 0o000)
+
+      // Act
+      const protection = service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      await expect(protection).rejects.toThrow('EACCES')
+      expect(readMode(rexPath)).toBe('555')
+      expect((await checkOne()).state).toBe('protected')
+    })
+
+    test('reports one folder once when an agent folder is a link to the shared folder', async () => {
+      // Arrange
+      await fs.rm(testHome.cursorDir, { recursive: true })
+      await fs.symlink(testHome.sourceDir, testHome.cursorDir)
+      await writeSkill(rexPath, REX_FILES)
+
+      // Act: the same folder through its second path.
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      await service.protectFolder({
+        path: toAbsolutePath(join(testHome.cursorDir, 'rex')),
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      const status = await checkOne()
+      expect(status.scanPaths).toEqual([
+        rexPath,
+        join(testHome.cursorDir, 'rex'),
+      ])
+      expect(status.path).toBe(rexPath)
+    })
+  })
+
+  describe('the check', () => {
+    test('shows Needs repair after the write bits come back, and saves no version then', async () => {
+      // Arrange
+      await protectRex()
+      await runShell(`chmod u+w '${rexPath}/docs'`)
+      await fs.writeFile(join(rexPath, 'SKILL.md'), '# Changed')
+
+      // Act
+      const status = await checkOne()
+
+      // Assert
+      expect(status.state).toBe('needs-repair')
+      expect(status.versions).toHaveLength(1)
+    })
+
+    test('never shows Protected without a complete backup', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await fs.rm(join(testHome.storeDir, id, 'versions'), { recursive: true })
+
+      // Act
+      const status = await checkOne()
+
+      // Assert
+      expect(status.state).toBe('needs-repair')
+      expect(status.versions).toEqual([])
+    })
+
+    test('shows Needs repair when a folder can no longer be read', async () => {
+      // Arrange
+      await protectRex()
+      await fs.chmod(join(rexPath, 'docs'), 0o000)
+
+      // Act & Assert
+      expect((await checkOne()).state).toBe('needs-repair')
+    })
+
+    test('shows Missing after an outside delete and keeps the recorded links', async () => {
+      // Arrange
+      await protectRex()
+      await fs.symlink(rexPath, join(testHome.cursorDir, 'rex'))
+      await service.checkProtection()
+
+      // Act
+      await deleteByForce(rexPath)
+
+      // Assert
+      const status = await checkOne()
+      expect(status.state).toBe('missing')
+      expect(status.path).toBe(rexPath)
+      expect(await isGuarded(join(testHome.cursorDir, 'rex'))).toBe(true)
+    })
+
+    test('shows Missing when the whole skills folder is gone', async () => {
+      // Arrange
+      await protectRex()
+
+      // Act
+      await deleteByForce(testHome.sourceDir)
+
+      // Assert
+      expect((await checkOne()).state).toBe('missing')
+    })
+
+    test('keeps the last state when the skills folder cannot be read', async () => {
+      // Arrange
+      await protectRex()
+      await service.checkProtection()
+
+      // Act
+      await fs.chmod(testHome.sourceDir, 0o000)
+
+      // Assert
+      const status = await checkOne()
+      expect(status.state).toBe('protected')
+      expect(status.path).toBe(rexPath)
+    })
+
+    test('keeps the last state when the entries of the skills folder cannot be opened', async () => {
+      // Arrange
+      await protectRex()
+      await service.checkProtection()
+
+      // Act: the names can be listed, but nothing about them can be read.
+      await fs.chmod(testHome.sourceDir, 0o444)
+
+      // Assert
+      expect((await checkOne()).state).toBe('protected')
+    })
+
+    test('does not take a new folder at the old path for the protected one', async () => {
+      // Arrange
+      await protectRex()
+      await deleteByForce(rexPath)
+
+      // Act
+      await writeSkill(rexPath, { 'SKILL.md': '# Another skill' })
+
+      // Assert
+      expect((await checkOne()).state).toBe('missing')
+      expect(await isGuarded(rexPath)).toBe(false)
+    })
+
+    test('keeps showing the state when a version cannot be saved', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await fs.writeFile(join(rexPath, 'SKILL.md'), '# Rex 2')
+      const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await fs.chmod(join(testHome.storeDir, id, 'versions'), 0o500)
+
+      // Act
+      const status = await checkOne()
+
+      // Assert
+      expect(status.state).toBe('protected')
+      expect(status.versions).toHaveLength(1)
+      expect(status.saveError).toContain('EACCES')
+      expect(reported).toHaveBeenCalledOnce()
+      reported.mockRestore()
+    })
+
+    test('lists a damaged record without deleting its backups', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await fs.writeFile(join(testHome.storeDir, id, 'record.json'), '{ "sche')
+
+      // Act
+      const result = await service.checkProtection()
+      await service.finishInterruptedWork()
+
+      // Assert
+      expect(result).toEqual({
+        records: [],
+        unreadableRecords: [{ id, path: join(testHome.storeDir, id) }],
+      })
+      expect(
+        await fs.readdir(join(testHome.storeDir, id, 'versions')),
+      ).toHaveLength(1)
+    })
+
+    test('answers with nothing before the first Protect', async () => {
+      // Act & Assert
+      expect(await service.checkProtection()).toEqual({
+        records: [],
+        unreadableRecords: [],
+      })
+      expect(await isGuarded(rexPath)).toBe(false)
+    })
+  })
+
+  describe('Repair', () => {
+    test('closes the folder again, also a new subfolder, and saves the content', async () => {
+      // Arrange
+      await protectRex()
+      await openFolders(rexPath)
+      await writeSkill(rexPath, { 'extra/more.md': 'more' })
+      const { id } = await checkOne()
+
+      // Act
+      await service.repairFolder(id)
+
+      // Assert
+      const status = await checkOne()
+      expect(status.state).toBe('protected')
+      expect(status.versions).toHaveLength(2)
+      expect(readMode(join(rexPath, 'extra'))).toBe('555')
+    })
+
+    test('says that a missing skill needs Restore', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await deleteByForce(rexPath)
+
+      // Act & Assert
+      await expect(service.repairFolder(id)).rejects.toThrow(
+        'The folder is missing. Restore it from a backup.',
+      )
+    })
+
+    test('says which folder cannot be read', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await fs.chmod(testHome.sourceDir, 0o000)
+
+      // Act & Assert
+      await expect(service.repairFolder(id)).rejects.toThrow(
+        `${testHome.sourceDir} cannot be read.`,
+      )
+    })
+  })
+
+  describe('Unprotect', () => {
+    test('gives every folder its own mode back, so the skill can be deleted', async () => {
+      // Arrange
+      await writeSkill(rexPath, REX_FILES)
+      await fs.chmod(join(rexPath, 'docs'), 0o750)
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+
+      // Act
+      await service.unprotectFolder((await checkOne()).id)
+
+      // Assert
+      expect(readMode(rexPath)).toBe('755')
+      expect(readMode(join(rexPath, 'docs'))).toBe('750')
+      expect((await service.checkProtection()).records).toEqual([])
+      expect(await isGuarded(rexPath)).toBe(false)
+      expect(await runShell(`rm -rf '${rexPath}'`)).toBe(true)
+    })
+
+    test('keeps the backups, and a new Protect shows them again', async () => {
+      // Arrange
+      await protectRex()
+      await fs.writeFile(join(rexPath, 'SKILL.md'), '# Rex 2')
+      await service.unprotectFolder((await checkOne()).id)
+
+      // Act
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      const status = await checkOne()
+      expect(status.versions).toHaveLength(2)
+      // The content at the last press of Protect is the first version now.
+      expect(status.versions.map(({ isFirst }) => isFirst)).toEqual([
+        true,
+        false,
+      ])
+    })
+
+    test('deletes the backups 30 days later, not before', async () => {
+      // Arrange
+      await protectRex()
+      await service.unprotectFolder((await checkOne()).id)
+      const day = 24 * 60 * 60 * 1000
+      const now = Date.now()
+
+      // Act
+      vi.useFakeTimers({ toFake: ['Date'], now: now + 29 * day })
+      await service.checkProtection()
+      const foldersAfter29Days = await fs.readdir(testHome.storeDir)
+      vi.setSystemTime(now + 31 * day)
+      await service.checkProtection()
+
+      // Assert
+      expect(foldersAfter29Days).toHaveLength(1)
+      expect(await fs.readdir(testHome.storeDir)).toEqual([])
+    })
+
+    test('never drops the backups of a missing skill; Delete backups does', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await deleteByForce(rexPath)
+
+      // Act
+      const unprotection = service.unprotectFolder(id)
+
+      // Assert
+      await expect(unprotection).rejects.toThrow('The folder is missing.')
+      expect(await fs.readdir(testHome.storeDir)).toEqual([id])
+      await service.deleteBackups(id)
+      expect(await fs.readdir(testHome.storeDir)).toEqual([])
+    })
+  })
+
+  describe('Delete backups', () => {
+    test('refuses while the skill is there', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+
+      // Act & Assert
+      await expect(service.deleteBackups(id)).rejects.toThrow(
+        'The folder is there again. Unprotect it instead.',
+      )
+    })
+
+    test('refuses while nobody can tell whether the skill is there', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await fs.chmod(testHome.sourceDir, 0o000)
+
+      // Act & Assert
+      await expect(service.deleteBackups(id)).rejects.toThrow('cannot be read')
+    })
+
+    test('removes a damaged record after the user asked for it', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await fs.writeFile(join(testHome.storeDir, id, 'record.json'), 'broken')
+
+      // Act
+      await service.deleteBackups(id)
+
+      // Assert
+      expect(await fs.readdir(testHome.storeDir)).toEqual([])
+    })
+
+    test('refuses an unknown record, so no other folder can be named', async () => {
+      // Act & Assert
+      await expect(
+        service.deleteBackups(toProtectionRecordId('../../skills')),
+      ).rejects.toThrow('This skill is no longer protected.')
+    })
+  })
+
+  describe('Restore over the current files', () => {
+    test('brings an overwritten skill back, and the user can return again', async () => {
+      // Arrange
+      await protectRex()
+      await fs.writeFile(join(rexPath, 'SKILL.md'), '# Overwritten')
+      const before = await checkOne()
+      const inode = (await fs.stat(rexPath)).ino
+
+      // Act
+      await service.restoreVersion(before.id, before.versions[1].id)
+
+      // Assert
+      const restored = await checkOne()
+      expect(restored.state).toBe('protected')
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('# Rex')
+      expect((await fs.stat(rexPath)).ino).toBe(inode)
+      await service.restoreVersion(restored.id, restored.versions[1].id)
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('# Overwritten')
+    })
+
+    test('makes the folder equal to the version when files, folders and links changed places', async () => {
+      // Arrange
+      await writeSkill(rexPath, REX_FILES)
+      await fs.symlink('SKILL.md', join(rexPath, 'link.md'))
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      const { id, versions } = await checkOne()
+      await runShell(
+        `cd '${rexPath}' && chmod -R u+w . && rm -rf docs link.md scripts/run.sh && echo x > docs && mkdir -p link.md scripts/run.sh/in extra/deep && touch extra/deep/a`,
+      )
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect(await readSkill(rexPath)).toEqual({
+        'SKILL.md': '# Rex',
+        'docs/': 'folder',
+        'docs/deep/': 'folder',
+        'docs/deep/notes.md': 'notes',
+        'link.md': '-> SKILL.md',
+        'scripts/': 'folder',
+        'scripts/run.sh': 'echo rex',
+      })
+      expect((await checkOne()).state).toBe('protected')
+    })
+
+    test('does not write through a hard link to a file outside the skill', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      const outside = join(testHome.home, 'outside.md')
+      await fs.writeFile(outside, 'my other file')
+      await runShell(
+        `chmod u+w '${rexPath}' && rm '${rexPath}/SKILL.md' && ln '${outside}' '${rexPath}/SKILL.md'`,
+      )
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect(await fs.readFile(outside, 'utf8')).toBe('my other file')
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('# Rex')
+    })
+
+    test('works for a skill that lost its SKILL.md and has no card any more', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      await runShell(`chmod u+w '${rexPath}' && rm '${rexPath}/SKILL.md'`)
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('# Rex')
+    })
+
+    test('refuses when the folder became a Git repository, so no history is lost', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      await openFolders(rexPath)
+      await writeSkill(rexPath, { '.git/HEAD': 'ref' })
+
+      // Act & Assert
+      await expect(service.restoreVersion(id, versions[0].id)).rejects.toThrow(
+        'This folder holds a .git folder.',
+      )
+      expect(await fs.readFile(join(rexPath, '.git/HEAD'), 'utf8')).toBe('ref')
+    })
+
+    test('refuses a version whose files were changed, before it touches the skill', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      await fs.writeFile(
+        join(
+          testHome.storeDir,
+          id,
+          'versions',
+          versions[0].id,
+          'files/SKILL.md',
+        ),
+        'tampered',
+      )
+
+      // Act & Assert
+      await expect(service.restoreVersion(id, versions[0].id)).rejects.toThrow(
+        'The files of this version changed. Pick another one.',
+      )
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('# Rex')
+    })
+
+    test('refuses a version that is no longer saved', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+
+      // Act & Assert
+      await expect(
+        service.restoreVersion(id, toBackupVersionId('../../elsewhere')),
+      ).rejects.toThrow('This version is no longer saved. Pick another one.')
+    })
+  })
+
+  describe('Restore of a missing skill', () => {
+    test('brings back the same files, modes and agent links', async () => {
+      // Arrange
+      await writeSkill(rexPath, REX_FILES)
+      await fs.chmod(join(rexPath, 'docs'), 0o750)
+      await fs.symlink(rexPath, join(testHome.cursorDir, 'rex'))
+      await fs.symlink(
+        '../../.agents/skills/rex',
+        join(testHome.claudeDir, 'rex'),
+      )
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      const { id, versions } = await checkOne()
+      await deleteByForce(rexPath)
+      await fs.rm(join(testHome.cursorDir, 'rex'))
+      await fs.rm(testHome.claudeDir, { recursive: true })
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect((await checkOne()).state).toBe('protected')
+      expect(await readSkill(rexPath)).toEqual({
+        'SKILL.md': '# Rex',
+        'docs/': 'folder',
+        'docs/deep/': 'folder',
+        'docs/deep/notes.md': 'notes',
+        'scripts/': 'folder',
+        'scripts/run.sh': 'echo rex',
+      })
+      expect(readMode(join(rexPath, 'docs'))).toBe('550')
+      expect(await fs.readlink(join(testHome.cursorDir, 'rex'))).toBe(rexPath)
+      expect(await fs.readlink(join(testHome.claudeDir, 'rex'))).toBe(
+        '../../.agents/skills/rex',
+      )
+    })
+
+    test('creates the skills folder again when it is gone too', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      await deleteByForce(join(testHome.home, '.agents'))
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('# Rex')
+      expect((await checkOne()).state).toBe('protected')
+    })
+
+    test('does not bring back an agent that the user removed, and keeps what is at a link place now', async () => {
+      // Arrange
+      await writeSkill(rexPath, REX_FILES)
+      await fs.symlink(rexPath, join(testHome.cursorDir, 'rex'))
+      await fs.symlink(rexPath, join(testHome.claudeDir, 'rex'))
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      const { id, versions } = await checkOne()
+      await deleteByForce(rexPath)
+      await fs.rm(join(testHome.home, '.cursor'), { recursive: true })
+      await fs.rm(join(testHome.claudeDir, 'rex'))
+      await writeSkill(join(testHome.claudeDir, 'rex'), {
+        'SKILL.md': '# Mine',
+      })
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      await expect(fs.lstat(join(testHome.home, '.cursor'))).rejects.toThrow(
+        'ENOENT',
+      )
+      expect(await readSkill(join(testHome.claudeDir, 'rex'))).toEqual({
+        'SKILL.md': '# Mine',
+      })
+    })
+
+    test('stops when something else is at the path, and Protect continues the backups there', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      await deleteByForce(rexPath)
+      await writeSkill(rexPath, { 'SKILL.md': '# New Rex' })
+
+      // Act
+      const restore = service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      await expect(restore).rejects.toThrow(
+        `Another folder is at ${rexPath}. Protect that one to go on with these backups, or move it away and restore.`,
+      )
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      const continued = await checkOne()
+      expect(continued.id).toBe(id)
+      expect(continued.state).toBe('protected')
+      expect(continued.versions).toHaveLength(2)
+    })
+
+    test('says when the skills folder cannot be read', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      await fs.chmod(testHome.sourceDir, 0o000)
+
+      // Act & Assert
+      await expect(service.restoreVersion(id, versions[0].id)).rejects.toThrow(
+        'cannot be read',
+      )
+    })
+  })
+
+  describe('a renamed skill', () => {
+    test('keeps its backups when a new skill takes the old name', async () => {
+      // Arrange
+      await protectRex()
+      await fs.rename(rexPath, join(testHome.sourceDir, 'rex-two'))
+      await writeSkill(rexPath, { 'SKILL.md': '# New Rex' })
+
+      // Act
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      const { records } = await service.checkProtection()
+      expect(
+        records.map(({ path, versions }) => [path, versions.length]).sort(),
+      ).toEqual([
+        [rexPath, 1],
+        [join(testHome.sourceDir, 'rex-two'), 1],
+      ])
+    })
+  })
+
+  describe('the guard of a path', () => {
+    test('guards the folder, every link to it, and the place of a missing folder', async () => {
+      // Arrange
+      await protectRex()
+      const linkPath = join(testHome.cursorDir, 'any-name')
+      await fs.symlink(rexPath, linkPath)
+      const other = await writeSkill(join(testHome.sourceDir, 'other'), {
+        'SKILL.md': '# Other',
+      })
+      const paths = [rexPath, linkPath, other, join(testHome.claudeDir, 'gone')]
+
+      // Act
+      const whileThere = await service.findProtectedPaths(paths)
+      await service.checkProtection()
+      await deleteByForce(rexPath)
+      const whileMissing = await service.findProtectedPaths(paths)
+
+      // Assert
+      expect([...whileThere]).toEqual([rexPath, linkPath])
+      expect([...whileMissing]).toEqual([rexPath, linkPath])
+    })
+
+    test('does not guard an unrelated link that leads nowhere or in a circle', async () => {
+      // Arrange
+      await protectRex()
+      const dangling = join(testHome.cursorDir, 'dangling')
+      const circle = join(testHome.cursorDir, 'circle')
+      await fs.symlink('/nowhere/at/all', dangling)
+      await fs.symlink(circle, circle)
+
+      // Act & Assert
+      expect(await isGuarded(dangling)).toBe(false)
+      expect(await isGuarded(circle)).toBe(false)
+      expect(await isGuarded(join(testHome.home, 'none/rex'))).toBe(false)
+    })
+
+    test('keeps the links of an agent folder that cannot be read right now', async () => {
+      // Arrange
+      await writeSkill(rexPath, REX_FILES)
+      const linkPath = join(testHome.cursorDir, 'rex')
+      await fs.symlink(rexPath, linkPath)
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      await fs.chmod(testHome.cursorDir, 0o300)
+      await service.checkProtection()
+      await fs.chmod(testHome.cursorDir, 0o755)
+      await deleteByForce(rexPath)
+
+      // Act & Assert
+      expect(await isGuarded(linkPath)).toBe(true)
+    })
+
+    test('does not allow a delete when the path cannot be read', async () => {
+      // Arrange
+      await protectRex()
+      await fs.chmod(testHome.sourceDir, 0o000)
+
+      // Act & Assert
+      await expect(isGuarded(rexPath)).rejects.toThrow('EACCES')
+    })
+
+    test('names the skill and the way out when a delete is refused', async () => {
+      // Arrange
+      await protectRex()
+
+      // Act & Assert
+      await expect(service.assertNotProtected(rexPath)).rejects.toMatchObject({
+        message: 'rex is protected. Unprotect it first.',
+        code: 'EPROTECTED',
+      })
+      await expect(
+        service.assertNotProtected(testHome.cursorDir),
+      ).resolves.toBeUndefined()
+    })
+  })
+
+  describe('a copy of a protected skill', () => {
+    test('is a normal folder that can be changed and deleted', async () => {
+      // Arrange
+      await protectRex()
+      const copy = join(testHome.claudeDir, 'rex')
+      await fs.cp(rexPath, copy, { recursive: true })
+
+      // Act
+      await service.openCopiedFolder(rexPath, copy)
+
+      // Assert
+      expect(readMode(join(copy, 'docs/deep'))).toBe('755')
+      expect(await runShell(`rm -rf '${copy}'`)).toBe(true)
+    })
+  })
+
+  describe('what other programs and moves leave behind', () => {
+    test('Restore brings back a link that npx skills remove took before it failed on the folder', async () => {
+      // Arrange: the CLI deletes the agent links first, then the folder.
+      const linkPath = join(testHome.cursorDir, 'rex')
+      await writeSkill(rexPath, REX_FILES)
+      await fs.symlink(rexPath, linkPath)
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      await fs.rm(linkPath)
+      await expect(fs.rm(rexPath, { recursive: true })).rejects.toThrow()
+      const { id, versions } = await checkOne()
+
+      // Act
+      await deleteByForce(rexPath)
+      await service.checkProtection()
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect(await fs.readlink(linkPath)).toBe(rexPath)
+    })
+
+    test('a link the user replaced, or removed after Unprotect, does not come back', async () => {
+      // Arrange
+      const replaced = join(testHome.cursorDir, 'rex')
+      const removed = join(testHome.claudeDir, 'rex')
+      const path = await writeSkill(rexPath, REX_FILES)
+      await fs.symlink(rexPath, replaced)
+      await fs.symlink(rexPath, removed)
+      await service.protectFolder({ path, skillName: toSkillName('rex') })
+      await fs.rm(replaced)
+      await writeSkill(replaced, { 'SKILL.md': '# Mine' })
+      const { id } = await checkOne()
+      await service.unprotectFolder(id)
+      await fs.rm(removed)
+      await service.protectFolder({ path, skillName: toSkillName('rex') })
+
+      // Act
+      const { versions } = await checkOne()
+      await deleteByForce(rexPath)
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      await expect(fs.lstat(removed)).rejects.toThrow('ENOENT')
+      expect(await readSkill(replaced)).toEqual({ 'SKILL.md': '# Mine' })
+    })
+
+    test('a copy with other inodes at the same place is the protected skill, as after moving to a new Mac', async () => {
+      // Arrange
+      await protectRex()
+      await fs.writeFile(join(rexPath, 'SKILL.md'), '# Edited since')
+      const aside = join(testHome.home, 'aside')
+      await fs.cp(testHome.sourceDir, aside, { recursive: true })
+      await deleteByForce(testHome.sourceDir)
+      await fs.rename(aside, testHome.sourceDir)
+
+      // Act
+      const status = await checkOne()
+
+      // Assert
+      expect(status.state).toBe('protected')
+      expect(status.versions).toHaveLength(2)
+      expect(await isGuarded(rexPath)).toBe(true)
+    })
+
+    test('a copy that can be changed again needs repair, and Protect goes on with its backups', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await deleteByForce(rexPath)
+      const path = await writeSkill(rexPath, REX_FILES)
+
+      // Act
+      const before = await checkOne()
+      await deleteByForce(rexPath)
+      await writeSkill(rexPath, REX_FILES)
+      await service.protectFolder({ path, skillName: toSkillName('rex') })
+
+      // Assert
+      expect(before.state).toBe('needs-repair')
+      const after = await checkOne()
+      expect(after.id).toBe(id)
+      expect(after.state).toBe('protected')
+    })
+
+    test('a renamed and then deleted skill does not take the protected one that got its old name', async () => {
+      // Arrange
+      await protectRex()
+      const renamed = join(testHome.sourceDir, 'rex-two')
+      await fs.rename(rexPath, renamed)
+      const path = await writeSkill(rexPath, { 'SKILL.md': '# New Rex' })
+      await service.protectFolder({ path, skillName: toSkillName('new-rex') })
+
+      // Act: no check saw the new name before the folder went.
+      await deleteByForce(renamed)
+
+      // Assert
+      const { records } = await service.checkProtection()
+      expect(
+        records.map(({ skillName, state }) => [skillName, state]).sort(),
+      ).toEqual([
+        ['new-rex', 'protected'],
+        ['rex', 'missing'],
+      ])
+    })
+
+    test('Restore goes to the folder that is scanned now, not to where a link used to lead', async () => {
+      // Arrange
+      const oldFolder = join(testHome.home, 'dotfiles-old')
+      const newFolder = join(testHome.home, 'dotfiles-new')
+      await fs.rename(testHome.sourceDir, oldFolder)
+      await fs.symlink(oldFolder, testHome.sourceDir)
+      await protectRex()
+      const { id, versions } = await checkOne()
+      await deleteByForce(oldFolder)
+      await fs.mkdir(newFolder)
+      await fs.rm(testHome.sourceDir)
+      await fs.symlink(newFolder, testHome.sourceDir)
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('# Rex')
+      await expect(fs.lstat(oldFolder)).rejects.toThrow('ENOENT')
+      expect((await checkOne()).state).toBe('protected')
+    })
+
+    test('a name that only changed its case is followed', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await service.unprotectFolder(id)
+      await fs.rename(rexPath, join(testHome.sourceDir, 'step'))
+      await fs.rename(
+        join(testHome.sourceDir, 'step'),
+        join(testHome.sourceDir, 'Rex'),
+      )
+      await service.protectFolder({
+        path: toAbsolutePath(join(testHome.sourceDir, 'Rex')),
+        skillName: toSkillName('rex'),
+      })
+
+      // Act & Assert
+      expect((await checkOne()).path).toBe(join(testHome.sourceDir, 'Rex'))
+    })
+  })
+
+  describe('doubt about the records', () => {
+    test('a damaged record keeps the skill it may be about, and says which backups to delete', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      const open = await writeSkill(join(testHome.sourceDir, 'open'), {
+        'SKILL.md': '# Open',
+      })
+      const linkPath = join(testHome.cursorDir, 'rex')
+      await fs.symlink(rexPath, linkPath)
+      await fs.writeFile(join(testHome.storeDir, id, 'record.json'), 'broken')
+
+      // Act
+      const guarded = await service.findProtectedPaths([
+        rexPath,
+        linkPath,
+        open,
+      ])
+
+      // Assert
+      expect([...guarded]).toEqual([rexPath, linkPath])
+      await expect(service.assertNotProtected(rexPath)).rejects.toThrow(
+        `rex may be protected, but the backup record ${id} is damaged. Delete those backups first.`,
+      )
+    })
+
+    test('a record that cannot be read right now stops a delete instead of looking damaged', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await fs.chmod(join(testHome.storeDir, id, 'record.json'), 0o000)
+
+      // Act & Assert
+      await expect(service.assertNotProtected(rexPath)).rejects.toThrow(
+        'EACCES',
+      )
+      await expect(service.checkProtection()).rejects.toThrow('EACCES')
+    })
+
+    test('backups that cannot be read do not hide the other skills', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      const other = await writeSkill(join(testHome.sourceDir, 'other'), {
+        'SKILL.md': '# Other',
+      })
+      await service.protectFolder({
+        path: other,
+        skillName: toSkillName('other'),
+      })
+      await service.checkProtection()
+      await fs.chmod(join(testHome.storeDir, id, 'versions'), 0o000)
+
+      // Act
+      const { records } = await service.checkProtection()
+
+      // Assert
+      const [otherStatus, rexStatus] = records
+      expect(otherStatus.state).toBe('protected')
+      expect(otherStatus.saveError).toBeUndefined()
+      expect(rexStatus.path).toBe(rexPath)
+      expect(rexStatus.saveError).toContain('EACCES')
+    })
+
+    test('names the way out for a missing skill, where Unprotect would delete the only copy', async () => {
+      // Arrange
+      await protectRex()
+      await deleteByForce(rexPath)
+
+      // Act & Assert
+      await expect(service.assertNotProtected(rexPath)).rejects.toThrow(
+        'rex is protected, but its folder is missing. Restore it, or delete its backups first.',
+      )
+    })
+
+    test('a path with .. in it is guarded like the plain one', async () => {
+      // Arrange
+      await protectRex()
+
+      // Act & Assert
+      expect(await isGuarded(`${testHome.sourceDir}/gone/../rex`)).toBe(true)
+    })
+  })
+
+  describe.runIf(process.platform === 'darwin')(
+    'an access control list that lets the user write',
+    () => {
+      /** What `Read & Write` in Finder's Sharing & Permissions grants. */
+      const READ_AND_WRITE = 'add_file,add_subdirectory,delete_child'
+
+      test('is refused, because the folder could still be deleted, and never shown as Protected', async () => {
+        // Arrange
+        const path = await writeSkill(rexPath, REX_FILES)
+        const allowWriting = `chmod +a "$(id -un) allow ${READ_AND_WRITE}" '${rexPath}'`
+        await runShell(allowWriting)
+
+        // Act
+        const protection = service.protectFolder({
+          path,
+          skillName: toSkillName('rex'),
+        })
+
+        // Assert
+        await expect(protection).rejects.toThrow(
+          'An access control list (ACL) still allows changes in this folder.',
+        )
+        expect((await service.checkProtection()).records).toEqual([])
+        await runShell(`chmod -N '${rexPath}'`)
+        await service.protectFolder({ path, skillName: toSkillName('rex') })
+        await runShell(allowWriting)
+        expect((await checkOne()).state).toBe('needs-repair')
+      })
+    },
+  )
+
+  describe('Protect without an open backup folder', () => {
+    test('changes nothing', async () => {
+      // Arrange
+      openRecordStore(null)
+      const path = await writeSkill(rexPath, REX_FILES)
+
+      // Act
+      const protection = service.protectFolder({
+        path,
+        skillName: toSkillName('rex'),
+      })
+
+      // Assert
+      await expect(protection).rejects.toThrow(
+        'The backup folder is not open yet.',
+      )
+      await service.finishInterruptedWork()
+      expect(readMode(rexPath)).toBe('755')
+    })
+  })
+})
