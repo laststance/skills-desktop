@@ -466,8 +466,8 @@ changing layout or meaning.
 
 The size scale lives once in `button.tsx` (cva `size` variants); this table
 mirrors it exactly. On a pointer-driven desktop the visual height **is** the hit
-target. Use a token below and add no height of your own, by class or by inline
-style (see Target sizing).
+target. Use a token below. Never set a height outside this scale, by class or by
+inline style (see Target sizing).
 
 | Variant   | Class        | Height | Use                                            |
 | --------- | ------------ | ------ | ---------------------------------------------- |
@@ -595,7 +595,7 @@ Rules:
 - Use 36-44px row heights in content lists, depending on density and interaction
   complexity. This is reading density, not a target size.
 - One-line sidebar rows, such as `AgentItem`, are 32px (`min-h-8`): the height
-  AppKit gives a medium macOS sidebar row, with room for the 24px row menu.
+  AppKit gives a medium sidebar row on macOS 27, with room for the 24px row menu.
 - Status should be visible from peripheral vision through color, text, and
   spatial placement.
 - Hover should clarify clickability through tint, not depth.
@@ -904,16 +904,16 @@ ring-ring`, and always use `focus-visible`, never bare `focus` — bare `focus`
 Target sizing:
 
 This is a pointer-driven macOS app (mouse and trackpad). Apple's 44pt control
-size is for iOS touch and is not a rule here. For macOS, Apple lists 28x28pt as
-the default control size and 20x20pt as the minimum. Our floor is the stricter
-WCAG 2.5.8 AA: 24x24 CSS px (`size-6`).
+size is the iOS default and is not a rule here, although its Buttons page repeats
+it as a general rule. For macOS, Apple's Accessibility page lists 28x28pt as the
+default control size and 20x20pt as the minimum. Our floor is WCAG 2.5.8 AA:
+24x24 CSS px (`size-6`).
 
 - Standalone icon buttons are 28px (`size-7`, the `icon` variant) by default.
   `size-6` (24px) is the AA floor, reserved for genuinely dense rows; only an
   isolated hero icon control sizes up toward 32px (`size-8`).
 - Every control follows the button scale above, and so does any space reserved
-  for it (e.g. a fixed list column like `BOOKMARK_COLUMN_WIDTH_PX`). Width is
-  scarce in the center list.
+  for it (e.g. the 28px row checkbox gutter). Width is scarce in the center list.
 - A hidden control follows the scale too. `opacity-0` does not set
   `pointer-events: none`, so a gutter that keeps a neighbouring control
   clickable must clear the hidden box (see `getCardContentPaddingClass`).
@@ -993,7 +993,7 @@ Likely app-safe improvements:
 
 - The refined button scale (xs 24 / sm 28 / default 32 / lg 36 / icon 28) is now
   codified in `button.tsx` and the Buttons table above; new surfaces inherit it.
-  Remaining drift work is catching buttons that set their own height.
+  Remaining drift work is catching controls whose height is outside this scale.
 - Keep standalone icon buttons at the 28px (`size-7`) default — 24px (`size-6`)
   AA floor for dense rows — with a smaller visible glyph and subtle hover
   background.
