@@ -75,7 +75,7 @@ export const FilterPill = function FilterPill({
         </span>
       )}
       <Button variant="ghost" size="sm" onClick={onClear} className="shrink-0">
-        <X className="h-3 w-3 mr-1" />
+        <X aria-hidden="true" />
         Clear
       </Button>
     </div>
