@@ -13,7 +13,6 @@ import type {
   ClearOrphanSymlinksResult,
   DeleteProgressPayload,
   FilesystemEntryIdentity,
-  RestoreDeletedSkillResult,
   Skill,
   SkillName,
   SymlinkInfo,
@@ -580,52 +579,24 @@ export const unlinkSelectedFromAgent = createAsyncThunk<
 )
 
 /**
- * Restore the last batch of tombstoned deletes by calling the main-process
- * trashService once per tombstone. Runs serially because each call may fail
- * independently (collision, trash already evicted). Aggregates the results
- * and surfaces the per-item outcome array to the caller so the UndoToast can
- * report partial restore counts.
+ * Restore the skills of one bulk delete. The main process gets every id in one
+ * call, so it can stop all eviction timers before it restores the first skill.
  *
  * Session-scoped: if the app is restarted, the tombstoneIds referenced here
  * are gone (in-memory only, Redux is not persisted per store.ts:33 whitelist),
- * so the only entry point for calling undoLastBulkDelete is a live UndoToast.
- * @param tombstoneIds - The trash entry ids from the most recent bulk delete.
- * @returns Array of per-item restore outcomes, index-aligned with input.
+ * so the only entry points are a live UndoToast and `DeletedItemsDialog`.
+ * @param tombstoneIds - The trash entry ids of that bulk delete.
+ * @returns One result per id. Rejects only when nothing was touched.
  * @example
  * await dispatch(undoLastBulkDelete(['1729...-task-a1b2c3d4']))
  */
 export const undoLastBulkDelete = createAsyncThunk(
   'skills/undoLastBulkDelete',
   async (tombstoneIds: TombstoneId[]) => {
-    const outcomes: Array<{
-      tombstoneId: TombstoneId
-      result: RestoreDeletedSkillResult
-    }> = []
-    // Serial: each restore is an fs op; parallelism offers no real gain and
-    // makes failure attribution harder. Per-item try/catch ensures one IPC
-    // rejection does not discard prior successful restores — the thunk still
-    // fulfils with a complete outcome list and the caller surfaces the
-    // "N of M restored" summary.
-    for (const tombstoneId of tombstoneIds) {
-      try {
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- sequential per-skill IPC (restoreDeletedSkill) preserving ordered progress and per-item error attribution; concurrent restores would race main-process fs.
-        const result = await window.electron.skills.restoreDeletedSkill({
-          tombstoneId,
-        })
-        outcomes.push({ tombstoneId, result })
-      } catch (rejectedError) {
-        const message =
-          rejectedError instanceof Error
-            ? rejectedError.message
-            : /* v8 ignore next -- electron IPC rejects with Error objects in normal flow; the String() arm only runs for a non-Error throw */
-              String(rejectedError)
-        outcomes.push({
-          tombstoneId,
-          result: { outcome: 'error', error: { message } },
-        })
-      }
-    }
-    return outcomes
+    const { items } = await window.electron.skills.restoreDeletedSkills({
+      tombstoneIds,
+    })
+    return items
   },
 )
 

@@ -108,7 +108,7 @@ function filesystemIdentityForPath(path: string): E2EFilesystemIdentity {
  * @param isolatedHome - E2E fixture HOME.
  * @param skillName - Display skill name to delete.
  * @param reviewedPath - Optional reviewed source/local folder path override.
- * @returns Payload accepted by `skills:deleteSkill`.
+ * @returns One item accepted by `skills:deleteSkills`.
  * @example deleteSkillPayload(home, 'azure-ai')
  */
 function deleteSkillPayload(
@@ -213,19 +213,29 @@ test('deleting a source-backed skill removes its source and unlinks it from ever
   // Act — delete the source-backed azure-ai skill.
   const ipcResult = await appWindow.evaluate(
     async (payload: DeleteSkillPayload) =>
-      window.electron.skills.deleteSkill(payload),
+      window.electron.skills.deleteSkills({ items: [payload] }),
     deleteSkillPayload(isolatedHome, AZURE_AI_NAME),
   )
 
   // Assert — IPC reports the cascade, source + every symlink gone, a single
   // source-backed trash entry written, and the store drops azure-ai on refresh.
-  expect(ipcResult.success).toBe(true)
-  expect(ipcResult.symlinksRemoved).toBe(initial.validSymlinks.length)
-  // cascadeAgents order follows the AGENTS iteration in main, not the
-  // renderer snapshot order — sort both sides before comparing.
-  expect([...ipcResult.cascadeAgents].sort()).toEqual(
-    initial.validSymlinks.map((symlink) => symlink.agentId).sort(),
-  )
+  const [item] = ipcResult.items
+  if (item?.outcome !== 'deleted') {
+    throw new Error(`azure-ai was not deleted: ${JSON.stringify(item)}`)
+  }
+  expect(
+    item.removed
+      .filter((entry) => entry.kind === 'folder')
+      .map((entry) => entry.path),
+  ).toEqual([expectedSourcePath])
+  // Link order follows the AGENTS iteration in main, not the renderer
+  // snapshot order, so sort both sides before comparing.
+  expect(
+    item.removed
+      .filter((entry) => entry.kind === 'symlink')
+      .map((entry) => entry.path)
+      .sort(),
+  ).toEqual(initial.validSymlinks.map((symlink) => symlink.linkPath).sort())
 
   // FS — source gone, every cascading symlink unlinked.
   expect(existsSync(expectedSourcePath)).toBe(false)
@@ -289,38 +299,34 @@ test('undoing a delete within the undo window brings the skill and its agent lin
 
   const deleteResult = await appWindow.evaluate(
     async (payload: DeleteSkillPayload) =>
-      window.electron.skills.deleteSkill(payload),
+      window.electron.skills.deleteSkills({ items: [payload] }),
     deleteSkillPayload(isolatedHome, AZURE_AI_NAME),
   )
-  expect(deleteResult.success).toBe(true)
+  expect(deleteResult.items[0]?.outcome).toBe('deleted')
 
-  // Recover the tombstoneId from disk — the single-delete IPC drops it on
-  // the floor (see file-level NOTE). Test-only seam; production reaches it
-  // via the bulk-delete return path.
-  const trashDir = join(isolatedHome, '.agents', '.trash')
-  const trashEntries = readdirSync(trashDir).filter((entry) =>
-    entry.includes(`-${AZURE_AI_NAME}-`),
-  )
-  expect(trashEntries).toHaveLength(1)
-  const tombstoneIdValue = trashEntries[0]
+  const [deletedItem] = deleteResult.items
+  if (deletedItem?.outcome !== 'deleted') {
+    throw new Error('azure-ai has no tombstone to restore from')
+  }
 
   // Act — restore the deleted skill from its tombstone.
   const restoreResult = await appWindow.evaluate(
     async (id: string) =>
-      window.electron.skills.restoreDeletedSkill({ tombstoneId: id }),
-    tombstoneIdValue,
+      window.electron.skills.restoreDeletedSkills({ tombstoneIds: [id] }),
+    deletedItem.tombstoneId,
   )
 
   // Assert — IPC reports a full restore, the source + symlinks are recreated,
   // the tombstone is cleaned up, and the store shows azure-ai with its links again.
-  expect(restoreResult.outcome).toBe('restored')
-  if (restoreResult.outcome === 'restored') {
-    expect(restoreResult.symlinksRestored).toBe(initial.validSymlinks.length)
-    // Fresh isolatedHome means nothing else can occupy the linkPaths between
-    // delete and restore, so symlinksSkipped must be exactly zero. Loosening
-    // this would mask collision regressions in the restore path.
-    expect(restoreResult.symlinksSkipped).toBe(0)
-  }
+  // Fresh isolatedHome means nothing else can occupy the linkPaths between
+  // delete and restore, so notRestored must be exactly empty. Loosening
+  // this would mask collision regressions in the restore path.
+  expect(restoreResult.items).toEqual([
+    {
+      tombstoneId: deletedItem.tombstoneId,
+      result: { outcome: 'restored', notRestored: [] },
+    },
+  ])
 
   // FS — source dir back at the original path with its content intact.
   expect(existsSync(expectedSourcePath)).toBe(true)
@@ -337,7 +343,11 @@ test('undoing a delete within the undo window brings the skill and its agent lin
   }
 
   // FS — trash entry cleaned up by finalizeRestore (rm + cancel TTL timer).
-  expect(existsSync(join(trashDir, tombstoneIdValue))).toBe(false)
+  expect(
+    existsSync(
+      join(isolatedHome, '.agents', '.trash', deletedItem.tombstoneId),
+    ),
+  ).toBe(false)
 
   // Redux — azure-ai is back with the same set of valid symlinks. Comparing
   // the agentId set (not the snapshot identity) is enough; status booleans
@@ -407,16 +417,19 @@ test('deleting a skill that lives only inside an agent folder trashes it as a lo
   // Act — delete the local-only skill via the codex agent folder path.
   const ipcResult = await appWindow.evaluate(
     async (payload: DeleteSkillPayload) =>
-      window.electron.skills.deleteSkill(payload),
+      window.electron.skills.deleteSkills({ items: [payload] }),
     deleteSkillPayload(isolatedHome, skillName, codexAgentDir),
   )
 
   // Assert — codex folder moved to trash under local-copies/ with a
   // kind="local-only" manifest (no source/ subdir).
-  expect(ipcResult.success).toBe(true)
-  // The local-only return reuses `symlinksRemoved` to mean "agent folders moved".
-  expect(ipcResult.symlinksRemoved).toBe(1)
-  expect(ipcResult.cascadeAgents).toEqual(['codex'])
+  expect(ipcResult.items).toMatchObject([
+    {
+      skillName,
+      outcome: 'deleted',
+      removed: [{ path: codexAgentDir, kind: 'folder' }],
+    },
+  ])
 
   // FS — codex's real folder is gone (renamed into trash).
   expect(existsSync(codexAgentDir)).toBe(false)
@@ -514,8 +527,7 @@ test('cleaning up a broken orphan symlink removes the dangling link without crea
     {
       skillName,
       outcome: 'orphan-cleared',
-      symlinksRemoved: 1,
-      cascadeAgents: ['codex'],
+      removed: [{ path: orphanLinkPath, kind: 'symlink' }],
     },
   ])
 
@@ -594,10 +606,10 @@ test('a deleted skill becomes permanently unrecoverable once the undo window ela
   // Act — delete azure-ai, then wait for the undo window to elapse.
   const deleteResult = await appWindow.evaluate(
     async (payload: DeleteSkillPayload) =>
-      window.electron.skills.deleteSkill(payload),
+      window.electron.skills.deleteSkills({ items: [payload] }),
     deleteSkillPayload(isolatedHome, AZURE_AI_NAME),
   )
-  expect(deleteResult.success).toBe(true)
+  expect(deleteResult.items[0]?.outcome).toBe('deleted')
 
   // Locate the staged entry by name pattern. Single match expected because
   // we just deleted exactly one azure-ai entry into a fresh isolated HOME.

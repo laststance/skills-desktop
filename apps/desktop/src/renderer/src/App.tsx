@@ -5,6 +5,7 @@ import { PANEL_MIN_WIDTH_PX } from '@/shared/constants'
 
 import { AppToaster } from './components/AppToaster'
 import { BackgroundCanvas } from './components/background/BackgroundCanvas'
+import { DeletedItemsDialog } from './components/deletedItems/DeletedItemsDialog'
 import { DetailPanel } from './components/layout/DetailPanel'
 import { MainContent } from './components/layout/MainContent'
 import { Sidebar } from './components/layout/Sidebar'
@@ -113,6 +114,8 @@ const App = function App(): React.ReactElement {
         <UpdateToast />
         {/* Sonner toast notifications */}
         <AppToaster />
+        {/* List of deleted paths, opened by View in a deletion toast */}
+        <DeletedItemsDialog />
       </TooltipProvider>
     </SkillFilesProvider>
   )

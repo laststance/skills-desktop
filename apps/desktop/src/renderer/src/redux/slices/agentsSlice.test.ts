@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-import type { Agent } from '@/shared/types'
+import type { Agent, RemoveAllFromAgentResult } from '@/shared/types'
 import { toAbsolutePath, toFileSizeBytes, toSkillCount } from '@/shared/types'
 
 const mockGetAll = vi.fn()
@@ -167,8 +167,14 @@ describe('agentsSlice', () => {
   test('clears the pending agent and forwards the reviewed identity after a successful removal', async () => {
     // Arrange
     mockRemoveAllFromAgent.mockResolvedValue({
-      success: true,
-      removedCount: 5,
+      removed: [
+        {
+          path: toAbsolutePath('/home/user/.claude/skills/task'),
+          kind: 'symlink',
+        },
+      ],
+      kept: [],
+      failed: [],
     })
     const store = await createTestStore()
     const { setAgentToDelete, removeAllSymlinksFromAgent } =
@@ -208,7 +214,7 @@ describe('agentsSlice', () => {
 
   test('shows a deleting state while the symlink removal is in flight', async () => {
     // Arrange
-    let resolve!: (value: { success: boolean; removedCount: number }) => void
+    let resolve!: (value: RemoveAllFromAgentResult) => void
     mockRemoveAllFromAgent.mockReturnValue(
       new Promise((r) => {
         resolve = r
@@ -223,42 +229,40 @@ describe('agentsSlice', () => {
     // Assert
     expect(store.getState().agents.deleting).toBe(true)
 
-    resolve({ success: true, removedCount: 3 })
+    resolve({ removed: [], kept: [], failed: [] })
     await promise
   })
 
-  test('surfaces the backend error when symlink removal reports failure', async () => {
+  test('closes the confirmation and keeps what was removed when the delete stops halfway', async () => {
     // Arrange
-    mockRemoveAllFromAgent.mockResolvedValue({
-      success: false,
-      error: 'Directory locked',
-    })
+    const answer: RemoveAllFromAgentResult = {
+      removed: [
+        {
+          path: toAbsolutePath('/home/user/.claude/skills/a'),
+          kind: 'folder',
+        },
+      ],
+      kept: [],
+      failed: [
+        {
+          path: toAbsolutePath('/home/user/.claude/skills/b'),
+          message: 'Directory locked',
+        },
+      ],
+    }
+    mockRemoveAllFromAgent.mockResolvedValue(answer)
     const store = await createTestStore()
-    const { removeAllSymlinksFromAgent } = await import('./agentsSlice')
+    const { setAgentToDelete, removeAllSymlinksFromAgent } =
+      await import('./agentsSlice')
+    store.dispatch(setAgentToDelete(sampleAgent))
 
     // Act
-    await store.dispatch(removeAllSymlinksFromAgent(sampleAgent))
+    const action = await store.dispatch(removeAllSymlinksFromAgent(sampleAgent))
 
     // Assert
+    expect(action.payload).toEqual(answer)
     expect(store.getState().agents.deleting).toBe(false)
-    expect(store.getState().agents.error).toBe('Directory locked')
-  })
-
-  test('shows a generic deletion-failure message when the backend reports failure without a reason', async () => {
-    // Arrange
-    mockRemoveAllFromAgent.mockResolvedValue({
-      success: false,
-      removedCount: 0,
-    })
-    const store = await createTestStore()
-    const { removeAllSymlinksFromAgent } = await import('./agentsSlice')
-
-    // Act
-    await store.dispatch(removeAllSymlinksFromAgent(sampleAgent))
-
-    // Assert
-    expect(store.getState().agents.deleting).toBe(false)
-    expect(store.getState().agents.error).toBe('Failed to delete skills folder')
+    expect(store.getState().agents.agentToDelete).toBeNull()
   })
 
   test('surfaces the thrown error when symlink removal rejects', async () => {

@@ -81,7 +81,14 @@ const unusedWarp: Agent = {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  mockRemoveAllFromAgent.mockResolvedValue({ success: true, removedCount: 2 })
+  mockRemoveAllFromAgent.mockResolvedValue({
+    removed: [
+      { path: '/Users/test/.cline/skills/one', kind: 'symlink' },
+      { path: '/Users/test/.cline/skills/two', kind: 'folder' },
+    ],
+    kept: [],
+    failed: [],
+  })
   mockRemoveEmptyFolder.mockResolvedValue({ success: true, deleted: true })
   mockSkillsGetAll.mockResolvedValue([])
   mockAgentsGetAll.mockResolvedValue([])
@@ -259,7 +266,11 @@ describe('Hidden agent folder deletion', () => {
     })
     expect(mockToastSuccess).toHaveBeenCalledWith(
       'Deleted skills from 1 hidden agent',
-      { description: 'Removed 2 items; kept 0 protected' },
+      {
+        description: 'Removed 2 items; kept 0 protected',
+        duration: 15_000,
+        action: expect.objectContaining({ label: 'View' }),
+      },
     )
     expect(mockSkillsGetAll).toHaveBeenCalledTimes(1)
     expect(mockAgentsGetAll).toHaveBeenCalledTimes(1)
@@ -296,9 +307,9 @@ describe('Hidden agent folder deletion', () => {
     store.dispatch(fetchSkills.fulfilled([protectedSkill], 'protected-skills'))
     store.dispatch(addProtection({ name: toSkillName('protected-task') }))
     mockRemoveAllFromAgent.mockResolvedValue({
-      success: true,
-      removedCount: 1,
-      preservedCount: 1,
+      removed: [{ path: '/Users/test/.cline/skills/one', kind: 'symlink' }],
+      kept: ['/Users/test/.cline/skills/protected-slot'],
+      failed: [],
     })
 
     // Act
@@ -316,53 +327,78 @@ describe('Hidden agent folder deletion', () => {
     })
     expect(mockToastSuccess).toHaveBeenCalledWith(
       'Deleted skills from 1 hidden agent',
-      { description: 'Removed 1 items; kept 1 protected' },
+      {
+        description: 'Removed 1 item; kept 1 protected',
+        duration: 15_000,
+        action: expect.objectContaining({ label: 'View' }),
+      },
     )
   })
 
-  test.each([
-    {
-      scenario: 'only protected skills remain',
-      preservedCount: 1,
-      expectedDescription: 'Removed 0 items; kept 1 protected',
-    },
-    {
-      scenario: 'an empty skills folder is removed',
-      preservedCount: 0,
-      expectedDescription: 'Removed 0 items; kept 0 protected',
-    },
-  ])(
-    'confirms completion without claiming skill deletion when $scenario',
-    async ({ preservedCount, expectedDescription }) => {
-      // Arrange
-      mockRemoveAllFromAgent.mockResolvedValue({
-        success: true,
-        removedCount: 0,
-        preservedCount,
-      })
-      const { screen } = await renderAgentFolderMenu([cline])
+  test('confirms completion without a View button when only protected skills remain', async () => {
+    // Arrange
+    mockRemoveAllFromAgent.mockResolvedValue({
+      removed: [],
+      kept: ['/Users/test/.cline/skills/protected-slot'],
+      failed: [],
+    })
+    const { screen } = await renderAgentFolderMenu([cline])
 
-      // Act
-      await screen
-        .getByRole('button', { name: 'Delete folders', exact: true })
-        .click()
+    // Act
+    await screen
+      .getByRole('button', { name: 'Delete folders', exact: true })
+      .click()
 
-      // Assert
-      await expect.poll(() => mockToastSuccess.mock.calls.length).toBe(1)
-      expect(mockToastSuccess).toHaveBeenCalledWith(
-        'Hidden agent cleanup complete',
-        {
-          description: expectedDescription,
-        },
-      )
-    },
-  )
+    // Assert
+    await expect.poll(() => mockToastSuccess.mock.calls.length).toBe(1)
+    expect(mockToastSuccess).toHaveBeenCalledWith(
+      'Hidden agent cleanup complete',
+      { description: 'Removed 0 items; kept 1 protected' },
+    )
+  })
+
+  test('does not claim that skills were deleted when the folder was empty, but can show it', async () => {
+    // Arrange
+    mockRemoveAllFromAgent.mockResolvedValue({
+      removed: [{ path: '/Users/test/.cline/skills', kind: 'folder' }],
+      kept: [],
+      failed: [],
+      trashName: 'skills.trash-3f2a91c4',
+    })
+    const { screen } = await renderAgentFolderMenu([cline])
+
+    // Act
+    await screen
+      .getByRole('button', { name: 'Delete folders', exact: true })
+      .click()
+
+    // Assert
+    await expect.poll(() => mockToastSuccess.mock.calls.length).toBe(1)
+    expect(mockToastSuccess).toHaveBeenCalledWith(
+      'Hidden agent cleanup complete',
+      {
+        description: 'Removed 1 item; kept 0 protected',
+        duration: 15_000,
+        action: expect.objectContaining({ label: 'View' }),
+      },
+    )
+  })
 
   test('continues after one hidden folder fails and reports the failed agent', async () => {
     // Arrange
     mockRemoveAllFromAgent
-      .mockResolvedValueOnce({ success: false, error: 'Permission denied' })
-      .mockResolvedValueOnce({ success: true, removedCount: 2 })
+      .mockResolvedValueOnce({
+        removed: [],
+        kept: [],
+        failed: [
+          { path: '/Users/test/.cline/skills', message: 'Permission denied' },
+        ],
+      })
+      .mockResolvedValueOnce({
+        removed: [{ path: '/Users/test/.warp/skills/one', kind: 'symlink' }],
+        kept: [],
+        failed: [],
+      })
     const { screen } = await renderAgentFolderMenu()
 
     // Act
@@ -416,7 +452,7 @@ describe('Hidden agent folder deletion', () => {
       async () =>
         new Promise((resolve) => {
           finishFirstDeletion = (): void =>
-            resolve({ success: true, removedCount: 2 })
+            resolve({ removed: [], kept: [], failed: [] })
         }),
     )
     const { screen, store } = await renderAgentFolderMenu()
@@ -541,6 +577,8 @@ describe('Not-installed agent empty folder deletion', () => {
       {
         description:
           'Folders containing files, settings, history, or skills were kept.',
+        duration: 15_000,
+        action: expect.objectContaining({ label: 'View' }),
       },
     )
     expect(mockAgentsGetAll).toHaveBeenCalledTimes(1)
@@ -614,6 +652,8 @@ describe('Not-installed agent empty folder deletion', () => {
       {
         description:
           'Folders containing files, settings, history, or skills were kept.',
+        duration: 15_000,
+        action: expect.objectContaining({ label: 'View' }),
       },
     )
     expect(mockToastError).toHaveBeenCalledWith(

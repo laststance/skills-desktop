@@ -409,11 +409,12 @@ describe('trashService orphan cleanup guarded commit', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'error',
+      error: expect.objectContaining({
+        message: expect.stringContaining(`The files are in ${entryDir}`),
+      }),
+    })
     expect(await readdir(linkPath)).toEqual([])
     await expect(stat(join(stagedPath, 'SKILL.md'))).resolves.toBeTruthy()
     await expect(stat(join(entryDir, 'manifest.json'))).resolves.toBeTruthy()
@@ -452,11 +453,7 @@ describe('trashService orphan cleanup guarded commit', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(1)
-      expect(result.symlinksSkipped).toBe(0)
-    }
+    expect(result).toEqual({ outcome: 'restored', notRestored: [] })
     await expect(
       readlink(join(linkPath, 'links', 'target-link')),
     ).resolves.toBe('../target')
@@ -2102,10 +2099,10 @@ describe('trashService orphan cleanup guarded commit', () => {
     })
   })
 
-  it('treats commit as a no-op when the reviewed slot disappears before quarantine rename', async () => {
+  it('does not claim a removal when the reviewed slot disappears before quarantine rename', async () => {
     // Arrange
-    // The slot never exists, so the quarantine rename throws ENOENT and commit
-    // resolves without error (nothing left to remove).
+    // The slot never exists, so the quarantine rename throws ENOENT: not a
+    // failure, but not a removal of ours either.
     const cursorSkillsDir = join(tempHome, '.cursor', 'skills')
     await mkdir(cursorSkillsDir, { recursive: true })
     const slotPath = join(cursorSkillsDir, 'commit-vanished-slot')
@@ -2126,7 +2123,7 @@ describe('trashService orphan cleanup guarded commit', () => {
         targetExistsMessage: 'target exists',
         targetProbePrefix: 'cannot probe target',
       }),
-    ).resolves.toBeUndefined()
+    ).resolves.toBe('missing')
   })
 
   it('surfaces a permission error when the quarantine rename fails non-missing during commit', async () => {
@@ -2403,10 +2400,8 @@ describe('trashService orphan cleanup guarded commit', () => {
 
     // Assert
     expect(result.kind).toBe('tombstoned')
-    if (result.kind === 'tombstoned') {
-      // The vanished slot is not counted as a removed symlink.
-      expect(result.symlinksRemoved).toBe(0)
-    }
+    // The vanished slot is not counted as a removed symlink.
+    expect(result.removed).toEqual([{ path: sourcePath, kind: 'folder' }])
     await expect(lstat(sourcePath)).rejects.toThrow()
     const trashEntries = await readdir(__getTrashDirForTests())
     expect(trashEntries).toHaveLength(1)
@@ -2513,9 +2508,7 @@ describe('trashService orphan cleanup guarded commit', () => {
 
     // Assert
     expect(result.kind).toBe('tombstoned')
-    if (result.kind === 'tombstoned') {
-      expect(result.symlinksRemoved).toBe(0)
-    }
+    expect(result.removed).toEqual([{ path: sourcePath, kind: 'folder' }])
     await expect(lstat(sourcePath)).rejects.toThrow()
     expect(await readdir(__getTrashDirForTests())).toHaveLength(1)
   })
@@ -2562,9 +2555,7 @@ describe('trashService orphan cleanup guarded commit', () => {
 
     // Assert
     expect(result.kind).toBe('tombstoned')
-    if (result.kind === 'tombstoned') {
-      expect(result.symlinksRemoved).toBe(0)
-    }
+    expect(result.removed).toEqual([{ path: sourcePath, kind: 'folder' }])
     await expect(lstat(sourcePath)).rejects.toThrow()
     expect(await readdir(__getTrashDirForTests())).toHaveLength(1)
   })
@@ -2613,9 +2604,7 @@ describe('trashService orphan cleanup guarded commit', () => {
 
     // Assert
     expect(result.kind).toBe('tombstoned')
-    if (result.kind === 'tombstoned') {
-      expect(result.symlinksRemoved).toBe(0)
-    }
+    expect(result.removed).toEqual([{ path: sourcePath, kind: 'folder' }])
     await expect(lstat(sourcePath)).rejects.toThrow()
     expect(await readdir(__getTrashDirForTests())).toHaveLength(1)
   })
@@ -2659,9 +2648,7 @@ describe('trashService orphan cleanup guarded commit', () => {
 
     // Assert
     expect(result.kind).toBe('tombstoned')
-    if (result.kind === 'tombstoned') {
-      expect(result.symlinksRemoved).toBe(0)
-    }
+    expect(result.removed).toEqual([{ path: sourcePath, kind: 'folder' }])
     await expect(lstat(sourcePath)).rejects.toThrow()
     expect(await readdir(__getTrashDirForTests())).toHaveLength(1)
   })
@@ -2762,9 +2749,7 @@ describe('trashService orphan cleanup guarded commit', () => {
 
     // Assert
     expect(result.kind).toBe('tombstoned')
-    if (result.kind === 'tombstoned') {
-      expect(result.symlinksRemoved).toBe(0)
-    }
+    expect(result.removed).toEqual([{ path: sourcePath, kind: 'folder' }])
     await expect(lstat(sourcePath)).rejects.toThrow()
     expect(await readdir(__getTrashDirForTests())).toHaveLength(1)
     // The slot was restored, not left in a .cleanup-* quarantine path.
@@ -2816,9 +2801,10 @@ describe('trashService orphan cleanup guarded commit', () => {
 
     // Assert
     expect(result.kind).toBe('tombstoned')
-    if (result.kind === 'tombstoned') {
-      expect(result.symlinksRemoved).toBe(1)
-    }
+    expect(result.removed).toEqual([
+      { path: sourcePath, kind: 'folder' },
+      { path: linkPath, kind: 'symlink' },
+    ])
     await expect(lstat(linkPath)).rejects.toThrow()
     await expect(lstat(sourcePath)).rejects.toThrow()
     expect(await readdir(__getTrashDirForTests())).toHaveLength(1)
@@ -2856,10 +2842,11 @@ describe('trashService orphan cleanup guarded commit', () => {
 
     // Assert
     expect(result.kind).toBe('tombstoned')
-    if (result.kind === 'tombstoned') {
-      // Only the legitimate source symlink was removed.
-      expect(result.symlinksRemoved).toBe(1)
-    }
+    // Only the legitimate source symlink was removed.
+    expect(result.removed).toEqual([
+      { path: sourcePath, kind: 'folder' },
+      { path: realLinkPath, kind: 'symlink' },
+    ])
     await expect(lstat(realLinkPath)).rejects.toThrow()
     // The decoy was left untouched.
     expect((await lstat(decoyLinkPath)).isSymbolicLink()).toBe(true)
@@ -2976,13 +2963,14 @@ describe('trashService orphan cleanup guarded commit', () => {
       await mkdir(sourcePath, { recursive: true })
       await writeFile(join(sourcePath, 'SKILL.md'), `# ${skillName}\n`, 'utf-8')
       const reviewedIdentity = await reviewedIdentityForPath(sourcePath)
-      const { __getTrashDirForTests, moveToTrash } =
+      const { __getTrashDirForTests, moveToTrash, startUndoWindow } =
         await import('./trashService')
-      await moveToTrash(
+      const { tombstoneId } = await moveToTrash(
         toSkillName(skillName),
         toAbsolutePath(sourcePath),
         reviewedIdentity,
       )
+      startUndoWindow([tombstoneId])
       expect(await readdir(__getTrashDirForTests())).toHaveLength(1)
 
       // Act
@@ -3012,13 +3000,14 @@ describe('trashService orphan cleanup guarded commit', () => {
       await mkdir(localPath, { recursive: true })
       await writeFile(join(localPath, 'SKILL.md'), `# ${skillName}\n`, 'utf-8')
       const reviewedIdentity = await reviewedIdentityForPath(localPath)
-      const { __getTrashDirForTests, moveToTrash } =
+      const { __getTrashDirForTests, moveToTrash, startUndoWindow } =
         await import('./trashService')
-      await moveToTrash(
+      const { tombstoneId } = await moveToTrash(
         toSkillName(skillName),
         toAbsolutePath(localPath),
         reviewedIdentity,
       )
+      startUndoWindow([tombstoneId])
       expect(await readdir(__getTrashDirForTests())).toHaveLength(1)
 
       // Act
@@ -3131,7 +3120,9 @@ describe('trashService orphan cleanup guarded commit', () => {
     // Assert
     expect(result).toEqual({
       outcome: 'error',
-      error: { message: 'Invalid source path in manifest' },
+      error: {
+        message: `Invalid source path in manifest. The files are in ${join(__getTrashDirForTests(), tombstoneId)}`,
+      },
     })
   })
 
@@ -3222,11 +3213,10 @@ describe('trashService orphan cleanup guarded commit', () => {
     const result = await restore(tombstoneId as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [{ path: linkPath, message: 'permission denied' }],
+    })
     // Source restored despite the per-link skip.
     expect((await lstat(sourcePath)).isDirectory()).toBe(true)
   })
@@ -3274,11 +3264,10 @@ describe('trashService orphan cleanup guarded commit', () => {
     const result = await restore(tombstoneId as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [{ path: linkPath, message: 'permission denied' }],
+    })
     expect((await lstat(sourcePath)).isDirectory()).toBe(true)
   })
 
@@ -3326,11 +3315,10 @@ describe('trashService orphan cleanup guarded commit', () => {
     const result = await restore(tombstoneId as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [{ path: linkPath, message: 'permission denied' }],
+    })
     expect((await lstat(sourcePath)).isDirectory()).toBe(true)
     await expect(lstat(linkPath)).rejects.toThrow()
   })
@@ -3386,11 +3374,10 @@ describe('trashService orphan cleanup guarded commit', () => {
     const result = await restore(tombstoneId as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'error',
+      error: { message: `permission denied. The files are in ${entryDir}` },
+    })
     // Staged copy preserved for manual recovery.
     await expect(
       lstat(join(entryDir, 'local-copies', 'claude-code')),
@@ -3437,9 +3424,7 @@ describe('trashService orphan cleanup guarded commit', () => {
 
     // Assert
     expect(result.kind).toBe('tombstoned')
-    if (result.kind === 'tombstoned') {
-      expect(result.symlinksRemoved).toBe(1)
-    }
+    expect(result.removed).toEqual([{ path: localPath, kind: 'folder' }])
     // Original folder is gone; staged copy lives in trash.
     await expect(lstat(localPath)).rejects.toThrow()
     const trashEntries = await readdir(__getTrashDirForTests())

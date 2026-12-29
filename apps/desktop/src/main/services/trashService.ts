@@ -20,18 +20,21 @@ import { fsyncPath } from '@/main/utils/fsyncPath'
 import { UNDO_WINDOW_MS } from '@/shared/constants'
 import {
   toAbsolutePath,
+  toIsoTimestamp,
   toSkillName,
-  toSymlinkCount,
   toUnixTimestampMs,
   tombstoneId,
 } from '@/shared/types'
 import type {
   AbsolutePath,
   AgentId,
+  FailedEntry,
   FilesystemEntryIdentity,
+  IsoTimestamp,
+  RemovedEntry,
   RestoreDeletedSkillResult,
+  RestoreDeletedSkillsResult,
   SkillName,
-  SymlinkCount,
   TombstoneId,
   UnixTimestampMs,
 } from '@/shared/types'
@@ -58,8 +61,15 @@ const ERR_MANIFEST_CORRUPT = 'EMANIFEST_CORRUPT'
 /** Stable code for a quarantined cleanup candidate that could not be restored. */
 const ERR_CLEANUP_RESTORE_FAILED = 'ECLEANUP_RESTORE_FAILED'
 
-/** How long a tombstone lives before being evicted in-session (ms). Matches E1 undo window. */
-const TRASH_TTL_MS = UNDO_WINDOW_MS
+/** Stable code for an undo that arrives after the tombstone's eviction began. */
+const ERR_UNDO_EXPIRED = 'EEXPIRED'
+
+/**
+ * Extra life of a tombstone after the deadline the renderer counts down to (ms),
+ * so an Undo pressed in the last moment still finds its files. Must stay below
+ * `LOCK_RESCAN_GRACE_MS`, which waits for the eviction before it rescans.
+ */
+const EVICT_GRACE_MS = 500
 
 /** Concurrency bound for the startup cleanup sweep. */
 const STARTUP_CLEANUP_CONCURRENCY = 4
@@ -70,8 +80,12 @@ const RAND_SUFFIX_BYTES = 4
 /**
  * In-process map of scheduled evict timers. Keys are tombstone ids; values are
  * the NodeJS timer handle so explicit restore/evict can cancel the TTL timer.
+ *
+ * An entry in this map is also the claim on a tombstone: {@link evict} and
+ * {@link restoreDeletedSkills} both take the timer out before their first
+ * `await`, so only one of them ever works on the same files.
  * @example
- * evictTimers.set(id, setTimeout(() => evict(id), TRASH_TTL_MS))
+ * evictTimers.set(id, setTimeout(() => evict(id), UNDO_WINDOW_MS + EVICT_GRACE_MS))
  */
 const evictTimers = new Map<TombstoneId, NodeJS.Timeout>()
 
@@ -392,13 +406,14 @@ async function assertStagedReviewedDirectory(
  * Mark a trash entry as non-evictable because it contains manual recovery data.
  * @param entryDir - Trash entry directory that must survive TTL/startup cleanup.
  * @param reason - Human-readable recovery reason for operators and tests.
- * @returns Promise that resolves after the marker is written or best-effort logged.
+ * @returns true once the marker is on disk; false when it could not be written,
+ * which is logged and leaves the entry open to the next startup sweep.
  * @example await markManualRecoveryEntry(entryDir, 'source rollback failed')
  */
 async function markManualRecoveryEntry(
   entryDir: AbsolutePath,
   reason: string,
-): Promise<void> {
+): Promise<boolean> {
   const markerPath = join(entryDir, MANUAL_RECOVERY_MARKER)
   const body = `manual recovery required\nreason: ${reason}\nmarkedAt: ${new Date().toISOString()}\n`
   try {
@@ -411,12 +426,14 @@ async function markManualRecoveryEntry(
     // downgrades the entry to 'unreadable-manifest', which is kept.
     await fsyncPath(markerPath)
     await fsyncPath(entryDir)
+    return true
   } catch (error) {
     console.warn('trashService: failed to mark manual recovery entry', {
       entryDir,
       code: errorCode(error),
       message: extractErrorMessage(error),
     })
+    return false
   }
 }
 
@@ -700,13 +717,16 @@ async function moveSourceIntoTrashEntry(
  * logs them — the caller is about to throw the original move error and we
  * must not mask it.
  * @param links - Symlinks recorded (and already removed) before the rename
+ * @returns A sentence naming the links that are lost, for the error message, or
+ * an empty string when every link is back.
  * @example
  * // Called when fs.rename(source, trashEntry) throws EACCES:
- * await rollbackRemovedSymlinks(recordedSymlinks)
+ * const lostLinks = await rollbackRemovedSymlinks(recordedSymlinks)
  */
 async function rollbackRemovedSymlinks(
   links: RecordedSymlink[],
-): Promise<void> {
+): Promise<string> {
+  const lostPaths: AbsolutePath[] = []
   for (const link of links) {
     try {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- intra-iteration dependent (mkdir parent before symlink); best-effort rollback over a growing set where parallelizing risks EMFILE.
@@ -719,8 +739,11 @@ async function rollbackRemovedSymlinks(
         code: errorCode(error),
         message: extractErrorMessage(error),
       })
+      lostPaths.push(link.linkPath)
     }
   }
+  if (lostPaths.length === 0) return ''
+  return `; ${lostPaths.length} symlink${lostPaths.length === 1 ? '' : 's'} could not be put back: ${lostPaths.join(', ')}`
 }
 
 /**
@@ -767,13 +790,15 @@ async function rollbackMovedLocalCopies(
 
 /**
  * Tombstoned result from source-backed or local-only delete.
- * @example { kind: 'tombstoned', tombstoneId, cascadeAgents: ['cursor'], symlinksRemoved: 1 }
+ * The caller owns the undo window: nothing is erased until it passes the id to
+ * {@link startUndoWindow}.
+ * @example { kind: 'tombstoned', tombstoneId, removed: [{ path: '/Users/me/.agents/skills/task', kind: 'folder' }] }
  */
 export type MoveToTrashResult = {
   kind: 'tombstoned'
   tombstoneId: TombstoneId
-  cascadeAgents: AgentId[]
-  symlinksRemoved: SymlinkCount
+  /** Every path the delete took from its place, as recorded on disk. */
+  removed: RemovedEntry[]
 }
 
 /**
@@ -1027,7 +1052,8 @@ export async function assertReviewedTargetMissing(
 /**
  * Commit cleanup by moving the candidate, validating the moved entry, then unlinking it.
  * @param options - Reviewed path and target messages for final validation.
- * @returns void after the moved, verified symlink is removed.
+ * @returns `unlinked` after the moved, verified symlink is removed, or `missing`
+ * when something else removed it first.
  * @example
  * await commitReviewedDanglingSymlink({ linkPath, targetPath, targetChangedMessage, targetExistsMessage, targetProbePrefix })
  */
@@ -1037,7 +1063,7 @@ export async function commitReviewedDanglingSymlink(options: {
   targetChangedMessage: string
   targetExistsMessage: string
   targetProbePrefix: string
-}): Promise<void> {
+}): Promise<'missing' | 'unlinked'> {
   const movedPath = toAbsolutePath(
     `${options.linkPath}.cleanup-${randomBytes(4).toString('hex')}`,
   )
@@ -1045,7 +1071,8 @@ export async function commitReviewedDanglingSymlink(options: {
   try {
     await fs.rename(options.linkPath, movedPath)
   } catch (error) {
-    if (isMissingPathError(error)) return
+    // Gone between the last check and the rename: nothing was removed by us.
+    if (isMissingPathError(error)) return 'missing'
     throw new TrashError(extractErrorMessage(error), errorCode(error))
   }
 
@@ -1061,6 +1088,7 @@ export async function commitReviewedDanglingSymlink(options: {
       options.targetProbePrefix,
     )
     await fs.unlink(movedPath)
+    return 'unlinked'
   } catch (error) {
     await restoreMovedCleanupCandidate(options.linkPath, movedPath)
     throw error
@@ -1101,7 +1129,7 @@ export async function unlinkReviewedDanglingSymlink(options: {
       options.targetProbePrefix,
     )
 
-    await commitReviewedDanglingSymlink(options)
+    return await commitReviewedDanglingSymlink(options)
   } catch (error) {
     if (isMissingPathError(error)) return 'missing'
     if (error instanceof TrashError) throw error
@@ -1115,8 +1143,6 @@ export async function unlinkReviewedDanglingSymlink(options: {
     }
     throw new TrashError(extractErrorMessage(error), code)
   }
-
-  return 'unlinked'
 }
 
 /**
@@ -1140,11 +1166,11 @@ export async function unlinkReviewedDanglingSymlink(options: {
  * @example
  * // source-backed
  * const result = await moveToTrash('theme-generator', reviewedPath, reviewedIdentity)
- * // { kind: 'tombstoned', tombstoneId: '1729...-theme-generator-a1b2c3d4', cascadeAgents: ['cursor'], symlinksRemoved: 1 }
+ * // { kind: 'tombstoned', tombstoneId: '1729...-theme-generator-a1b2c3d4', removed: [{ path: '/Users/me/.agents/skills/theme-generator', kind: 'folder' }, …] }
  * @example
  * // local-only (skill lives in ~/.claude/skills/architecture-decision-records)
  * const result = await moveToTrash('architecture-decision-records', localPath, reviewedIdentity)
- * // { kind: 'tombstoned', tombstoneId: '1729...-architecture-decision-records-...', cascadeAgents: ['claude'], symlinksRemoved: 1 }
+ * // { kind: 'tombstoned', tombstoneId: '1729...-architecture-decision-records-...', removed: [{ path: '/Users/me/.claude/skills/architecture-decision-records', kind: 'folder' }] }
  */
 export async function moveToTrash(
   skillName: SkillName,
@@ -1184,25 +1210,20 @@ export async function moveToTrash(
 
 /**
  * Remove agent symlinks that still point at the reviewed source folder.
- * @param sourcePath - Reviewed source directory being moved to trash.
- * @returns Recorded symlinks plus agent IDs for manifest and UI reporting.
+ * A failure puts every link removed so far back before it throws, so a delete
+ * that stops here never leaves an agent without its link.
  * @param skillName - Display/metadata name reviewed by the user.
  * @param sourcePath - Reviewed source folder moved to the trash entry.
- * @returns Removed symlink manifest records and affected agent ids.
+ * @returns Removed symlinks, for the manifest and the deleted items list.
  * @example await removeSourceBackedAgentSymlinks('metadata-title', '/Users/me/.agents/skills/folder-basename')
  */
 async function removeSourceBackedAgentSymlinks(
   skillName: SkillName,
   sourcePath: AbsolutePath,
-): Promise<{
-  recordedSymlinks: RecordedSymlink[]
-  cascadeAgentIds: AgentId[]
-}> {
+): Promise<RecordedSymlink[]> {
   const sourceFolderName = skillNameFromPathBasename(sourcePath)
   const candidateSlotNames = Array.from(new Set([sourceFolderName, skillName]))
   const recordedSymlinks: RecordedSymlink[] = []
-  const cascadeAgentIds: AgentId[] = []
-  const cascadeAgentIdSet = new Set<AgentId>()
   const processedLinkPaths = new Set<string>()
 
   for (const agent of AGENTS) {
@@ -1222,14 +1243,15 @@ async function removeSourceBackedAgentSymlinks(
 
       let stats: Stats
       try {
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- lstat drives a sequential cascade mutating shared recordedSymlinks/cascadeAgentIds and rolling back already-removed symlinks on failure; order is load-bearing.
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- lstat drives a sequential cascade mutating shared recordedSymlinks and rolling back already-removed symlinks on failure; order is load-bearing.
         stats = await fs.lstat(linkPath)
       } catch (error) {
         // Link doesn't exist — roll forward.
         const code = errorCode(error)
         if (code === 'ENOENT') continue
+        const lostLinks = await rollbackRemovedSymlinks(recordedSymlinks)
         throw new TrashError(
-          `Failed to inspect symlink: ${extractErrorMessage(error)}`,
+          `Failed to inspect symlink: ${extractErrorMessage(error)}${lostLinks}`,
           code,
         )
       }
@@ -1249,9 +1271,9 @@ async function removeSourceBackedAgentSymlinks(
           // after scan. Leave them for manual review instead of cascading.
           continue
         }
-        await rollbackRemovedSymlinks(recordedSymlinks)
+        const lostLinks = await rollbackRemovedSymlinks(recordedSymlinks)
         throw new TrashError(
-          `Failed to remove symlinks: ${extractErrorMessage(error)}`,
+          `Failed to remove symlinks: ${extractErrorMessage(error)}${lostLinks}`,
           code,
         )
       }
@@ -1261,14 +1283,10 @@ async function removeSourceBackedAgentSymlinks(
         linkPath: linkPath,
         target: removal.target,
       })
-      if (!cascadeAgentIdSet.has(agent.id)) {
-        cascadeAgentIdSet.add(agent.id)
-        cascadeAgentIds.push(agent.id)
-      }
     }
   }
 
-  return { recordedSymlinks, cascadeAgentIds }
+  return recordedSymlinks
 }
 
 /**
@@ -1294,15 +1312,29 @@ async function moveSourceBackedToTrash(
   )
   const entrySourceDir = toAbsolutePath(join(stagingDir, 'source'))
 
+  // Before the first link goes: a trash folder that cannot be created must stop
+  // the delete while every agent still has its link.
+  await fs.mkdir(stagingDir, { recursive: true })
+
   // Walk agents, collect + remove symlinks. Abort on non-ENOENT unlink failure.
-  const { recordedSymlinks, cascadeAgentIds } =
-    await removeSourceBackedAgentSymlinks(skillName, sourcePath)
+  let recordedSymlinks: RecordedSymlink[]
+  try {
+    recordedSymlinks = await removeSourceBackedAgentSymlinks(
+      skillName,
+      sourcePath,
+    )
+  } catch (error) {
+    // Nothing was staged yet, so the empty folder holds no user data.
+    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {
+      // Staged cleanup is best-effort — caller already has the real error.
+    })
+    throw error
+  }
 
   // Atomically move source → staged entry. On EXDEV, copy + remove.
   // If the move fails, the symlinks we already unlinked would otherwise be
   // lost. Best-effort re-create them before re-throwing so the user is not
   // left with a half-deleted skill (source still on disk but agents unlinked).
-  await fs.mkdir(stagingDir, { recursive: true })
   const sourceMoveFailure = await moveSourceIntoTrashEntry(
     sourcePath,
     entrySourceDir,
@@ -1313,7 +1345,7 @@ async function moveSourceBackedToTrash(
     // surviving copy. Which path the hint names is decided here, not inside the
     // move: only this side knows where the publish rename landed, and a
     // data-loss message pointing at an empty path is worse than no path at all.
-    await rollbackRemovedSymlinks(recordedSymlinks)
+    const lostLinks = await rollbackRemovedSymlinks(recordedSymlinks)
     const { manualRecovery } = sourceMoveFailure
     if (manualRecovery !== undefined && 'inEntry' in manualRecovery) {
       // The copy sits in the staged entry, so publish it — marker readers only
@@ -1324,7 +1356,7 @@ async function moveSourceBackedToTrash(
         manualRecovery.reason,
       )
       throw new TrashError(
-        `${sourceMoveFailure.error.message}; source copy preserved in ${join(recoveryDir, 'source')}`,
+        `${sourceMoveFailure.error.message}; source copy preserved in ${join(recoveryDir, 'source')}${lostLinks}`,
         sourceMoveFailure.error.code,
       )
     }
@@ -1336,7 +1368,13 @@ async function moveSourceBackedToTrash(
       // Nothing publishable was ever built: the reviewed source is parked
       // beside its original path, so that is the path the user needs.
       throw new TrashError(
-        `${sourceMoveFailure.error.message}; source preserved in ${manualRecovery.strandedAt}`,
+        `${sourceMoveFailure.error.message}; source preserved in ${manualRecovery.strandedAt}${lostLinks}`,
+        sourceMoveFailure.error.code,
+      )
+    }
+    if (lostLinks !== '') {
+      throw new TrashError(
+        `${sourceMoveFailure.error.message}${lostLinks}`,
         sourceMoveFailure.error.code,
       )
     }
@@ -1380,7 +1418,7 @@ async function moveSourceBackedToTrash(
     }
 
     // Step 2: re-create the symlinks we removed. Best-effort; already logs per link.
-    await rollbackRemovedSymlinks(recordedSymlinks)
+    const lostLinks = await rollbackRemovedSymlinks(recordedSymlinks)
 
     // Step 3: drop only fully rolled-back entries. If source restore failed,
     // entrySourceDir is the manual recovery path and must survive this error —
@@ -1405,16 +1443,11 @@ async function moveSourceBackedToTrash(
     const prefix = restoreSourceFailed
       ? `Failed to finalize trash entry; source is stranded in ${strandedSourceDir}`
       : 'Failed to finalize trash entry'
-    throw new TrashError(`${prefix}: ${entryPublishMessage}`, entryPublishCode)
+    throw new TrashError(
+      `${prefix}: ${entryPublishMessage}${lostLinks}`,
+      entryPublishCode,
+    )
   }
-
-  const id = tombstoneId(entryName)
-
-  // Schedule TTL evict.
-  const timer = setTimeout(() => {
-    void evict(id)
-  }, TRASH_TTL_MS)
-  evictTimers.set(id, timer)
 
   console.info('trashService: moveToTrash (source-backed)', {
     skillName,
@@ -1425,9 +1458,14 @@ async function moveSourceBackedToTrash(
 
   return {
     kind: 'tombstoned',
-    tombstoneId: id,
-    cascadeAgents: cascadeAgentIds,
-    symlinksRemoved: toSymlinkCount(recordedSymlinks.length),
+    tombstoneId: tombstoneId(entryName),
+    removed: [
+      { path: sourcePath, kind: 'folder' },
+      ...recordedSymlinks.map(({ linkPath }): RemovedEntry => ({
+        path: linkPath,
+        kind: 'symlink',
+      })),
+    ],
   }
 }
 
@@ -1444,11 +1482,9 @@ async function moveSourceBackedToTrash(
  *    SAME try. Either the entry publishes whole or nothing parses as a tombstone.
  *    On failure: rollback all moved copies and drop the staged dir; if rollback
  *    could not restore them all, publish the staged dir for manual recovery.
- * 4. Schedule TTL evict timer.
  *
- * `cascadeAgents` is the list of agents whose local copies were moved;
- * `symlinksRemoved` carries the same count for parity with the source-backed
- * return shape (the renderer treats it as "things removed from agent dirs").
+ * `removed` reports each copy as a `folder`: these held the skill's content,
+ * unlike the links of a source-backed delete.
  */
 async function moveLocalOnlyToTrash(
   skillName: SkillName,
@@ -1711,12 +1747,6 @@ async function moveLocalOnlyToTrash(
     )
   }
 
-  const id = tombstoneId(entryName)
-  const timer = setTimeout(() => {
-    void evict(id)
-  }, TRASH_TTL_MS)
-  evictTimers.set(id, timer)
-
   console.info('trashService: moveToTrash (local-only)', {
     skillName,
     entryName,
@@ -1726,10 +1756,36 @@ async function moveLocalOnlyToTrash(
 
   return {
     kind: 'tombstoned',
-    tombstoneId: id,
-    cascadeAgents: moved.map((c) => c.agentId),
-    symlinksRemoved: toSymlinkCount(moved.length),
+    tombstoneId: tombstoneId(entryName),
+    removed: moved.map(({ linkPath }): RemovedEntry => ({
+      path: linkPath,
+      kind: 'folder',
+    })),
   }
+}
+
+/**
+ * Start the undo window of a finished bulk delete, for every skill at once.
+ *
+ * `moveToTrash` starts no timer itself: a batch deletes one skill after the
+ * other, so timers per skill would erase the first ones while the toast still
+ * counts down. The delete handler calls this once, after the last skill.
+ * @param ids - Tombstones of the batch.
+ * @returns The deadline the renderer counts down to. The files live slightly
+ * longer, see {@link EVICT_GRACE_MS}.
+ * @example startUndoWindow([tombstoneId('1729180800000-task-a1b2c3d4')]) // '2026-12-29T12:00:15.000Z'
+ */
+export function startUndoWindow(ids: readonly TombstoneId[]): IsoTimestamp {
+  const expiresAtMs = Date.now() + UNDO_WINDOW_MS
+  for (const id of ids) {
+    evictTimers.set(
+      id,
+      setTimeout(() => {
+        void evict(id)
+      }, UNDO_WINDOW_MS + EVICT_GRACE_MS),
+    )
+  }
+  return toIsoTimestamp(new Date(expiresAtMs).toISOString())
 }
 
 /**
@@ -1792,22 +1848,155 @@ async function readEvictedLockKey(
 }
 
 /**
- * Restore a tombstoned skill from the on-disk trash.
+ * Undo one bulk delete, for the Undo button in the toast and in
+ * `DeletedItemsDialog`.
+ *
+ * Three things can erase files while a restore runs, so the order matters:
+ * 1. The eviction timers: every one is taken before the first `await`. An id
+ *    without a timer is already being erased and answers with an error.
+ * 2. A prune of the skill lock, which also deletes the skill folder: the whole
+ *    batch runs inside `runLockWrite`, so no prune runs in between.
+ * 3. The startup sweep after a quit: every entry is marked for manual recovery
+ *    first. A restored entry is deleted with its marker, the others stay.
+ * @param tombstoneIds - Every tombstone of the delete, in display order.
+ * @returns One item per id, in the same order. A failure of one skill is an
+ * `error` item and never rejects the call.
+ * @throws When the lock queue cannot start. Nothing was touched, and the skills
+ * get a new undo window.
+ * @example
+ * await restoreDeletedSkills([tombstoneId('1729180800000-task-a1b2c3d4')])
+ * // { items: [{ tombstoneId: '1729…', result: { outcome: 'restored', notRestored: [] } }] }
+ */
+export async function restoreDeletedSkills(
+  tombstoneIds: readonly TombstoneId[],
+): Promise<RestoreDeletedSkillsResult> {
+  const claimedIds = new Set(tombstoneIds.filter(cancelEvictTimer))
+  const answer: Partial<RestoreDeletedSkillsResult> = {}
+  try {
+    await runLockWrite(async () => {
+      answer.items = await restoreClaimedSkills(tombstoneIds, claimedIds)
+    })
+  } catch (error) {
+    if (!answer.items) {
+      startUndoWindow(Array.from(claimedIds))
+      throw error
+    }
+    // The skills are back; only the lock check after them failed.
+    console.error('trashService: lock check after undo failed', {
+      message: extractErrorMessage(error),
+    })
+  }
+  return { items: answer.items ?? [] }
+}
+
+/**
+ * The part of {@link restoreDeletedSkills} that runs inside the lock queue.
+ * @param tombstoneIds - Every requested tombstone, in answer order.
+ * @param claimedIds - Those whose timer was still pending, so their files exist.
+ * @returns One result per requested id. Never rejects.
+ * @example await restoreClaimedSkills([id], new Set([id]))
+ */
+async function restoreClaimedSkills(
+  tombstoneIds: readonly TombstoneId[],
+  claimedIds: ReadonlySet<TombstoneId>,
+): Promise<RestoreDeletedSkillsResult['items']> {
+  const unmarkedIds = new Set<TombstoneId>()
+  // Mark all before restoring any: a quit halfway must not cost the later ones.
+  for (const id of claimedIds) {
+    const isMarked = await markManualRecoveryEntry(
+      toAbsolutePath(join(TRASH_DIR, id)),
+      'undo started',
+    )
+    if (!isMarked) unmarkedIds.add(id)
+  }
+
+  const items: RestoreDeletedSkillsResult['items'] = []
+  for (const id of tombstoneIds) {
+    if (!claimedIds.has(id)) {
+      items.push({
+        tombstoneId: id,
+        result: {
+          outcome: 'error',
+          error: { message: 'The undo time is over', code: ERR_UNDO_EXPIRED },
+        },
+      })
+      continue
+    }
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial restores keep results attributable to one skill and avoid racing two restores on one agent folder.
+    const result = await restoreOrDescribe(id)
+    // Without its marker the next launch sweeps the entry, so say so now.
+    if (result.outcome === 'error' && unmarkedIds.has(id)) {
+      result.error.message += '. Copy the files before you quit the app'
+    }
+    items.push({ tombstoneId: id, result })
+  }
+  return items
+}
+
+/**
+ * Turn an unexpected throw of {@link restore} into that skill's own error item.
+ * @param id - Claimed tombstone.
+ * @returns The restore result, or an error that names where the files are.
+ * @example await restoreOrDescribe(tombstoneId('1729180800000-task-a1b2c3d4'))
+ */
+async function restoreOrDescribe(
+  id: TombstoneId,
+): Promise<RestoreDeletedSkillResult> {
+  try {
+    return await restore(id)
+  } catch (error) {
+    return restoreFailure(
+      toAbsolutePath(join(TRASH_DIR, id)),
+      extractErrorMessage(error),
+      errorCode(error),
+    )
+  }
+}
+
+/**
+ * Build the error of a skill that did not come back, with the place of its files.
+ * The dialog shows this sentence as it is, so it must never promise files that
+ * are no longer there.
+ * @param entryDir - Trash entry the restore worked on.
+ * @param reason - Why the skill is not back, without a final period.
+ * @param code - Stable code for tests and callers.
+ * @returns An `error` result whose message ends with where the files are.
+ * @example await restoreFailure(entryDir, 'A skill already exists at the original path', 'EEXIST')
+ */
+async function restoreFailure(
+  entryDir: AbsolutePath,
+  reason: string,
+  code?: string,
+): Promise<RestoreDeletedSkillResult> {
+  const place = (await hasTrashEntryPayload(entryDir))
+    ? `The files are in ${entryDir}`
+    : 'The files are gone'
+  return { outcome: 'error', error: { message: `${reason}. ${place}`, code } }
+}
+
+/**
+ * Restore one tombstoned skill from the on-disk trash.
+ * Callers outside this file use {@link restoreDeletedSkills}, which claims the
+ * entry first.
  *
  * Preconditions checked in order (first failure is fatal for this item):
  * (a) Entry dir exists.
  * (b) Manifest readable + schema-valid (Zod).
  *
- * Dispatches to source-backed or local-only flow based on `manifest.kind`.
- * Per-record skips (collision, missing target, tampered path) are counted in
- * `symlinksSkipped`; the operation is reported as `outcome: 'restored'` even
- * if zero records succeeded — the entry has at least been moved out of trash.
+ * Then dispatched per `manifest.kind`:
+ * - **source-backed**: source path must be inside SOURCE_DIR and free; rename
+ *   source back; recreate symlinks per-record.
+ * - **local-only**: rename each `local-copies/<agentId>/` back to its original
+ *   linkPath.
+ *
+ * Links that cannot come back are listed in `notRestored` with a reason; the
+ * operation is still `restored`, because the skill's files are back.
  *
  * @param id - Tombstone id (already validated)
  * @returns RestoreDeletedSkillResult (discriminated union on `outcome`)
  * @example
  * const result = await restore(tombstoneId('1729...'))
- * // { outcome: 'restored', symlinksRestored: 2, symlinksSkipped: 1 }
+ * // { outcome: 'restored', notRestored: [] }
  */
 export async function restore(
   id: TombstoneId,
@@ -1824,13 +2013,10 @@ export async function restore(
     if (code === 'ENOENT') {
       return {
         outcome: 'error',
-        error: { message: 'Trash entry missing', code },
+        error: { message: 'Trash entry missing. The files are gone', code },
       }
     }
-    return {
-      outcome: 'error',
-      error: { message: extractErrorMessage(error), code },
-    }
+    return restoreFailure(entryDir, extractErrorMessage(error), code)
   }
 
   // (b) Manifest readable + parses.
@@ -1842,13 +2028,11 @@ export async function restore(
   } catch {
     // Use a stable code so tests don't have to regex on the message text
     // (JSON.parse / Zod error codes are not stable across runtimes).
-    return {
-      outcome: 'error',
-      error: {
-        message: 'Trash manifest corrupted',
-        code: ERR_MANIFEST_CORRUPT,
-      },
-    }
+    return restoreFailure(
+      entryDir,
+      'Trash manifest corrupted',
+      ERR_MANIFEST_CORRUPT,
+    )
   }
 
   // Dispatch on manifest.kind. Both branches own their own cleanup + timer
@@ -1874,8 +2058,8 @@ export async function restore(
 /**
  * Restore a source-backed tombstone: rename `<entryDir>/source` back to its
  * original `~/.agents/skills/<name>` path, then walk the manifest's recorded
- * symlinks and recreate each in its agent dir. Per-link skips are counted but
- * never abort the operation.
+ * symlinks and recreate each in its agent dir. A link that cannot come back is
+ * listed with its reason but never aborts the operation.
  */
 async function restoreSourceBacked(
   id: TombstoneId,
@@ -1892,29 +2076,21 @@ async function restoreSourceBacked(
   try {
     validatePath(manifest.sourcePath, [SOURCE_DIR])
   } catch {
-    return {
-      outcome: 'error',
-      error: { message: 'Invalid source path in manifest' },
-    }
+    return restoreFailure(entryDir, 'Invalid source path in manifest')
   }
 
   // Source path free? Use lstat so a dangling symlink still blocks restore.
   try {
     await fs.lstat(manifest.sourcePath)
-    return {
-      outcome: 'error',
-      error: {
-        message: 'A skill already exists at the original path',
-        code: 'EEXIST',
-      },
-    }
+    return await restoreFailure(
+      entryDir,
+      'A skill already exists at the original path',
+      'EEXIST',
+    )
   } catch (error) {
     const code = errorCode(error)
     if (code !== 'ENOENT') {
-      return {
-        outcome: 'error',
-        error: { message: extractErrorMessage(error), code },
-      }
+      return restoreFailure(entryDir, extractErrorMessage(error), code)
     }
     // ENOENT = free, proceed.
   }
@@ -1926,185 +2102,205 @@ async function restoreSourceBacked(
       toAbsolutePath(manifest.sourcePath),
     )
   } catch (error) {
-    return {
-      outcome: 'error',
-      error: { message: extractErrorMessage(error), code: errorCode(error) },
-    }
+    return restoreFailure(
+      entryDir,
+      extractErrorMessage(error),
+      errorCode(error),
+    )
   }
 
   // Recreate symlinks per-record. Skip collisions or missing targets.
-  let symlinksRestored = 0
-  let symlinksSkipped = 0
+  const notRestored: FailedEntry[] = []
   for (const link of manifest.symlinks) {
-    const agent = AGENTS.find((a) => a.id === link.agentId)
-    if (!agent) {
-      symlinksSkipped++
-      continue
-    }
-    // Re-validate linkPath against agent base (defense against tampered manifest).
-    try {
-      validatePath(link.linkPath, [agent.path])
-    } catch {
-      symlinksSkipped++
-      continue
-    }
-    // Ensure the parent exists before resolving relative targets. Devin-style
-    // symlinked config parents need a real directory for realpath(dirname).
-    try {
-      await fs.mkdir(agent.path, { recursive: true })
-    } catch {
-      symlinksSkipped++
-      continue
-    }
-
-    // Re-validate target stays inside SOURCE_DIR. Per-link resolver failures
-    // skip the link instead of aborting after the source has already restored.
-    let resolvedTarget: AbsolutePath
-    try {
-      resolvedTarget = await resolveRawSymlinkTarget(
-        toAbsolutePath(link.linkPath),
-        link.target,
-      )
-      validatePath(resolvedTarget, [SOURCE_DIR])
-    } catch {
-      symlinksSkipped++
-      continue
-    }
-    // Target exists? Use the already-resolved absolute path so relative
-    // symlink targets (e.g. '../skills/foo') are checked against the actual
-    // location on disk, not accidentally against CWD.
-    try {
-      await fs.access(resolvedTarget)
-    } catch {
-      symlinksSkipped++
-      continue
-    }
-    // linkPath free?
-    try {
-      await fs.lstat(link.linkPath)
-      // Something is there; skip.
-      symlinksSkipped++
-      continue
-    } catch (error) {
-      if (errorCode(error) !== 'ENOENT') {
-        symlinksSkipped++
-        continue
-      }
-    }
-    try {
-      await fs.symlink(link.target, link.linkPath)
-      symlinksRestored++
-    } catch {
-      symlinksSkipped++
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial link creation keeps each reason attributable to one link and never races two links on one agent folder.
+    const skipReason = await restoreSymlink(link)
+    if (skipReason !== null) {
+      notRestored.push({
+        path: toAbsolutePath(link.linkPath),
+        message: skipReason,
+      })
     }
   }
 
   await finalizeRestore(id, entryDir)
 
-  return {
-    outcome: 'restored',
-    symlinksRestored: toSymlinkCount(symlinksRestored),
-    symlinksSkipped: toSymlinkCount(symlinksSkipped),
+  return { outcome: 'restored', notRestored }
+}
+
+/**
+ * Recreate one recorded agent symlink after its skill folder is back.
+ * @param link - Record from the manifest, which can be tampered with.
+ * @returns null when the link is back, otherwise the reason for the user.
+ * @example await restoreSymlink({ agentId: 'cursor', linkPath: '/Users/me/.cursor/skills/task', target: '/Users/me/.agents/skills/task' }) // null
+ */
+async function restoreSymlink(
+  link: Extract<
+    z.infer<typeof manifestSchema>,
+    { kind: 'source-backed' }
+  >['symlinks'][number],
+): Promise<string | null> {
+  const agent = AGENTS.find((a) => a.id === link.agentId)
+  if (!agent) return 'This agent is no longer supported'
+  // Re-validate linkPath against agent base (defense against tampered manifest).
+  try {
+    validatePath(link.linkPath, [agent.path])
+  } catch {
+    return 'The recorded path is outside the agent folder'
+  }
+  // Ensure the parent exists before resolving relative targets. Devin-style
+  // symlinked config parents need a real directory for realpath(dirname).
+  try {
+    await fs.mkdir(agent.path, { recursive: true })
+  } catch (error) {
+    return extractErrorMessage(error)
+  }
+
+  // Re-validate target stays inside SOURCE_DIR. Per-link resolver failures
+  // skip the link instead of aborting after the source has already restored.
+  let resolvedTarget: AbsolutePath
+  try {
+    resolvedTarget = await resolveRawSymlinkTarget(
+      toAbsolutePath(link.linkPath),
+      link.target,
+    )
+    validatePath(resolvedTarget, [SOURCE_DIR])
+  } catch {
+    return 'The recorded target is outside the shared skills folder'
+  }
+  // Target exists? Use the already-resolved absolute path so relative
+  // symlink targets (e.g. '../skills/foo') are checked against the actual
+  // location on disk, not accidentally against CWD.
+  try {
+    await fs.access(resolvedTarget)
+  } catch {
+    return `${resolvedTarget} does not exist`
+  }
+  // linkPath free?
+  try {
+    await fs.lstat(link.linkPath)
+    return 'Something else is at this path now'
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') return extractErrorMessage(error)
+  }
+  try {
+    await fs.symlink(link.target, link.linkPath)
+    return null
+  } catch (error) {
+    return extractErrorMessage(error)
   }
 }
 
 /**
  * Restore a local-only tombstone: for each `localCopies[i]`, rename
  * `<entryDir>/local-copies/<agentId>/` back to its original `linkPath`.
- * Per-copy collisions or unknown agents skip cleanly. Partial restores keep
- * the tombstone directory so skipped staged folders stay recoverable by hand.
- *
- * Reuses `symlinksRestored`/`symlinksSkipped` for parity with source-backed
- * — both fields semantically count "agent-side restorations" regardless of
- * whether the underlying op was a symlink or a directory rename.
+ * Per-copy collisions or unknown agents skip cleanly. A restore that skipped a
+ * copy keeps the tombstone directory so its files stay recoverable by hand.
+ * With no copy back at all the skill is not restored, so the answer is `error`.
  */
 async function restoreLocalOnly(
   id: TombstoneId,
   entryDir: AbsolutePath,
   manifest: Extract<z.infer<typeof manifestSchema>, { kind: 'local-only' }>,
 ): Promise<RestoreDeletedSkillResult> {
-  let symlinksRestored = 0
-  let symlinksSkipped = 0
+  const notRestored: FailedEntry[] = []
   const localCopiesRoot = toAbsolutePath(join(entryDir, 'local-copies'))
 
   for (const copy of manifest.localCopies) {
-    const agent = AGENTS.find((a) => a.id === copy.agentId)
-    if (!agent) {
-      symlinksSkipped++
-      continue
-    }
-    // Re-validate linkPath stays inside this agent's base. Tampered manifest
-    // could otherwise plant the folder somewhere outside the agent dir.
-    try {
-      validatePath(copy.linkPath, [agent.path])
-    } catch {
-      symlinksSkipped++
-      continue
-    }
-    // linkPath free?
-    try {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- lstat is a destination-occupancy check gating moveDirectoryNoOverwrite and incrementing shared restored/skipped counters per iteration.
-      await fs.lstat(copy.linkPath)
-      // Something already exists at the destination; skip rather than overwrite.
-      symlinksSkipped++
-      continue
-    } catch (error) {
-      if (errorCode(error) !== 'ENOENT') {
-        symlinksSkipped++
-        continue
-      }
-      // ENOENT = free, proceed.
-    }
-    const stagedPath = toAbsolutePath(join(localCopiesRoot, copy.agentId))
-    try {
-      await fs.mkdir(agent.path, { recursive: true })
-      await moveDirectoryNoOverwrite(stagedPath, toAbsolutePath(copy.linkPath))
-      symlinksRestored++
-    } catch {
-      symlinksSkipped++
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each copy checks its destination before it moves; serial runs keep the reason attributable to one copy.
+    const skipReason = await restoreLocalCopy(localCopiesRoot, copy)
+    if (skipReason !== null) {
+      notRestored.push({
+        path: toAbsolutePath(copy.linkPath),
+        message: skipReason,
+      })
     }
   }
 
-  if (symlinksSkipped > 0) {
+  if (notRestored.length > 0) {
     // Keep local-copies/<agentId> entries that could not be restored.
     cancelEvictTimer(id)
     await markManualRecoveryEntry(
       entryDir,
       'local-only restore skipped one or more staged copies',
     )
+    if (notRestored.length === manifest.localCopies.length) {
+      return restoreFailure(entryDir, notRestored[0].message)
+    }
     return {
       outcome: 'restored',
-      symlinksRestored: toSymlinkCount(symlinksRestored),
-      symlinksSkipped: toSymlinkCount(symlinksSkipped),
+      notRestored: notRestored.map(({ path, message }) => ({
+        path,
+        message: `${message}. The files are in ${entryDir}`,
+      })),
     }
   }
 
   await finalizeRestore(id, entryDir)
 
-  return {
-    outcome: 'restored',
-    symlinksRestored: toSymlinkCount(symlinksRestored),
-    symlinksSkipped: toSymlinkCount(symlinksSkipped),
+  return { outcome: 'restored', notRestored: [] }
+}
+
+/**
+ * Move one staged agent-local folder back to where it was deleted from.
+ * @param localCopiesRoot - `<entryDir>/local-copies` of the tombstone.
+ * @param copy - Record from the manifest, which can be tampered with.
+ * @returns null when the folder is back, otherwise the reason for the user.
+ * @example await restoreLocalCopy('/Users/me/.agents/.trash/1729-task/local-copies', { agentId: 'cursor', linkPath: '/Users/me/.cursor/skills/task' }) // null
+ */
+async function restoreLocalCopy(
+  localCopiesRoot: AbsolutePath,
+  copy: Extract<
+    z.infer<typeof manifestSchema>,
+    { kind: 'local-only' }
+  >['localCopies'][number],
+): Promise<string | null> {
+  const agent = AGENTS.find((a) => a.id === copy.agentId)
+  if (!agent) return 'This agent is no longer supported'
+  // Re-validate linkPath stays inside this agent's base. Tampered manifest
+  // could otherwise plant the folder somewhere outside the agent dir.
+  try {
+    validatePath(copy.linkPath, [agent.path])
+  } catch {
+    return 'The recorded path is outside the agent folder'
+  }
+  // linkPath free?
+  try {
+    await fs.lstat(copy.linkPath)
+    // Something already exists at the destination; skip rather than overwrite.
+    return 'Something else is at this path now'
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') return extractErrorMessage(error)
+    // ENOENT = free, proceed.
+  }
+  try {
+    await fs.mkdir(agent.path, { recursive: true })
+    await moveDirectoryNoOverwrite(
+      toAbsolutePath(join(localCopiesRoot, copy.agentId)),
+      toAbsolutePath(copy.linkPath),
+    )
+    return null
+  } catch (error) {
+    return extractErrorMessage(error)
   }
 }
 
 /**
  * Cancel the pending trash eviction timer without deleting the trash entry.
  * @param id - Tombstone id whose timer should stop.
- * @returns void
+ * @returns true when a timer was still pending, so the caller now owns the entry.
  * @example cancelEvictTimer(tombstoneId('1729-task-deadbeef'))
  */
-function cancelEvictTimer(id: TombstoneId): void {
+function cancelEvictTimer(id: TombstoneId): boolean {
   const pendingTimer = evictTimers.get(id)
-  if (pendingTimer) {
-    clearTimeout(pendingTimer)
-    evictTimers.delete(id)
-  }
+  if (!pendingTimer) return false
+  clearTimeout(pendingTimer)
+  return evictTimers.delete(id)
 }
 
 /**
  * Shared restore postlude: cancel pending evict timer + remove the trash entry directory.
  * Best-effort; called after complete source-backed or local-only restorations.
+ * The skill is back by then, so a failed cleanup is logged and not reported.
  * @param id - Tombstone id whose timer and entry should be removed.
  * @param entryDir - On-disk trash entry directory to delete.
  * @returns Promise that resolves after the entry directory is removed.
@@ -2115,7 +2311,15 @@ async function finalizeRestore(
   entryDir: AbsolutePath,
 ): Promise<void> {
   cancelEvictTimer(id)
-  await fs.rm(entryDir, { recursive: true, force: true })
+  try {
+    await fs.rm(entryDir, { recursive: true, force: true })
+  } catch (error) {
+    console.warn('trashService: cleanup after restore failed', {
+      tombstoneId: id,
+      code: errorCode(error),
+      message: extractErrorMessage(error),
+    })
+  }
 }
 
 /**

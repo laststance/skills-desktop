@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Stats } from 'node:fs'
+import type { Dirent, Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 
@@ -25,7 +25,8 @@ import { isValidSkillDir } from '@/main/services/skillValidation'
 import { resolveRawSymlinkTarget } from '@/main/services/symlinkChecker'
 import {
   moveToTrash,
-  restore,
+  restoreDeletedSkills,
+  startUndoWindow,
   TrashError,
   unlinkReviewedDanglingSymlink,
 } from '@/main/services/trashService'
@@ -43,16 +44,19 @@ import type {
   ClearOrphanSymlinkItemResult,
   BulkUnlinkItemResult,
   BulkUnlinkResult,
-  RestoreDeletedSkillResult,
   FilesystemEntryIdentity,
+  IsoTimestamp,
+  RemoveAllFromAgentOptions,
+  RemoveAllFromAgentResult,
+  RemovedEntry,
   SkillName,
+  TombstoneId,
 } from '@/shared/types'
 import {
   toAbsolutePath,
   toAgentCount,
   toBatchItemCount,
   toBatchItemIndex,
-  toSkillCount,
   toSymlinkCount,
 } from '@/shared/types'
 
@@ -61,7 +65,20 @@ import { typedHandle } from './typedHandle'
 import { typedSend } from './typedSend'
 
 type AgentPathRemovalResult =
-  { success: true } | { success: false; error: string; code?: string }
+  /** `wasMissing` marks a link that something else removed first. */
+  | { success: true; wasMissing?: true }
+  | { success: false; error: string; code?: string }
+
+/**
+ * Name what sits at a path for the deleted items list.
+ * @param entry - `lstat` result or directory entry, so a link is never followed.
+ * @returns `symlink`, `folder`, or `file` for everything else.
+ * @example getRemovedEntryKind(await fs.lstat('/Users/me/.cursor/skills/task')) // 'symlink'
+ */
+function getRemovedEntryKind(entry: Stats | Dirent): RemovedEntry['kind'] {
+  if (entry.isSymbolicLink()) return 'symlink'
+  return entry.isDirectory() ? 'folder' : 'file'
+}
 
 /**
  * Normalize a caught error into the IPC error shape, preferring TrashError's own message/code over generic extraction, so TrashError-aware normalization lives in one place across the skills delete/clear catch blocks.
@@ -141,8 +158,8 @@ function buildQuarantinePath(
  * Move a reviewed filesystem entry to OS Trash only after quarantined identity revalidation; used when a parent folder must keep protected siblings.
  * @param entryPath - Reviewed file, symlink, or directory path to trash.
  * @param reviewedIdentity - Filesystem identity captured before the quarantine rename.
- * @param options - Human-readable stale error, directory requirement, and optional skill-directory validation.
- * @returns void when the quarantined reviewed entry reaches OS Trash.
+ * @param options - Human-readable stale error, directory requirement, optional skill-directory validation, and an optional last look at the renamed entry. A throw from `inspectBeforeTrash` puts the entry back.
+ * @returns Name the entry has in the OS Trash.
  * @example
  * await trashReviewedFilesystemEntry('/Users/me/.cursor/skills/task', identity, { staleMessage: 'Reviewed entry changed', requireDirectory: false, validateSkillDirectory: false })
  */
@@ -153,11 +170,14 @@ async function trashReviewedFilesystemEntry(
     staleMessage: string
     requireDirectory: boolean
     validateSkillDirectory: boolean
+    inspectBeforeTrash?: (quarantinePath: AbsolutePath) => Promise<void>
   },
-): Promise<void> {
+): Promise<string> {
   const quarantinePath = buildQuarantinePath(entryPath, 'trash')
   await fs.rename(entryPath, quarantinePath)
 
+  // Every failure below lands in the one catch, so the entry goes back exactly
+  // once. A second attempt would see the restored original and report it lost.
   try {
     const quarantinedStats = await fs.lstat(quarantinePath)
     if (
@@ -166,26 +186,18 @@ async function trashReviewedFilesystemEntry(
           quarantinedStats.isSymbolicLink())) ||
       !isSameFilesystemIdentity(quarantinedStats, reviewedIdentity)
     ) {
-      const restored = await restoreQuarantinedPath(quarantinePath, entryPath)
-      throw new Error(
-        restored
-          ? options.staleMessage
-          : `${options.staleMessage}; quarantined folder could not be restored from ${quarantinePath}`,
-      )
+      throw new Error(options.staleMessage)
     }
     if (
       options.validateSkillDirectory &&
       !(await isValidSkillDir(quarantinePath))
     ) {
-      const restored = await restoreQuarantinedPath(quarantinePath, entryPath)
-      throw new Error(
-        restored
-          ? 'Reviewed local skill folder is no longer a valid skill.'
-          : `Reviewed local skill folder is no longer a valid skill; quarantined folder could not be restored from ${quarantinePath}`,
-      )
+      throw new Error('Reviewed local skill folder is no longer a valid skill.')
     }
+    await options.inspectBeforeTrash?.(quarantinePath)
 
     await shell.trashItem(quarantinePath)
+    return basename(quarantinePath)
   } catch (error) {
     const restored = await restoreQuarantinedPath(quarantinePath, entryPath)
     if (!restored) {
@@ -201,8 +213,8 @@ async function trashReviewedFilesystemEntry(
  * Move a reviewed directory to OS Trash only after quarantined identity revalidation.
  * @param directoryPath - Reviewed directory path to trash.
  * @param reviewedIdentity - Filesystem identity captured at review time.
- * @param options - Human-readable stale error and optional skill-directory validation.
- * @returns void when the quarantined reviewed directory reaches OS Trash.
+ * @param options - Human-readable stale error, optional skill-directory validation, and an optional last look at the renamed folder.
+ * @returns Name the folder has in the OS Trash.
  * @example await trashReviewedDirectory('/Users/me/.cursor/skills/task', identity, { staleMessage: 'Reviewed local skill folder changed since review', validateSkillDirectory: true })
  */
 async function trashReviewedDirectory(
@@ -211,9 +223,10 @@ async function trashReviewedDirectory(
   options: {
     staleMessage: string
     validateSkillDirectory: boolean
+    inspectBeforeTrash?: (quarantinePath: AbsolutePath) => Promise<void>
   },
-): Promise<void> {
-  await trashReviewedFilesystemEntry(directoryPath, reviewedIdentity, {
+): Promise<string> {
+  return trashReviewedFilesystemEntry(directoryPath, reviewedIdentity, {
     ...options,
     requireDirectory: true,
   })
@@ -240,17 +253,17 @@ function normalizeProtectedAgentSlotPaths(
 /**
  * Trash one unprotected direct child of an agent skills folder after capturing its current identity; this leaves protected siblings untouched.
  * @param entryPath - Direct child inside the reviewed agent skills folder.
- * @returns True when an entry was removed, false when it was already gone.
- * @example await trashUnprotectedAgentEntry('/Users/me/.cursor/skills/unlocked')
+ * @returns The removed entry, or null when it was already gone.
+ * @example await trashUnprotectedAgentEntry('/Users/me/.cursor/skills/unlocked') // { path: '/Users/me/.cursor/skills/unlocked', kind: 'folder' }
  */
 async function trashUnprotectedAgentEntry(
   entryPath: AbsolutePath,
-): Promise<boolean> {
+): Promise<RemovedEntry | null> {
   let entryStats: Stats
   try {
     entryStats = await fs.lstat(entryPath)
   } catch (error) {
-    if (errorCode(error) === 'ENOENT') return false
+    if (errorCode(error) === 'ENOENT') return null
     throw error
   }
 
@@ -263,7 +276,7 @@ async function trashUnprotectedAgentEntry(
       validateSkillDirectory: false,
     },
   )
-  return true
+  return { path: entryPath, kind: getRemovedEntryKind(entryStats) }
 }
 
 /**
@@ -325,7 +338,9 @@ async function removeLinkPathByKind(
       try {
         await fs.rename(linkPath, quarantinePath)
       } catch (error) {
-        if (errorCode(error) === 'ENOENT') return { success: true } as const
+        if (errorCode(error) === 'ENOENT') {
+          return { success: true, wasMissing: true } as const
+        }
         throw error
       }
       try {
@@ -386,9 +401,7 @@ async function removeReviewedPathFromAgent(
   agentPath: AbsolutePath,
   linkPath: AbsolutePath,
   reviewedTargetPath?: AbsolutePath,
-): Promise<
-  { success: true } | { success: false; error: string; code?: string }
-> {
+): Promise<AgentPathRemovalResult> {
   let reviewedLinkPath: AbsolutePath
   try {
     reviewedLinkPath = assertAgentSlotPath(linkPath, agentPath)
@@ -410,8 +423,8 @@ async function removeReviewedPathFromAgent(
   } catch (error) {
     const code = errorCode(error)
     if (code === 'ENOENT') {
-      // Already gone — treat as success (idempotent).
-      return { success: true }
+      // Already gone — not a failure (idempotent), but not our removal either.
+      return { success: true, wasMissing: true }
     }
     return {
       success: false,
@@ -555,7 +568,7 @@ async function findOrphanCleanupBlocker(
  * Removes one reviewed orphan symlink after rechecking the exact agent slot and dangling target.
  * @param skillName - Skill name whose source is expected to be absent.
  * @param reviewedLink - Agent and link path reviewed by the renderer.
- * @returns Removed agent id when the link was unlinked or already gone.
+ * @returns The removed link, or null when it was already gone.
  * @example
  * await clearReviewedOrphanLink('abandoned', { agentId: 'codex', linkPath: '/Users/me/.codex/skills/abandoned' })
  */
@@ -566,7 +579,7 @@ async function clearReviewedOrphanLink(
     linkPath: AbsolutePath
     targetPath: AbsolutePath
   },
-): Promise<AgentId> {
+): Promise<RemovedEntry | null> {
   const agent = findAgentById(reviewedLink.agentId)
   if (!agent) {
     throw new TrashError('Agent not found', 'ENOENT')
@@ -586,7 +599,7 @@ async function clearReviewedOrphanLink(
   try {
     stats = await fs.lstat(reviewedLink.linkPath)
   } catch (error) {
-    if (isMissingPathError(error)) return agent.id
+    if (isMissingPathError(error)) return null
     throw new TrashError(extractErrorMessage(error), errorCode(error))
   }
   if (!stats.isSymbolicLink()) {
@@ -596,7 +609,7 @@ async function clearReviewedOrphanLink(
     )
   }
 
-  await unlinkReviewedDanglingSymlink({
+  const outcome = await unlinkReviewedDanglingSymlink({
     linkPath: reviewedLink.linkPath,
     targetPath: reviewedLink.targetPath,
     targetChangedMessage:
@@ -612,7 +625,9 @@ async function clearReviewedOrphanLink(
     },
   })
 
-  return agent.id
+  return outcome === 'missing'
+    ? null
+    : { path: reviewedLink.linkPath, kind: 'symlink' }
 }
 
 /**
@@ -632,7 +647,7 @@ async function clearReviewedOrphanRecord(item: {
 }): Promise<ClearOrphanSymlinkItemResult> {
   // Hoisted above the try so a mid-loop throw (e.g. source reappears between
   // adjacent agent unlinks) still reports the unlinks already committed to disk.
-  const cascadeAgents: AgentId[] = []
+  const removed: RemovedEntry[] = []
   try {
     const blocker = await findOrphanCleanupBlocker(item.skillName)
     if (blocker) {
@@ -640,17 +655,15 @@ async function clearReviewedOrphanRecord(item: {
     }
 
     for (const reviewedLink of item.agents) {
-      cascadeAgents.push(
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each iteration unlinks a symlink and pushes to the shared cascadeAgents array; serial run is required so a mid-loop throw still reports the unlinks already committed.
-        await clearReviewedOrphanLink(item.skillName, reviewedLink),
-      )
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each iteration unlinks a symlink and pushes to the shared removed array; serial run is required so a mid-loop throw still reports the unlinks already committed.
+      const entry = await clearReviewedOrphanLink(item.skillName, reviewedLink)
+      if (entry) removed.push(entry)
     }
 
     return {
       skillName: item.skillName,
       outcome: 'orphan-cleared',
-      symlinksRemoved: toSymlinkCount(cascadeAgents.length),
-      cascadeAgents,
+      removed,
     }
   } catch (error) {
     const { message, code } = describeError(error)
@@ -660,13 +673,196 @@ async function clearReviewedOrphanRecord(item: {
       skillName: item.skillName,
       outcome: 'error',
       error: code ? { message, code } : { message },
-      ...(cascadeAgents.length > 0
-        ? {
-            symlinksRemoved: toSymlinkCount(cascadeAgents.length),
-            cascadeAgents,
-          }
-        : {}),
+      ...(removed.length > 0 ? { removed } : {}),
     }
+  }
+}
+
+/**
+ * Move one agent's skills folder to the OS Trash, or only its unprotected
+ * entries, for `skills:removeAllFromAgent`.
+ * @param options - Reviewed agent folder and the protected slots inside it.
+ * @returns Removed, kept and failed paths. A refusal is one failed path, the
+ * folder itself.
+ * @example await removeAllFromAgent({ agentId: 'cursor', agentPath: '/Users/me/.cursor/skills', filesystemIdentity })
+ */
+async function removeAllFromAgent(
+  options: RemoveAllFromAgentOptions,
+): Promise<RemoveAllFromAgentResult> {
+  const { agentId, agentPath } = options
+  const refuse = (message: string): RemoveAllFromAgentResult => ({
+    removed: [],
+    kept: [],
+    failed: [{ path: agentPath, message }],
+  })
+
+  try {
+    const agent = findAgentById(agentId)
+    if (!agent) return refuse('Agent not found')
+
+    const derivedAgentPath = assertDerivedPathMatch(
+      agentPath,
+      agent.path,
+      'agent path',
+    )
+
+    const agentBases = AGENTS.map((a) => a.path)
+    // validatePath throws on traversal attempts. We discard the return
+    // value intentionally: SHARED_AGENT_PATHS is keyed by the resolve()-
+    // normalized join() form, NOT by realpath, to avoid macOS firmlink
+    // (/var → /private/var) false negatives. isSharedAgentPath handles
+    // symlink aliases itself via its realpathSync fallback. Using the
+    // derived raw agent path for trashItem is also safer: trashItem on a
+    // symlink moves the symlink, not its target.
+    validatePath(derivedAgentPath, agentBases)
+
+    if (isSharedAgentPath(derivedAgentPath)) {
+      return refuse(
+        'Refusing to delete a shared skills folder. This directory is used by the Universal source and/or multiple agents — deleting it would cascade beyond the selected agent.',
+      )
+    }
+
+    // Idempotent missing-dir handling: lstat first because shell.trashItem
+    // throws ENOENT and follows no reviewed identity by itself.
+    let stats: Stats
+    try {
+      stats = await fs.lstat(derivedAgentPath)
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') {
+        return { removed: [], kept: [], failed: [] }
+      }
+      throw error
+    }
+    if (!stats.isDirectory() || stats.isSymbolicLink()) {
+      return refuse('Reviewed agent skills path is no longer a real directory.')
+    }
+    // Pre-rename gate: catch a same-path replacement before quarantining,
+    // including the reused-inode case dev+ino alone misses on ext4/CI.
+    if (!isReviewedEntryUnchanged(stats, options.filesystemIdentity)) {
+      return refuse('Reviewed agent skills folder changed since review.')
+    }
+
+    const protectedSlotPaths = normalizeProtectedAgentSlotPaths(
+      derivedAgentPath,
+      options.protectedSkillPaths ?? [],
+    )
+    // A folder that cannot be listed stays: the user could not see what went.
+    const entryNames = (await fs.readdir(derivedAgentPath)).sort()
+    const hasProtectedEntry = entryNames.some((entryName) =>
+      protectedSlotPaths.has(resolve(join(derivedAgentPath, entryName))),
+    )
+
+    return hasProtectedEntry
+      ? await trashUnprotectedAgentEntries(
+          derivedAgentPath,
+          options.filesystemIdentity,
+          entryNames,
+          protectedSlotPaths,
+        )
+      : await trashWholeAgentFolder(
+          derivedAgentPath,
+          options.filesystemIdentity,
+          protectedSlotPaths,
+        )
+  } catch (error) {
+    return refuse(extractErrorMessage(error))
+  }
+}
+
+/**
+ * Trash every unprotected child of an agent folder and leave the folder usable.
+ * Stops at the first failure, because a failure can mean that the folder was
+ * replaced; what reached the Trash before it is still reported.
+ * @param agentPath - Reviewed agent skills folder.
+ * @param reviewedIdentity - Folder identity captured at review time.
+ * @param entryNames - Children listed before the first change.
+ * @param protectedSlotPaths - Normalized paths that must stay.
+ * @returns Removed, kept, failed and not tried paths.
+ * @example await trashUnprotectedAgentEntries('/Users/me/.cursor/skills', identity, ['locked', 'task'], new Set(['/Users/me/.cursor/skills/locked']))
+ */
+async function trashUnprotectedAgentEntries(
+  agentPath: AbsolutePath,
+  reviewedIdentity: FilesystemEntryIdentity,
+  entryNames: readonly string[],
+  protectedSlotPaths: ReadonlySet<string>,
+): Promise<RemoveAllFromAgentResult> {
+  const entryPaths = entryNames.map((entryName) =>
+    toAbsolutePath(join(agentPath, entryName)),
+  )
+  const kept = entryPaths.filter((entryPath) =>
+    protectedSlotPaths.has(resolve(entryPath)),
+  )
+  const deletable = entryPaths.filter((entryPath) => !kept.includes(entryPath))
+  const removed: RemovedEntry[] = []
+
+  for (const [index, entryPath] of deletable.entries()) {
+    try {
+      // The parent folder can be replaced between readdir() and child
+      // deletion; re-check it before each mutation so the loop cannot
+      // follow a fresh symlink into an unrelated directory.
+      await assertReviewedAgentFolderStillCurrent(agentPath, reviewedIdentity)
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial filesystem mutations preserve predictable Trash ordering and stop on the first protected-folder delete failure.
+      const entry = await trashUnprotectedAgentEntry(entryPath)
+      if (entry) removed.push(entry)
+    } catch (error) {
+      return {
+        removed,
+        kept,
+        failed: [
+          { path: entryPath, message: extractErrorMessage(error) },
+          ...deletable.slice(index + 1).map((path) => ({
+            path,
+            message: 'Not tried, because an earlier item failed',
+          })),
+        ],
+      }
+    }
+  }
+
+  return { removed, kept, failed: [] }
+}
+
+/**
+ * Trash a whole agent skills folder and report what was inside.
+ * The list is read after the rename, when nothing can be added under the old
+ * path any more, so it is exactly what reaches the Trash.
+ * @param agentPath - Reviewed agent skills folder.
+ * @param reviewedIdentity - Folder identity captured at review time.
+ * @param protectedSlotPaths - Paths that must stop the delete if they appeared since the first look.
+ * @returns The entries, or the folder itself when it was empty.
+ * @throws When the folder changed, cannot be listed, or cannot reach the Trash. It is back in place then.
+ * @example await trashWholeAgentFolder('/Users/me/.cursor/skills', identity, new Set())
+ */
+async function trashWholeAgentFolder(
+  agentPath: AbsolutePath,
+  reviewedIdentity: FilesystemEntryIdentity,
+  protectedSlotPaths: ReadonlySet<string>,
+): Promise<RemoveAllFromAgentResult> {
+  const removed: RemovedEntry[] = []
+  // Move to OS trash instead of hard-rm, but only after quarantining the
+  // exact reviewed skills folder to close same-path replacement races.
+  const trashName = await trashReviewedDirectory(agentPath, reviewedIdentity, {
+    staleMessage: 'Reviewed agent skills folder changed since review.',
+    validateSkillDirectory: false,
+    inspectBeforeTrash: async (quarantinePath) => {
+      const entries = await fs.readdir(quarantinePath, { withFileTypes: true })
+      for (const entry of entries) {
+        const path = toAbsolutePath(join(agentPath, entry.name))
+        if (protectedSlotPaths.has(resolve(path))) {
+          throw new Error(
+            `${entry.name} is protected and appeared since review. Rescan before deleting.`,
+          )
+        }
+        removed.push({ path, kind: getRemovedEntryKind(entry) })
+      }
+    },
+  })
+  return {
+    removed:
+      removed.length > 0 ? removed : [{ path: agentPath, kind: 'folder' }],
+    kept: [],
+    failed: [],
+    trashName,
   }
 }
 
@@ -770,189 +966,11 @@ export function registerSkillsHandlers(): void {
    * the exact v0.13.0 regression that motivated this handler rewrite.
    *
    * @param options - agentId, agentPath, and reviewed directory identity.
-   * @returns RemoveAllFromAgentResult with item count removed
+   * @returns RemoveAllFromAgentResult with every path that left the folder
    */
-  typedHandle(IPC_CHANNELS.SKILLS_REMOVE_ALL_FROM_AGENT, async (_, options) => {
-    const { agentId, agentPath } = options
-
-    try {
-      const agent = findAgentById(agentId)
-      if (!agent) {
-        return {
-          success: false,
-          removedCount: toSkillCount(0),
-          error: 'Agent not found',
-        }
-      }
-
-      const derivedAgentPath = assertDerivedPathMatch(
-        agentPath,
-        agent.path,
-        'agent path',
-      )
-
-      const agentBases = AGENTS.map((a) => a.path)
-      // validatePath throws on traversal attempts. We discard the return
-      // value intentionally: SHARED_AGENT_PATHS is keyed by the resolve()-
-      // normalized join() form, NOT by realpath, to avoid macOS firmlink
-      // (/var → /private/var) false negatives. isSharedAgentPath handles
-      // symlink aliases itself via its realpathSync fallback. Using the
-      // derived raw agent path for trashItem is also safer: trashItem on a
-      // symlink moves the symlink, not its target.
-      validatePath(derivedAgentPath, agentBases)
-
-      if (isSharedAgentPath(derivedAgentPath)) {
-        return {
-          success: false,
-          removedCount: toSkillCount(0),
-          error:
-            'Refusing to delete a shared skills folder. This directory is used by the Universal source and/or multiple agents — deleting it would cascade beyond the selected agent.',
-        }
-      }
-
-      // Idempotent missing-dir handling: lstat first because shell.trashItem
-      // throws ENOENT and follows no reviewed identity by itself.
-      let stats: Stats
-      try {
-        stats = await fs.lstat(derivedAgentPath)
-      } catch (error) {
-        if (errorCode(error) === 'ENOENT') {
-          return { success: true, removedCount: toSkillCount(0) }
-        }
-        throw error
-      }
-      if (!stats.isDirectory() || stats.isSymbolicLink()) {
-        return {
-          success: false,
-          removedCount: toSkillCount(0),
-          error: 'Reviewed agent skills path is no longer a real directory.',
-        }
-      }
-      // Pre-rename gate: catch a same-path replacement before quarantining,
-      // including the reused-inode case dev+ino alone misses on ext4/CI.
-      if (!isReviewedEntryUnchanged(stats, options.filesystemIdentity)) {
-        return {
-          success: false,
-          removedCount: toSkillCount(0),
-          error: 'Reviewed agent skills folder changed since review.',
-        }
-      }
-
-      const protectedSlotPaths = normalizeProtectedAgentSlotPaths(
-        derivedAgentPath,
-        options.protectedSkillPaths ?? [],
-      )
-      let entries: string[] = []
-      try {
-        entries = (await fs.readdir(derivedAgentPath)).sort()
-      } catch (error) {
-        if (protectedSlotPaths.size > 0) {
-          throw new Error(
-            `Cannot inspect protected skills before deleting folder: ${extractErrorMessage(error)}`,
-          )
-        }
-        // Directory may be unreadable (permissions) — proceed to trash anyway
-      }
-
-      const protectedExistingPaths = new Set(
-        entries
-          .map((entryName) => resolve(join(derivedAgentPath, entryName)))
-          .filter((entryPath) => protectedSlotPaths.has(entryPath)),
-      )
-
-      if (protectedExistingPaths.size > 0) {
-        let removedCount = 0
-        for (const entryName of entries) {
-          // The parent folder can be replaced between readdir() and child
-          // deletion; re-check it before each mutation so the loop cannot
-          // follow a fresh symlink into an unrelated directory.
-          await assertReviewedAgentFolderStillCurrent(
-            derivedAgentPath,
-            options.filesystemIdentity,
-          )
-          const entryPath = toAbsolutePath(join(derivedAgentPath, entryName))
-          // Protected entries stay in place so the folder remains usable.
-          if (protectedExistingPaths.has(resolve(entryPath))) continue
-
-          // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial filesystem mutations preserve predictable Trash ordering and stop on the first protected-folder delete failure.
-          const removed = await trashUnprotectedAgentEntry(entryPath)
-          if (removed) removedCount++
-        }
-
-        return {
-          success: true,
-          removedCount: toSkillCount(removedCount),
-          preservedCount: toSkillCount(protectedExistingPaths.size),
-        }
-      }
-
-      // Move to OS trash instead of hard-rm, but only after quarantining the
-      // exact reviewed skills folder to close same-path replacement races.
-      await trashReviewedDirectory(
-        derivedAgentPath,
-        options.filesystemIdentity,
-        {
-          staleMessage: 'Reviewed agent skills folder changed since review.',
-          validateSkillDirectory: false,
-        },
-      )
-
-      return { success: true, removedCount: toSkillCount(entries.length) }
-    } catch (error) {
-      return {
-        success: false,
-        removedCount: toSkillCount(0),
-        error: extractErrorMessage(error),
-      }
-    }
-  })
-
-  /**
-   * Delete a single skill by delegating to trashService so the single-delete
-   * path shares the same trash/undo/eviction code as batch delete.
-   *
-   * `moveToTrash(skillName, skillPath, filesystemIdentity)` validates the
-   * reviewed row path so metadata names cannot redirect deletion to a same-name
-   * folder or same-path replacement.
-   * @param options - Reviewed skill name, path, and filesystem identity.
-   * @returns DeleteSkillResult with symlinksRemoved + cascadeAgents
-   */
-  typedHandle(IPC_CHANNELS.SKILLS_DELETE, async (_, options) => {
-    const { skillName, skillPath } = options
-    try {
-      const { cascadeAgents, symlinksRemoved } = await moveToTrash(
-        skillName,
-        skillPath,
-        options.filesystemIdentity,
-      )
-      // Activity log (dark unless the experimental flag is on; never throws).
-      await recordActivityEvents([
-        {
-          type: 'removed',
-          skillName,
-          detail:
-            cascadeAgents.length > 0
-              ? `${cascadeAgents.length} agent link${cascadeAgents.length === 1 ? '' : 's'}`
-              : undefined,
-        },
-      ])
-      return {
-        success: true,
-        symlinksRemoved,
-        cascadeAgents,
-      }
-    } catch (error) {
-      return {
-        success: false,
-        symlinksRemoved: toSymlinkCount(0),
-        cascadeAgents: [],
-        error:
-          error instanceof TrashError
-            ? error.message
-            : extractErrorMessage(error),
-      }
-    }
-  })
+  typedHandle(IPC_CHANNELS.SKILLS_REMOVE_ALL_FROM_AGENT, async (_, options) =>
+    removeAllFromAgent(options),
+  )
 
   /**
    * Batch delete N skills. Runs serially (for...of await) so per-item tombstone
@@ -962,7 +980,7 @@ export function registerSkillsHandlers(): void {
    * {@link BULK_PROGRESS_THRESHOLD} so the Installed list header can show
    * "3 of 12". Smaller batches skip the event to keep small ops quiet.
    * @param options - items: Array<{ skillName, skillPath }>
-   * @returns BulkDeleteResult with per-item discriminated outcome
+   * @returns BulkDeleteResult with per-item discriminated outcome and the undo deadline
    */
   typedHandle(
     IPC_CHANNELS.SKILLS_DELETE_BATCH,
@@ -971,39 +989,50 @@ export function registerSkillsHandlers(): void {
       const total = items.length
       const emitProgress = total >= BULK_PROGRESS_THRESHOLD
       const results: BulkDeleteItemResult[] = []
+      const tombstoneIds: TombstoneId[] = []
 
-      for (const [
-        itemIndex,
-        { skillName, skillPath, filesystemIdentity },
-      ] of items.entries()) {
-        try {
-          // react-doctor-disable-next-line react-doctor/async-await-in-loop -- runs serially so per-item tombstone/symlink/manifest writes don't race; moveToTrash calls share mutable trash + manifest state.
-          const moveResult = await moveToTrash(
-            skillName,
-            skillPath,
-            filesystemIdentity,
-          )
-          results.push({
-            skillName,
-            outcome: 'deleted',
-            tombstoneId: moveResult.tombstoneId,
-            symlinksRemoved: toSymlinkCount(moveResult.symlinksRemoved),
-            cascadeAgents: moveResult.cascadeAgents,
-          })
-        } catch (error) {
-          const { message, code } = describeError(error)
-          results.push({
-            skillName,
-            outcome: 'error',
-            error: code ? { message, code } : { message },
-          })
+      let undoExpiresAt: IsoTimestamp | undefined
+
+      try {
+        for (const [
+          itemIndex,
+          { skillName, skillPath, filesystemIdentity },
+        ] of items.entries()) {
+          try {
+            // react-doctor-disable-next-line react-doctor/async-await-in-loop -- runs serially so per-item tombstone/symlink/manifest writes don't race; moveToTrash calls share mutable trash + manifest state.
+            const moveResult = await moveToTrash(
+              skillName,
+              skillPath,
+              filesystemIdentity,
+            )
+            tombstoneIds.push(moveResult.tombstoneId)
+            results.push({
+              skillName,
+              outcome: 'deleted',
+              tombstoneId: moveResult.tombstoneId,
+              removed: moveResult.removed,
+            })
+          } catch (error) {
+            const { message, code } = describeError(error)
+            results.push({
+              skillName,
+              outcome: 'error',
+              error: code ? { message, code } : { message },
+            })
+          }
+
+          if (emitProgress) {
+            typedSend(event.sender, IPC_CHANNELS.SKILLS_DELETE_PROGRESS, {
+              current: toBatchItemIndex(itemIndex + 1),
+              total: toBatchItemCount(total),
+            })
+          }
         }
-
-        if (emitProgress) {
-          typedSend(event.sender, IPC_CHANNELS.SKILLS_DELETE_PROGRESS, {
-            current: toBatchItemIndex(itemIndex + 1),
-            total: toBatchItemCount(total),
-          })
+      } finally {
+        // One window for the whole batch, also when a progress event throws:
+        // without a timer the deleted skills would stay until the next launch.
+        if (tombstoneIds.length > 0) {
+          undoExpiresAt = startUndoWindow(tombstoneIds)
         }
       }
 
@@ -1018,7 +1047,10 @@ export function registerSkillsHandlers(): void {
           })),
       )
 
-      const result: BulkDeleteResult = { items: results }
+      const result: BulkDeleteResult = {
+        items: results,
+        ...(undoExpiresAt ? { undoExpiresAt } : {}),
+      }
       return result
     },
   )
@@ -1096,7 +1128,10 @@ export function registerSkillsHandlers(): void {
           targetPath,
         )
         if (outcome.success) {
-          results.push({ skillName, outcome: 'unlinked' })
+          results.push({
+            skillName,
+            outcome: outcome.wasMissing ? 'already-missing' : 'unlinked',
+          })
         } else {
           results.push({
             skillName,
@@ -1114,18 +1149,15 @@ export function registerSkillsHandlers(): void {
   )
 
   /**
-   * Restore a tombstoned skill from the on-disk trash. Delegates fully to
-   * trashService.restore() so the main-process logic lives in one place.
-   * Zod validates \`tombstoneId\` format at the IPC boundary (path-traversal
-   * block) before trashService joins it under TRASH_DIR.
-   * @param options - tombstoneId (already validated by tombstoneIdSchema)
-   * @returns RestoreDeletedSkillResult (discriminated on outcome)
+   * Undo one bulk delete. Delegates fully to trashService so the claim on each
+   * tombstone and the restore order live in one place. Zod validates every id
+   * at the IPC boundary (path-traversal block) before trashService joins it
+   * under TRASH_DIR.
+   * @param options - tombstoneIds (already validated by tombstoneIdSchema)
+   * @returns One result per id, in request order
    */
-  typedHandle(
-    IPC_CHANNELS.SKILLS_RESTORE_DELETED,
-    async (_, options): Promise<RestoreDeletedSkillResult> => {
-      return restore(options.tombstoneId)
-    },
+  typedHandle(IPC_CHANNELS.SKILLS_RESTORE_DELETED, async (_, options) =>
+    restoreDeletedSkills(options.tombstoneIds),
   )
 
   /**

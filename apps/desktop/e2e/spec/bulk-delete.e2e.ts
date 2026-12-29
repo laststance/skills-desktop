@@ -157,10 +157,14 @@ test('bulk delete of fewer than 10 skills shows no progress toast updates', asyn
     expect(item.outcome).toBe('deleted')
     if (item.outcome === 'deleted') {
       expect(item.tombstoneId).toMatch(/^\d+-bulk-below-\d{2}-[0-9a-f]{8}$/)
-      // Dummy skills have no agent symlinks — both fields must be zero/empty
-      // to confirm we exercised the source-backed path with no cascade.
-      expect(item.symlinksRemoved).toBe(0)
-      expect(item.cascadeAgents).toEqual([])
+      // Dummy skills have no agent symlinks, so only the source folder may be
+      // listed. That confirms the source-backed path with no cascade.
+      expect(item.removed).toEqual([
+        {
+          path: join(isolatedHome, '.agents', 'skills', item.skillName),
+          kind: 'folder',
+        },
+      ])
     }
   }
 
@@ -381,8 +385,11 @@ test('bulk delete removes the reviewed folder, not the decoy that shares the ski
       tombstoneId: expect.stringMatching(
         /^\d+-metadata-title-e2e-[0-9a-f]{8}$/,
       ),
-      symlinksRemoved: 2,
-      cascadeAgents: ['cursor'],
+      removed: expect.arrayContaining([
+        { path: sourcePath, kind: 'folder' },
+        { path: folderLinkPath, kind: 'symlink' },
+        { path: metadataLinkPath, kind: 'symlink' },
+      ]),
     },
   ])
   expect(existsSync(sourcePath)).toBe(false)

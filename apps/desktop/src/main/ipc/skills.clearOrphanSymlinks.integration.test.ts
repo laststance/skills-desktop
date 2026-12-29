@@ -131,13 +131,55 @@ describe('skills:clearOrphanSymlinks handler', () => {
         {
           skillName,
           outcome: 'orphan-cleared',
-          symlinksRemoved: 1,
-          cascadeAgents: ['codex'],
+          removed: [{ path: linkPath, kind: 'symlink' }],
         },
       ],
     })
     await expect(lstat(linkPath)).rejects.toThrow(/ENOENT/)
     expect(trashItemMock).not.toHaveBeenCalled()
+  })
+
+  test('leaves an orphan link that is already gone out of the removed list', async () => {
+    // Arrange: one agent link was deleted outside the app after the review.
+    const skillName = 'half-gone'
+    const codexSkillsDir = join(tempHome, '.codex', 'skills')
+    const cursorSkillsDir = join(tempHome, '.cursor', 'skills')
+    const targetPath = join(tempHome, '.agents', 'skills', skillName)
+    const goneLinkPath = join(codexSkillsDir, skillName)
+    const linkPath = join(cursorSkillsDir, skillName)
+    await mkdir(codexSkillsDir, { recursive: true })
+    await mkdir(cursorSkillsDir, { recursive: true })
+    await symlink(targetPath, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+    // Act
+    const result = await handler(
+      {},
+      {
+        items: [
+          {
+            skillName,
+            agents: [
+              { agentId: 'codex', linkPath: goneLinkPath, targetPath },
+              { agentId: 'cursor', linkPath, targetPath },
+            ],
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result).toEqual({
+      items: [
+        {
+          skillName: 'half-gone',
+          outcome: 'orphan-cleared',
+          removed: [{ path: linkPath, kind: 'symlink' }],
+        },
+      ],
+    })
   })
 
   test('preserves orphan links when a source symlink points to a restored skill', async () => {
@@ -315,14 +357,19 @@ describe('skills:clearOrphanSymlinks handler', () => {
         {
           skillName: 'gstack-checkpoint',
           outcome: 'orphan-cleared',
-          symlinksRemoved: 1,
-          cascadeAgents: ['claude-code'],
+          removed: [
+            {
+              path: join(claudeSkillsDir, 'gstack-checkpoint'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: 'gstack-claude',
           outcome: 'orphan-cleared',
-          symlinksRemoved: 1,
-          cascadeAgents: ['claude-code'],
+          removed: [
+            { path: join(claudeSkillsDir, 'gstack-claude'), kind: 'symlink' },
+          ],
         },
       ],
     })
@@ -379,8 +426,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
         {
           skillName,
           outcome: 'orphan-cleared',
-          symlinksRemoved: 1,
-          cascadeAgents: ['devin'],
+          removed: [{ path: linkPath, kind: 'symlink' }],
         },
       ],
     })

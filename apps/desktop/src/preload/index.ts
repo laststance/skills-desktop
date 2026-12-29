@@ -21,14 +21,13 @@ import type {
   CopyToAgentsOptions,
   CreateSymlinksOptions,
   DeleteProgressPayload,
-  DeleteSkillOptions,
   DeleteSkillsOptions,
   DownloadProgress,
   HttpUrl,
   PruneLockEntriesOptions,
   RemoveAllFromAgentOptions,
   RemoveEmptyAgentFolderOptions,
-  RestoreDeletedSkillOptions,
+  RestoreDeletedSkillsOptions,
   SyncExecuteOptions,
   SyncPreviewOptions,
   UnlinkFromAgentOptions,
@@ -70,8 +69,6 @@ contextBridge.exposeInMainWorld('electron', {
       typedInvoke('skills:unlinkFromAgent', options),
     removeAllFromAgent: async (options: RemoveAllFromAgentOptions) =>
       typedInvoke('skills:removeAllFromAgent', options),
-    deleteSkill: async (options: DeleteSkillOptions) =>
-      typedInvoke('skills:deleteSkill', options),
     createSymlinks: async (options: CreateSymlinksOptions) =>
       typedInvoke('skills:createSymlinks', options),
     copyToAgents: async (options: CopyToAgentsOptions) =>
@@ -85,8 +82,8 @@ contextBridge.exposeInMainWorld('electron', {
       typedInvoke('skills:clearBrokenSymlinkSlots', options),
     unlinkManyFromAgent: async (options: UnlinkManyFromAgentOptions) =>
       typedInvoke('skills:unlinkManyFromAgent', options),
-    restoreDeletedSkill: async (options: RestoreDeletedSkillOptions) =>
-      typedInvoke('skills:restoreDeletedSkill', options),
+    restoreDeletedSkills: async (options: RestoreDeletedSkillsOptions) =>
+      typedInvoke('skills:restoreDeletedSkills', options),
     onDeleteProgress: createIpcListener<DeleteProgressPayload>(
       IPC_CHANNELS.SKILLS_DELETE_PROGRESS,
     ),

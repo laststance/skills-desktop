@@ -50,7 +50,7 @@ const mockOnDeleteProgress = vi.fn(
 const mockSkillsDeleteSkills = vi.fn()
 const mockClearOrphanSymlinks = vi.fn()
 const mockUnlinkManyFromAgent = vi.fn()
-const mockRestoreDeletedSkill = vi.fn()
+const mockRestoreDeletedSkills = vi.fn()
 const mockRefreshAllData = vi.hoisted(() => vi.fn())
 const mockListHeaderState = vi.hoisted(() => ({ enabled: false }))
 
@@ -63,9 +63,26 @@ const directoryIdentity: FilesystemEntryIdentity = {
   mtimeMs: 4,
 }
 
+/** Far enough away that no test sees the undo window close. */
+const UNDO_EXPIRES_AT = toIsoTimestamp('2099-01-01T00:00:00.000Z')
+
+/**
+ * Press the `View` action of a toast that the mocked sonner recorded.
+ * @param options - Second argument of the toast call.
+ * @returns Nothing; the store holds the opened list afterwards.
+ * @example pressView(vi.mocked(toast.success).mock.lastCall?.[1])
+ */
+function pressView(options: unknown): void {
+  const { action } = options as {
+    action: { onClick: (event: { preventDefault: () => void }) => void }
+  }
+  action.onClick({ preventDefault: vi.fn() })
+}
+
 /** Shape of the UndoToast element MainContent hands to the mocked sonner toast(). */
 type UndoToastElement = ReactElement<{
   onUndo: (ids: ReturnType<typeof tombstoneId>[]) => Promise<void>
+  onView: () => void
 }>
 
 /** sonner toast() option bag (second argument) carrying the dismiss callbacks. */
@@ -160,6 +177,7 @@ vi.mock('sonner', () => ({
     success: vi.fn(),
     error: vi.fn(),
     info: vi.fn(),
+    warning: vi.fn(),
     custom: vi.fn(() => 'toast-id'),
     dismiss: vi.fn(),
   }),
@@ -172,7 +190,7 @@ beforeEach(() => {
   mockSkillsDeleteSkills.mockReset()
   mockClearOrphanSymlinks.mockReset()
   mockUnlinkManyFromAgent.mockReset()
-  mockRestoreDeletedSkill.mockReset()
+  mockRestoreDeletedSkills.mockReset()
   mockRefreshAllData.mockReset()
   mockListHeaderState.enabled = false
   // The sonner `toast` mock is module-level (created once via vi.mock) and
@@ -193,7 +211,7 @@ beforeEach(() => {
       deleteSkills: mockSkillsDeleteSkills,
       clearOrphanSymlinks: mockClearOrphanSymlinks,
       unlinkManyFromAgent: mockUnlinkManyFromAgent,
-      restoreDeletedSkill: mockRestoreDeletedSkill,
+      restoreDeletedSkills: mockRestoreDeletedSkills,
     },
   })
 })
@@ -1005,15 +1023,23 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           skillName: toSkillName('brainstorming'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-brainstorming-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/brainstorming'),
+              kind: 'folder',
+            },
+          ],
         },
         {
           skillName: toSkillName('local-skill'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-local-skill-e5f6a7b8'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/local-skill'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
     }
@@ -1081,8 +1107,16 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           skillName: metadataName,
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-metadata-title-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['cursor'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     })
@@ -1143,10 +1177,15 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           skillName,
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-snapshot-delete-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
 
     // Arrange: open the real bulk-confirm path, then replace the live row with
@@ -1289,8 +1328,12 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
         {
           skillName: orphanSkillName,
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['devin'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.devin/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     })
@@ -1390,8 +1433,12 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
         {
           skillName: orphanSkillName,
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['devin'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.devin/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     })
@@ -1482,8 +1529,12 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
         {
           skillName: orphanSkillName,
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['devin'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.devin/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     })
@@ -1564,10 +1615,15 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           skillName: sourceSkillName,
           outcome: 'deleted',
           tombstoneId: tombstoneId('source-task-delete'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
 
     // Arrange: the source row succeeds, but the orphan row is stale before IPC.
@@ -2709,10 +2765,15 @@ describe('MainContent stale-source delete summary', () => {
           skillName: deletableName,
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-fresh-source-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
     store.dispatch(
       fetchSkills.fulfilled([deletableSkill, staleSkill], 'req-id'),
@@ -2748,7 +2809,7 @@ describe('MainContent undo bulk delete', () => {
    * Run a successful bulk delete with N tombstones, then return the live
    * `onUndo` callback MainContent handed to the (mocked-away) UndoToast.
    * @param tombstoneIds - Tombstone ids the deleted rows resolve to.
-   * @returns The captured onUndo callback plus the store for assertions.
+   * @returns The captured onUndo and onView callbacks plus the store.
    */
   async function deleteAndCaptureOnUndo(
     tombstoneIds: ReturnType<typeof tombstoneId>[],
@@ -2758,7 +2819,7 @@ describe('MainContent undo bulk delete', () => {
     // MainContent (and store), not an earlier delete that left a stale toast.
     vi.mocked(toast).mockClear()
     vi.mocked(toast.success).mockClear()
-    vi.mocked(toast.info).mockClear()
+    vi.mocked(toast.warning).mockClear()
     vi.mocked(toast.error).mockClear()
     const { screen, store } = await renderMainContent()
     const { setBulkConfirm } =
@@ -2781,9 +2842,14 @@ describe('MainContent undo bulk delete', () => {
         skillName: skill.name,
         outcome: 'deleted',
         tombstoneId: tombstoneIds[index],
-        symlinksRemoved: toSymlinkCount(0),
-        cascadeAgents: [],
+        removed: [
+          {
+            path: toAbsolutePath('/Users/me/.agents/skills/task'),
+            kind: 'folder',
+          },
+        ],
       })),
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
     store.dispatch(fetchSkills.fulfilled(skills, 'req-id'))
     store.dispatch(
@@ -2806,69 +2872,122 @@ describe('MainContent undo bulk delete', () => {
       .poll(() => vi.mocked(toast).mock.calls.some(isUndoToastCall))
       .toBe(true)
     const undoToastCall = vi.mocked(toast).mock.calls.find(isUndoToastCall)
-    const onUndo: (ids: ReturnType<typeof tombstoneId>[]) => Promise<void> =
-      undoToastCall![0].props.onUndo
-    return { onUndo, store }
+    const { onUndo, onView } = undoToastCall![0].props
+    return { onUndo, onView, store }
   }
 
   test('toasts a full-success message and clears the undo toast when every row restores', async () => {
     // Arrange
     const onlyTombstone = tombstoneId('1729180800000-undo-skill-0-a1b2c3d4')
     const { onUndo, store } = await deleteAndCaptureOnUndo([onlyTombstone])
-    mockRestoreDeletedSkill.mockResolvedValue({
-      outcome: 'restored',
-      symlinksRestored: 0,
-      symlinksSkipped: 0,
+    mockRestoreDeletedSkills.mockResolvedValue({
+      items: [
+        {
+          tombstoneId: onlyTombstone,
+          result: { outcome: 'restored', notRestored: [] },
+        },
+      ],
     })
 
     // Act
     await onUndo([onlyTombstone])
 
     // Assert
-    expect(vi.mocked(toast.success)).toHaveBeenCalledWith('Restored 1 skill.')
+    expect(mockRestoreDeletedSkills).toHaveBeenCalledExactlyOnceWith({
+      tombstoneIds: [onlyTombstone],
+    })
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith('Restored 1 skill')
     await expect.poll(() => store.getState().ui.undoToast).toBeNull()
     expect(mockRefreshAllData).toHaveBeenCalled()
   })
 
-  test('toasts a partial-restore message when some rows fail to restore', async () => {
-    // Arrange — two tombstones; first restores, second rejects at the IPC.
+  test('offers the list with the reasons when some skills do not come back', async () => {
+    // Arrange
     const firstTombstone = tombstoneId('1729180800000-undo-skill-0-a1b2c3d4')
     const secondTombstone = tombstoneId('1729180800000-undo-skill-1-e5f6a7b8')
-    const { onUndo } = await deleteAndCaptureOnUndo([
+    const { onUndo, store } = await deleteAndCaptureOnUndo([
       firstTombstone,
       secondTombstone,
     ])
-    mockRestoreDeletedSkill
-      .mockResolvedValueOnce({
-        outcome: 'restored',
-        symlinksRestored: 0,
-        symlinksSkipped: 0,
-      })
-      .mockRejectedValueOnce(new Error('Disk offline'))
+    const items = [
+      {
+        tombstoneId: firstTombstone,
+        result: { outcome: 'restored', notRestored: [] },
+      },
+      {
+        tombstoneId: secondTombstone,
+        result: {
+          outcome: 'error',
+          error: { message: 'A skill already exists at the original path' },
+        },
+      },
+    ]
+    mockRestoreDeletedSkills.mockResolvedValue({ items })
 
     // Act
     await onUndo([firstTombstone, secondTombstone])
 
     // Assert
-    expect(vi.mocked(toast.info)).toHaveBeenCalledWith(
-      'Restored 1 of 2 skills.',
+    expect(vi.mocked(toast.warning)).toHaveBeenCalledWith(
+      'Restored 1 of 2 skills',
+      expect.objectContaining({ description: '1 skill did not come back.' }),
     )
+    pressView(vi.mocked(toast.warning).mock.lastCall?.[1])
+    expect(store.getState().ui.deletedItems?.restored).toEqual(items)
   })
 
-  test('toasts a restore-failed message when the undo dispatch rejects', async () => {
-    // Arrange — capture the live onUndo, then drive the defensive rejection
-    // branch (the undo thunk rejects when handed a non-iterable id list).
+  test('says why and offers the list with Undo again when the undo could not start', async () => {
+    // Arrange
     const onlyTombstone = tombstoneId('1729180800000-undo-skill-0-a1b2c3d4')
-    const { onUndo } = await deleteAndCaptureOnUndo([onlyTombstone])
+    const { onUndo, store } = await deleteAndCaptureOnUndo([onlyTombstone])
+    mockRestoreDeletedSkills.mockRejectedValue(
+      new Error('The skill lock is damaged'),
+    )
 
     // Act
-    await onUndo(null as never)
+    await onUndo([onlyTombstone])
 
     // Assert
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
       'Restore failed',
-      expect.objectContaining({ description: expect.any(String) }),
+      expect.objectContaining({ description: 'The skill lock is damaged' }),
     )
+    expect(mockRefreshAllData).toHaveBeenCalled()
+    pressView(vi.mocked(toast.error).mock.lastCall?.[1])
+    expect(store.getState().ui.deletedItems).toMatchObject({
+      undo: { expiresAt: '2099-01-01T00:00:00.000Z' },
+      restored: null,
+    })
+  })
+
+  test('an old toast still opens its own list after a newer delete', async () => {
+    // Arrange: two deletes, each with its own toast.
+    const olderTombstone = tombstoneId('1729180800000-undo-skill-0-a1b2c3d4')
+    const { onView: viewOlder, store } = await deleteAndCaptureOnUndo([
+      olderTombstone,
+    ])
+    const { showDeletedItems } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    store.dispatch(
+      showDeletedItems({
+        title: 'Unlinked 3 skills from Cursor',
+        summary: '',
+        groups: [],
+        kept: [],
+        notDeleted: [],
+        undo: null,
+        restored: null,
+      }),
+    )
+
+    // Act
+    viewOlder()
+
+    // Assert
+    expect(store.getState().ui.deletedItems).toMatchObject({
+      title: 'Deleted 1 skill',
+      groups: [{ label: 'undo-skill-0', tombstoneId: olderTombstone }],
+    })
   })
 })
 
@@ -3070,7 +3189,7 @@ describe('MainContent bulk unlink result toasts', () => {
 
   test('toasts a partial success summary when some rows unlink and some error', async () => {
     // Arrange — IPC returns one unlinked and one errored slot.
-    const { screen } = await openUnlinkConfirmForCursor()
+    const { screen, store } = await openUnlinkConfirmForCursor()
     mockUnlinkManyFromAgent.mockResolvedValue({
       items: [
         { skillName: 'linked-skill', outcome: 'unlinked' },
@@ -3088,8 +3207,16 @@ describe('MainContent bulk unlink result toasts', () => {
     // Assert
     await expect.poll(() => vi.mocked(toast.success).mock.calls.length).toBe(1)
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
-      'Unlinked 1 of 2 skills from Cursor.',
+      'Unlinked 1 skill from Cursor. 1 failed.',
+      expect.objectContaining({ duration: 15_000 }),
     )
+    // The list names both: what went and what stayed, with the reason.
+    pressView(vi.mocked(toast.success).mock.lastCall?.[1])
+    expect(store.getState().ui.deletedItems).toMatchObject({
+      title: 'Unlinked 1 skill from Cursor',
+      groups: [{ entries: [{ kind: 'symlink' }] }],
+      notDeleted: [{ message: 'EPERM' }],
+    })
   })
 
   test('toasts a failure summary when every slot errors on unlink', async () => {
@@ -3111,8 +3238,25 @@ describe('MainContent bulk unlink result toasts', () => {
     // Assert
     await expect.poll(() => vi.mocked(toast.error).mock.calls.length).toBe(1)
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith('Bulk unlink failed', {
-      description: 'Unlinked 0 of 1 skill from Cursor.',
+      description: 'Unlinked 0 skills from Cursor. 1 failed.',
     })
+  })
+
+  test('tells that nothing was left to unlink when every link was already gone', async () => {
+    // Arrange
+    const { screen } = await openUnlinkConfirmForCursor()
+    vi.mocked(toast.info).mockClear()
+    mockUnlinkManyFromAgent.mockResolvedValue({
+      items: [{ skillName: 'linked-skill', outcome: 'already-missing' }],
+    })
+
+    // Act
+    await screen.getByRole('button', { name: /^Unlink$/ }).click()
+
+    // Assert
+    await expect
+      .poll(() => vi.mocked(toast.info).mock.calls)
+      .toEqual([['Already unlinked from Cursor']])
   })
 
   test('toasts a failure when the unlink thunk rejects at the IPC boundary', async () => {
@@ -3206,10 +3350,15 @@ describe('MainContent selection hand-off after a bulk op settles', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-task-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
     await screen.getByRole('button', { name: 'Open bulk confirm' }).click()
 
@@ -3256,10 +3405,15 @@ describe('MainContent selection hand-off after a bulk op settles', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-task-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
     await screen.getByRole('button', { name: 'Open bulk confirm' }).click()
 
@@ -3557,10 +3711,15 @@ describe('MainContent selection hand-off after a bulk op settles', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-task-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
     store.dispatch(
       setBulkConfirm({
@@ -3626,8 +3785,12 @@ describe('MainContent selection hand-off after a bulk op settles', () => {
         {
           skillName: orphanSkillName,
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['cursor'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     })
@@ -3892,10 +4055,15 @@ describe('MainContent bulk delete failure toasts', () => {
           skillName: sourceSkillName,
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-kept-source-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
     mockClearOrphanSymlinks.mockRejectedValue(new Error('Trash unavailable'))
     store.dispatch(fetchSkills.fulfilled([sourceSkill, orphanSkill], 'req-id'))
@@ -4047,10 +4215,15 @@ describe('MainContent bulk delete undo toast lifecycle', () => {
           skillName: sourceSkillName,
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-dismiss-me-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
     store.dispatch(fetchSkills.fulfilled([sourceSkill], 'req-id'))
     store.dispatch(
@@ -4109,10 +4282,15 @@ describe('MainContent bulk delete undo toast lifecycle', () => {
           skillName: sourceSkillName,
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-stale-dismiss-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
+      undoExpiresAt: UNDO_EXPIRES_AT,
     } satisfies BulkDeleteResult)
     store.dispatch(fetchSkills.fulfilled([sourceSkill], 'req-id'))
     store.dispatch(

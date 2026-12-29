@@ -2,7 +2,11 @@ import type { PayloadAction } from '@reduxjs/toolkit'
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
 
 import type { RootState } from '@/renderer/src/redux/store'
-import type { AbsolutePath, Agent } from '@/shared/types'
+import type {
+  AbsolutePath,
+  Agent,
+  RemoveAllFromAgentResult,
+} from '@/shared/types'
 
 import { selectProtectedNamesSet } from './protectSlice'
 
@@ -65,16 +69,14 @@ export function collectProtectedAgentSlotPaths(
 }
 
 /**
- * Delete a specific agent's entire skills folder
+ * Delete a specific agent's entire skills folder.
+ * Fulfills whenever the main process answers, also with failed paths: a delete
+ * that stopped halfway has already removed entries the user must see.
  * @param agent - Agent whose skills folder will be deleted
- * @returns Agent name and removed item count for toast notification
+ * @returns Removed, kept and failed paths for the toast and the deleted items list
  */
 export const removeAllSymlinksFromAgent = createAsyncThunk<
-  {
-    agentName: Agent['name']
-    removedCount: number
-    preservedCount: number
-  },
+  RemoveAllFromAgentResult,
   Agent,
   { state: RootState }
 >('agents/removeAllSymlinks', async (agent, { getState }) => {
@@ -85,20 +87,12 @@ export const removeAllSymlinksFromAgent = createAsyncThunk<
   }
   const state = getState()
   const protectedSkillPaths = collectProtectedAgentSlotPaths(state, agent)
-  const result = await window.electron.skills.removeAllFromAgent({
+  return window.electron.skills.removeAllFromAgent({
     agentId: agent.id,
     agentPath: agent.path,
     filesystemIdentity: agent.filesystemIdentity,
     protectedSkillPaths,
   })
-  if (!result.success) {
-    throw new Error(result.error || 'Failed to delete skills folder')
-  }
-  return {
-    agentName: agent.name,
-    removedCount: result.removedCount,
-    preservedCount: result.preservedCount ?? 0,
-  }
 })
 
 const agentsSlice = createSlice({
@@ -133,6 +127,8 @@ const agentsSlice = createSlice({
       })
       .addCase(removeAllSymlinksFromAgent.rejected, (state, action) => {
         state.deleting = false
+        // The review is outdated, so a second try from the same dialog cannot work.
+        state.agentToDelete = null
         /* v8 ignore next -- every reject path (identity guard, line-59 `||` fallback, IPC rejection) supplies a non-empty Error.message; the nullish fallback never fires in normal app flow */
         state.error = action.error.message ?? 'Failed to remove symlinks'
       })

@@ -25,7 +25,6 @@ import type {
   BulkDeleteResult,
   BulkUnlinkResult,
   CreateSymlinksResult,
-  RestoreDeletedSkillResult,
 } from '@/shared/types'
 
 import {
@@ -46,12 +45,11 @@ import {
   toDataUrl,
   toFileName,
   toFileSizeBytes,
+  toIsoTimestamp,
   toMimeType,
   toPixelHeight,
   toPixelWidth,
-  toSkillCount,
   toSymlinkCount,
-  toUnixTimestampMs,
 } from '@/shared/types'
 
 // Mirrors the slice set in `src/renderer/src/redux/store.ts`: a component
@@ -395,10 +393,24 @@ export function installStorybookElectronMock(): void {
         skillName: storySkills[0]?.name ?? 'design-review',
         outcome: 'deleted',
         tombstoneId: storyTombstoneIds[0]!,
-        symlinksRemoved: toSymlinkCount(3),
-        cascadeAgents: ['claude-code', 'cursor'],
+        removed: [
+          {
+            path: toAbsolutePath('/Users/story/.agents/skills/design-review'),
+            kind: 'folder',
+          },
+          {
+            path: toAbsolutePath('/Users/story/.claude/skills/design-review'),
+            kind: 'symlink',
+          },
+          {
+            path: toAbsolutePath('/Users/story/.cursor/skills/design-review'),
+            kind: 'symlink',
+          },
+        ],
       },
     ],
+    // Far away, so the countdown of a story never runs out in a screenshot.
+    undoExpiresAt: toIsoTimestamp('2099-01-01T00:00:00.000Z'),
   }
   const unlinkResult: BulkUnlinkResult = {
     items: [
@@ -412,11 +424,6 @@ export function installStorybookElectronMock(): void {
     success: true,
     created: toSymlinkCount(1),
     failures: [],
-  }
-  const restoreResult: RestoreDeletedSkillResult = {
-    outcome: 'restored',
-    symlinksRestored: toSymlinkCount(3),
-    symlinksSkipped: toSymlinkCount(0),
   }
 
   window.electron = {
@@ -494,13 +501,14 @@ export function installStorybookElectronMock(): void {
       getAll: async () => storySkills,
       unlinkFromAgent: async () => ({ success: true }),
       removeAllFromAgent: async () => ({
-        success: true,
-        removedCount: toSkillCount(4),
-      }),
-      deleteSkill: async () => ({
-        success: true,
-        symlinksRemoved: toSymlinkCount(3),
-        cascadeAgents: ['claude-code', 'cursor'],
+        removed: [
+          {
+            path: toAbsolutePath('/Users/story/.cursor/skills/design-review'),
+            kind: 'symlink',
+          },
+        ],
+        kept: [],
+        failed: [],
       }),
       createSymlinks: async () => createSymlinksResult,
       copyToAgents: async () => ({
@@ -515,8 +523,10 @@ export function installStorybookElectronMock(): void {
         items: options.items.map((item) => ({
           skillName: item.skillName,
           outcome: 'orphan-cleared' as const,
-          symlinksRemoved: toSymlinkCount(item.agents.length),
-          cascadeAgents: item.agents.map((agent) => agent.agentId),
+          removed: item.agents.map((agent) => ({
+            path: agent.linkPath,
+            kind: 'symlink' as const,
+          })),
         })),
       }),
       clearBrokenSymlinkSlots: async (options) => ({
@@ -530,7 +540,12 @@ export function installStorybookElectronMock(): void {
         })),
       }),
       unlinkManyFromAgent: async () => unlinkResult,
-      restoreDeletedSkill: async () => restoreResult,
+      restoreDeletedSkills: async ({ tombstoneIds }) => ({
+        items: tombstoneIds.map((tombstoneId) => ({
+          tombstoneId,
+          result: { outcome: 'restored' as const, notRestored: [] },
+        })),
+      }),
       onDeleteProgress: () => cleanup,
       // Stories never touch the real lock file; a clean scan keeps the
       // stale-lock row and its CTA out of every dashboard snapshot.

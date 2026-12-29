@@ -9,6 +9,7 @@ import type {
 } from '@/shared/backgrounds'
 import { LOCAL_SOURCE_LABEL } from '@/shared/constants'
 import type {
+  AbsolutePath,
   Agent,
   AgentId,
   AgentName,
@@ -16,7 +17,9 @@ import type {
   BulkDeleteItemResult,
   ClearOrphanSymlinksOptions,
   IsoTimestamp,
+  RemovedEntry,
   RepositoryId,
+  RestoreDeletedSkillsResult,
   SearchQuery,
   Skill,
   SkillCount,
@@ -116,6 +119,42 @@ interface UndoToastState {
 }
 
 /**
+ * One block of rows in `DeletedItemsDialog`: an agent folder, a deleted skill
+ * with its links, or everything when the operation has a single block.
+ */
+export interface DeletedItemsGroup {
+  /** Header text. Empty when the dialog title already says it. */
+  label: string
+  /** Original path of the deleted folder, shown in the header. */
+  folderPath?: AbsolutePath
+  /** Where the entries are now, or that they cannot come back. */
+  note?: string
+  entries: RemovedEntry[]
+  /** Set when Undo can bring this group back. */
+  tombstoneId?: TombstoneId
+}
+
+/**
+ * Everything `DeletedItemsDialog` shows about one finished delete. Built once
+ * per operation by `buildDeletedItems.ts` and carried by that operation's own
+ * toast, so an old toast never opens the list of a newer delete.
+ */
+export interface DeletedItems {
+  title: string
+  /** What was removed and where it went. A skill delete adds its undo state. */
+  summary: string
+  groups: DeletedItemsGroup[]
+  /** Protected entries the delete left in place. */
+  kept: AbsolutePath[]
+  /** `label` is the path, or the skill name when no path is known. */
+  notDeleted: Array<{ label: string; message: string }>
+  /** Null for operations without Undo. */
+  undo: { toastId: ToastId; expiresAt: IsoTimestamp } | null
+  /** Answer of the restore, once Undo ran. */
+  restored: RestoreDeletedSkillsResult['items'] | null
+}
+
+/**
  * Snapshot of the active repository filter, captured the instant a bulk
  * delete/unlink is confirmed. Carried inside `BulkConfirmState` so the dialog
  * copy can state the scope the user is acting within even if the live `ui`
@@ -173,6 +212,8 @@ export type BulkConfirmState =
       orphanErrors: BulkDeleteItemResult[]
       /** Protected skills skipped by the user's lock — will not be deleted. */
       protectedErrors: BulkDeleteItemResult[]
+      /** Where those protected skills are, for the kept section of the result. */
+      protectedPaths: AbsolutePath[]
     })
   | (BulkConfirmBase & {
       kind: 'unlink'
@@ -229,6 +270,11 @@ interface UiState {
    * preview, or an agent change (see extraReducers + reducers).
    */
   undoToast: UndoToastState | null
+  /**
+   * List shown by `DeletedItemsDialog`. Null when it is closed. Unlike
+   * `undoToast` it survives an agent switch: the user is still reading it.
+   */
+  deletedItems: DeletedItems | null
   /**
    * Pending bulk confirm dialog payload. Null when no dialog is open.
    * Cleared on agent change (same rationale as `undoToast`).
@@ -287,6 +333,7 @@ const initialState: UiState = {
   installedCategoryFilter: ALL_CATEGORIES,
   sidebarCategoryFilter: ALL_CATEGORIES,
   undoToast: null,
+  deletedItems: null,
   bulkConfirm: null,
   cleanupAgentTarget: null,
   symlinkCleanupDialogOpen: false,
@@ -545,20 +592,27 @@ const uiSlice = createSlice({
       state.selectedBookmarkForDetail = null
     },
     /**
+     * Open or replace the deleted items list. Fired by the `View` button of a
+     * deletion toast, and again with the answer when Undo ran in the dialog.
+     * @example dispatch(showDeletedItems(deletedItems))
+     */
+    showDeletedItems: (state, action: PayloadAction<DeletedItems>) => {
+      state.deletedItems = action.payload
+    },
+    /**
+     * Close the deleted items list from Done, Escape or the backdrop.
+     * @example dispatch(closeDeletedItems())
+     */
+    closeDeletedItems: (state) => {
+      state.deletedItems = null
+    },
+    /**
      * Show the undo toast for the most recently completed bulk operation.
      * Fired by MainContent after deleteSelectedSkills/unlinkSelectedFromAgent
      * resolves, once the sonner `toast.custom(...)` id is known.
      */
     setUndoToast: (state, action: PayloadAction<UndoToastState>) => {
       state.undoToast = action.payload
-    },
-    /**
-     * Dismiss the active undo toast without triggering a restore. Called from
-     * the UndoToast's onTimeout callback (15s elapsed) or when the user clicks
-     * the explicit close affordance.
-     */
-    clearUndoToast: (state) => {
-      state.undoToast = null
     },
     /**
      * Clear only the toast that fired its own dismiss callback so stale sonner timers cannot erase a newer undo state.
@@ -842,8 +896,9 @@ export const {
   clearSyncResult,
   setSelectedBookmarkForDetail,
   clearSelectedBookmarkForDetail,
+  showDeletedItems,
+  closeDeletedItems,
   setUndoToast,
-  clearUndoToast,
   clearUndoToastIfCurrent,
   setBulkConfirm,
   clearBulkConfirm,
@@ -886,6 +941,16 @@ export const selectExcludedSkillTypeFilters = (
 export const selectSelectedBookmarkName = (
   state: RootState,
 ): SkillName | null => state.ui.selectedBookmarkForDetail
+/**
+ * List shown by `DeletedItemsDialog`, or null while it is closed. `AppToaster`
+ * reads it too, because toasts must not cover the open dialog.
+ * @param state - Root Redux state.
+ * @returns The open list, or null.
+ * @example const deletedItems = useAppSelector(selectDeletedItems)
+ */
+export const selectDeletedItems = (state: RootState): DeletedItems | null =>
+  state.ui.deletedItems
+
 export const selectBulkConfirm = (state: RootState): BulkConfirmState | null =>
   state.ui.bulkConfirm
 /**

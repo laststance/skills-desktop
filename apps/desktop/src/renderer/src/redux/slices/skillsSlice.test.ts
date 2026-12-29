@@ -9,11 +9,10 @@ import type {
   ClearBrokenSymlinkSlotsResult,
   ClearOrphanSymlinksResult,
   FilesystemEntryIdentity,
-  RestoreDeletedSkillResult,
+  RestoreDeletedSkillsResult,
   Skill,
   SkillName,
   SymlinkInfo,
-  TombstoneId,
 } from '@/shared/types'
 import {
   toAbsolutePath,
@@ -33,7 +32,7 @@ const mockDeleteSkills = vi.fn()
 const mockClearOrphanSymlinks = vi.fn()
 const mockClearBrokenSymlinkSlots = vi.fn()
 const mockUnlinkManyFromAgent = vi.fn()
-const mockRestoreDeletedSkill = vi.fn()
+const mockRestoreDeletedSkills = vi.fn()
 const mockOnDeleteProgress = vi.fn()
 
 const directoryIdentity: FilesystemEntryIdentity = {
@@ -56,7 +55,7 @@ vi.stubGlobal('window', {
       clearOrphanSymlinks: mockClearOrphanSymlinks,
       clearBrokenSymlinkSlots: mockClearBrokenSymlinkSlots,
       unlinkManyFromAgent: mockUnlinkManyFromAgent,
-      restoreDeletedSkill: mockRestoreDeletedSkill,
+      restoreDeletedSkills: mockRestoreDeletedSkills,
       onDeleteProgress: mockOnDeleteProgress,
     },
   },
@@ -1211,15 +1210,31 @@ describe('skillsSlice deleteSelectedSkills thunk', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-task-aaaaaaaa'),
-          symlinksRemoved: toSymlinkCount(2),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/task'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: toSkillName('theme-generator'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-theme-generator-bbbbbbbb'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/theme-generator'),
+              kind: 'folder',
+            },
+          ],
         },
         {
           skillName: toSkillName('already-gone'),
@@ -1240,8 +1255,16 @@ describe('skillsSlice deleteSelectedSkills thunk', () => {
           skillName: toSkillName('metadata-title'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-metadata-title-aaaaaaaa'),
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/metadata-title'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/metadata-title'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     } satisfies BulkDeleteResult)
@@ -1282,8 +1305,16 @@ describe('skillsSlice deleteSelectedSkills thunk', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-task-aaaaaaaa'),
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     } satisfies BulkDeleteResult)
@@ -1320,8 +1351,12 @@ describe('skillsSlice deleteSelectedSkills thunk', () => {
         {
           skillName: toSkillName('task'),
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['claude-code'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     } satisfies BulkDeleteResult)
@@ -1421,8 +1456,12 @@ describe('skillsSlice clearSelectedOrphanSymlinks thunk', () => {
         {
           skillName: toSkillName('task'),
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['codex'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.codex/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     })
@@ -1438,8 +1477,12 @@ describe('skillsSlice clearSelectedOrphanSymlinks thunk', () => {
         {
           skillName: toSkillName('task'),
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['codex'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.codex/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     } satisfies ClearOrphanSymlinksResult)
@@ -1819,73 +1862,44 @@ describe('skillsSlice undoLastBulkDelete thunk', () => {
     vi.resetAllMocks()
   })
 
-  test('restores each tombstone one at a time in the order they were deleted', async () => {
+  test('hands every deleted skill to the main process in one call and keeps the answers in order', async () => {
     // Arrange
-    const calls: TombstoneId[] = []
-    mockRestoreDeletedSkill.mockImplementation(
-      async ({ tombstoneId: id }: { tombstoneId: TombstoneId }) => {
-        calls.push(id)
-        return {
-          outcome: 'restored',
-          symlinksRestored: toSymlinkCount(1),
-          symlinksSkipped: toSymlinkCount(0),
-        } satisfies RestoreDeletedSkillResult
+    const ids = [
+      tombstoneId('1-task-aaaaaaaa'),
+      tombstoneId('1-theme-bbbbbbbb'),
+    ]
+    const items: RestoreDeletedSkillsResult['items'] = [
+      {
+        tombstoneId: ids[0],
+        result: { outcome: 'restored', notRestored: [] },
       },
-    )
+      {
+        tombstoneId: ids[1],
+        result: {
+          outcome: 'error',
+          error: { message: 'Trash entry missing. The files are gone' },
+        },
+      },
+    ]
+    mockRestoreDeletedSkills.mockResolvedValue({ items })
     const store = await createTestStore()
     const { undoLastBulkDelete } = await import('./skillsSlice')
-    const ids = [
-      tombstoneId('1-task-aaaaaaaa'),
-      tombstoneId('1-theme-bbbbbbbb'),
-    ]
-
-    // Act
-    await store.dispatch(undoLastBulkDelete(ids))
-
-    // Assert
-    expect(calls).toEqual(ids)
-    expect(mockRestoreDeletedSkill).toHaveBeenCalledTimes(2)
-  })
-
-  test('reports each undo result in the same order as the requested tombstones', async () => {
-    // Arrange
-    mockRestoreDeletedSkill
-      .mockResolvedValueOnce({
-        outcome: 'restored',
-        symlinksRestored: toSymlinkCount(1),
-        symlinksSkipped: toSymlinkCount(0),
-      } satisfies RestoreDeletedSkillResult)
-      .mockResolvedValueOnce({
-        outcome: 'error',
-        error: { message: 'Trash entry missing' },
-      } satisfies RestoreDeletedSkillResult)
-    const store = await createTestStore()
-    const { undoLastBulkDelete } = await import('./skillsSlice')
-    const ids = [
-      tombstoneId('1-task-aaaaaaaa'),
-      tombstoneId('1-theme-bbbbbbbb'),
-    ]
 
     // Act
     const action = await store.dispatch(undoLastBulkDelete(ids))
 
     // Assert
-    if (!undoLastBulkDelete.fulfilled.match(action)) {
-      throw new Error('Expected undoLastBulkDelete to fulfill, got rejected')
-    }
-    expect(action.payload).toHaveLength(2)
-    expect(action.payload[0].result.outcome).toBe('restored')
-    expect(action.payload[1].result.outcome).toBe('error')
+    expect(mockRestoreDeletedSkills).toHaveBeenCalledExactlyOnceWith({
+      tombstoneIds: ids,
+    })
+    expect(action.payload).toEqual(items)
   })
 
-  // The thunk catches IPC rejections per-item and surfaces them as
-  // `{ outcome: 'error' }` entries so a single failure does not discard the
-  // restored-items in the same batch (see Batch 6 / CodeRabbit thread #18).
-  // As a result `state.skills.error` is NOT set on IPC rejection — callers
-  // must inspect the per-item payload to build a "N of M restored" toast.
-  test('reports a failed restore as a per-item error without tripping the slice-level error banner', async () => {
+  test('reports the reason when the undo cannot start at all', async () => {
     // Arrange
-    mockRestoreDeletedSkill.mockRejectedValue(new Error('Disk full'))
+    mockRestoreDeletedSkills.mockRejectedValue(
+      new Error('The skill lock is damaged'),
+    )
     const store = await createTestStore()
     const { undoLastBulkDelete } = await import('./skillsSlice')
 
@@ -1895,30 +1909,8 @@ describe('skillsSlice undoLastBulkDelete thunk', () => {
     )
 
     // Assert
-    if (!undoLastBulkDelete.fulfilled.match(action)) {
-      throw new Error('Expected undoLastBulkDelete to fulfill, got rejected')
-    }
-    expect(action.payload).toHaveLength(1)
-    expect(action.payload[0].result.outcome).toBe('error')
-    if (action.payload[0].result.outcome === 'error') {
-      expect(action.payload[0].result.error.message).toBe('Disk full')
-    }
-    expect(store.getState().skills.error).toBeNull()
-  })
-
-  test('surfaces the error banner when the whole undo restore batch is rejected', async () => {
-    // Arrange — the per-item path swallows IPC errors, so a banner only appears
-    // when the thunk itself rejects (e.g. the request creator throws upstream).
-    const store = await createTestStore()
-    const { undoLastBulkDelete } = await import('./skillsSlice')
-
-    // Act
-    store.dispatch(
-      undoLastBulkDelete.rejected(new Error('Undo failed'), 'req-1', []),
-    )
-
-    // Assert
-    expect(store.getState().skills.error).toBe('Undo failed')
+    expect(undoLastBulkDelete.rejected.match(action)).toBe(true)
+    expect(store.getState().skills.error).toBe('The skill lock is damaged')
   })
 })
 

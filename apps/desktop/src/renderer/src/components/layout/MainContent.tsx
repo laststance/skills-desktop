@@ -12,6 +12,14 @@ import { toast } from 'sonner'
 
 import { LockPruneDialog } from '@/renderer/src/components/dashboard/LockPruneDialog'
 import { SymlinkCleanupDialog } from '@/renderer/src/components/dashboard/SymlinkCleanupDialog'
+import {
+  buildDeletedSkills,
+  buildUnlinkedSkills,
+} from '@/renderer/src/components/deletedItems/buildDeletedItems'
+import {
+  useUndoDelete,
+  viewDeletedItems,
+} from '@/renderer/src/components/deletedItems/useUndoDelete'
 import { FilterPill } from '@/renderer/src/components/shared/FilterPill'
 import { SegmentedControl } from '@/renderer/src/components/shared/segmented-control'
 import { CleanupAgentDialog } from '@/renderer/src/components/sidebar/CleanupAgentDialog'
@@ -90,14 +98,12 @@ import {
   selectSkillsItems,
   setBulkCopyModalOpen,
   setBulkProgress,
-  undoLastBulkDelete,
   unlinkSelectedFromAgent,
 } from '@/renderer/src/redux/slices/skillsSlice'
 import {
   clearBulkConfirm,
   clearExcludedSkillTypeFilters,
   clearSelectedSources,
-  clearUndoToast,
   clearUndoToastIfCurrent,
   getAvailableExcludeTypes,
   isSourceOrphanMode,
@@ -109,6 +115,7 @@ import {
   setSkillTypeFilter,
   setSourceFilterMode,
   setUndoToast,
+  showDeletedItems,
   toggleExcludedSkillTypeFilter,
   toggleSource,
 } from '@/renderer/src/redux/slices/uiSlice'
@@ -132,7 +139,6 @@ import { pluralize } from '@/renderer/src/utils/pluralize'
 import {
   LOCAL_SOURCE_LABEL,
   SOURCE_FILTER_MAX_VISIBLE_REPOS,
-  UNDO_WINDOW_MS,
 } from '@/shared/constants'
 import type {
   Agent,
@@ -140,9 +146,7 @@ import type {
   IsoTimestamp,
   Skill,
   ToastId,
-  TombstoneId,
 } from '@/shared/types'
-import { toIsoTimestamp } from '@/shared/types'
 
 import { BookmarkCategoryFilter } from '../bookmarks/BookmarkCategoryFilter'
 
@@ -377,6 +381,7 @@ function createPrimaryBulkAction({
     staleDeleteErrors,
     orphanErrors,
     protectedErrors,
+    protectedPaths,
   } = partitionGlobalDeleteTargets(
     skills,
     selectedVisibleNames,
@@ -396,6 +401,7 @@ function createPrimaryBulkAction({
       staleDeleteErrors,
       orphanErrors,
       protectedErrors,
+      protectedPaths,
     },
   }
 }
@@ -443,7 +449,6 @@ function usePrimaryBulkAction({
 
 type BulkUnlinkConfirm = Extract<BulkConfirmState, { kind: 'unlink' }>
 type BulkDeleteConfirm = Extract<BulkConfirmState, { kind: 'delete' }>
-type UndoDeleteHandler = (tombstoneIds: TombstoneId[]) => Promise<void>
 type HandOffRejectedDeleteSelection = (
   deleteNames: readonly Skill['name'][],
   cleanupReadyOrphanNames: readonly Skill['name'][],
@@ -458,42 +463,6 @@ type ReconcileDeleteSelection = (
 interface DeleteSelectionHandoff {
   handOffRejectedDeleteSelection: HandOffRejectedDeleteSelection
   reconcileDeleteSelection: ReconcileDeleteSelection
-}
-
-/**
- * Handles delete undo toast callbacks after useBulkConfirmActions shows UndoToast.
- * @param none - Reads dispatch from Redux hooks when MainContent mounts.
- * @returns Async UndoToast callback that restores tombstones and refreshes rows.
- * @example
- * const handleUndoDelete = useUndoDeleteHandler()
- */
-function useUndoDeleteHandler(): UndoDeleteHandler {
-  const dispatch = useAppDispatch()
-
-  return async (tombstoneIds: TombstoneId[]): Promise<void> => {
-    const action = await dispatch(undoLastBulkDelete(tombstoneIds))
-    if (undoLastBulkDelete.fulfilled.match(action)) {
-      const restoredCount = action.payload.filter(
-        (outcome) => outcome.result.outcome === 'restored',
-      ).length
-      const totalCount = action.payload.length
-      if (restoredCount === totalCount) {
-        toast.success(
-          `Restored ${restoredCount} ${pluralize(restoredCount, 'skill')}.`,
-        )
-      } else {
-        toast.info(
-          `Restored ${restoredCount} of ${totalCount} ${pluralize(totalCount, 'skill')}.`,
-        )
-      }
-    } else {
-      toast.error('Restore failed', {
-        description: errorToastDescription(action),
-      })
-    }
-    refreshAllData(dispatch)
-    dispatch(clearUndoToast())
-  }
 }
 
 /**
@@ -583,18 +552,21 @@ function useConfirmBulkUnlink(): (confirm: BulkUnlinkConfirm) => Promise<void> {
       const failedNames = action.payload.items
         .filter((item) => item.outcome === 'error')
         .map((item) => item.skillName)
-      const unlinkedCount = action.payload.items.length - failedNames.length
+      const summary = formatUnlinkSummary(action.payload, agentName ?? 'agent')
+      // Null unless a link was removed; a link that was already gone is not ours.
+      const deletedItems = buildUnlinkedSkills(
+        agentName ?? 'agent',
+        confirm.unlinkTargets.map((target) => target.linkPath),
+        action.payload,
+      )
       flashFailedRows(failedNames)
       if (shouldHandOffSelection) dispatch(narrowSelection(failedNames))
-      if (unlinkedCount === 0) {
-        toast.error('Bulk unlink failed', {
-          description: formatUnlinkSummary(
-            action.payload,
-            agentName ?? 'agent',
-          ),
-        })
+      if (deletedItems) {
+        toast.success(summary, viewDeletedItems(dispatch, deletedItems))
+      } else if (failedNames.length > 0) {
+        toast.error('Bulk unlink failed', { description: summary })
       } else {
-        toast.success(formatUnlinkSummary(action.payload, agentName ?? 'agent'))
+        toast.info(summary)
       }
     } else {
       const attemptedNames = confirm.unlinkTargets.map(
@@ -613,24 +585,23 @@ function useConfirmBulkUnlink(): (confirm: BulkUnlinkConfirm) => Promise<void> {
 }
 
 interface ConfirmBulkDeleteOptions {
-  handleUndoDelete: UndoDeleteHandler
   reconcileDeleteSelection: ReconcileDeleteSelection
   handOffRejectedDeleteSelection: HandOffRejectedDeleteSelection
 }
 
 /**
  * Executes reviewed global delete confirmations including orphan cleanup and undo.
- * @param options - Undo, rejected-delete hand-off, and selection-reconciliation callbacks.
+ * @param options - Rejected-delete hand-off and selection-reconciliation callbacks.
  * @returns Async callback for a narrowed delete confirmation payload.
  * @example
- * const confirmBulkDelete = useConfirmBulkDelete({ handleUndoDelete, reconcileDeleteSelection, handOffRejectedDeleteSelection })
+ * const confirmBulkDelete = useConfirmBulkDelete({ reconcileDeleteSelection, handOffRejectedDeleteSelection })
  */
 function useConfirmBulkDelete({
-  handleUndoDelete,
   reconcileDeleteSelection,
   handOffRejectedDeleteSelection,
 }: ConfirmBulkDeleteOptions): (confirm: BulkDeleteConfirm) => Promise<void> {
   const dispatch = useAppDispatch()
+  const { undoDeleteFromToast } = useUndoDelete()
 
   return async (confirm: BulkDeleteConfirm): Promise<void> => {
     const { deleteTargets, orphanRecords, staleDeleteErrors, orphanErrors } =
@@ -652,10 +623,12 @@ function useConfirmBulkDelete({
       ...orphanErrors.map((item) => item.skillName),
     ])
 
+    let undoExpiresAt: IsoTimestamp | undefined
     if (deleteTargets.length > 0) {
       const action = await dispatch(deleteSelectedSkills(deleteTargets))
       if (deleteSelectedSkills.fulfilled.match(action)) {
         deleteItems.push(...action.payload.items)
+        undoExpiresAt = action.payload.undoExpiresAt
       } else {
         handOffRejectedDeleteSelection(
           deleteTargets.map((target) => target.skillName),
@@ -703,6 +676,17 @@ function useConfirmBulkDelete({
           item.outcome === 'deleted',
       )
       .map((item) => item.tombstoneId)
+    // Reviewed links that a cleared record did not remove were already gone.
+    const missingOrphanCount = orphanRecords.reduce((count, record) => {
+      const outcome = deleteItems.find(
+        (item) =>
+          item.skillName === record.skillName &&
+          item.outcome === 'orphan-cleared',
+      )
+      return outcome?.outcome === 'orphan-cleared'
+        ? count + record.agents.length - outcome.removed.length
+        : count
+    }, 0)
     const { rescanRequiredNames } = reconcileDeleteSelection(
       deleteItems,
       orphanCleanupNames,
@@ -710,28 +694,38 @@ function useConfirmBulkDelete({
     )
     refreshAllData(dispatch)
     const summary = appendDeleteRescanSummary(
-      formatCascadeSummary({ items: deleteItems }),
+      formatCascadeSummary({ items: deleteItems }, missingOrphanCount),
       staleDeleteErrors.length,
       rescanRequiredNames.length,
     )
 
-    if (tombstoneIds.length === 0) {
-      const anySuccess = deleteItems.some(
-        (item) =>
-          item.outcome === 'deleted' || item.outcome === 'orphan-cleared',
-      )
-      if (anySuccess) toast.success(summary)
-      else toast.error('Bulk delete failed', { description: summary })
+    const toastId: ToastId = `bulk-delete-${Date.now()}`
+    const deletedItems = buildDeletedSkills({
+      items: deleteItems,
+      reviewedPaths: new Map(
+        deleteTargets.map((target) => [target.skillName, target.skillPath]),
+      ),
+      kept: confirm.protectedPaths,
+      undo: undoExpiresAt ? { toastId, expiresAt: undoExpiresAt } : null,
+    })
+
+    if (!deletedItems?.undo) {
+      // Nothing to undo: orphan links are gone for good, or nothing was removed.
+      const hasFailure = deleteItems.some((item) => item.outcome === 'error')
+      if (deletedItems) {
+        toast.success(summary, viewDeletedItems(dispatch, deletedItems))
+      } else if (hasFailure) {
+        toast.error('Bulk delete failed', { description: summary })
+      } else {
+        toast.info('The orphan symlinks were already gone')
+      }
       return
     }
 
     const deletedNames = deleteItems
       .filter((item) => item.outcome === 'deleted')
       .map((item) => item.skillName)
-    const expiresAt: IsoTimestamp = toIsoTimestamp(
-      new Date(Date.now() + UNDO_WINDOW_MS).toISOString(),
-    )
-    const toastId: ToastId = `bulk-delete-${Date.now()}`
+    const { expiresAt } = deletedItems.undo
     const handleToastDismissed = (): void => {
       dispatch(clearUndoToastIfCurrent(toastId))
     }
@@ -741,13 +735,15 @@ function useConfirmBulkDelete({
         tombstoneIds={tombstoneIds}
         expiresAt={expiresAt}
         summary={summary}
-        onUndo={handleUndoDelete}
+        onUndo={async () => undoDeleteFromToast(deletedItems)}
+        onView={() => dispatch(showDeletedItems(deletedItems))}
         toastId={toastId}
       />,
 
       {
         id: toastId,
-        duration: UNDO_WINDOW_MS,
+        // The main process set the deadline before its answer travelled here.
+        duration: Math.max(1, new Date(expiresAt).getTime() - Date.now()),
         closeButton: true,
         onDismiss: handleToastDismissed,
         onAutoClose: handleToastDismissed,
@@ -782,12 +778,10 @@ function useBulkConfirmActions(
   bulkConfirm: BulkConfirmState | null,
 ): BulkConfirmActions {
   const dispatch = useAppDispatch()
-  const handleUndoDelete = useUndoDeleteHandler()
   const { handOffRejectedDeleteSelection, reconcileDeleteSelection } =
     useDeleteSelectionHandoff()
   const confirmBulkUnlink = useConfirmBulkUnlink()
   const confirmBulkDelete = useConfirmBulkDelete({
-    handleUndoDelete,
     reconcileDeleteSelection,
     handOffRejectedDeleteSelection,
   })
@@ -940,6 +934,7 @@ function getBulkDeleteTargetSummary(
     staleDeleteErrors: bulkConfirm.staleDeleteErrors,
     orphanErrors: bulkConfirm.orphanErrors,
     protectedErrors: bulkConfirm.protectedErrors,
+    protectedPaths: bulkConfirm.protectedPaths,
   }
 }
 

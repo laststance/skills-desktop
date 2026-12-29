@@ -155,7 +155,7 @@ describe('trashService (integration)', () => {
 
   /**
    * Create an agent symlink pointing at the skill source. Used to validate
-   * cascadeAgents + symlinksRemoved + restore rehydration.
+   * removed paths + restore rehydration.
    * @param skillName - Skill to symlink
    * @returns Absolute link path
    */
@@ -251,11 +251,12 @@ describe('trashService (integration)', () => {
     assertTombstoned(deleteResult)
     // With both `os` and `node:os` mocked, `AGENTS` paths resolve under
     // `sharedHome` so the cursor symlink we created above is actually
-    // walked, recorded, and unlinked by the cascade. The exact count is
-    // 1 (only the cursor link exists), but other agent dirs are absent so
-    // their lstat calls return ENOENT and they're silently skipped.
-    expect(deleteResult.symlinksRemoved).toBe(1)
-    expect(deleteResult.cascadeAgents).toContain('cursor')
+    // walked, recorded, and unlinked by the cascade. Only the cursor link
+    // exists; other agent dirs are absent, so they add nothing to the list.
+    expect(deleteResult.removed).toEqual([
+      { path: sourcePath, kind: 'folder' },
+      { path: linkPath, kind: 'symlink' },
+    ])
     // Source is gone from SOURCE_DIR.
     await expect(stat(sourcePath)).rejects.toThrow()
     // Link was removed (or absent).
@@ -278,12 +279,10 @@ describe('trashService (integration)', () => {
 
     // Restore it.
     const restoreResult = await restore(deleteResult.tombstoneId)
-    expect(restoreResult.outcome).toBe('restored')
-    if (restoreResult.outcome === 'restored') {
-      expect(restoreResult.symlinksRestored).toBeGreaterThanOrEqual(0)
-    }
-    // Source is back on disk.
+    expect(restoreResult).toEqual({ outcome: 'restored', notRestored: [] })
+    // Source and link are back on disk.
     await stat(sourcePath)
+    await expect(readlink(linkPath)).resolves.toBe(sourcePath)
   })
 
   test('deletes the exact reviewed source folder even when the SKILL.md name differs from its basename', async () => {
@@ -313,7 +312,13 @@ describe('trashService (integration)', () => {
     assertTombstoned(deleteResult)
 
     // Assert
-    expect(deleteResult.symlinksRemoved).toBe(2)
+    // One agent can hold two links to one skill, and neither path follows from
+    // the skill name and the agent id alone.
+    expect(deleteResult.removed).toEqual([
+      { path: sourcePath, kind: 'folder' },
+      { path: folderLinkPath, kind: 'symlink' },
+      { path: metadataLinkPath, kind: 'symlink' },
+    ])
     await expect(stat(sourcePath)).rejects.toThrow()
     await expect(lstat(folderLinkPath)).rejects.toThrow()
     await expect(lstat(metadataLinkPath)).rejects.toThrow()
@@ -460,7 +465,9 @@ describe('trashService (integration)', () => {
 
     // Assert
     assertTombstoned(deleteResult)
-    expect(deleteResult.cascadeAgents).toEqual(['claude-code'])
+    expect(deleteResult.removed).toEqual([
+      { path: reviewedLocalPath, kind: 'folder' },
+    ])
     await expect(lstat(reviewedLocalPath)).rejects.toThrow(/ENOENT/)
     await expect(lstat(siblingLocalPath)).resolves.toBeDefined()
   })
@@ -713,10 +720,8 @@ describe('trashService (integration)', () => {
 
     // Assert
     assertTombstoned(deleteResult)
-    expect(deleteResult.cascadeAgents).toContain('claude-code')
-    // The local copy is staged under entryDir/local-copies — count it for parity
-    // with the source-backed path so the renderer's "skills removed" toast works.
-    expect(deleteResult.symlinksRemoved).toBe(1)
+    // A real folder, not a symlink: it held the skill's content.
+    expect(deleteResult.removed).toEqual([{ path: localPath, kind: 'folder' }])
 
     // The agent folder is gone.
     await expect(stat(localPath)).rejects.toThrow()
@@ -771,11 +776,7 @@ describe('trashService (integration)', () => {
     await expect(stat(localPath)).rejects.toThrow()
 
     const restoreResult = await restore(deleteResult.tombstoneId)
-    expect(restoreResult.outcome).toBe('restored')
-    if (restoreResult.outcome === 'restored') {
-      expect(restoreResult.symlinksRestored).toBe(1)
-      expect(restoreResult.symlinksSkipped).toBe(0)
-    }
+    expect(restoreResult).toEqual({ outcome: 'restored', notRestored: [] })
 
     // Folder is back at its original agent path with original contents.
     const restoredSkill = await readFile(join(localPath, 'SKILL.md'), 'utf-8')
@@ -848,8 +849,7 @@ describe('trashService (integration)', () => {
     assertTombstoned(deleteResult)
 
     // Assert
-    expect(deleteResult.symlinksRemoved).toBe(0)
-    expect(deleteResult.cascadeAgents).not.toContain('cursor')
+    expect(deleteResult.removed).toEqual([{ path: sourcePath, kind: 'folder' }])
     await expect(stat(sourcePath)).rejects.toThrow()
     await expect(stat(otherSourcePath)).resolves.toBeDefined()
     await expect(lstat(cursorLinkPath)).resolves.toBeDefined()
@@ -882,6 +882,11 @@ describe('trashService (integration)', () => {
     )
     const manifest = JSON.parse(manifestRaw) as { kind: string }
     expect(manifest.kind).toBe('source-backed')
+    // The list names the folder that is gone, not the alias on the card.
+    expect(result.removed).toContainEqual({
+      path: join(sharedSourceDir, skillName),
+      kind: 'folder',
+    })
     await expect(stat(join(sharedSourceDir, skillName))).rejects.toThrow()
   })
 
@@ -902,8 +907,7 @@ describe('trashService (integration)', () => {
     await expect(
       moveReviewedLocal(moveToTrash, skillName, sharedAgentClaude),
     ).resolves.toMatchObject({
-      cascadeAgents: ['claude-code'],
-      symlinksRemoved: 1,
+      removed: [{ path: join(sharedAgentClaude, skillName), kind: 'folder' }],
     })
   })
 })

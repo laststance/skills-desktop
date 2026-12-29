@@ -2,6 +2,7 @@ import type React from 'react'
 import { Toaster } from 'sonner'
 
 import { useAppSelector } from '@/renderer/src/redux/hooks'
+import { selectDeletedItems } from '@/renderer/src/redux/slices/uiSlice'
 
 /**
  * Per-element class names for sonner toasts. Wires shadcn theme tokens
@@ -85,18 +86,31 @@ const toasterStyle: React.CSSProperties & Record<`--${string}`, string> = {
 }
 
 /**
+ * Below the `z-50` of dialogs. Sonner's own value sits above everything, so its
+ * toasts would cover the footer of `DeletedItemsDialog` without taking clicks:
+ * a modal dialog turns pointer events off for the rest of the page.
+ */
+const toasterBelowDialogStyle: React.CSSProperties = {
+  ...toasterStyle,
+  zIndex: 40,
+}
+
+/**
  * Shares themed, opaque notifications between the main and Settings window roots.
  * @returns The window-local Sonner host, including errors from settings persistence.
  * @example <AppToaster />
  */
 export function AppToaster(): React.ReactElement {
   const mode = useAppSelector((state) => state.theme.mode)
+  const isDeletedItemsOpen = useAppSelector(
+    (state) => selectDeletedItems(state) !== null,
+  )
   return (
     <Toaster
       position="bottom-right"
       theme={mode}
       className="toaster group opaque-surface"
-      style={toasterStyle}
+      style={isDeletedItemsOpen ? toasterBelowDialogStyle : toasterStyle}
       toastOptions={toastOptions}
     />
   )

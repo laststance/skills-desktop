@@ -1,0 +1,112 @@
+import { toast, type ExternalToast } from 'sonner'
+
+import { useAppDispatch } from '@/renderer/src/redux/hooks'
+import { undoLastBulkDelete } from '@/renderer/src/redux/slices/skillsSlice'
+import {
+  clearUndoToastIfCurrent,
+  showDeletedItems,
+  type DeletedItems,
+} from '@/renderer/src/redux/slices/uiSlice'
+import type { AppDispatch } from '@/renderer/src/redux/store'
+import { refreshAllData } from '@/renderer/src/redux/thunks'
+import { errorToastDescription } from '@/renderer/src/utils/errorToastDescription'
+import { UNDO_WINDOW_MS } from '@/shared/constants'
+
+import { describeDeletedItems, getTombstoneIds } from './buildDeletedItems'
+
+/**
+ * Sonner options that give a toast its `View` button.
+ * `preventDefault` keeps the toast, so the list can be opened again until the
+ * toast's time ends.
+ * @param dispatch - App dispatch.
+ * @param deletedItems - List of this very operation, or null when nothing was removed.
+ * @returns Options to spread into a toast call; empty without a list, so that
+ * toast keeps its normal 4 seconds.
+ * @example toast.success('Deleted', { description, ...viewDeletedItems(dispatch, deletedItems) })
+ */
+export function viewDeletedItems(
+  dispatch: AppDispatch,
+  deletedItems: DeletedItems | null,
+): Pick<ExternalToast, 'action' | 'duration'> {
+  if (!deletedItems) return {}
+  return {
+    duration: UNDO_WINDOW_MS,
+    action: {
+      label: 'View',
+      onClick: (event): void => {
+        event.preventDefault()
+        dispatch(showDeletedItems(deletedItems))
+      },
+    },
+  }
+}
+
+/** What an Undo came to: the list with its answers, or why it never started. */
+type UndoOutcome =
+  | { isDone: true; deletedItems: DeletedItems }
+  | { isDone: false; message: string }
+
+/**
+ * Undo a bulk skill delete, for the toast (`MainContent`) and for
+ * `DeletedItemsDialog`.
+ * @returns
+ * - `undoDelete`: restores, refreshes the app and removes the undo toast.
+ * - `undoDeleteFromToast`: the same, then reports in a new toast.
+ * @example const { undoDelete } = useUndoDelete()
+ */
+export function useUndoDelete(): {
+  undoDelete: (deletedItems: DeletedItems) => Promise<UndoOutcome>
+  undoDeleteFromToast: (deletedItems: DeletedItems) => Promise<void>
+} {
+  const dispatch = useAppDispatch()
+
+  const undoDelete = async (
+    deletedItems: DeletedItems,
+  ): Promise<UndoOutcome> => {
+    const action = await dispatch(
+      undoLastBulkDelete(getTombstoneIds(deletedItems)),
+    )
+    // Also after a rejection: it clears the error that hides the skills list.
+    refreshAllData(dispatch)
+    if (!undoLastBulkDelete.fulfilled.match(action)) {
+      return { isDone: false, message: errorToastDescription(action) }
+    }
+    if (deletedItems.undo) {
+      toast.dismiss(deletedItems.undo.toastId)
+      dispatch(clearUndoToastIfCurrent(deletedItems.undo.toastId))
+    }
+    return {
+      isDone: true,
+      deletedItems: { ...deletedItems, restored: action.payload },
+    }
+  }
+
+  const undoDeleteFromToast = async (
+    deletedItems: DeletedItems,
+  ): Promise<void> => {
+    const outcome = await undoDelete(deletedItems)
+    if (!outcome.isDone) {
+      // The skills are still in the trash folder; View offers Undo again.
+      toast.error('Restore failed', {
+        description: outcome.message,
+        ...viewDeletedItems(dispatch, deletedItems),
+      })
+      return
+    }
+    const { title, summary } = describeDeletedItems(outcome.deletedItems, false)
+    const isEverythingBack = outcome.deletedItems.restored?.every(
+      ({ result }) =>
+        result.outcome === 'restored' && result.notRestored.length === 0,
+    )
+    if (isEverythingBack) {
+      toast.success(title)
+      return
+    }
+    toast.warning(title, {
+      description: summary,
+      ...viewDeletedItems(dispatch, outcome.deletedItems),
+    })
+  }
+
+  return { undoDelete, undoDeleteFromToast }
+}
