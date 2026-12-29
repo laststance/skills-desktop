@@ -1,11 +1,20 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import '@/renderer/src/styles/globals.css'
+import { paintPage, readContrast } from '@/renderer/src/test-utils/contrast'
 import { GSTACK_REPOSITORY_URL } from '@/shared/constants'
 import type { FilesystemEntryIdentity, Skill } from '@/shared/types'
 import {
@@ -109,6 +118,24 @@ async function renderSkillItem(skill: Skill) {
   )
   return { screen, store }
 }
+
+describe('SkillItem status badges', () => {
+  test.each(['dark', 'light'] as const)(
+    'the orphan badge stays readable in the %s theme (AA 4.5:1)',
+    async (mode) => {
+      // Arrange
+      onTestFinished(paintPage(mode))
+
+      // Act
+      const { screen } = await renderSkillItem(makeSkill({ isOrphan: true }))
+
+      // Assert
+      const badge = screen.getByTestId('skill-orphan-badge-task')
+      await expect.element(badge).toBeVisible()
+      expect(await readContrast(badge.element())).toBeGreaterThanOrEqual(4.5)
+    },
+  )
+})
 
 describe('SkillItem bulk-select checkbox', () => {
   test('keeps a bulk-select checkbox on the row with nothing selected, so no mode is needed to tick it', async () => {

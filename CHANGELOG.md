@@ -44,6 +44,8 @@
 
 ### Fixed
 
+- Status text is readable in the light theme: the `orphan`, `inaccessible` and `unreadable` badges, link counts, `Manual review` and the G-Stack label. Before, their contrast was between 1.2:1 and 4.2:1; now it is at least 4.5:1.
+- In a narrow dashboard, the buttons of Symlink Health stay inside the widget. Before, `Scan issues` ran past its left edge in the smallest window.
 - In the smallest window, the strip above the list keeps the name of the agent or repository readable.
 - Text and icons stay readable when you point at them: agents in the copy dialogs, dashboard tabs, filter buttons, bookmarks in the sidebar, small row buttons and Delete in a menu. Before, the contrast fell to between 1.2:1 and 3.3:1 in the default theme.
 - Red text, such as Delete in a menu, is brighter in dark themes and darker in light ones.

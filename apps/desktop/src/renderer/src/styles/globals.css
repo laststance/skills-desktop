@@ -51,11 +51,16 @@
       )
       c h
   );
+  /* Status hues are picked for dark surfaces, so --status-text-max-l caps their
+   * lightness as text in the light theme. Fills keep the full color. */
   --text-color-success: oklch(
     from var(--success)
       calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
+        min(l, var(--status-text-max-l)) +
+          (
+            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
+              min(l, var(--status-text-max-l))
+          ) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -89,8 +94,11 @@
   --text-color-amber-300: oklch(
     from var(--color-amber-300)
       calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
+        min(l, var(--status-text-max-l)) +
+          (
+            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
+              min(l, var(--status-text-max-l))
+          ) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -98,8 +106,11 @@
   --text-color-amber-400: oklch(
     from var(--color-amber-400)
       calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
+        min(l, var(--status-text-max-l)) +
+          (
+            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
+              min(l, var(--status-text-max-l))
+          ) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -107,8 +118,11 @@
   --text-color-amber-500: oklch(
     from var(--color-amber-500)
       calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
+        min(l, var(--status-text-max-l)) +
+          (
+            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
+              min(l, var(--status-text-max-l))
+          ) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -116,8 +130,11 @@
   --text-color-emerald-400: oklch(
     from var(--color-emerald-400)
       calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
+        min(l, var(--status-text-max-l)) +
+          (
+            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
+              min(l, var(--status-text-max-l))
+          ) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -125,8 +142,11 @@
   --text-color-emerald-500: oklch(
     from var(--color-emerald-500)
       calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
+        min(l, var(--status-text-max-l)) +
+          (
+            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
+              min(l, var(--status-text-max-l))
+          ) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -134,8 +154,11 @@
   --text-color-sky-300: oklch(
     from var(--color-sky-300)
       calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
+        min(l, var(--status-text-max-l)) +
+          (
+            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
+              min(l, var(--status-text-max-l))
+          ) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -188,6 +211,7 @@
   .dark {
     --window-text-floor: 0.85;
     --window-text-ceiling: 1;
+    --status-text-max-l: 1;
     /* Surface lightness ramp — extracted to per-token --*-l variables so the
      * tinted-neutral "lighter gray base" (.dark.tone-tinted, below) can lift
      * every surface by a uniform offset by overriding only these L values,
@@ -257,6 +281,9 @@
   .light {
     --window-text-floor: 0;
     --window-text-ceiling: 0.35;
+    /* The highest value that keeps every status badge at AA 4.5:1. The `valid`
+     * badge on a selected card sets the limit; windowSurface.test.ts checks it. */
+    --status-text-max-l: 0.38;
     /* Surface lightness ramp — see the .dark note above. The tinted-neutral
      * "deeper gray base" (.light.tone-tinted, below) lowers these L values by
      * a uniform offset so light tinted themes read as soft gray instead of

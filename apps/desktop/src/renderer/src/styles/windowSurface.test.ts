@@ -14,20 +14,31 @@ import config from '../../../../tailwind.config'
 let browser: Browser
 let page: Page
 const surfaces = ['background', 'card', 'muted', 'secondary']
-const roles = [
-  'foreground',
-  'muted-foreground',
-  'primary',
-  'accent',
+/** Status hues that keep one meaning in every theme, from DESIGN.md. */
+const statusRoles = [
   'success',
-  'destructive',
-  'gstack',
   'amber-300',
   'amber-400',
   'amber-500',
   'emerald-400',
   'emerald-500',
   'sky-300',
+]
+const roles = [
+  'foreground',
+  'muted-foreground',
+  'primary',
+  'accent',
+  'destructive',
+  'gstack',
+  ...statusRoles,
+]
+/** Status text on its own tint, as the badges and the G-Stack link paint it. */
+const tintedBadges = [
+  { text: 'text-success', tint: 'bg-success/20' },
+  { text: 'text-amber-300', tint: 'bg-amber-500/15' },
+  { text: 'text-amber-400', tint: 'bg-amber-500/20' },
+  { text: 'text-sky-300', tint: 'bg-sky-500/25' },
 ]
 
 beforeAll(async () => {
@@ -62,7 +73,9 @@ beforeAll(async () => {
   const css = compiler.build([
     ...surfaces.map((surface) => `bg-${surface}`),
     ...roles.map((role) => `text-${role}`),
+    ...tintedBadges.map(({ tint }) => tint),
     'bg-primary',
+    'bg-primary/5',
     'text-primary-foreground',
     'placeholder:text-muted-foreground',
     'disabled:opacity-50',
@@ -189,7 +202,11 @@ test.each(Object.entries(THEME_PRESETS))(
         )
         const key = `${theme}/${surface}/${role}/${backdrop}`
         if (percent === 100) baselines.set(key, ratio)
-        const threshold = ['foreground', 'muted-foreground'].includes(role)
+        const threshold = [
+          'foreground',
+          'muted-foreground',
+          ...statusRoles,
+        ].includes(role)
           ? 4.5
           : Math.min(4.5, baselines.get(key)!)
         if (ratio < threshold)
@@ -202,6 +219,118 @@ test.each(Object.entries(THEME_PRESETS))(
   },
   30_000,
 )
+
+test('keeps status badges readable on selected cards in every light theme, with and without a category color', async () => {
+  // Arrange — a selected card paints 5% of primary over its surface
+  const lightPresets = Object.entries(THEME_PRESETS)
+    .filter(([, preset]) => !('mode' in preset) || preset.mode === 'light')
+    .map(([name, { hue, chroma }]) => ({ name, hue, chroma }))
+  const categoryHues = Object.values(THEME_PRESETS)
+    .filter(({ chroma }) => chroma === COLOR_PRESET_CHROMA)
+    .map(({ hue }) => hue)
+
+  // Act — Chromium composites every layer the way it paints the card
+  const samples = await page.evaluate(
+    ({ lightPresets, categoryHues, tintedBadges, colorChroma }) => {
+      const root = document.documentElement
+      document.body.innerHTML =
+        '<article class="bg-card"><i class="bg-primary/5"></i><span>Badge</span></article>'
+      const card = document.querySelector('article')!
+      const selected = document.querySelector('i')!
+      const badge = document.querySelector('span')!
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const context = canvas.getContext('2d', { willReadFrequently: true })!
+      /** Paint layers over each other and read the result.
+       * @returns RGB channels in the 0–1 range.
+       * @example paint(['white', 'rgb(0 0 0 / 50%)'])
+       */
+      const paint = (layers: string[]): number[] => {
+        for (const layer of layers) {
+          context.fillStyle = layer
+          context.fillRect(0, 0, 1, 1)
+        }
+        return Array.from(
+          context.getImageData(0, 0, 1, 1).data,
+          (value) => value / 255,
+        )
+      }
+      const samples: { label: string; fg: number[]; bg: number[] }[] = []
+      for (const { name, hue, chroma } of lightPresets) {
+        root.className = `light${chroma > 0 && chroma < colorChroma ? ' tone-tinted' : ''}`
+        root.style.setProperty('--theme-hue', String(hue))
+        root.style.setProperty('--theme-chroma', String(chroma))
+        for (const categoryHue of [null, ...categoryHues]) {
+          if (categoryHue === null)
+            card.removeAttribute('data-bookmark-category')
+          else {
+            card.setAttribute('data-bookmark-category', 'any')
+            card.style.setProperty('--bookmark-hue', String(categoryHue))
+          }
+          for (const { text, tint } of tintedBadges) {
+            badge.className = `${text} ${tint}`
+            const { color, backgroundColor } = getComputedStyle(badge)
+            samples.push({
+              label: `${name}/category ${categoryHue}/${text} on ${tint}`,
+              bg: paint([
+                'white',
+                getComputedStyle(card).backgroundColor,
+                getComputedStyle(selected).backgroundColor,
+                backgroundColor,
+              ]),
+              fg: paint([color]),
+            })
+          }
+        }
+      }
+      return samples
+    },
+    {
+      lightPresets,
+      categoryHues,
+      tintedBadges,
+      colorChroma: COLOR_PRESET_CHROMA,
+    },
+  )
+
+  // Assert
+  expect(lightPresets).toHaveLength(27)
+  const failures = samples
+    .map(({ label, fg, bg }) => ({
+      label,
+      ratio: wcagContrast(
+        { mode: 'rgb', r: fg[0], g: fg[1], b: fg[2] },
+        { mode: 'rgb', r: bg[0], g: bg[1], b: bg[2] },
+      ),
+    }))
+    .filter(({ ratio }) => ratio < 4.5)
+    .map(({ label, ratio }) => `${label}: ${ratio.toFixed(2)}`)
+  expect(failures.length, failures.slice(0, 15).join('\n')).toBe(0)
+})
+
+test('leaves status text in the dark theme at its own color', async () => {
+  // Arrange / Act
+  const colors = await page.evaluate((statusRoles) => {
+    document.documentElement.className = 'dark'
+    document.body.innerHTML = '<span>Shown</span><b>Source</b>'
+    const shown = document.querySelector('span')!
+    const source = document.querySelector('b')!
+    return statusRoles.map((role) => {
+      shown.className = `text-${role}`
+      source.style.color =
+        role === 'success' ? 'var(--success)' : `var(--color-${role})`
+      return {
+        role,
+        shown: getComputedStyle(shown).color,
+        source: getComputedStyle(source).color,
+      }
+    })
+  }, statusRoles)
+
+  // Assert
+  expect(colors).toHaveLength(7)
+  for (const { role, shown, source } of colors) expect(shown, role).toBe(source)
+})
 
 test('shows readable Security text on light and dark category washes over black and white desktop backgrounds', async () => {
   // Arrange — use CSS from the real category, including the secondary label on dashboard and sidebar rows.
