@@ -864,4 +864,51 @@ describe('Tree columns', () => {
       .poll(() => Math.round(getRow('s-20').getBoundingClientRect().top))
       .toBe(Math.round(scroller.getBoundingClientRect().top))
   })
+
+  test('keeps the skill the user scrolled to when it moves into an added column', async () => {
+    // Arrange — one column, scrolled to skill 30
+    const { resize } = await renderTree(makeSkills(80), 437)
+    await expect.poll(() => readColumns()).toHaveLength(1)
+    const scroller = document.querySelector('.skills-list-scrollbar')
+    if (scroller === null) throw new Error('scroller is not rendered')
+    scroller.scrollTop = 30 * 44
+    await expect
+      .poll(() => Math.round(getRow('s-30').getBoundingClientRect().top))
+      .toBe(Math.round(scroller.getBoundingClientRect().top))
+
+    // Act — four columns of 20; skill 30 is the eleventh of the second
+    resize(1429)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Assert
+    expect(scroller.scrollTop).toBe(10 * 44)
+    expect(getRow('s-30').getBoundingClientRect().top).toBe(
+      scroller.getBoundingClientRect().top,
+    )
+  })
+
+  test('keeps the focused row rendered for screen readers when it moves into an added column', async () => {
+    // Arrange — one column, the keyboard on skill 50
+    const { screen, resize } = await renderTree(makeSkills(80), 437)
+    await expect.poll(() => readColumns()).toHaveLength(1)
+    const scroller = document.querySelector('.skills-list-scrollbar')
+    if (scroller === null) throw new Error('scroller is not rendered')
+    scroller.scrollTop = 48 * 44
+    await expect
+      .element(screen.getByRole('treeitem', { name: 's-50', exact: true }))
+      .toBeVisible()
+    await userEvent.click(getRow('s-50'))
+
+    // Act
+    resize(1429)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Assert
+    expect(getRow('s-50').getBoundingClientRect().top).toBe(
+      scroller.getBoundingClientRect().top,
+    )
+    expect(
+      screen.getByRole('tree').element().getAttribute('aria-activedescendant'),
+    ).toBe(getRow('s-50').id)
+  })
 })

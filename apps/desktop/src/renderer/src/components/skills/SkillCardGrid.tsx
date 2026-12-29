@@ -140,9 +140,13 @@ export const SkillCardGrid = function SkillCardGrid({
   const handleScroll = useColumnAnchor({
     scroller,
     columns,
-    findFirstVisible: (scrollTop) => {
-      const row = findFirstVisibleRow(rowTops, scrollTop)
-      return row === -1 ? null : (skills[row * columns]?.name ?? null)
+    items: skills,
+    findFirstVisible: (previousColumns, previousScrollTop) => {
+      const row = findFirstVisibleRow(
+        getRowTops(getRowHeights(skills, previousColumns, hasStatusBadges)),
+        previousScrollTop,
+      )
+      return row === -1 ? null : skills[row * previousColumns].name
     },
     findVisibleFocus: (previousColumns, previousScrollTop) => {
       if (scroller === null || !scroller.contains(document.activeElement))
@@ -161,9 +165,8 @@ export const SkillCardGrid = function SkillCardGrid({
       return isVisible ? name : null
     },
     scrollToItem: (name) => {
-      const index = name === null ? 0 : findIndex(name)
-      // A refresh can remove the remembered skill; then the position stays.
-      if (index >= 0 && skills.length > 0) scrollToSkill(index, 'start')
+      if (skills.length === 0) return
+      scrollToSkill(name === null ? 0 : findIndex(name), 'start')
     },
   })
 

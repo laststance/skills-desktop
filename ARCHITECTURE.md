@@ -37,7 +37,8 @@ Renderer (React, Redux Toolkit)  ──window.electron──▶  Preload (contex
   `@laststance/redux-storage-middleware` owns renderer persistence. Theme,
   bookmarks, their category registry, protection and dashboard state use `skills-desktop-state`.
   The main window owns writes to this key. Settings reads it on startup and follows theme broadcasts.
-  Installed List/Tree mode, Markdown preview mode and the last-seen release version use the dedicated
+  Installed List/Tree mode, Markdown preview mode, the last-seen release version and the Inspector's
+  open state and width use the dedicated
   `skills-desktop-renderer-preferences` key. Its version 1 envelope is:
 
   ```json
@@ -47,7 +48,9 @@ Renderer (React, Redux Toolkit)  ──window.electron──▶  Preload (contex
       "rendererPreferences": {
         "skillsViewMode": "list",
         "markdownPreviewMode": "code",
-        "lastSeenVersion": null
+        "lastSeenVersion": null,
+        "inspectorOpen": true,
+        "inspectorWidthPx": null
       }
     }
   }
@@ -55,18 +58,22 @@ Renderer (React, Redux Toolkit)  ──window.electron──▶  Preload (contex
 
   `skillsViewMode` accepts `list` or `tree` and defaults to `list` in older envelopes.
   `markdownPreviewMode` accepts `code` or `reading`; `lastSeenVersion` accepts a
-  nonempty string or `null`. The runtime `hydrated` flag is never persisted.
+  nonempty string or `null`. `inspectorOpen` accepts a boolean and defaults to `true`;
+  `inspectorWidthPx` accepts a number from 264 up, or `null` for half of the space. Older
+  envelopes have neither. One table, `PREFERENCE_FIELDS` in `rendererPreferencesPersistence.ts`,
+  holds the check, the default and the action of every field; a field missing there does not
+  compile. The runtime `hydrated` flag is never persisted.
   Legacy keys are `skills-desktop:markdown-preview-mode` and
   `skills-desktop:last-seen-version`; retained values are migration seeds, not
   dual-written copies, so older versions may restore the pre-migration choices.
 
-  | Canonical key                              | Legacy keys          | Startup result                                                 |
-  | ------------------------------------------ | -------------------- | -------------------------------------------------------------- |
-  | Valid version 1 envelope                   | Present or absent    | Canonical values win.                                          |
-  | Valid envelope with invalid/missing fields | Present or absent    | Keep valid fields; default others to `list` / `code` / `null`. |
-  | Invalid JSON, shape or version             | Present or absent    | Use defaults; preserve original canonical bytes.               |
-  | Absent                                     | Valid values present | Import each valid legacy field; default the others.            |
-  | Absent                                     | Absent or invalid    | Use defaults.                                                  |
+  | Canonical key                              | Legacy keys          | Startup result                                      |
+  | ------------------------------------------ | -------------------- | --------------------------------------------------- |
+  | Valid version 1 envelope                   | Present or absent    | Canonical values win.                               |
+  | Valid envelope with invalid/missing fields | Present or absent    | Keep valid fields; give the others their defaults.  |
+  | Invalid JSON, shape or version             | Present or absent    | Use defaults; preserve original canonical bytes.    |
+  | Absent                                     | Valid values present | Import each valid legacy field; default the others. |
+  | Absent                                     | Absent or invalid    | Use defaults.                                       |
 
   Components dispatch Redux actions; they do not write storage. Preference saves
   run a read/merge/write transaction under a shared Chromium Web Lock. Explicitly
@@ -146,7 +153,7 @@ pnpm --filter skills-desktop test src/renderer/src/redux/rendererPreferencesPers
 
 ## Installed Tree and file discovery
 
-The optional Tree uses `@pierre/trees` 1.0.0-beta.6 public model hooks with app-owned React rows and the existing `react-window` virtualizer. Skill rows are 44px and descendants 36px. Pierre owns hierarchy, expansion and focus; Redux owns inspected skill/file, temporary Inspector tab intent and bulk selection. A file activation never changes the persisted default Inspector tab.
+The optional Tree uses `@pierre/trees` public model hooks with app-owned React rows and the existing `react-window` virtualizer. List and Tree fill 1 to 4 columns (`skillColumns.ts`). The List places its cards as siblings with `useVirtualizer`, so a card that changes place is not remounted; the Tree splits the rows of its one model into one `List` per column, all in one scroller. Skill rows are 44px and descendants 36px. Pierre owns hierarchy, expansion and focus; Redux owns inspected skill/file, temporary Inspector tab intent and bulk selection. A file activation never changes the persisted default Inspector tab.
 
 `SkillFilesProvider` lives above both panels and the Tree-only error boundary. Its external store publishes immutable snapshots for React Compiler compatibility. Tree and `useCodePreview` share one listing request per root/generation; only the latter reads contents. Refresh and filesystem mutation starts invalidate the generation. The cache retains up to 64 roots, 20,000 files and 32 MiB, evicting collapsed, inactive roots first. Saturation is explicit and retryable after collapse.
 

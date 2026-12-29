@@ -151,6 +151,7 @@ import { toIsoTimestamp } from '@/shared/types'
 import { BookmarkCategoryFilter } from '../bookmarks/BookmarkCategoryFilter'
 
 import { InspectorToggle } from './InspectorToggle'
+import { OPEN_OVERLAY_SELECTOR } from './openOverlay'
 
 /** One row of the skill-type include menu: the filter it selects plus its presentation. */
 interface SkillTypeFilterOption {
@@ -209,10 +210,6 @@ type ExcludedSkillTypeToggleHandlers = Record<
   ExcludableSkillTypeFilter,
   () => void
 >
-
-/** Open overlays that own Escape and Cmd/Ctrl+A while they are up. */
-const OPEN_OVERLAY_SELECTOR =
-  '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]'
 
 interface InstalledBulkKeyboardShortcutsOptions {
   selectedCount: number

@@ -6,13 +6,12 @@ interface ColumnAnchorOptions {
   scroller: HTMLElement | null
   /** Column count of this render. */
   columns: number
-  /** Names the item to keep when the user has scrolled to `scrollTop`. */
-  findFirstVisible: (scrollTop: number) => string | null
-  /** Names the item with the focus, if it was visible in the layout before the change. */
-  findVisibleFocus: (
-    previousColumns: number,
-    previousScrollTop: number,
-  ) => string | null
+  /** What the view lists now; a new array means that items may have moved. */
+  items: readonly unknown[]
+  /** Names the first visible item of a layout with that many columns, scrolled that far. */
+  findFirstVisible: (columns: number, scrollTop: number) => string | null
+  /** Names the item with the focus, if it was visible in that layout. */
+  findVisibleFocus: (columns: number, scrollTop: number) => string | null
   /** Moves the item into the first visible row; null means the top of the list. */
   scrollToItem: (item: string | null) => void
 }
@@ -22,20 +21,26 @@ interface ColumnAnchorOptions {
  * every item then moves to another row. List and Tree both use it. The first
  * rule that fits picks the item to keep: the visible item with the focus, the
  * top of the list, the first visible item. The choice stays until the user
- * scrolls, so going from 4 columns to 1 and back ends where it started.
- * @param options - Scroller, column count and the view's own lookups.
+ * scrolls or the list changes, so going from 4 columns to 1 and back ends where
+ * it started.
+ * @param options - Scroller, column count, items and the view's own lookups.
  * @returns Scroll handler for the scroller; it notes where the user scrolled to.
  * @example
- * const handleScroll = useColumnAnchor({ scroller, columns, findFirstVisible, findVisibleFocus, scrollToItem })
+ * const handleScroll = useColumnAnchor({ scroller, columns, items, findFirstVisible, findVisibleFocus, scrollToItem })
  */
 export function useColumnAnchor({
   scroller,
   columns,
+  items,
   findFirstVisible,
   findVisibleFocus,
   scrollToItem,
 }: ColumnAnchorOptions): () => void {
-  const anchor = useRef<string | null>(null)
+  /** The item kept by the last column change, and the list it was chosen in. */
+  const kept = useRef<{
+    item: string | null
+    items: readonly unknown[]
+  } | null>(null)
   const lastScrollTop = useRef(0)
   const lastColumns = useRef(columns)
 
@@ -43,10 +48,17 @@ export function useColumnAnchor({
     const previousColumns = lastColumns.current
     if (scroller === null || previousColumns === columns) return
     lastColumns.current = columns
-    scrollToItem(
-      findVisibleFocus(previousColumns, lastScrollTop.current) ??
-        anchor.current,
-    )
+    // The new layout can be shorter and has then moved `scroller.scrollTop`
+    // already, so only the noted position tells what the user was looking at.
+    const scrollTop = lastScrollTop.current
+    let item = findVisibleFocus(previousColumns, scrollTop)
+    if (item === null && kept.current?.items === items) {
+      item = kept.current.item
+    } else if (item === null && scrollTop > 0) {
+      item = findFirstVisible(previousColumns, scrollTop)
+    }
+    kept.current = { item, items }
+    scrollToItem(item)
     // Note our own position, so its scroll event is not taken for the user's.
     lastScrollTop.current = scroller.scrollTop
   })
@@ -57,6 +69,6 @@ export function useColumnAnchor({
     // The event of our own scroll above, not a new choice by the user.
     if (Math.abs(scrollTop - lastScrollTop.current) <= 1) return
     lastScrollTop.current = scrollTop
-    anchor.current = scrollTop <= 0 ? null : findFirstVisible(scrollTop)
+    kept.current = null
   }
 }

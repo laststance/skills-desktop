@@ -122,7 +122,15 @@ async function renderCanvas(
   const screen = await render(
     <Provider store={store}>
       {/* Sized wrapper so react-grid-layout's container measures a real width. */}
-      <div style={{ width: '900px', height: '600px', display: 'flex' }}>
+      <div
+        data-testid="pane"
+        style={{
+          width: '900px',
+          height: '600px',
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
         <DashboardCanvas />
       </div>
     </Provider>,
@@ -175,6 +183,40 @@ describe('DashboardCanvas', () => {
     await expect
       .element(screen.getByText('Linked', { exact: true }))
       .toBeVisible()
+  })
+
+  test('keeps its widgets and scroll position while the Inspector is hidden', async () => {
+    // Arrange — a page longer than its 600px pane, scrolled down
+    const page = makePage('Overview', [
+      makeWidget('stats', {
+        x: toGridColumnStart(0),
+        y: toGridRowStart(0),
+        w: toGridColumnSpan(6),
+        h: toGridRowSpan(20),
+      }),
+    ])
+    const { screen } = await renderCanvas({ pages: [page] })
+    const widget = screen.getByText('Linked', { exact: true })
+    await expect.element(widget).toBeVisible()
+    const widgetElement = widget.element()
+    const scroller = widgetElement
+      .closest('.react-grid-layout')
+      ?.closest('.overflow-auto')
+    const pane = document.querySelector<HTMLElement>('[data-testid="pane"]')
+    if (!scroller || !pane) throw new Error('the Dashboard has no pane')
+    scroller.scrollTop = 40
+
+    // Act — the panel is 0px wide while hidden, and for a moment when it returns
+    pane.style.width = '0px'
+    await expect.poll(() => scroller.clientWidth).toBe(0)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    pane.style.width = '900px'
+    await expect.poll(() => scroller.clientWidth).toBeGreaterThan(800)
+
+    // Assert
+    await expect.element(widget).toBeInTheDocument()
+    expect(widget.element()).toBe(widgetElement)
+    expect(scroller.scrollTop).toBe(40)
   })
 
   test('persists the compacted layout to the store when the grid mounts', async () => {

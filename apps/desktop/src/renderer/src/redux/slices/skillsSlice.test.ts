@@ -2141,3 +2141,40 @@ describe('the inspected skill after a refresh, when agent links share one folder
     expect(store.getState().skills.selectedSkill?.name).toBe('new-title')
   })
 })
+
+describe('the inspected skill when the Inspector is hidden or shown', () => {
+  test('hiding ends the inspection, so no details modal opens by itself', async () => {
+    // Arrange
+    const store = await createTestStore()
+    const { inspectSkillFile } = await import('./skillsSlice')
+    const { setInspectorOpen } = await import('./rendererPreferencesSlice')
+    store.dispatch(
+      inspectSkillFile({
+        skill: sampleSkill,
+        path: toAbsolutePath('/skills/task/SKILL.md'),
+      }),
+    )
+
+    // Act
+    store.dispatch(setInspectorOpen(false))
+
+    // Assert
+    expect(store.getState().skills.selectedSkill).toBeNull()
+    expect(store.getState().skills.inspectedFile).toBeNull()
+    expect(store.getState().skills.inspectorTabOverride).toBeNull()
+  })
+
+  test('showing keeps the skill, so it moves from the modal into the Inspector', async () => {
+    // Arrange
+    const store = await createTestStore()
+    const { selectSkill } = await import('./skillsSlice')
+    const { setInspectorOpen } = await import('./rendererPreferencesSlice')
+    store.dispatch(selectSkill(sampleSkill))
+
+    // Act
+    store.dispatch(setInspectorOpen(true))
+
+    // Assert
+    expect(store.getState().skills.selectedSkill?.name).toBe(sampleSkill.name)
+  })
+})

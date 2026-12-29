@@ -218,6 +218,57 @@ describe('hiding and showing the Inspector', () => {
     await expect.poll(readPanes).toEqual([728, 728])
   })
 
+  test.each([
+    // 422px and 394px beside the sidebar: too little for two panes of 264px
+    { windowWidthPx: 694, halfPx: 211, wholePx: 422 },
+    { windowWidthPx: 666, halfPx: 197, wholePx: 394 },
+  ])(
+    'gives the whole space to the list in a $windowWidthPx px window, where both panes are below 264px',
+    async ({ windowWidthPx, halfPx, wholePx }) => {
+      // Arrange
+      const { screen } = await renderApp(windowWidthPx)
+      await expect.poll(readPanes).toEqual([halfPx, halfPx])
+
+      // Act + Assert — hide
+      await screen.getByRole('button', { name: 'Hide Inspector' }).click()
+      await expect.poll(readPanes).toEqual([wholePx, 0])
+
+      // Act + Assert — show
+      await screen.getByRole('button', { name: 'Show Inspector' }).click()
+      await expect.poll(readPanes).toEqual([halfPx, halfPx])
+    },
+  )
+
+  test('leaves no gap after a launch with it hidden in a window too small for both panes', async () => {
+    // Arrange + Act
+    await renderApp(666, { inspectorOpen: false })
+
+    // Assert
+    await expect.poll(readPanes).toEqual([394, 0])
+  })
+
+  test('the View menu shortcut waits while a dialog is open', async () => {
+    // Arrange — the widget picker of the Dashboard would vanish with it
+    await renderApp(1728)
+    await expect.poll(readPanes).toEqual([728, 728])
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.dataset['state'] = 'open'
+    document.body.append(dialog)
+
+    // Act + Assert
+    pressMenuShortcut()
+    await expect
+      .element(page.getByRole('button', { name: 'Hide Inspector' }))
+      .toBeVisible()
+    expect(readPanes()).toEqual([728, 728])
+
+    // Act + Assert — closed again
+    dialog.remove()
+    pressMenuShortcut()
+    await expect.poll(readPanes).toEqual([1456, 0])
+  })
+
   test('moves the focus from inside the Inspector to the button that brings it back', async () => {
     // Arrange
     const { screen } = await renderApp(1728)
@@ -420,5 +471,9 @@ describe('the saved width in other window sizes', () => {
     await expect.poll(readPanes).toEqual([197, 197])
     expect(store.getState().rendererPreferences.inspectorOpen).toBe(true)
     expect(store.getState().rendererPreferences.inspectorWidthPx).toBe(400)
+
+    // Act + Assert — room again
+    resizeWindow(1200)
+    await expect.poll(readPanes).toEqual([528, 400])
   })
 })

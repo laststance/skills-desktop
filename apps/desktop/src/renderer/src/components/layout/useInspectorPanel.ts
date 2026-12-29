@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import {
   type Layout,
   type LayoutChangedMeta,
@@ -15,11 +15,13 @@ import {
   setInspectorOpen,
   setInspectorWidthPx,
 } from '@/renderer/src/redux/slices/rendererPreferencesSlice'
+import { selectIsSkillDetailDialogOpen } from '@/renderer/src/redux/slices/skillsSlice'
 import type { AppDispatch } from '@/renderer/src/redux/store'
 import { isInspectorFocused } from '@/renderer/src/utils/isInspectorFocused'
 import { PANEL_MIN_WIDTH_PX } from '@/shared/constants'
 
 import { INSPECTOR_TOGGLE_ID } from './InspectorToggle'
+import { OPEN_OVERLAY_SELECTOR } from './openOverlay'
 
 /** Names the Inspector in the layouts that `react-resizable-panels` reports. */
 export const INSPECTOR_PANEL_ID = 'inspector'
@@ -29,8 +31,8 @@ interface InspectorPanel {
   isOpen: boolean
   attachGroup: (element: HTMLElement | null) => void
   panelRef: React.Ref<PanelImperativeHandle | null>
-  /** Lets the library close the panel; false where it would do so by itself. */
-  isCollapsible: boolean
+  /** Smallest size of both panes: 264px, or half where two of those do not fit. */
+  minSize: number | '50%'
   /** Keeps the pixels once the user has chosen a width. */
   groupResizeBehavior: 'preserve-relative-size' | 'preserve-pixel-size'
   onLayoutChanged: (layout: Layout, meta: LayoutChangedMeta) => void
@@ -66,7 +68,7 @@ function closeInspector(dispatch: AppDispatch): void {
  * @returns Props for the group, the separator and the Inspector panel.
  * @example
  * const inspector = useInspectorPanel()
- * <Panel panelRef={inspector.panelRef} collapsible={inspector.isCollapsible} />
+ * <Panel panelRef={inspector.panelRef} minSize={inspector.minSize} collapsible />
  */
 // eslint-disable-next-line @laststance/react-next/no-single-use-hook-file -- App.browser.test.tsx replaces the panel library; the panel rules are tested with the real one through this module.
 export function useInspectorPanel(): InspectorPanel {
@@ -75,9 +77,17 @@ export function useInspectorPanel(): InspectorPanel {
   const savedWidth = useAppSelector(
     (state) => state.rendererPreferences.inspectorWidthPx,
   )
+  const isDetailDialogOpen = useAppSelector(selectIsSkillDetailDialogOpen)
   const panelRef = usePanelRef()
   const { attach: attachGroup, width: groupWidth } = useElementWidth()
-  const doBothPanesFit = groupWidth >= 2 * PANEL_MIN_WIDTH_PX
+  // Before the first measurement they count as fitting.
+  const doBothPanesFit =
+    groupWidth === 0 || groupWidth >= 2 * PANEL_MIN_WIDTH_PX
+  // With too little space for both floors the library would close the panel on
+  // its own. Half each keeps both open and still lets the user hide it.
+  const minSize = doBothPanesFit ? PANEL_MIN_WIDTH_PX : '50%'
+  /** The smallest size the library works with; it takes a new one a render later. */
+  const [appliedMinSize, setAppliedMinSize] = useState(minSize)
 
   // Before paint, so neither a launch nor a toggle shows the old layout first.
   // The group width is a reason to run too: main opens a 1200px window and
@@ -85,6 +95,11 @@ export function useInspectorPanel(): InspectorPanel {
   useLayoutEffect(() => {
     const panel = panelRef.current
     if (panel === null || groupWidth === 0) return
+    // Moving the panel now would still be cut to the old smallest size.
+    if (appliedMinSize !== minSize) {
+      setAppliedMinSize(minSize)
+      return
+    }
     if (!isOpen) {
       panel.collapse()
       return
@@ -95,16 +110,32 @@ export function useInspectorPanel(): InspectorPanel {
     }
     // `expand()` has no size to go back to after a launch with it closed.
     if (panel.isCollapsed()) panel.resize('50%')
-  }, [isOpen, savedWidth, groupWidth, doBothPanesFit, panelRef])
+  }, [
+    isOpen,
+    savedWidth,
+    groupWidth,
+    doBothPanesFit,
+    minSize,
+    appliedMinSize,
+    panelRef,
+  ])
 
   // View menu, ⌃⌘I.
   useCycleEffect(
     () =>
       window.electron.view.onToggleInspector(() => {
+        // A dialog or menu of the Dashboard would vanish with the Inspector and
+        // come back with it. Only the details modal expects this command.
+        const expectedOverlays = isDetailDialogOpen ? 1 : 0
+        if (
+          document.querySelectorAll(OPEN_OVERLAY_SELECTOR).length >
+          expectedOverlays
+        )
+          return
         if (isOpen) closeInspector(dispatch)
         else dispatch(setInspectorOpen(true))
       }),
-    [isOpen, dispatch],
+    [isOpen, isDetailDialogOpen, dispatch],
   )
 
   const handleLayoutChanged = (
@@ -127,9 +158,7 @@ export function useInspectorPanel(): InspectorPanel {
     isOpen,
     attachGroup,
     panelRef,
-    // With too little space for both floors the library would close the panel
-    // on its own. Without this it shrinks both panes in proportion.
-    isCollapsible: !isOpen || doBothPanesFit,
+    minSize,
     groupResizeBehavior:
       savedWidth === null ? 'preserve-relative-size' : 'preserve-pixel-size',
     onLayoutChanged: handleLayoutChanged,

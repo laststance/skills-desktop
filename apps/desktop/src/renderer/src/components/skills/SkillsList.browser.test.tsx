@@ -1140,6 +1140,60 @@ describe('SkillsList columns', () => {
     await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-011'])
   })
 
+  test('keeps what the user sees when the columns change after the first visible skill was deleted', async () => {
+    // Arrange — one column, scrolled to skill 40; then a refresh without it
+    const skills = makeNumberedSkills(137)
+    const { resize, store } = await renderPane(464, skills)
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-000'])
+    const list = requireHTMLElement(
+      document.querySelector('[role="list"]'),
+      'list',
+    )
+    const lineHeight =
+      getCard('skill-001').getBoundingClientRect().top -
+      getCard('skill-000').getBoundingClientRect().top
+    list.scrollTop = lineHeight * 40
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-040'])
+    const { fetchSkills } =
+      await import('@/renderer/src/redux/slices/skillsSlice')
+    store.dispatch(
+      fetchSkills.fulfilled(
+        skills.filter((skill) => skill.name !== 'skill-040'),
+        'refresh',
+        undefined,
+      ),
+    )
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-041'])
+
+    // Act
+    resize(1192)
+    await expect.poll(() => getFirstVisibleLine()).toHaveLength(3)
+
+    // Assert
+    expect(getFirstVisibleLine()).toContain('skill-041')
+  })
+
+  test('keeps the skill that had the focus in view when the columns change after the focus has left the list', async () => {
+    // Arrange — the focused card came to the top when four columns became one
+    const { resize, screen } = await renderPane(1456, makeNumberedSkills(137))
+    await expect.poll(() => getFirstVisibleLine()).toHaveLength(4)
+    const checkbox = requireHTMLElement(
+      screen.getByRole('checkbox', { name: 'Select skill-016' }).element(),
+      'checkbox',
+    )
+    checkbox.focus()
+    resize(464)
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-016'])
+    checkbox.blur()
+
+    // Act
+    resize(728)
+    await expect.poll(() => getFirstVisibleLine()).toHaveLength(2)
+
+    // Assert
+    expect(getFirstVisibleLine()).toEqual(['skill-016', 'skill-017'])
+  })
+
   test('keeps an open category menu when a refresh adds a skill before the card', async () => {
     // Arrange
     const skills = makeNumberedSkills(8)

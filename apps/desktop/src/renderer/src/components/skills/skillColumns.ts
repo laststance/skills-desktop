@@ -6,7 +6,7 @@ import {
 } from '@/shared/constants'
 
 /**
- * Decide how many skill columns fit, for {@link useSkillColumns}.
+ * Decide how many skill columns fit; List and Tree both ask, so they agree.
  * @param scrollerWidth - Inner width of the List or Tree scroller.
  * @returns 1 to {@link SKILL_COLUMN_MAX_COUNT}; 1 also before the first measurement.
  * @example

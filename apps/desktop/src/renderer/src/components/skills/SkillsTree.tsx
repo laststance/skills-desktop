@@ -9,11 +9,7 @@ import {
   type MouseEvent,
   type ReactElement,
 } from 'react'
-import {
-  List,
-  type ListImperativeAPI,
-  type RowComponentProps,
-} from 'react-window'
+import { List, type RowComponentProps } from 'react-window'
 
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'
 import { useSkillFilesCache } from '@/renderer/src/hooks/SkillFilesProvider'
@@ -300,15 +296,26 @@ export function SkillsTree({
   const { attach, element: scroller, width } = useElementWidth()
   const columnCount = getSkillColumnCount(width)
   const columns = splitTreeColumns(rows, columnCount)
-  const columnLists = useRef<(ListImperativeAPI | null)[]>([])
+  const columnTops = columns.map((columnRows) =>
+    getRowTops(columnRows.map(getRowHeight)),
+  )
   const container = useRef<HTMLDivElement>(null)
-  /** Scrolls a row into view in whichever column it is drawn now. */
+  /**
+   * Scrolls a row to the top of the view, or with `auto` only as far as needed.
+   * Not with the handle of its list: a column that was just added has no
+   * element yet when the kept row must move there, and its handle does nothing.
+   */
   const scrollToRow = (path: string, align: 'auto' | 'start'): void => {
     const position = findTreeRow(columns, path)
-    if (position === null) return
-    columnLists.current[position.column]?.scrollToRow({
-      index: position.index,
-      align,
+    if (scroller === null || position === null) return
+    const top = columnTops[position.column][position.index]
+    const bottom = columnTops[position.column][position.index + 1]
+    const nearest = Math.min(
+      top,
+      Math.max(bottom - scroller.clientHeight, scroller.scrollTop),
+    )
+    scroller.scrollTo({
+      top: align === 'start' ? top : nearest,
       behavior: 'instant',
     })
   }
@@ -435,12 +442,13 @@ export function SkillsTree({
   const handleScroll = useColumnAnchor({
     scroller,
     columns: columnCount,
-    findFirstVisible: (scrollTop) => {
+    items: rows,
+    findFirstVisible: (previousColumnCount, previousScrollTop) => {
       // The leftmost column can end above the view while an open skill beside it goes on.
-      for (const columnRows of columns) {
+      for (const columnRows of splitTreeColumns(rows, previousColumnCount)) {
         const index = findFirstVisibleRow(
           getRowTops(columnRows.map(getRowHeight)),
-          scrollTop,
+          previousScrollTop,
         )
         // Keep the skill, not one of its files: a file means little without its name.
         if (index >= 0) return columnRows[index].path.split('/')[0] + '/'
@@ -637,9 +645,6 @@ export function SkillsTree({
         {columns.map((columnRows, column) => (
           <List<TreeRowProps>
             key={column}
-            listRef={(list) => {
-              columnLists.current[column] = list
-            }}
             rowComponent={SkillTreeRow}
             rowCount={columnRows.length}
             rowHeight={getTreeRowHeight}

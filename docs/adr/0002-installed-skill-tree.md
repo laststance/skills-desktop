@@ -8,7 +8,7 @@ Installed skill cards remain useful for status and metadata, while developers al
 
 ## Decision
 
-Use `@pierre/trees` 1.0.0-beta.6 public `useFileTree` / `useFileTreeSelector` APIs as the hierarchy and focus model. Render app-owned React rows with the existing variable-height `react-window` list. No vendor DOM, shadow-root patches, private controller calls, drag/drop or rename handlers are mounted. The compiled Chromium fixture verifies StrictMode lifecycle, variable heights, visible keyboard focus and one-thousand-root virtualization before adoption.
+Use `@pierre/trees` 1.0.0-beta.6 public `useFileTree` / `useFileTreeSelector` APIs as the hierarchy and focus model. Render app-owned React rows with the existing variable-height `react-window` list, one list per column over the same single model (see [the columns design](../designs/skill-columns-and-closable-inspector.md)). No vendor DOM, shadow-root patches, private controller calls, drag/drop or rename handlers are mounted. The compiled Chromium fixture verifies StrictMode lifecycle, variable heights, visible keyboard focus and one-thousand-root virtualization before adoption.
 
 Share discovery through one renderer-local `SkillFilesProvider` above the Tree boundary and Inspector. Publish immutable snapshots because React Compiler cannot observe mutable Map changes through an otherwise stable object. Keep file navigation transient in `skillsSlice`; a Tree file opens Files without changing the user's saved default tab. Persist only List/Tree mode in the existing per-field renderer preference transaction.
 
