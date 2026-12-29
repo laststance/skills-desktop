@@ -2,7 +2,7 @@ import type React from 'react'
 import { useImperativeHandle, useState } from 'react'
 import { useVirtualizer } from 'react-window'
 
-import { useElementWidth } from '@/renderer/src/hooks/useElementWidth'
+import { useElementSize } from '@/renderer/src/hooks/useElementSize'
 import {
   SKILL_COLUMN_END_INSET_PX,
   SKILL_COLUMN_GAP_PX,
@@ -107,7 +107,7 @@ export const SkillCardGrid = function SkillCardGrid({
   onCardsRendered,
   gridRef,
 }: SkillCardGridProps): React.ReactElement {
-  const { attach, element: scroller, width } = useElementWidth()
+  const { attach, element: scroller, width, height } = useElementSize()
   // The card last pressed or focused stays rendered wherever it is. Unmounting
   // it would drop the keyboard focus or the open menu.
   const [activeName, setActiveName] = useState<string | null>(null)
@@ -140,6 +140,7 @@ export const SkillCardGrid = function SkillCardGrid({
   const handleScroll = useColumnAnchor({
     scroller,
     columns,
+    height,
     items: skills,
     findFirstVisible: (previousColumns, previousScrollTop) => {
       const row = findFirstVisibleRow(
@@ -148,7 +149,7 @@ export const SkillCardGrid = function SkillCardGrid({
       )
       return row === -1 ? null : skills[row * previousColumns].name
     },
-    findVisibleFocus: (previousColumns, previousScrollTop) => {
+    findVisibleFocus: (previousColumns, previousScrollTop, previousHeight) => {
       if (scroller === null || !scroller.contains(document.activeElement))
         return null
       const name = findCardSkillName(document.activeElement)
@@ -161,7 +162,7 @@ export const SkillCardGrid = function SkillCardGrid({
       const row = Math.floor(index / previousColumns)
       const isVisible =
         previousTops[row + 1] > previousScrollTop &&
-        previousTops[row] < previousScrollTop + scroller.clientHeight
+        previousTops[row] < previousScrollTop + previousHeight
       return isVisible ? name : null
     },
     scrollToItem: (name) => {

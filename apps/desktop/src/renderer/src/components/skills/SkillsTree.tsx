@@ -14,7 +14,7 @@ import { List, type RowComponentProps } from 'react-window'
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'
 import { useSkillFilesCache } from '@/renderer/src/hooks/SkillFilesProvider'
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
-import { useElementWidth } from '@/renderer/src/hooks/useElementWidth'
+import { useElementSize } from '@/renderer/src/hooks/useElementSize'
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
@@ -293,7 +293,7 @@ export function SkillsTree({
   })
   const rows = useFileTreeSelector(model, selectVisibleRows, areRowsEqual)
   const focused = useFileTreeSelector(model, selectFocusedPath)
-  const { attach, element: scroller, width } = useElementWidth()
+  const { attach, element: scroller, width, height } = useElementSize()
   const columnCount = getSkillColumnCount(width)
   const columns = splitTreeColumns(rows, columnCount)
   const columnTops = columns.map((columnRows) =>
@@ -442,6 +442,7 @@ export function SkillsTree({
   const handleScroll = useColumnAnchor({
     scroller,
     columns: columnCount,
+    height,
     items: rows,
     findFirstVisible: (previousColumnCount, previousScrollTop) => {
       // The leftmost column can end above the view while an open skill beside it goes on.
@@ -455,13 +456,12 @@ export function SkillsTree({
       }
       return null
     },
-    findVisibleFocus: (previousColumnCount, previousScrollTop) => {
-      if (
-        scroller === null ||
-        !focused ||
-        container.current !== document.activeElement
-      )
-        return null
+    findVisibleFocus: (
+      previousColumnCount,
+      previousScrollTop,
+      previousHeight,
+    ) => {
+      if (!focused || container.current !== document.activeElement) return null
       const previousColumns = splitTreeColumns(rows, previousColumnCount)
       const position = findTreeRow(previousColumns, focused)
       if (position === null) return null
@@ -470,7 +470,7 @@ export function SkillsTree({
       )
       const isVisible =
         tops[position.index + 1] > previousScrollTop &&
-        tops[position.index] < previousScrollTop + scroller.clientHeight
+        tops[position.index] < previousScrollTop + previousHeight
       return isVisible ? focused : null
     },
     scrollToItem: (path) => {

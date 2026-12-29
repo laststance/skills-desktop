@@ -703,8 +703,10 @@ describe('Tree columns', () => {
       </Provider>,
     )
     const pane = screen.getByTestId('pane').element()
-    const resize = (nextWidthPx: number): void => {
-      if (pane instanceof HTMLElement) pane.style.width = `${nextWidthPx}px`
+    const resize = (nextWidthPx: number, nextHeightPx = heightPx): void => {
+      if (!(pane instanceof HTMLElement)) return
+      pane.style.width = `${nextWidthPx}px`
+      pane.style.height = `${nextHeightPx}px`
     }
     return { screen, store, resize }
   }
@@ -835,6 +837,43 @@ describe('Tree columns', () => {
       .element(screen.getByRole('treeitem', { name: 's-60', exact: true }))
       .toBeVisible()
     expect(getRow('s-60').hasAttribute('data-focused')).toBe(true)
+  })
+
+  test('keeps the focused row in view when the pane gets wider and shorter at once', async () => {
+    // Arrange — one column at the top; the row starts at 528 of 660px
+    const { resize } = await renderTree(makeSkills(90), 437, 660)
+    await expect.poll(() => readColumns()[0]).toContain('s-12')
+    await userEvent.click(getRow('s-12'))
+
+    // Act — four columns; the row still starts at 528, now below 440px
+    resize(1429, 440)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Assert
+    const scroller = document.querySelector('.skills-list-scrollbar')
+    expect(getRow('s-12').getBoundingClientRect().top).toBe(
+      scroller?.getBoundingClientRect().top,
+    )
+  })
+
+  test('stays at the top when a shorter pane hid the focused row before the columns changed', async () => {
+    // Arrange — the row starts at 528px, so only the taller pane shows it
+    const { resize } = await renderTree(makeSkills(90), 437, 660)
+    await expect.poll(() => readColumns()[0]).toContain('s-12')
+    await userEvent.click(getRow('s-12'))
+    resize(437, 440)
+    const scroller = document.querySelector('.skills-list-scrollbar')
+    await expect.poll(() => scroller?.clientHeight).toBe(440)
+    // The page reports the new height with its next frames.
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    // Act
+    resize(1429, 440)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Assert
+    expect(scroller?.scrollTop).toBe(0)
   })
 
   test('keeps the skill the user scrolled to when the columns change without focus', async () => {

@@ -8,7 +8,7 @@ import {
 } from 'react-resizable-panels'
 
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
-import { useElementWidth } from '@/renderer/src/hooks/useElementWidth'
+import { useElementSize } from '@/renderer/src/hooks/useElementSize'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   selectIsInspectorOpen,
@@ -79,7 +79,7 @@ export function useInspectorPanel(): InspectorPanel {
   )
   const isDetailDialogOpen = useAppSelector(selectIsSkillDetailDialogOpen)
   const panelRef = usePanelRef()
-  const { attach: attachGroup, width: groupWidth } = useElementWidth()
+  const { attach: attachGroup, width: groupWidth } = useElementSize()
   // Before the first measurement they count as fitting.
   const doBothPanesFit =
     groupWidth === 0 || groupWidth >= 2 * PANEL_MIN_WIDTH_PX

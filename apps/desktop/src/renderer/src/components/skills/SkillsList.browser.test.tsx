@@ -999,8 +999,9 @@ describe('SkillsList columns', () => {
       screen.getByTestId('pane').element(),
       'pane',
     )
-    const resize = (widthPx: number): void => {
+    const resize = (widthPx: number, heightPx = 900): void => {
       pane.style.width = `${widthPx}px`
+      pane.style.height = `${heightPx}px`
     }
     return { store, screen, pane, resize }
   }
@@ -1010,6 +1011,18 @@ describe('SkillsList columns', () => {
       document.querySelector(`[data-skill-name="${name}"]`),
       name,
     )
+  }
+
+  /** Focus a card's checkbox; its row can be rendered a moment after the first line. */
+  async function focusCheckbox(
+    screen: Awaited<ReturnType<typeof renderPane>>['screen'],
+    name: string,
+  ): Promise<HTMLElement> {
+    const checkbox = screen.getByRole('checkbox', { name })
+    await expect.element(checkbox).toBeVisible()
+    const element = requireHTMLElement(checkbox.element(), name)
+    element.focus()
+    return element
   }
 
   /** Cards on the first line that starts inside the view, left to right. */
@@ -1076,12 +1089,8 @@ describe('SkillsList columns', () => {
     // Arrange — the card sits in the fourth line of a list that is at the top
     const { resize, screen } = await renderPane(1456, makeNumberedSkills(137))
     await expect.poll(() => getFirstVisibleLine()).toHaveLength(4)
+    const checkbox = await focusCheckbox(screen, 'Select skill-015')
     const card = getCard('skill-015')
-    const checkbox = requireHTMLElement(
-      screen.getByRole('checkbox', { name: 'Select skill-015' }).element(),
-      'checkbox',
-    )
-    checkbox.focus()
 
     // Act + Assert — one column
     resize(464)
@@ -1096,6 +1105,19 @@ describe('SkillsList columns', () => {
       .toEqual(['skill-012', 'skill-013', 'skill-014', 'skill-015'])
     expect(document.activeElement).toBe(checkbox)
     expect(getCard('skill-015')).toBe(card)
+  })
+
+  test('keeps the focused card in view when the pane gets narrower and shorter at once', async () => {
+    // Arrange — the card sits in the fourth line, which only the taller pane shows
+    const { resize, screen } = await renderPane(1456, makeNumberedSkills(137))
+    await expect.poll(() => getFirstVisibleLine()).toHaveLength(4)
+    await focusCheckbox(screen, 'Select skill-015')
+
+    // Act
+    resize(464, 400)
+
+    // Assert
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-015'])
   })
 
   test('stays at the top when the columns change and nothing is focused', async () => {
@@ -1177,11 +1199,7 @@ describe('SkillsList columns', () => {
     // Arrange — the focused card came to the top when four columns became one
     const { resize, screen } = await renderPane(1456, makeNumberedSkills(137))
     await expect.poll(() => getFirstVisibleLine()).toHaveLength(4)
-    const checkbox = requireHTMLElement(
-      screen.getByRole('checkbox', { name: 'Select skill-016' }).element(),
-      'checkbox',
-    )
-    checkbox.focus()
+    const checkbox = await focusCheckbox(screen, 'Select skill-016')
     resize(464)
     await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-016'])
     checkbox.blur()
