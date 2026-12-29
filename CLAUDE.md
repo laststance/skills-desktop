@@ -58,10 +58,6 @@ state which skill step is being skipped and why.
 
 GitHub Issues on `laststance/skills-desktop` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
-### Triage labels
-
-Five canonical roles, default label strings. See `docs/agents/triage-labels.md`.
-
 ### Domain docs
 
 Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
