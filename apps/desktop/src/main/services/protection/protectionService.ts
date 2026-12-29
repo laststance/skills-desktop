@@ -966,13 +966,14 @@ export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
         await rescueWorkFolder(record, workFolder)
       }
     })
-    // From here on nothing new is kept, because the user would not see it. Whatever came
-    // in since stops this, and the next try starts with it.
-    const kept = await collectKept(record)
     for (const workFolder of workFolders) {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
       if (!(await isRealFolder(workFolder))) continue
+      // From here on nothing new is kept, because the user would not see it. Whatever
+      // came in since stops this, and the next try starts with it.
+      const kept = await collectKept(record)
       await removeUnusedCopy(record, workFolder)
+      await endWayBack(record, workFolder)
       if (!(await deleteKeptFolders(listWorkContent(workFolder), kept))) {
         throw new Error(CHANGED_DURING_COPY)
       }
@@ -1315,6 +1316,7 @@ async function discardWorkFolder(
     }
   }
   await removeUnusedCopy(record, workFolder)
+  await endWayBack(record, workFolder)
   await deleteOldContent(record, listWorkContent(workFolder))
   await removeWorkFolder(workFolder)
 }
@@ -1332,6 +1334,19 @@ async function removeUnusedCopy(
   if (await isRealFolder(unusedCopy)) {
     await fs.rm(unusedCopy, { recursive: true, force: true })
   }
+}
+
+/**
+ * Note that a part of the old content can be gone from here on. A stop while it is
+ * deleted then goes forward, and what is left of it never returns to the skill.
+ */
+async function endWayBack(
+  { unfinishedRestore }: ProtectionRecord,
+  workFolder: string,
+): Promise<void> {
+  if (unfinishedRestore === null) return
+  if (await isFree(join(workFolder, OLD_CONTENT))) return
+  await fs.mkdir(join(workFolder, CHECKED_CONTENT), { recursive: true })
 }
 
 /** Remove an emptied work folder. What Restore did not put there stays with it. */
@@ -1497,8 +1512,10 @@ async function deleteKeptFolders(
   folders: readonly string[],
   kept: ReadonlySet<string>,
 ): Promise<boolean> {
-  for (const folder of await listTaken(folders)) {
+  for (const folder of folders) {
+    // Asked one by one, because a folder can come in while another one is deleted.
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- in this order only.
+    if (await isFree(folder)) continue
     if (!(await deleteKeptTree(folder, kept))) return false
   }
   return true

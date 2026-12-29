@@ -974,6 +974,82 @@ describe.skipIf(isRoot)(
         expect(await readStatus()).toBeUndefined()
       })
 
+      test('a skill that comes back after a cut-off Delete backups gets whole again, and no part of it becomes a version', async () => {
+        // Arrange: the skill is away, and Delete backups stops half way.
+        await stopWithEditMovedOut()
+        const away = join(testHome.home, 'away')
+        await fs.rename(rexPath, away)
+        await expect(service.deleteBackups(id)).rejects.toThrow(
+          'Files that are in no backup were kept',
+        )
+        const oldFolder = join(testHome.sourceDir, `.restore-${id}`, 'old')
+        killSwitch.interlude = {
+          isBefore: (name, path) => name === 'rmdir' && path === oldFolder,
+          run: async (): Promise<void> =>
+            fs.writeFile(join(oldFolder, 'late.md'), 'late'),
+        }
+        await expect(service.deleteBackups(id)).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        await fs.rename(away, rexPath)
+
+        // Act
+        await service.repairFolder(id)
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        const versionsFolder = join(testHome.storeDir, id, 'versions')
+        for (const version of await fs.readdir(versionsFolder)) {
+          expect(
+            await readSkill(join(versionsFolder, version, 'files')),
+          ).toHaveProperty(['SKILL.md'])
+        }
+      })
+
+      test('Delete backups stops at a folder that comes in while it deletes another one', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        await deleteByForce(rexPath)
+        await expect(service.deleteBackups(id)).rejects.toThrow(
+          'Files that are in no backup were kept',
+        )
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        const lateFile = join(workFolder, 'mixed/late.md')
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rmdir' && path === join(workFolder, 'new'),
+          run: async (): Promise<void> => {
+            await fs.mkdir(join(workFolder, 'mixed'))
+            await fs.writeFile(lateFile, 'late')
+          },
+        }
+
+        // Act
+        const deletion = service.deleteBackups(id)
+
+        // Assert
+        await expect(deletion).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        expect(await fs.readFile(lateFile, 'utf8')).toBe('late')
+        expect(await readStatus()).toBeDefined()
+      })
+
+      test('Delete backups works while a backup cannot be read, when no Restore was cut off', async () => {
+        // Arrange
+        await deleteByForce(rexPath)
+        await fs.chmod(
+          join(testHome.storeDir, id, 'versions', first, 'version.json'),
+          0o000,
+        )
+
+        // Act
+        await service.deleteBackups(id)
+
+        // Assert
+        expect(await readStatus()).toBeUndefined()
+      })
+
       test('Unprotect needs no backup when the work folder is empty', async () => {
         // Arrange
         await fs.mkdir(join(testHome.sourceDir, `.restore-${id}`))
