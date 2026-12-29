@@ -52,6 +52,7 @@ function makeSkill(symlinks: SymlinkInfo[]): Skill {
  * @param staleLockNames - Stale skill-lock records to seed; empty means a clean lock.
  * @param scanStatus - `unavailable` seeds a scan that could not read the lock.
  * @param unprunable - Stale records the scan refused to offer for deletion.
+ * @param widthPx - Width of the scrolling widget body, as `WidgetShell` gives it.
  * @returns Browser screen and store.
  * @example
  * const { screen } = await renderHealthWidget([makeSkill([makeSymlink('broken')])])
@@ -61,6 +62,7 @@ async function renderHealthWidget(
   staleLockNames: string[] = [],
   scanStatus: 'ok' | 'unavailable' = 'ok',
   unprunable: { name: string; reason: 'name-collision' | 'agent-copy' }[] = [],
+  widthPx = 240,
 ) {
   const [
     { default: skillsReducer, fetchSkills },
@@ -103,12 +105,34 @@ async function renderHealthWidget(
 
   const screen = await render(
     <Provider store={store}>
-      <div style={{ width: 240, height: 160 }}>
+      <div
+        data-testid="widget-body"
+        className="overflow-auto"
+        style={{ width: widthPx, height: 160 }}
+      >
         <HealthWidget />
       </div>
     </Provider>,
   )
   return { screen, store }
+}
+
+/**
+ * Read the words of an action a sighted user sees, without the ones that are
+ * for screen readers only.
+ * @param action - Button to read.
+ * @returns Visible words, joined by single spaces.
+ * @example readVisibleWords(button) // => 'Scan'
+ */
+function readVisibleWords(action: Element): string {
+  const words: string[] = []
+  const walker = document.createTreeWalker(action, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    // `sr-only` clips its element to a 1px box.
+    if ((node.parentElement?.getBoundingClientRect().width ?? 0) > 1)
+      words.push(node.textContent?.trim() ?? '')
+  }
+  return words.filter(Boolean).join(' ')
 }
 
 describe('HealthWidget', () => {
@@ -288,7 +312,7 @@ describe('HealthWidget stale skill-lock records', () => {
 
     // Assert
     await expect
-      .element(screen.getByText('lock', { exact: true }))
+      .element(screen.getByText('lock', { exact: true }).first())
       .toBeVisible()
     await expect
       .element(
@@ -340,7 +364,7 @@ describe('HealthWidget stale skill-lock records', () => {
 
     // Assert
     await expect
-      .element(screen.getByText('lock', { exact: true }))
+      .element(screen.getByText('lock', { exact: true }).first())
       .toBeVisible()
     await expect.element(screen.getByText('2', { exact: true })).toBeVisible()
     expect(screen.getByText('Healthy').query()).toBeNull()
@@ -377,5 +401,68 @@ describe('HealthWidget stale skill-lock records', () => {
     await expect
       .element(screen.getByRole('button', { name: 'Prune lock' }))
       .toBeVisible()
+  })
+})
+
+describe('HealthWidget in a narrow dashboard', () => {
+  /** Everything the widget can ask for at once, so the action row is fullest. */
+  const busySkills = [
+    makeSkill([
+      makeSymlink('valid'),
+      makeSymlink('broken'),
+      makeSymlink('inaccessible'),
+    ]),
+  ]
+
+  // 113px and 72px are the default and the smallest widget in the 800px window.
+  // The other two are the same widgets beside their 8px scrollbar.
+  test.each([
+    { widthPx: 113, scan: 'Scan issues', prune: 'Prune lock' },
+    { widthPx: 105, scan: 'Scan issues', prune: 'Prune lock' },
+    { widthPx: 72, scan: 'Scan', prune: 'Prune' },
+    { widthPx: 64, scan: 'Scan', prune: 'Prune' },
+  ])(
+    'at $widthPx px, both actions stay inside the widget and read "$scan" and "$prune"',
+    async ({ widthPx, scan, prune }) => {
+      // Arrange / Act
+      const { screen } = await renderHealthWidget(
+        busySkills,
+        ['old-skill'],
+        'ok',
+        [],
+        widthPx,
+      )
+
+      // Assert
+      const body = screen.getByTestId('widget-body').element()
+      const bodyBox = body.getBoundingClientRect()
+      expect(body.scrollWidth).toBe(body.clientWidth)
+      for (const [name, words] of [
+        ['Scan issues', scan],
+        ['Prune lock', prune],
+      ]) {
+        const action = screen.getByRole('button', { name })
+        await expect.element(action).toBeVisible()
+        const box = action.element().getBoundingClientRect()
+        expect(box.left).toBeGreaterThanOrEqual(bodyBox.left + 4)
+        expect(box.right).toBeLessThanOrEqual(bodyBox.right - 4)
+        expect(readVisibleWords(action.element())).toBe(words)
+        expect(action.element().querySelector('svg')?.checkVisibility()).toBe(
+          false,
+        )
+      }
+    },
+  )
+
+  test('at 240px, both actions show their icon beside both words', async () => {
+    // Arrange / Act
+    const { screen } = await renderHealthWidget(busySkills, ['old-skill'])
+
+    // Assert
+    for (const name of ['Scan issues', 'Prune lock']) {
+      const action = screen.getByRole('button', { name }).element()
+      expect(readVisibleWords(action)).toBe(name)
+      expect(action.querySelector('svg')?.checkVisibility()).toBe(true)
+    }
   })
 })
