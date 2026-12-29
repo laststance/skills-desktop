@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Remove the Welcome card and the Actions tab from the dashboard. Refresh is in the sidebar. Reset is in Edit mode, where it asks before it replaces your layout. If you put another widget on the Actions tab, the tab and that widget stay.
 - Remove the Intel build. The app now needs a Mac with Apple Silicon (M1 or later). v0.39.1 stays available as the last version for Intel Macs. The Apple Silicon app is about 17 MB smaller, because it no longer carries Intel image libraries.
 - Remove the skill ranking, the Marketplace, and skill install and update. Attackers listed about 10,000 malicious skills on skills.sh and inflated their install counts to rank them higher ([JFrog](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/), [Vercel](https://vercel.com/kb/bulletin/security-bulletin-malicious-agent-skills-listed-on-skills-sh)). The app now only manages skills already on your Mac, and it never downloads skills.
 - Remove the Trending and What's New widgets and the Discovery dashboard page. Your other widgets and pages stay.
@@ -20,6 +21,8 @@
 
 ### Changed
 
+- Refresh in the sidebar now also looks for lock records of deleted skills, so Symlink Health shows them without a restart.
+- A new dashboard has two tabs, Overview and Personal. ⌘2 opens Personal, and Overview has room for one more widget.
 - The filter strip above the list and the agent rows in the sidebar are more compact: `Clear` is 28px tall and an agent row 32px, both down from 44px. More agents fit on screen without scrolling.
 - Both app windows stay on their own page. A plain link, a script or a dropped file can no longer open another page inside the app.
 - Skills already on your Mac stay where they are. Copies that v0.37.0 kept before an update are still in `~/.agents/skills/.skill-backups/`; the app never deletes that folder.
