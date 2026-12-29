@@ -207,6 +207,7 @@ async function describeFile(
  * the last look.
  * @param root - Folder to delete.
  * @param kept - Result of {@link listFileDigests} for all copies.
+ * @param options - `keepsRoot` empties the folder and leaves it there.
  * @returns false when it stopped at a file that is in no copy, which stays.
  * @throws When there is no folder at the path, or it cannot be read.
  * @example await deleteKeptTree(oldContent, new Set(await listFileDigests(copy)))
@@ -214,12 +215,16 @@ async function describeFile(
 export async function deleteKeptTree(
   root: string,
   kept: ReadonlySet<string>,
+  options: { keepsRoot: boolean } = { keepsRoot: false },
 ): Promise<boolean> {
   // Backwards, so that the content comes before the folder around it.
   for (const entry of (await readTree(root)).reverse()) {
     const path = join(root, entry.relativePath)
+    if (entry.relativePath === '' && options.keepsRoot) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the last entry.
+      return (await fs.readdir(root)).length === 0
+    }
     if (entry.kind === 'folder') {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- in this order only.
       if (!(await removeEmptyFolder(path))) return false
       continue
     }

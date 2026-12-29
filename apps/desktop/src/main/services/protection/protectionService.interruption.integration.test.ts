@@ -1048,7 +1048,7 @@ describe.skipIf(isRoot)(
         const lateFile = join(workFolder, 'mixed/late.md')
         killSwitch.interlude = {
           isBefore: (name, path) =>
-            name === 'rmdir' && path === join(workFolder, 'checked'),
+            name === 'rmdir' && path === join(workFolder, 'old'),
           run: async (): Promise<void> => {
             await fs.mkdir(join(workFolder, 'mixed'))
             await fs.writeFile(lateFile, 'late')
@@ -1091,6 +1091,72 @@ describe.skipIf(isRoot)(
           'last edit',
           'second',
         ])
+      })
+
+      /** Stop a Restore when the old files are out and the first new one goes in. */
+      async function stopWhileMovingIn(): Promise<void> {
+        killSwitch.interlude = {
+          isBefore: (name) => name === 'link',
+          run: async () => {
+            killSwitch.isKilled = true
+            throw new Error('killed')
+          },
+        }
+        await expect(service.restoreVersion(id, first)).rejects.toThrow(
+          'killed',
+        )
+        killSwitch.isKilled = false
+      }
+
+      test('a half restored skill that comes back from the Trash never becomes a version, also after a full disk', async () => {
+        // Arrange
+        await stopWhileMovingIn()
+        const trashed = join(testHome.home, 'trashed')
+        await fs.rename(rexPath, trashed)
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'copyFile' && String(path).includes('/versions/'),
+          run: async () => {
+            throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+          },
+        }
+        await expect(service.restoreVersion(id, first)).rejects.toThrow(
+          'disk full',
+        )
+        await fs.rename(trashed, rexPath)
+
+        // Act
+        await service.repairFolder(id)
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        expect(await readKeptTexts(id)).toEqual(['# First', 'second'])
+      })
+
+      test('a half restored skill that comes back after a cut-off Delete backups never becomes a version', async () => {
+        // Arrange
+        await stopWhileMovingIn()
+        const trashed = join(testHome.home, 'trashed')
+        await fs.rename(rexPath, trashed)
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            ['rename', 'rm'].includes(name) &&
+            path === join(testHome.storeDir, id),
+          run: async () => {
+            killSwitch.isKilled = true
+            throw new Error('killed')
+          },
+        }
+        await expect(service.deleteBackups(id)).rejects.toThrow('killed')
+        killSwitch.isKilled = false
+        await fs.rename(trashed, rexPath)
+
+        // Act
+        await service.repairFolder(id)
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        expect(await readKeptTexts(id)).toEqual(['# First', 'second'])
       })
 
       test('Delete backups works while a backup cannot be read, when no Restore was cut off', async () => {

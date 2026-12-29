@@ -975,13 +975,18 @@ export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
       const content = listWorkContent(workFolder)
       await removeUnusedCopy(record, workFolder)
       await endWayBack(record, workFolder)
-      const isDeleted = await deleteKeptFolders(content, kept)
-      if (!isDeleted || (await listTaken(content)).length > 0) {
-        throw new Error(CHANGED_DURING_COPY)
-      }
-      await removeWorkFolder(workFolder)
+      const isDeleted = await deleteKeptFolders(record, content, kept)
+      const late = (await listTaken(content)).filter(
+        (path) => basename(path) !== CHECKED_CONTENT,
+      )
+      if (!isDeleted || late.length > 0) throw new Error(CHANGED_DURING_COPY)
     }
-    return deleteRecord(record.recordFolder)
+    await deleteRecord(record.recordFolder)
+    // The mark was needed as long as there was a record. An empty folder is no harm.
+    for (const workFolder of workFolders) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
+      await removeWorkFolder(workFolder).catch(() => undefined)
+    }
   })
 }
 
@@ -1317,10 +1322,22 @@ async function discardWorkFolder(
       return
     }
   }
+  await clearWorkFolder(record, workFolder)
+  await removeWorkFolder(workFolder)
+}
+
+/**
+ * Delete what a stopped Restore left in its work folder. The mark that the skill can
+ * hold a mix stays until the record says something else: the skill can come back.
+ */
+async function clearWorkFolder(
+  record: ProtectionRecord,
+  workFolder: string,
+): Promise<void> {
+  if (!(await isRealFolder(workFolder))) return
   await removeUnusedCopy(record, workFolder)
   await endWayBack(record, workFolder)
   await deleteOldContent(record, listWorkContent(workFolder))
-  await removeWorkFolder(workFolder)
 }
 
 /**
@@ -1358,6 +1375,9 @@ async function endWayBack(
 
 /** Remove an emptied work folder. What Restore did not put there stays with it. */
 async function removeWorkFolder(workFolder: string): Promise<void> {
+  if (!(await isRealFolder(workFolder))) return
+  const mark = join(workFolder, CHECKED_CONTENT)
+  if (await isRealFolder(mark)) await removeEmptyFolder(mark)
   await fs.rm(join(workFolder, FINDER_METADATA_FILE), { force: true })
   await removeEmptyFolder(workFolder)
 }
@@ -1516,6 +1536,7 @@ async function copyToRescued(
  * @returns false when it stopped.
  */
 async function deleteKeptFolders(
+  { unfinishedRestore }: ProtectionRecord,
   folders: readonly string[],
   kept: ReadonlySet<string>,
 ): Promise<boolean> {
@@ -1523,7 +1544,10 @@ async function deleteKeptFolders(
     // Asked one by one, because a folder can come in while another one is deleted.
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- in this order only.
     if (await isFree(folder)) continue
-    if (!(await deleteKeptTree(folder, kept))) return false
+    const isMark =
+      unfinishedRestore !== null && basename(folder) === CHECKED_CONTENT
+    const isGone = await deleteKeptTree(folder, kept, { keepsRoot: isMark })
+    if (!isGone) return false
   }
   return true
 }
@@ -1541,7 +1565,7 @@ async function deleteOldContent(
   for (let attempt = 0; attempt < PROTECT_COPY_ATTEMPTS; attempt++) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one round, unless something came in.
     const kept = await rescueFiles(record, folders)
-    if (await deleteKeptFolders(folders, kept)) return
+    if (await deleteKeptFolders(record, folders, kept)) return
   }
   throw new Error(CHANGED_DURING_COPY)
 }
@@ -1607,7 +1631,7 @@ async function restoreMissing(
   }
   const workFolder = getWorkFolder(parent, record.id)
   await fs.mkdir(parent, { recursive: true })
-  await discardWorkFolder(record, workFolder, null)
+  await clearWorkFolder(record, workFolder)
   const restored: ProtectionRecord = {
     ...record,
     folderModes: await getRestoredModes(record, versionId),
