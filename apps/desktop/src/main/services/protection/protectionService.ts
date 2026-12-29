@@ -972,9 +972,11 @@ export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
       // From here on nothing new is kept, because the user would not see it. Whatever
       // came in since stops this, and the next try starts with it.
       const kept = await collectKept(record)
+      const content = listWorkContent(workFolder)
       await removeUnusedCopy(record, workFolder)
       await endWayBack(record, workFolder)
-      if (!(await deleteKeptFolders(listWorkContent(workFolder), kept))) {
+      const isDeleted = await deleteKeptFolders(content, kept)
+      if (!isDeleted || (await listTaken(content)).length > 0) {
         throw new Error(CHANGED_DURING_COPY)
       }
       await removeWorkFolder(workFolder)
@@ -1329,6 +1331,8 @@ async function removeUnusedCopy(
   record: ProtectionRecord,
   workFolder: string,
 ): Promise<void> {
+  // Asked right before the delete, which must never follow a link out of here.
+  if (!(await isRealFolder(workFolder))) return
   if (await hasStartedToMoveIn(record, workFolder)) return
   const unusedCopy = join(workFolder, NEW_CONTENT)
   if (await isRealFolder(unusedCopy)) {
@@ -1345,7 +1349,10 @@ async function endWayBack(
   workFolder: string,
 ): Promise<void> {
   if (unfinishedRestore === null) return
-  if (await isFree(join(workFolder, OLD_CONTENT))) return
+  const oldContent = join(workFolder, OLD_CONTENT)
+  if (!(await isRealFolder(oldContent))) return
+  // Everything went back, so the skill is whole and nothing of it can be missing.
+  if ((await fs.readdir(oldContent)).length === 0) return
   await fs.mkdir(join(workFolder, CHECKED_CONTENT), { recursive: true })
 }
 

@@ -1037,6 +1037,62 @@ describe.skipIf(isRoot)(
         expect(await readStatus()).toBeDefined()
       })
 
+      test('Delete backups stops at a folder that comes back after it was deleted', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        await deleteByForce(rexPath)
+        await expect(service.deleteBackups(id)).rejects.toThrow(
+          'Files that are in no backup were kept',
+        )
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        const lateFile = join(workFolder, 'mixed/late.md')
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rmdir' && path === join(workFolder, 'checked'),
+          run: async (): Promise<void> => {
+            await fs.mkdir(join(workFolder, 'mixed'))
+            await fs.writeFile(lateFile, 'late')
+          },
+        }
+
+        // Act
+        const deletion = service.deleteBackups(id)
+
+        // Assert
+        await expect(deletion).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        expect(await fs.readFile(lateFile, 'utf8')).toBe('late')
+      })
+
+      test('a skill that got everything back is saved as a whole version when the app dies while it tidies up', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rmdir' && String(path).startsWith(workFolder),
+          run: async () => {
+            killSwitch.isKilled = true
+            throw new Error('killed')
+          },
+        }
+        await service.finishInterruptedWork()
+        killSwitch.isKilled = false
+
+        // Act
+        await service.repairFolder(id)
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        expect((await readStatus())?.rescuedPath).toBeUndefined()
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'last edit',
+          'second',
+        ])
+      })
+
       test('Delete backups works while a backup cannot be read, when no Restore was cut off', async () => {
         // Arrange
         await deleteByForce(rexPath)
