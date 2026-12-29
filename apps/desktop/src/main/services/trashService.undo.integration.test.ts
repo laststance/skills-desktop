@@ -294,6 +294,41 @@ describe('undo of a bulk delete', () => {
       ).resolves.toBe('# taken\n')
     })
 
+    test('skills that are back stay reported as restored when the lock check after them fails', async () => {
+      // Arrange
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await createSkill('checked')
+      let failsAfterwards = false
+      vi.doMock('./skillLockService', async () => {
+        const actual =
+          await vi.importActual<typeof SkillLockService>('./skillLockService')
+        return {
+          ...actual,
+          runLockWrite: async (
+            operation: Parameters<typeof actual.runLockWrite>[0],
+          ): Promise<unknown> => {
+            const result = await actual.runLockWrite(operation)
+            if (failsAfterwards) throw new Error('The skill lock is damaged')
+            return result
+          },
+        }
+      })
+      const { restoreDeletedSkills, startUndoWindow } =
+        await import('./trashService')
+      const id = await deleteSkill('checked')
+      startUndoWindow([id])
+      failsAfterwards = true
+
+      // Act
+      const answer = await restoreDeletedSkills([id])
+
+      // Assert
+      expect(answer.items).toEqual([
+        { tombstoneId: id, result: { outcome: 'restored', notRestored: [] } },
+      ])
+      await expect(readdir(sourceDir)).resolves.toEqual(['checked'])
+    })
+
     test('an undo that cannot start leaves the files in place and gives them a new window', async () => {
       // Arrange
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })

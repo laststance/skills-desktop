@@ -1109,11 +1109,11 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           tombstoneId: tombstoneId('1729180800000-metadata-title-a1b2c3d4'),
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              path: toAbsolutePath('/Users/me/.agents/skills/metadata-title'),
               kind: 'folder',
             },
             {
-              path: toAbsolutePath('/Users/me/.cursor/skills/task'),
+              path: toAbsolutePath('/Users/me/.cursor/skills/metadata-title'),
               kind: 'symlink',
             },
           ],
@@ -1179,7 +1179,7 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           tombstoneId: tombstoneId('1729180800000-snapshot-delete-a1b2c3d4'),
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              path: toAbsolutePath('/Users/me/.agents/skills/snapshot-delete'),
               kind: 'folder',
             },
           ],
@@ -1330,7 +1330,7 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           outcome: 'orphan-cleared',
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.devin/skills/task'),
+              path: toAbsolutePath('/Users/me/.config/devin/skills/abandoned'),
               kind: 'symlink',
             },
           ],
@@ -1381,6 +1381,63 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
     })
     expect(mockSkillsDeleteSkills).not.toHaveBeenCalled()
     expect(store.getState().ui.undoToast).toBeNull()
+  })
+
+  test('says that orphan symlinks were already gone instead of offering an empty list', async () => {
+    // Arrange: the reviewed link disappears between the dialog and the cleanup.
+    vi.mocked(toast.info).mockClear()
+    const { screen, store } = await renderMainContent()
+    const { setBulkConfirm } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    const { fetchSkills } =
+      await import('@/renderer/src/redux/slices/skillsSlice')
+    const orphanSkill: Skill = {
+      name: toSkillName('vanished'),
+      description: '',
+      path: toAbsolutePath('/Users/me/.agents/skills/vanished'),
+      symlinkCount: toSymlinkCount(0),
+      symlinks: [
+        {
+          agentId: 'cursor',
+          agentName: 'Cursor',
+          linkPath: toAbsolutePath('/Users/me/.cursor/skills/vanished'),
+          targetPath: toAbsolutePath('/Users/me/.agents/skills/vanished'),
+          status: 'broken',
+          isLocal: false,
+        },
+      ],
+      isSource: false,
+      isOrphan: true,
+    }
+    mockClearOrphanSymlinks.mockResolvedValue({
+      items: [
+        {
+          skillName: toSkillName('vanished'),
+          outcome: 'orphan-cleared',
+          removed: [],
+        },
+      ],
+    })
+    store.dispatch(fetchSkills.fulfilled([orphanSkill], 'req-id'))
+    store.dispatch(
+      setBulkConfirm({
+        kind: 'delete',
+        origin: 'selection',
+        skillNames: [orphanSkill.name],
+        agentId: null,
+        agentName: null,
+        sourceSummary: null,
+        ...partitionGlobalDeleteTargets([orphanSkill], [orphanSkill.name]),
+      }),
+    )
+
+    // Act
+    await screen.getByRole('button', { name: /^Delete$/ }).click()
+
+    // Assert
+    await expect
+      .poll(() => vi.mocked(toast.info).mock.calls)
+      .toEqual([['The orphan symlinks were already gone']])
   })
 
   test('keeps failed source rows selected after mixed source and orphan delete', async () => {
@@ -1435,7 +1492,7 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           outcome: 'orphan-cleared',
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.devin/skills/task'),
+              path: toAbsolutePath('/Users/me/.config/devin/skills/abandoned'),
               kind: 'symlink',
             },
           ],
@@ -1531,7 +1588,7 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           outcome: 'orphan-cleared',
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.devin/skills/task'),
+              path: toAbsolutePath('/Users/me/.config/devin/skills/abandoned'),
               kind: 'symlink',
             },
           ],
@@ -1617,7 +1674,7 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
           tombstoneId: tombstoneId('source-task-delete'),
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              path: toAbsolutePath('/Users/me/.agents/skills/source-task'),
               kind: 'folder',
             },
           ],
@@ -2767,7 +2824,7 @@ describe('MainContent stale-source delete summary', () => {
           tombstoneId: tombstoneId('1729180800000-fresh-source-a1b2c3d4'),
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              path: toAbsolutePath('/Users/me/.agents/skills/fresh-source'),
               kind: 'folder',
             },
           ],
@@ -2844,7 +2901,7 @@ describe('MainContent undo bulk delete', () => {
         tombstoneId: tombstoneIds[index],
         removed: [
           {
-            path: toAbsolutePath('/Users/me/.agents/skills/task'),
+            path: skill.path,
             kind: 'folder',
           },
         ],
@@ -3787,7 +3844,7 @@ describe('MainContent selection hand-off after a bulk op settles', () => {
           outcome: 'orphan-cleared',
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.cursor/skills/task'),
+              path: toAbsolutePath('/Users/me/.cursor/skills/abandoned'),
               kind: 'symlink',
             },
           ],
@@ -4057,7 +4114,7 @@ describe('MainContent bulk delete failure toasts', () => {
           tombstoneId: tombstoneId('1729180800000-kept-source-a1b2c3d4'),
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              path: toAbsolutePath('/Users/me/.agents/skills/kept-source'),
               kind: 'folder',
             },
           ],
@@ -4217,7 +4274,7 @@ describe('MainContent bulk delete undo toast lifecycle', () => {
           tombstoneId: tombstoneId('1729180800000-dismiss-me-a1b2c3d4'),
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              path: toAbsolutePath('/Users/me/.agents/skills/dismiss-me'),
               kind: 'folder',
             },
           ],
@@ -4284,7 +4341,7 @@ describe('MainContent bulk delete undo toast lifecycle', () => {
           tombstoneId: tombstoneId('1729180800000-stale-dismiss-a1b2c3d4'),
           removed: [
             {
-              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              path: toAbsolutePath('/Users/me/.agents/skills/stale-dismiss-me'),
               kind: 'folder',
             },
           ],

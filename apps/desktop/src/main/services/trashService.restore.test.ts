@@ -633,6 +633,42 @@ describe('trashService.restore target-containment', () => {
     await expect(stat(join(linkPath, 'SKILL.md'))).resolves.toBeTruthy()
   })
 
+  test('says where the files of one copy are when only the other copy came back', async () => {
+    // Arrange: two agents had their own folder, and one place is taken.
+    const { restore } = await trashServicePromise
+    const skillName = 'local-two-copies'
+    const freePath = join(sharedClaudeAgent, skillName)
+    const takenPath = join(sharedHome, '.cursor', 'skills', skillName)
+    const tombstone = await buildFakeLocalOnlyTrashEntry({
+      skillName,
+      localCopies: [
+        { agentId: 'claude-code', linkPath: freePath },
+        { agentId: 'cursor', linkPath: takenPath },
+      ],
+    })
+    await mkdir(takenPath, { recursive: true })
+
+    // Act
+    const result = await restore(tombstone as never)
+
+    // Assert
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        {
+          path: takenPath,
+          message: `Something else is at this path now. The files are in ${join(sharedTrashDir, tombstone)}`,
+        },
+      ],
+    })
+    await expect(stat(join(freePath, 'SKILL.md'))).resolves.toBeTruthy()
+    await expect(
+      stat(
+        join(sharedTrashDir, tombstone, 'local-copies', 'cursor', 'SKILL.md'),
+      ),
+    ).resolves.toBeTruthy()
+  })
+
   test('keeps local-only staged folders when destination collision skips restore', async () => {
     // Arrange
     const { restore } = await trashServicePromise

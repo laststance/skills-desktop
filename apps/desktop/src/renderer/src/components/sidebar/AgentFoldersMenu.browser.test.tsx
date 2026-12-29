@@ -421,6 +421,40 @@ describe('Hidden agent folder deletion', () => {
     expect(mockAgentsGetAll).toHaveBeenCalledTimes(1)
   })
 
+  test('lists what was deleted together with the folder whose request failed', async () => {
+    // Arrange: the call itself rejects for Cline, and Warp works.
+    mockRemoveAllFromAgent
+      .mockRejectedValueOnce(new Error('Lost connection'))
+      .mockResolvedValueOnce({
+        removed: [{ path: '/Users/test/.warp/skills/one', kind: 'symlink' }],
+        kept: [],
+        failed: [],
+      })
+    const { screen, store } = await renderAgentFolderMenu()
+
+    // Act
+    await screen
+      .getByRole('button', { name: 'Delete folders', exact: true })
+      .click()
+    await expect.poll(() => mockToastSuccess.mock.calls.length).toBe(1)
+    mockToastSuccess.mock.lastCall?.[1].action.onClick({
+      preventDefault: vi.fn(),
+    })
+
+    // Assert
+    expect(store.getState().ui.deletedItems).toMatchObject({
+      title: 'Deleted 1 item',
+      groups: [{ label: 'Warp' }],
+      notDeleted: [
+        { label: '/Users/test/.cline/skills', message: 'Lost connection' },
+      ],
+    })
+    expect(mockToastError).toHaveBeenCalledWith(
+      'Some skills folders could not be deleted',
+      { description: 'Cline: Lost connection' },
+    )
+  })
+
   test('preserves an agent made visible after the deletion review was opened', async () => {
     // Arrange
     const { screen, store } = await renderAgentFolderMenu()
@@ -662,6 +696,28 @@ describe('Not-installed agent empty folder deletion', () => {
         description: 'Cline: Permission denied',
       },
     )
+  })
+
+  test('names the reason when a reviewed empty folder is not empty any more', async () => {
+    // Arrange
+    mockRemoveEmptyFolder.mockResolvedValueOnce({
+      success: false,
+      error: 'The folder is no longer empty',
+    })
+    const { screen } = await renderAgentFolderMenu([unusedCline], 'unused')
+
+    // Act
+    await screen
+      .getByRole('button', { name: 'Delete folders', exact: true })
+      .click()
+
+    // Assert: nothing was removed, so there is no list to open.
+    await expect.poll(() => mockToastError.mock.calls.length).toBe(1)
+    expect(mockToastError).toHaveBeenCalledWith(
+      'Some empty agent folders could not be deleted',
+      { description: 'Cline: The folder is no longer empty' },
+    )
+    expect(mockToastSuccess).not.toHaveBeenCalled()
   })
 
   test('does not claim deletion when the reviewed empty folder has already disappeared', async () => {
