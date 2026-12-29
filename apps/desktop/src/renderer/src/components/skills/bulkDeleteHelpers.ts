@@ -162,7 +162,7 @@ export const getPrimaryActionState = ({
 /**
  * Sum every orphan symlink unlink that actually reached disk: fully
  * orphan-cleared rows PLUS partial cleanups that threw mid-loop after
- * committing unlinks (error rows that still carry `cascadeAgents`). Exists so
+ * committing unlinks (error rows that still carry `removed`). Exists so
  * the result toast (`formatCascadeSummary`) and the cleanup dialog
  * (`buildCleanupSummary`) report one identical count instead of drifting when
  * only one site is edited; called by both.
@@ -170,22 +170,21 @@ export const getPrimaryActionState = ({
  * @returns Total orphan symlinks removed across cleared + partial-error rows.
  * @example
  * countOrphanSymlinksRemoved({ items: [
- *   { skillName: 'a', outcome: 'orphan-cleared', symlinksRemoved: 2, cascadeAgents: ['cursor'] },
- *   { skillName: 'b', outcome: 'error', symlinksRemoved: 1, cascadeAgents: ['claude-code'], error: { message: 'EACCES', code: 'EACCES' } },
- * ] }) // => 3
+ *   { skillName: 'a', outcome: 'orphan-cleared', removed: [{ path: '/Users/me/.cursor/skills/a', kind: 'symlink' }] },
+ *   { skillName: 'b', outcome: 'error', removed: [{ path: '/Users/me/.claude/skills/b', kind: 'symlink' }], error: { message: 'EACCES', code: 'EACCES' } },
+ * ] }) // => 2
  */
 export const countOrphanSymlinksRemoved = (
   result: BulkDeleteResult,
 ): SymlinkCount =>
   toSymlinkCount(
-    result.items.reduce((total, item) => {
-      if (item.outcome === 'orphan-cleared') return total + item.symlinksRemoved
-      if (item.outcome === 'error' && item.cascadeAgents) {
-        /* v8 ignore next -- error rows always include symlinksRemoved when cascadeAgents is set; the main-process spread couples them (`cascadeAgents.length > 0 ? { symlinksRemoved, cascadeAgents } : {}`), so no normal app flow leaves symlinksRemoved undefined here and this `?? 0` fallback never executes */
-        return total + (item.symlinksRemoved ?? 0)
-      }
-      return total
-    }, 0),
+    result.items.reduce(
+      (total, item) =>
+        item.outcome === 'deleted'
+          ? total
+          : total + (item.removed?.length ?? 0),
+      0,
+    ),
   )
 
 /**
@@ -203,33 +202,39 @@ export const countOrphanSymlinksRemoved = (
  *  3. **"X symlinks removed"** — cascade tally from tombstoned rows ONLY.
  *     Orphan symlinks are already counted by phrase 2; combining them would
  *     double-count.
- *  4. **"Y deletion(s) failed"** — emitted only when there are errors AND no
+ *  4. **"Z orphan symlinks were already gone"** — links that something else
+ *     removed between the review and the cleanup.
+ *  5. **"Y deletion(s) failed"** — emitted only when there are errors AND no
  *     tombstoned rows to embed the K-of-N form into.
  *
  * @param result - BulkDeleteResult from the main-process thunk.
- * @returns Human-readable summary built from the four phrases above.
+ * @param missingOrphanSymlinkCount - Reviewed orphan links that were not there any more.
+ * @returns Human-readable summary built from the phrases above.
  * @example
  * formatCascadeSummary({ items: [
- *   { skillName: 'task', outcome: 'deleted', tombstoneId: '...', symlinksRemoved: 2, cascadeAgents: ['cursor', 'claude-code'] },
- *   { skillName: 'theme', outcome: 'deleted', tombstoneId: '...', symlinksRemoved: 1, cascadeAgents: ['cursor'] },
+ *   { skillName: 'task', outcome: 'deleted', tombstoneId: '...', removed: […] },
+ *   { skillName: 'theme', outcome: 'deleted', tombstoneId: '...', removed: […] },
  * ] })
  * // => 'Deleted 2 skills. 3 symlinks removed.'
  * @example
  * // Mixed deleted + orphan-cleared — orphan stays separate from the Undo count:
  * formatCascadeSummary({ items: [
- *   { skillName: 'task', outcome: 'deleted', tombstoneId: '...', symlinksRemoved: 1, cascadeAgents: [] },
- *   { skillName: 'abandoned', outcome: 'orphan-cleared', symlinksRemoved: 2, cascadeAgents: ['cursor', 'codex'] },
+ *   { skillName: 'task', outcome: 'deleted', tombstoneId: '...', removed: […] },
+ *   { skillName: 'abandoned', outcome: 'orphan-cleared', removed: […] },
  * ] })
  * // => 'Deleted 1 skill. Cleaned up 2 orphan symlinks. 1 symlink removed.'
  * @example
  * // With errors:
  * formatCascadeSummary({ items: [
- *   { skillName: 'task', outcome: 'deleted', tombstoneId: '...', symlinksRemoved: 1, cascadeAgents: [] },
+ *   { skillName: 'task', outcome: 'deleted', tombstoneId: '...', removed: […] },
  *   { skillName: 'locked', outcome: 'error', error: { message: 'EACCES', code: 'EACCES' } },
  * ] })
  * // => 'Deleted 1 of 2 skills. 1 symlink removed.'
  */
-export const formatCascadeSummary = (result: BulkDeleteResult): string => {
+export const formatCascadeSummary = (
+  result: BulkDeleteResult,
+  missingOrphanSymlinkCount = 0,
+): string => {
   const deletedItems = result.items.filter(
     (item): item is Extract<BulkDeleteItemResult, { outcome: 'deleted' }> =>
       item.outcome === 'deleted',
@@ -240,8 +245,10 @@ export const formatCascadeSummary = (result: BulkDeleteResult): string => {
 
   const deletedCount = deletedItems.length
   const tombstonedAttempted = deletedCount + errorCount
+  // A skill that lives only in an agent folder removed a folder, not a link.
   const tombstonedCascade = deletedItems.reduce(
-    (sum, item) => sum + item.symlinksRemoved,
+    (sum, item) =>
+      sum + item.removed.filter((entry) => entry.kind === 'symlink').length,
     0,
   )
   // Orphan tally (cleared rows + mid-loop partial-error commits) is computed by
@@ -273,7 +280,14 @@ export const formatCascadeSummary = (result: BulkDeleteResult): string => {
     )
   }
 
-  // Phrase 4 — standalone error report when no tombstoned row absorbs it.
+  // Phrase 4 — links that something else removed first: not our removal, not a failure.
+  if (missingOrphanSymlinkCount > 0) {
+    phrases.push(
+      `${missingOrphanSymlinkCount} orphan ${missingOrphanSymlinkCount === 1 ? 'symlink was' : 'symlinks were'} already gone.`,
+    )
+  }
+
+  // Phrase 5 — standalone error report when no tombstoned row absorbs it.
   if (deletedCount === 0 && errorCount > 0) {
     phrases.push(`${errorCount} ${pluralize(errorCount, 'deletion')} failed.`)
   }
@@ -296,17 +310,27 @@ export const formatUnlinkSummary = (
   result: BulkUnlinkResult,
   agentDisplayName: string,
 ): string => {
-  const unlinkedItems = result.items.filter(
-    (item): item is Extract<BulkUnlinkItemResult, { outcome: 'unlinked' }> =>
-      item.outcome === 'unlinked',
-  )
-  const unlinkedCount = unlinkedItems.length
-  const totalCount = result.items.length
-  const hadErrors = unlinkedCount < totalCount
+  const countOutcome = (outcome: BulkUnlinkItemResult['outcome']): number =>
+    result.items.filter((item) => item.outcome === outcome).length
+  const unlinkedCount = countOutcome('unlinked')
+  const missingCount = countOutcome('already-missing')
+  const failedCount = countOutcome('error')
 
-  return hadErrors
-    ? `Unlinked ${unlinkedCount} of ${totalCount} ${pluralize(totalCount, 'skill')} from ${agentDisplayName}.`
-    : `Unlinked ${unlinkedCount} ${pluralize(unlinkedCount, 'skill')} from ${agentDisplayName}.`
+  // Nothing left to do and nothing went wrong: no counts to report.
+  if (unlinkedCount === 0 && failedCount === 0) {
+    return `Already unlinked from ${agentDisplayName}`
+  }
+
+  const phrases = [
+    `Unlinked ${unlinkedCount} ${pluralize(unlinkedCount, 'skill')} from ${agentDisplayName}.`,
+  ]
+  if (missingCount > 0) {
+    phrases.push(
+      `${missingCount} ${missingCount === 1 ? 'was' : 'were'} already gone.`,
+    )
+  }
+  if (failedCount > 0) phrases.push(`${failedCount} failed.`)
+  return phrases.join(' ')
 }
 
 /**

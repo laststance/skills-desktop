@@ -680,6 +680,7 @@ describe('SkillItem delete button', () => {
       staleDeleteErrors: [],
       orphanErrors: [],
       protectedErrors: [],
+      protectedPaths: [],
     })
   })
 
@@ -712,6 +713,7 @@ describe('SkillItem delete button', () => {
       staleDeleteErrors: [],
       orphanErrors: [],
       protectedErrors: [],
+      protectedPaths: [],
     })
   })
 

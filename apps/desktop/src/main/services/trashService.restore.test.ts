@@ -184,10 +184,7 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBeGreaterThanOrEqual(1)
-    }
+    expect(result).toEqual({ outcome: 'restored', notRestored: [] })
     // Source dir re-planted.
     await stat(join(sharedSourceDir, skillName))
     // Symlink re-planted.
@@ -213,7 +210,7 @@ describe('trashService.restore target-containment', () => {
     expect(result).toEqual({
       outcome: 'error',
       error: {
-        message: 'A skill already exists at the original path',
+        message: `A skill already exists at the original path. The files are in ${join(sharedTrashDir, tombstone)}`,
         code: 'EEXIST',
       },
     })
@@ -250,10 +247,7 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBeGreaterThanOrEqual(1)
-    }
+    expect(result).toEqual({ outcome: 'restored', notRestored: [] })
     expect((await lstat(linkPath)).isSymbolicLink()).toBe(true)
     await expect(readlink(linkPath)).resolves.toBe(target)
     await expect(stat(join(sharedSourceDir, skillName))).resolves.toBeTruthy()
@@ -275,11 +269,7 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(1)
-      expect(result.symlinksSkipped).toBe(0)
-    }
+    expect(result).toEqual({ outcome: 'restored', notRestored: [] })
     expect((await lstat(linkPath)).isSymbolicLink()).toBe(true)
     await expect(readlink(linkPath)).resolves.toBe(target)
   })
@@ -298,12 +288,15 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      // Containment check must skip this link — 0 restored, 1 skipped.
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBeGreaterThanOrEqual(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        {
+          path: linkPath,
+          message: 'The recorded target is outside the shared skills folder',
+        },
+      ],
+    })
     await expect(stat(linkPath)).rejects.toThrow()
   })
 
@@ -329,11 +322,15 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBeGreaterThanOrEqual(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        {
+          path: linkPath,
+          message: 'The recorded target is outside the shared skills folder',
+        },
+      ],
+    })
     await expect(stat(linkPath)).rejects.toThrow()
   })
 
@@ -359,11 +356,15 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBeGreaterThanOrEqual(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        {
+          path: linkPath,
+          message: 'The recorded target is outside the shared skills folder',
+        },
+      ],
+    })
     await expect(stat(linkPath)).rejects.toThrow()
   })
 
@@ -398,11 +399,15 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(1)
-      expect(result.symlinksSkipped).toBeGreaterThanOrEqual(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        {
+          path: linkPathB,
+          message: 'The recorded target is outside the shared skills folder',
+        },
+      ],
+    })
     await stat(linkPathA)
     await expect(stat(linkPathB)).rejects.toThrow()
   })
@@ -429,11 +434,12 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        { path: linkPath, message: 'This agent is no longer supported' },
+      ],
+    })
     // The source is still restored even though no symlink was planted.
     await stat(join(sharedSourceDir, skillName))
     await expect(stat(linkPath)).rejects.toThrow()
@@ -462,11 +468,15 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        {
+          path: escapingLinkPath,
+          message: 'The recorded path is outside the agent folder',
+        },
+      ],
+    })
     await stat(join(sharedSourceDir, skillName))
     await expect(stat(escapingLinkPath)).rejects.toThrow()
   })
@@ -494,11 +504,15 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        {
+          path: linkPath,
+          message: `${join(sharedSourceDir, 'absent-target-name')} does not exist`,
+        },
+      ],
+    })
     await stat(join(sharedSourceDir, skillName))
     await expect(stat(linkPath)).rejects.toThrow()
   })
@@ -528,16 +542,17 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        { path: linkPath, message: 'Something else is at this path now' },
+      ],
+    })
     // The pre-existing folder is untouched, not replaced by a symlink.
     expect((await lstat(linkPath)).isDirectory()).toBe(true)
   })
 
-  test('skips a local-only copy whose agent id no longer exists in the agent registry', async () => {
+  test('reports a local skill of an unknown agent as not restored and says where its files are', async () => {
     // Arrange
     // A local-only manifest names an unknown agent; that staged copy is skipped
     // and the entry is kept for manual recovery.
@@ -553,17 +568,18 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'error',
+      error: {
+        message: `This agent is no longer supported. The files are in ${join(sharedTrashDir, tombstone)}`,
+      },
+    })
     // The staged copy is preserved under the entry for manual recovery.
     const entryDir = join(sharedTrashDir, tombstone)
     await expect(stat(entryDir)).resolves.toBeTruthy()
   })
 
-  test('skips a local-only copy whose link path falls outside its declared agent directory', async () => {
+  test('refuses to restore a local skill outside its declared agent directory and says where its files are', async () => {
     // Arrange
     // The manifest claims agent 'claude-code' but the linkPath escapes that base,
     // so the validation skips restoring the staged folder.
@@ -580,15 +596,16 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'error',
+      error: {
+        message: `The recorded path is outside the agent folder. The files are in ${join(sharedTrashDir, tombstone)}`,
+      },
+    })
     await expect(stat(escapingLinkPath)).rejects.toThrow()
   })
 
-  test('skips a local-only copy whose destination agent slot is already occupied', async () => {
+  test('reports a local skill as not restored when something else took its place', async () => {
     // Arrange
     // Something already sits at the destination linkPath, so the free-slot lstat
     // succeeds and restore skips rather than overwriting it.
@@ -606,13 +623,50 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'error',
+      error: {
+        message: `Something else is at this path now. The files are in ${join(sharedTrashDir, tombstone)}`,
+      },
+    })
     expect((await lstat(linkPath)).isDirectory()).toBe(true)
     await expect(stat(join(linkPath, 'SKILL.md'))).resolves.toBeTruthy()
+  })
+
+  test('says where the files of one copy are when only the other copy came back', async () => {
+    // Arrange: two agents had their own folder, and one place is taken.
+    const { restore } = await trashServicePromise
+    const skillName = 'local-two-copies'
+    const freePath = join(sharedClaudeAgent, skillName)
+    const takenPath = join(sharedHome, '.cursor', 'skills', skillName)
+    const tombstone = await buildFakeLocalOnlyTrashEntry({
+      skillName,
+      localCopies: [
+        { agentId: 'claude-code', linkPath: freePath },
+        { agentId: 'cursor', linkPath: takenPath },
+      ],
+    })
+    await mkdir(takenPath, { recursive: true })
+
+    // Act
+    const result = await restore(tombstone as never)
+
+    // Assert
+    expect(result).toEqual({
+      outcome: 'restored',
+      notRestored: [
+        {
+          path: takenPath,
+          message: `Something else is at this path now. The files are in ${join(sharedTrashDir, tombstone)}`,
+        },
+      ],
+    })
+    await expect(stat(join(freePath, 'SKILL.md'))).resolves.toBeTruthy()
+    await expect(
+      stat(
+        join(sharedTrashDir, tombstone, 'local-copies', 'cursor', 'SKILL.md'),
+      ),
+    ).resolves.toBeTruthy()
   })
 
   test('keeps local-only staged folders when destination collision skips restore', async () => {
@@ -631,11 +685,12 @@ describe('trashService.restore target-containment', () => {
     const result = await restore(tombstone as never)
 
     // Assert
-    expect(result.outcome).toBe('restored')
-    if (result.outcome === 'restored') {
-      expect(result.symlinksRestored).toBe(0)
-      expect(result.symlinksSkipped).toBe(1)
-    }
+    expect(result).toEqual({
+      outcome: 'error',
+      error: {
+        message: `Something else is at this path now. The files are in ${join(sharedTrashDir, tombstone)}`,
+      },
+    })
     const entryDir = join(sharedTrashDir, tombstone)
     await expect(stat(entryDir)).resolves.toBeTruthy()
     await expect(

@@ -718,15 +718,16 @@ describe('uiSlice undoToast (v2.4 bulk delete)', () => {
     expect(store.getState().ui.undoToast).toEqual(toast)
   })
 
-  test('dismisses the undo toast when it is cleared', async () => {
+  test('forgets the undo toast when its own notification closes', async () => {
     // Arrange
     const store = await createTestStore()
-    const { setUndoToast, clearUndoToast } = await import('./uiSlice')
-    store.dispatch(setUndoToast(makeToast()))
+    const { setUndoToast, clearUndoToastIfCurrent } = await import('./uiSlice')
+    const undoToast = makeToast()
+    store.dispatch(setUndoToast(undoToast))
     expect(store.getState().ui.undoToast).not.toBeNull()
 
     // Act
-    store.dispatch(clearUndoToast())
+    store.dispatch(clearUndoToastIfCurrent(undoToast.id))
 
     // Assert
     expect(store.getState().ui.undoToast).toBeNull()
@@ -977,6 +978,7 @@ describe('uiSlice atomic-clear contract on context switch', () => {
         staleDeleteErrors: [],
         orphanErrors: [],
         protectedErrors: [],
+        protectedPaths: [],
       }),
     )
   }
@@ -1615,6 +1617,7 @@ describe('uiSlice bulk confirm dialog', () => {
         staleDeleteErrors: [],
         orphanErrors: [],
         protectedErrors: [],
+        protectedPaths: [],
       }),
     )
     expect(store.getState().ui.bulkConfirm).not.toBeNull()
@@ -1644,6 +1647,7 @@ describe('uiSlice bulk confirm dialog', () => {
         staleDeleteErrors: [],
         orphanErrors: [],
         protectedErrors: [],
+        protectedPaths: [],
       }),
     )
     expect(store.getState().ui.bulkConfirm).not.toBeNull()
@@ -1858,6 +1862,7 @@ describe('uiSlice selectors read the live ui state', () => {
         staleDeleteErrors: [],
         orphanErrors: [],
         protectedErrors: [],
+        protectedPaths: [],
       }),
     )
     // openSymlinkCleanupDialog clears cleanupAgentTarget, so set the target last.

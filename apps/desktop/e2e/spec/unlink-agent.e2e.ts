@@ -781,9 +781,11 @@ test('removing all links from a non-shared agent moves its folder to the OS Tras
       ? [matchingTrashedAgentDir]
       : []
 
-    expect(result.success).toBe(true)
-    expect(result.removedCount).toBe(skillNames.length)
-    expect(result.error).toBeUndefined()
+    expect(result.failed).toEqual([])
+    expect(result.kept).toEqual([])
+    expect(result.removed.map((entry) => entry.path).sort()).toEqual(
+      skillNames.map((name) => join(clineAgentPath, name)).sort(),
+    )
 
     // FS — the agent dir is gone from its original location and every source
     // dir is intact. trashItem moves only the agent path itself; per-skill
@@ -816,11 +818,11 @@ test('removing all links reports a structured failure and leaves the agent folde
   // Why this test exists
   // ====================
   // The handler at src/main/ipc/skills.ts wraps the entire body in a single
-  // try/catch and returns `{ success: false, removedCount: 0, error: <msg> }`
+  // try/catch and returns `{ removed: [], failed: [{ path, message }] }`
   // on any rejection from `shell.trashItem`. The C1 test exercises only the
   // happy path. This test asserts the negative branch — without it, a
   // regression that swapped `await shell.trashItem(...)` for a fire-and-
-  // forget `.catch(() => {})` would silently report `success: true` while
+  // forget `.catch(() => {})` would silently report an empty `failed` while
   // leaving the dir in place. Catching that locally instead of after a user
   // reports "Remove all says success but my skills are still there".
   //
@@ -923,15 +925,15 @@ test('removing all links reports a structured failure and leaves the agent folde
       : []
 
     // Structured failure shape — every field load-bearing.
-    //   success=false → caller treats this as an error condition
-    //   removedCount=0 → no partial bookkeeping for the renderer to reconcile
-    //   error is non-empty → operator sees the underlying OS error
-    expect(result.success).toBe(false)
-    expect(result.removedCount).toBe(0)
-    expect(result.error).toBeTruthy()
-    expect(typeof result.error).toBe('string')
+    //   failed has the folder → caller treats this as an error condition
+    //   removed is empty → no list claims that something is gone
+    //   message is non-empty → operator sees the underlying OS error
+    expect(result.removed).toEqual([])
+    expect(result.failed).toEqual([
+      { path: clineAgentPath, message: expect.stringMatching(/\S/) },
+    ])
 
-    // FS — agent dir is intact. The whole point of returning success=false
+    // FS — agent dir is intact. The whole point of a filled `failed`
     // is that NOTHING moved. A regression that called rm-rf as a fallback
     // would leave clineAgentPath gone here.
     expect(existsSync(clineAgentPath)).toBe(true)

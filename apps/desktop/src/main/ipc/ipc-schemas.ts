@@ -242,13 +242,6 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
       protectedSkillPaths: z.array(absolutePathArg).optional(),
     }),
   ]),
-  'skills:deleteSkill': z.tuple([
-    z.object({
-      skillName: skillNameString,
-      skillPath: absolutePathArg,
-      filesystemIdentity: filesystemEntryIdentitySchema,
-    }),
-  ]),
   'skills:createSymlinks': z.tuple([
     z.object({
       skillName: skillNameString,
@@ -326,9 +319,11 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
         .min(1, 'At least one skill required for batch unlink'),
     }),
   ]),
-  'skills:restoreDeletedSkill': z.tuple([
+  'skills:restoreDeletedSkills': z.tuple([
     z.object({
-      tombstoneId: tombstoneIdSchema,
+      tombstoneIds: z
+        .array(tombstoneIdSchema)
+        .min(1, 'At least one deleted skill required for undo'),
     }),
   ]),
 

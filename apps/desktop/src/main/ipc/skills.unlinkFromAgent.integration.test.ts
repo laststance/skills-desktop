@@ -270,6 +270,53 @@ describe('skills:unlinkFromAgent handler', () => {
     expect(trashItemMock).not.toHaveBeenCalled()
   })
 
+  test.each([
+    { moment: 'before the unlink starts', vanishesAtRename: false },
+    { moment: 'just before the app renames it', vanishesAtRename: true },
+  ])(
+    'reports a link that something else removed $moment as already missing, not as unlinked',
+    async ({ vanishesAtRename }) => {
+      // Arrange
+      const skillName = 'unlink-already-missing'
+      const sourcePath = join(tempHome, '.agents', 'skills', skillName)
+      const linkPath = join(tempHome, '.cursor', 'skills', skillName)
+      await mkdir(sourcePath, { recursive: true })
+      await mkdir(join(tempHome, '.cursor', 'skills'), { recursive: true })
+      if (vanishesAtRename) await symlink(sourcePath, linkPath)
+      vi.doMock('node:fs/promises', async () => {
+        const actual =
+          await vi.importActual<typeof NodeFsPromises>('node:fs/promises')
+        return {
+          ...actual,
+          rename: async (oldPath: string, newPath: string): Promise<void> => {
+            // Another program deletes the link after the app looked at it.
+            if (oldPath === linkPath) await actual.unlink(linkPath)
+            return actual.rename(oldPath, newPath)
+          },
+        }
+      })
+      const { registerSkillsHandlers } = await import('./skills')
+      registerSkillsHandlers()
+      const handler = getRegisteredInvokeHandler<unknown, BulkUnlinkResult>(
+        'skills:unlinkManyFromAgent',
+      )
+
+      // Act
+      const result = await handler(
+        {},
+        {
+          agentId: 'cursor',
+          items: [{ skillName, linkPath, targetPath: sourcePath }],
+        },
+      )
+
+      // Assert
+      expect(result.items).toEqual([
+        { skillName: 'unlink-already-missing', outcome: 'already-missing' },
+      ])
+    },
+  )
+
   test('restores a same-path replacement file when a reviewed symlink changes during unlink', async () => {
     // Arrange
     const skillName = 'unlink-race-file-replacement'

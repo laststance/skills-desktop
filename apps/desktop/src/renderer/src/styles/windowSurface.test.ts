@@ -74,6 +74,7 @@ beforeAll(async () => {
     ...surfaces.map((surface) => `bg-${surface}`),
     ...roles.map((role) => `text-${role}`),
     ...tintedBadges.map(({ tint }) => tint),
+    'bg-destructive/13',
     'bg-primary',
     'bg-primary/5',
     'text-primary-foreground',
@@ -541,4 +542,78 @@ test('corrects placeholders through the same text token while keeping disabled c
   expect(colors.translucent.placeholder).not.toBe(colors.opaquePlaceholder)
   expect(colors.translucent.disabled).toBe('0.5')
   expect(colors.opaqueDisabled).toBe('0.5')
+})
+
+test('keeps exact paths readable on the red rows of the deleted items list in every theme', async () => {
+  // Arrange
+  const themes = Object.entries(THEME_PRESETS).flatMap(([name, preset]) =>
+    ('mode' in preset ? [preset.mode] : ['dark', 'light']).map((mode) => ({
+      name: `${name}/${mode}`,
+      mode,
+      hue: preset.hue,
+      chroma: preset.chroma,
+    })),
+  )
+
+  // Act: Chromium paints the row over the opaque dialog, as the app does.
+  const samples = await page.evaluate(
+    ({ themes, colorChroma }) => {
+      const root = document.documentElement
+      document.body.innerHTML =
+        '<section class="bg-background"><p class="bg-destructive/13"><b class="text-muted-foreground"></b><i class="text-foreground"></i><u class="text-destructive"></u></p></section>'
+      const [dialog, row, folder, name, icon] = [
+        'section',
+        'p',
+        'b',
+        'i',
+        'u',
+      ].map((selector) => document.querySelector(selector)!)
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const context = canvas.getContext('2d', { willReadFrequently: true })!
+      const paint = (layers: string[]): number[] => {
+        for (const layer of layers) {
+          context.fillStyle = layer
+          context.fillRect(0, 0, 1, 1)
+        }
+        return Array.from(
+          context.getImageData(0, 0, 1, 1).data,
+          (value) => value / 255,
+        )
+      }
+      return themes.map(({ name: theme, mode, hue, chroma }) => {
+        root.className = `${mode}${chroma > 0 && chroma < colorChroma ? ' tone-tinted' : ''}`
+        root.style.setProperty('--theme-hue', String(hue))
+        root.style.setProperty('--theme-chroma', String(chroma))
+        return {
+          theme,
+          bg: paint([
+            getComputedStyle(dialog).backgroundColor,
+            getComputedStyle(row).backgroundColor,
+          ]),
+          folder: paint([getComputedStyle(folder).color]),
+          name: paint([getComputedStyle(name).color]),
+          icon: paint([getComputedStyle(icon).color]),
+        }
+      })
+    },
+    { themes, colorChroma: COLOR_PRESET_CHROMA },
+  )
+
+  // Assert: text needs 4.5:1, and the minus icon needs the 3:1 of a graphic.
+  const toRgb = ([r, g, b]: number[]) => ({ mode: 'rgb' as const, r, g, b })
+  const failures = samples.flatMap(({ theme, bg, ...colors }) =>
+    (
+      [
+        ['folder', 4.5],
+        ['name', 4.5],
+        ['icon', 3],
+      ] as const
+    ).flatMap(([part, minimum]) => {
+      const ratio = wcagContrast(toRgb(colors[part]), toRgb(bg))
+      return ratio < minimum ? [`${theme}/${part}: ${ratio.toFixed(2)}`] : []
+    }),
+  )
+  expect(samples).toHaveLength(54)
+  expect(failures).toEqual([])
 })

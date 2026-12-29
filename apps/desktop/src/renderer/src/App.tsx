@@ -4,6 +4,7 @@ import { Panel, Group, Separator } from 'react-resizable-panels'
 
 import { AppToaster } from './components/AppToaster'
 import { BackgroundCanvas } from './components/background/BackgroundCanvas'
+import { DeletedItemsDialog } from './components/deletedItems/DeletedItemsDialog'
 import { DetailPanel } from './components/layout/DetailPanel'
 import { MainContent } from './components/layout/MainContent'
 import { Sidebar } from './components/layout/Sidebar'
@@ -21,6 +22,7 @@ import { useSettingsSync } from './hooks/useSettingsSync'
 import { useUpdateNotification } from './hooks/useUpdateNotification'
 import { useAppSelector } from './redux/hooks'
 import { selectIsSkillDetailDialogOpen } from './redux/slices/skillsSlice'
+import { selectDeletedItems } from './redux/slices/uiSlice'
 import { getWindowSurfaceStyle } from './utils/getWindowSurfaceStyle'
 
 const separatorClass =
@@ -50,7 +52,9 @@ const App = function App(): React.ReactElement {
 
   const inspector = useInspectorPanel()
   const isSkillDetailDialogOpen = useAppSelector(selectIsSkillDetailDialogOpen)
-
+  const isDeletedItemsOpen = useAppSelector(
+    (state) => selectDeletedItems(state) !== null,
+  )
   const entireOpacity = useAppSelector(
     (state) => state.settings.windowBackgroundOpacityPercent,
   )
@@ -141,8 +145,14 @@ const App = function App(): React.ReactElement {
         {/* Auto-update toast notification */}
         <UpdateToast />
         {/* Sonner toast notifications */}
-        <AppToaster isAboveDialog={isSkillDetailDialogOpen} />
+        {/* When both dialogs are open, the list is in front, so toasts stay behind it */}
+        <AppToaster
+          isAboveDialog={isSkillDetailDialogOpen && !isDeletedItemsOpen}
+          isBelowDialog={isDeletedItemsOpen}
+        />
         <SkillDetailDialog />
+        {/* List of deleted paths, opened by View in a deletion toast */}
+        <DeletedItemsDialog />
       </TooltipProvider>
     </SkillFilesProvider>
   )

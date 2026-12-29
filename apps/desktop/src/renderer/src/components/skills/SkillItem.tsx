@@ -688,6 +688,7 @@ export const SkillItem = function SkillItem({
       staleDeleteErrors,
       orphanErrors,
       protectedErrors,
+      protectedPaths,
     } = partitionGlobalDeleteTargets(
       [skill],
       [skill.name],
@@ -710,6 +711,7 @@ export const SkillItem = function SkillItem({
         staleDeleteErrors,
         orphanErrors,
         protectedErrors,
+        protectedPaths,
       }),
     )
   }

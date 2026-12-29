@@ -135,7 +135,15 @@ async function renderDeleteDialog(options: { agent?: Agent } = {}) {
 describe('AgentDeleteDialog confirm action', () => {
   test('confirms with the agent name and removed-item count in the success toast', async () => {
     // Arrange
-    mockRemoveAllFromAgent.mockResolvedValue({ success: true, removedCount: 5 })
+    mockRemoveAllFromAgent.mockResolvedValue({
+      removed: [
+        { path: '/Users/test/.claude/skills/my-draft', kind: 'folder' },
+        { path: '/Users/test/.claude/skills/task', kind: 'symlink' },
+      ],
+      kept: [],
+      failed: [],
+      trashName: 'skills.trash-3f2a91c4',
+    })
     const agent = makeAgent({ name: 'Claude Code' as Agent['name'] })
     const { screen, store } = await renderDeleteDialog({ agent })
     await expect
@@ -151,7 +159,11 @@ describe('AgentDeleteDialog confirm action', () => {
       .toBeGreaterThan(0)
     expect(mockToastSuccess).toHaveBeenCalledWith(
       'Deleted skills folder for Claude Code',
-      { description: 'Removed 5 items' },
+      {
+        description: 'Removed 2 items',
+        duration: 15_000,
+        action: expect.objectContaining({ label: 'View' }),
+      },
     )
     // fulfilled reducer clears the queued agent and refreshAllData re-fetches.
     await expect.poll(() => store.getState().agents.agentToDelete).toBeNull()
@@ -163,9 +175,9 @@ describe('AgentDeleteDialog confirm action', () => {
   test('sends protected agent slot paths so folder delete preserves them', async () => {
     // Arrange
     mockRemoveAllFromAgent.mockResolvedValue({
-      success: true,
-      removedCount: 1,
-      preservedCount: 1,
+      removed: [{ path: '/Users/test/.claude/skills/task', kind: 'symlink' }],
+      kept: ['/Users/test/.claude/skills/folder-basename'],
+      failed: [],
     })
     const agent = makeAgent({ name: 'Claude Code' as Agent['name'] })
     const protectedSkill: Skill = {
@@ -213,15 +225,25 @@ describe('AgentDeleteDialog confirm action', () => {
     })
     expect(mockToastSuccess).toHaveBeenCalledWith(
       'Deleted unprotected skills for Claude Code',
-      { description: 'Removed 1 items; kept 1 protected' },
+      {
+        description: 'Removed 1 item; kept 1 protected',
+        duration: 15_000,
+        action: expect.objectContaining({ label: 'View' }),
+      },
     )
   })
 
   test('surfaces the IPC failure reason in an error toast when deletion fails', async () => {
     // Arrange
     mockRemoveAllFromAgent.mockResolvedValue({
-      success: false,
-      error: 'EPERM: operation not permitted',
+      removed: [],
+      kept: [],
+      failed: [
+        {
+          path: '/Users/test/.claude/skills',
+          message: 'EPERM: operation not permitted',
+        },
+      ],
     })
     const agent = makeAgent()
     const { screen } = await renderDeleteDialog({ agent })
@@ -240,6 +262,51 @@ describe('AgentDeleteDialog confirm action', () => {
         description: 'EPERM: operation not permitted',
       },
     )
+  })
+
+  test('closes, rescans and still offers the list of removed paths when the delete stops halfway', async () => {
+    // Arrange
+    mockRemoveAllFromAgent.mockResolvedValue({
+      removed: [{ path: '/Users/test/.claude/skills/a', kind: 'folder' }],
+      kept: ['/Users/test/.claude/skills/locked'],
+      failed: [
+        { path: '/Users/test/.claude/skills/b', message: 'Trash is full.' },
+      ],
+    })
+    const agent = makeAgent({ name: 'Claude Code' as Agent['name'] })
+    const { screen, store } = await renderDeleteDialog({ agent })
+
+    // Act
+    await screen.getByRole('button', { name: /^Delete$/i }).click()
+
+    // Assert
+    await expect.poll(() => mockToastError.mock.calls.length).toBe(1)
+    expect(mockToastError).toHaveBeenCalledWith(
+      'Failed to delete skills folder',
+      {
+        description: 'Trash is full. Removed 1 item before that.',
+        duration: 15_000,
+        action: expect.objectContaining({ label: 'View' }),
+      },
+    )
+    expect(mockToastSuccess).not.toHaveBeenCalled()
+    await expect.poll(() => store.getState().agents.agentToDelete).toBeNull()
+    await expect
+      .poll(() => mockAgentsGetAll.mock.calls.length)
+      .toBeGreaterThan(0)
+  })
+
+  test('does not claim that the delete is permanent, because the folder goes to the Trash', async () => {
+    // Arrange
+    const { screen } = await renderDeleteDialog({ agent: makeAgent() })
+
+    // Assert
+    await expect
+      .element(screen.getByText(/You can restore it from Trash/))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText(/cannot be undone/))
+      .not.toBeInTheDocument()
   })
 
   test('falls back to a generic error message when a stale-scan agent is rejected', async () => {

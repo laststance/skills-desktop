@@ -41,6 +41,7 @@ interface RenderOptions {
   expiresAt?: IsoTimestamp
   summary?: string
   onUndo?: (ids: TombstoneId[]) => Promise<void> | void
+  onView?: () => void
 }
 
 async function renderUndoToast(options: RenderOptions = {}) {
@@ -55,6 +56,7 @@ async function renderUndoToast(options: RenderOptions = {}) {
       expiresAt={options.expiresAt ?? futureIso(30)}
       summary={options.summary ?? SUMMARY}
       onUndo={onUndo}
+      onView={options.onView ?? vi.fn()}
       toastId={TOAST_ID}
     />,
   )
@@ -168,6 +170,37 @@ describe('UndoToast', () => {
     resolveUndo()
   })
 
+  test('opens the deleted items list without closing the toast, so Undo stays one step away', async () => {
+    // Arrange
+    const onView = vi.fn()
+    const { screen } = await renderUndoToast({ onView })
+
+    // Act
+    await screen.getByRole('button', { name: 'View' }).click()
+
+    // Assert
+    expect(onView).toHaveBeenCalledOnce()
+    expect(mockToastDismiss).not.toHaveBeenCalled()
+    await expect
+      .element(screen.getByRole('button', { name: /Undo/ }))
+      .toBeVisible()
+  })
+
+  test('does not open the list while a restore is changing it', async () => {
+    // Arrange
+    const { screen } = await renderUndoToast({
+      onUndo: async () => new Promise<void>(() => {}),
+    })
+
+    // Act
+    await screen.getByRole('button', { name: /Undo/ }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('button', { name: 'View' }))
+      .toBeDisabled()
+  })
+
   test('dismisses its own toast after the undo restore resolves', async () => {
     // Arrange
     const onUndo = vi.fn(async () => {})
@@ -217,7 +250,7 @@ describe('UndoToast', () => {
     await expect
       .element(screen.getByText('5 symlinks removed.'))
       .toBeInTheDocument()
-    expect(screen.getByRole('button').query()).toBeNull()
+    expect(screen.getByRole('button', { name: /undo/i }).query()).toBeNull()
   })
 
   test('disables Undo and refuses to restore once the window has already expired', async () => {

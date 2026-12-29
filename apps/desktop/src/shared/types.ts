@@ -1052,48 +1052,45 @@ export interface RemoveAllFromAgentOptions {
 }
 
 /**
- * Result from clearing an agent's skills folder.
- * @example { success: true, removedCount: 5, preservedCount: 1 }
+ * One path that a delete removed from its place, reported by the main process.
+ *
+ * Every deletion toast counts these and `DeletedItemsDialog` lists them, so the
+ * renderer never has to rebuild a path from a skill name and an agent id.
+ * @example { path: '/Users/me/.cursor/skills/task', kind: 'symlink' }
+ */
+export interface RemovedEntry {
+  /** Original absolute path, before the app renamed or moved the entry. */
+  path: AbsolutePath
+  /** What sat at the path. A `folder` held content, a `symlink` did not. */
+  kind: 'symlink' | 'folder' | 'file'
+}
+
+/**
+ * One path the app was asked to delete or restore, and did not.
+ * @example { path: '/Users/me/.cursor/skills/task', message: 'EACCES: permission denied' }
+ */
+export interface FailedEntry {
+  /** Original absolute path of the entry. */
+  path: AbsolutePath
+  /** Reason for the user. It also names where the files are when they moved. */
+  message: string
+}
+
+/**
+ * Result from clearing an agent's skills folder. The run succeeded when `failed`
+ * is empty; `removed` is filled either way, because an earlier entry may already
+ * be in the Trash when a later one fails.
+ * @example { removed: [{ path: '/Users/me/.claude/skills/task', kind: 'symlink' }], kept: [], failed: [], trashName: 'skills.trash-3f2a91c4' }
  */
 export interface RemoveAllFromAgentResult {
-  /** true if the folder was emptied successfully. */
-  success: boolean
-  /** Number of entries (symlinks and local folders) removed. @example 5 */
-  removedCount: SkillCount
-  /** Number of protected entries intentionally left in the folder. @example 1 */
-  preservedCount?: SkillCount
-  /** Failure reason when `success` is false. */
-  error?: string
-}
-
-/**
- * IPC argument for `skills:deleteSkill` — removes the reviewed source/local path
- * and every agent symlink pointing at it. `skillPath` preserves filesystem
- * identity when the SKILL.md metadata name differs from the folder basename.
- * @example { skillName: 'theme-generator', skillPath: '/Users/me/.agents/skills/theme-generator', filesystemIdentity: { kind: 'directory', dev: 1, ino: 2, size: 96, ctimeMs: 1, mtimeMs: 1 } }
- */
-export interface DeleteSkillOptions {
-  /** Skill to delete. @example "theme-generator" */
-  skillName: SkillName
-  /** Reviewed source/local folder path from the selected row. */
-  skillPath: AbsolutePath
-  /** Scan-time identity for the reviewed source/local folder path. */
-  filesystemIdentity: FilesystemEntryIdentity
-}
-
-/**
- * Result from deleting a skill.
- * @example { success: true, symlinksRemoved: 3, cascadeAgents: ['cursor', 'codex'] }
- */
-export interface DeleteSkillResult {
-  /** true if both the source and all symlinks were removed. */
-  success: boolean
-  /** Count of agent symlinks that pointed at the skill before deletion. @example 3 */
-  symlinksRemoved: SymlinkCount
-  /** Agent IDs whose symlinks were removed during the delete. Empty if the skill had no symlinks. @example ["cursor", "codex"] */
-  cascadeAgents: AgentId[]
-  /** Failure reason when `success` is false. */
-  error?: string
+  /** Entries that reached the OS Trash. Holds the folder itself when it was empty. */
+  removed: RemovedEntry[]
+  /** Protected entries intentionally left in the folder. */
+  kept: AbsolutePath[]
+  /** The path that failed, then every path not tried because of it. */
+  failed: FailedEntry[]
+  /** Name in the OS Trash, set when the whole folder moved as one. */
+  trashName?: string
 }
 
 /**
@@ -1129,54 +1126,39 @@ export interface DeleteSkillsOptions {
  * Per-item result from a batch delete. Discriminated on `outcome` so error items
  * never carry a phantom `tombstoneId`.
  *
- * Three success-or-failure shapes:
  * - `deleted`: tombstoned (source-backed or local-only). Carries a `tombstoneId`
  *   the renderer wires into the Undo toast.
  * - `orphan-cleared`: every record was a broken symlink whose source no longer
  *   exists. Cleanup is just `unlink()` calls — no tombstone, no undo, because
- *   resurrecting the broken links is meaningless.
+ *   resurrecting the broken links is meaningless. `removed` can be empty when
+ *   something else removed the links first.
  * - `error`: the operation failed mid-flight; the renderer flashes the row.
- *   When a multi-agent cleanup fails partway, `cascadeAgents`/`symlinksRemoved`
- *   carry the unlinks already committed to disk before the throw, so the
- *   summary mirrors disk state instead of undercounting.
+ *   When a multi-agent cleanup fails partway, `removed` holds the unlinks
+ *   already committed to disk before the throw.
  *
- * @example { skillName: 'task', outcome: 'deleted', tombstoneId: '1729180800000-task-a1b2c3d4', symlinksRemoved: 3, cascadeAgents: ['cursor'] }
- * @example { skillName: 'abandoned', outcome: 'orphan-cleared', symlinksRemoved: 2, cascadeAgents: ['cursor', 'codex'] }
+ * @example { skillName: 'task', outcome: 'deleted', tombstoneId: '1729180800000-task-a1b2c3d4', removed: [{ path: '/Users/me/.agents/skills/task', kind: 'folder' }] }
+ * @example { skillName: 'abandoned', outcome: 'orphan-cleared', removed: [{ path: '/Users/me/.codex/skills/abandoned', kind: 'symlink' }] }
  * @example { skillName: 'task', outcome: 'error', error: { message: 'Permission denied', code: 'EACCES' } }
- * @example { skillName: 'abandoned', outcome: 'error', error: { message: 'Source skill exists', code: 'ESTALE' }, symlinksRemoved: 2, cascadeAgents: ['codex', 'cursor'] }
  */
 export type BulkDeleteItemResult =
   | {
       skillName: SkillName
       outcome: 'deleted'
       tombstoneId: TombstoneId
-      symlinksRemoved: SymlinkCount
-      cascadeAgents: AgentId[]
+      removed: RemovedEntry[]
     }
-  | {
-      skillName: SkillName
-      outcome: 'orphan-cleared'
-      symlinksRemoved: SymlinkCount
-      cascadeAgents: AgentId[]
-    }
-  | {
-      skillName: SkillName
-      outcome: 'error'
-      error: { message: string; code?: string }
-      /** Unlinks committed to disk before the failing iteration threw, if any. */
-      symlinksRemoved?: SymlinkCount
-      /** Agents whose links were removed before the throw, for partial-cleanup reporting. */
-      cascadeAgents?: AgentId[]
-    }
+  | ClearOrphanSymlinkItemResult
 
 /**
  * Batch delete result. Renderer derives the list of tombstone ids for the undo
  * toast via `items.filter(i => i.outcome === 'deleted').map(i => i.tombstoneId)`.
- * @example { items: [{ skillName: 'task', outcome: 'deleted', tombstoneId: '...', symlinksRemoved: 2, cascadeAgents: ['cursor'] }] }
+ * @example { items: [{ skillName: 'task', outcome: 'deleted', tombstoneId: '...', removed: [] }], undoExpiresAt: '2026-12-29T12:00:15.000Z' }
  */
 export interface BulkDeleteResult {
   /** Per-item outcome, index-aligned with the input `items` array (serial execution). */
   items: BulkDeleteItemResult[]
+  /** When the main process erases the deleted skills. Set when at least one was deleted. */
+  undoExpiresAt?: IsoTimestamp
 }
 
 /**
@@ -1197,30 +1179,26 @@ export interface ClearOrphanSymlinksOptions {
 
 /**
  * Per-item result from orphan-only symlink cleanup.
- * @example { skillName: 'abandoned', outcome: 'orphan-cleared', symlinksRemoved: 1, cascadeAgents: ['codex'] }
+ * @example { skillName: 'abandoned', outcome: 'orphan-cleared', removed: [{ path: '/Users/me/.codex/skills/abandoned', kind: 'symlink' }] }
  * @example { skillName: 'abandoned', outcome: 'error', error: { message: 'Plan changed' } }
- * @example { skillName: 'abandoned', outcome: 'error', error: { message: 'Source skill exists', code: 'ESTALE' }, symlinksRemoved: 2, cascadeAgents: ['codex', 'cursor'] }
  */
 export type ClearOrphanSymlinkItemResult =
   | {
       skillName: SkillName
       outcome: 'orphan-cleared'
-      symlinksRemoved: SymlinkCount
-      cascadeAgents: AgentId[]
+      removed: RemovedEntry[]
     }
   | {
       skillName: SkillName
       outcome: 'error'
       error: { message: string; code?: string }
       /** Unlinks committed to disk before the failing iteration threw, if any. */
-      symlinksRemoved?: SymlinkCount
-      /** Agents whose links were removed before the throw, for partial-cleanup reporting. */
-      cascadeAgents?: AgentId[]
+      removed?: RemovedEntry[]
     }
 
 /**
  * Orphan-only cleanup result. Same row shape as bulk delete for dialog summary reuse, but it never returns tombstones.
- * @example { items: [{ skillName: 'abandoned', outcome: 'orphan-cleared', symlinksRemoved: 1, cascadeAgents: ['codex'] }] }
+ * @example { items: [{ skillName: 'abandoned', outcome: 'orphan-cleared', removed: [{ path: '/Users/me/.codex/skills/abandoned', kind: 'symlink' }] }] }
  */
 export interface ClearOrphanSymlinksResult {
   /** Per-orphan-record outcome, index-aligned with the selected orphan records. */
@@ -1288,11 +1266,14 @@ export interface UnlinkManyFromAgentOptions {
 
 /**
  * Per-item result from a batch unlink. Discriminated on `outcome`.
+ * `already-missing` is not a failure: something else removed the link first, so
+ * it must not count as unlinked either.
  * @example { skillName: 'task', outcome: 'unlinked' }
  * @example { skillName: 'task', outcome: 'error', error: { message: 'EACCES', code: 'EACCES' } }
  */
 export type BulkUnlinkItemResult =
   | { skillName: SkillName; outcome: 'unlinked' }
+  | { skillName: SkillName; outcome: 'already-missing' }
   | {
       skillName: SkillName
       outcome: 'error'
@@ -1309,29 +1290,36 @@ export interface BulkUnlinkResult {
 }
 
 /**
- * IPC argument for `skills:restoreDeletedSkill` — undo a single tombstoned delete.
- * Main validates the `tombstoneId` against `tombstoneIdSchema` before touching the filesystem.
- * @example { tombstoneId: '1729180800000-theme-generator-a1b2c3d4' }
+ * IPC argument for `skills:restoreDeletedSkills` — undo one bulk delete.
+ * All ids travel in one call so the main process can stop every eviction timer
+ * before it restores the first skill.
+ * @example { tombstoneIds: ['1729180800000-theme-generator-a1b2c3d4'] }
  */
-export interface RestoreDeletedSkillOptions {
-  /** Trash entry id returned in the original BulkDeleteResult. */
-  tombstoneId: TombstoneId
+export interface RestoreDeletedSkillsOptions {
+  /** Trash entry ids returned in the original BulkDeleteResult. */
+  tombstoneIds: TombstoneId[]
 }
 
 /**
- * Result from restoring a tombstoned skill. Discriminated on `outcome`.
- * Partial restores surface via `symlinksSkipped` (target unreachable or linkPath occupied).
- * @example { outcome: 'restored', symlinksRestored: 3, symlinksSkipped: 0 }
- * @example { outcome: 'restored', symlinksRestored: 2, symlinksSkipped: 1 }
- * @example { outcome: 'error', error: { message: 'Trash entry missing' } }
+ * Result from restoring one tombstoned skill. Discriminated on `outcome`.
+ * `restored` means the skill folder is back; links that did not come back are in
+ * `notRestored`. On `error` nothing of the skill is back, and the message names
+ * where its files are, or says that they are gone.
+ * @example { outcome: 'restored', notRestored: [] }
+ * @example { outcome: 'restored', notRestored: [{ path: '/Users/me/.cursor/skills/task', message: 'Something else is at this path now' }] }
+ * @example { outcome: 'error', error: { message: 'The undo time is over', code: 'EEXPIRED' } }
  */
 export type RestoreDeletedSkillResult =
-  | {
-      outcome: 'restored'
-      symlinksRestored: SymlinkCount
-      symlinksSkipped: SymlinkCount
-    }
+  | { outcome: 'restored'; notRestored: FailedEntry[] }
   | { outcome: 'error'; error: { message: string; code?: string } }
+
+/**
+ * Result of `skills:restoreDeletedSkills`, one item per requested id in order.
+ * @example { items: [{ tombstoneId: '1729-task-a1b2c3d4', result: { outcome: 'restored', notRestored: [] } }] }
+ */
+export interface RestoreDeletedSkillsResult {
+  items: Array<{ tombstoneId: TombstoneId; result: RestoreDeletedSkillResult }>
+}
 
 /**
  * IPC argument for `skills:createSymlinks` — points every target agent's
