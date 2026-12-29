@@ -437,6 +437,45 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
     expect(readMode(join(folder, `${name}-copy`))).toBe('755')
   })
 
+  test('copies a skill also while the backup record of another one cannot be read', async () => {
+    // Arrange
+    const records = await fs.readdir(testHome.storeDir)
+    const locoRecord = records.find((name) => name.startsWith('loco')) ?? ''
+    await fs.chmod(join(testHome.storeDir, locoRecord, 'record.json'), 0o000)
+
+    // Act
+    const result = await invoke('skills:copyToAgents', {
+      skillName: 'rex',
+      sourcePath: rexPath,
+      targetAgentIds: ['claude-code'],
+    })
+
+    // Assert
+    expect(result).toMatchObject({ copied: 1, failures: [] })
+    const copy = join(testHome.claudeDir, 'rex')
+    expect(readMode(join(copy, 'docs'))).toBe('755')
+  })
+
+  test('copies a skill only after a Protect that is running, so it never opens a folder that was just protected', async () => {
+    // Arrange
+    const finished: string[] = []
+    const protect = protection.runInProtectionQueue(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      finished.push('Protect')
+    })
+
+    // Act
+    const copy = invoke('skills:copyToAgents', {
+      skillName: 'rex',
+      sourcePath: rexPath,
+      targetAgentIds: ['claude-code'],
+    }).then(() => finished.push('copy'))
+    await Promise.all([protect, copy])
+
+    // Assert
+    expect(finished).toEqual(['Protect', 'copy'])
+  })
+
   test('hides the orphan row of a missing protected skill, but keeps one with another broken link', async () => {
     // Arrange
     await deleteByForce(rexPath)

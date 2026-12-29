@@ -499,6 +499,45 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(rexPath)).toBe(false)
     })
 
+    test('is not Protected when no backup works and a new one cannot be saved', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      const versionsFolder = join(testHome.storeDir, id, 'versions')
+      await fs.rm(join(versionsFolder, versions[0].id, 'files/SKILL.md'))
+      const reported = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined)
+      await fs.chmod(versionsFolder, 0o500)
+
+      // Act
+      const status = await checkOne()
+
+      // Assert
+      expect(status.state).toBe('needs-repair')
+      expect(status.saveError).toContain('EACCES')
+      reported.mockRestore()
+    })
+
+    test('a folder named __proto__ gets the rights back that it had', async () => {
+      // Arrange
+      const privateFolder = join(rexPath, '__proto__')
+      await fs.mkdir(privateFolder, { recursive: true })
+      await fs.writeFile(join(privateFolder, 'note.md'), 'private')
+      await fs.chmod(privateFolder, 0o700)
+      await protectRex()
+      const { id, versions } = await checkOne()
+      await deleteByForce(rexPath)
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect(readMode(privateFolder)).toBe('500')
+      await service.unprotectFolder(id)
+      expect(readMode(privateFolder)).toBe('700')
+    })
+
     test('keeps showing the state when a version cannot be saved', async () => {
       // Arrange
       await protectRex()

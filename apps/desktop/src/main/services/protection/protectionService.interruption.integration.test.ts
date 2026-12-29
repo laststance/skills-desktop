@@ -87,6 +87,7 @@ vi.mock('os', async (importOriginal) => ({
 const fs = await import('node:fs/promises')
 const service = await import('./protectionService')
 const { openRecordStore } = await import('./protectionRecords')
+const { makeReadable, readTree } = await import('./folderTree')
 
 const rexPath = toAbsolutePath(join(testHome.sourceDir, 'rex'))
 const linkPath = join(testHome.cursorDir, 'rex')
@@ -1385,6 +1386,66 @@ describe.skipIf(isRoot)(
         )
         expect((await readSkill(rexPath))['SKILL.md']).toBe('made again')
       })
+
+      test('overwrites no file that comes in right before the move on a volume without hard links', async () => {
+        // Arrange
+        killSwitch.interlude = {
+          isBefore: (name) => name === 'link',
+          run: async () => {
+            killSwitch.interlude = {
+              isBefore: (name, path) =>
+                ['rename', 'copyFile'].includes(name) &&
+                String(path).endsWith('/new/SKILL.md'),
+              run: async (): Promise<void> =>
+                fs.writeFile(join(rexPath, 'SKILL.md'), 'made again'),
+            }
+            throw Object.assign(new Error('no links'), { code: 'ENOTSUP' })
+          },
+        }
+
+        // Act
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        expect((await readSkill(rexPath))['SKILL.md']).toBe('made again')
+      })
+
+      test.each([
+        { reader: 'readTree', read: readTree, lookups: 2 },
+        { reader: 'makeReadable', read: makeReadable, lookups: 1 },
+      ])(
+        '$reader never follows a link that took the place of a folder',
+        async ({ read, lookups }) => {
+          // Arrange
+          const skill = join(testHome.home, 'plain')
+          await writeSkill(skill, FIRST_FILES)
+          const outside = join(testHome.home, 'outside')
+          await fs.mkdir(outside)
+          await fs.chmod(outside, 0o300)
+          const docs = join(skill, 'docs')
+          let seen = 0
+          killSwitch.interlude = {
+            isBefore: (name, path) => {
+              if (name === 'lstat' && path === docs) seen += 1
+              return seen === lookups
+            },
+            run: async (): Promise<void> => {
+              await fs.rename(docs, join(testHome.home, 'docs-away'))
+              await fs.symlink(outside, docs)
+            },
+          }
+
+          // Act
+          const reading = read(skill)
+
+          // Assert
+          await expect(reading).rejects.toThrow('is not a folder.')
+          expect(readMode(outside)).toBe('300')
+        },
+      )
 
       test('puts nothing into another folder that took the place of the skill meanwhile', async () => {
         // Arrange

@@ -204,13 +204,13 @@ function ProtectDialogContent({
     label: string,
     action: () => Promise<Map<AbsolutePath, string>>,
     successMessage: { title: string; description?: string },
+    errorPath: AbsolutePath = view.folders[0].path,
   ): Promise<void> => {
     setRunning({ view, label })
     // A call that breaks before the main process answers is an error like any
     // other. Without this the dialog would stay busy for ever.
     const errors = await action().catch(
-      (error: unknown) =>
-        new Map([[view.folders[0].path, describeCallError(error)]]),
+      (error: unknown) => new Map([[errorPath, describeCallError(error)]]),
     )
     await refreshAllDataAndWait(dispatch)
     setErrorByPath(errors)
@@ -249,6 +249,7 @@ function ProtectDialogContent({
         return new Map(result.ok ? [] : [[path, result.message]])
       },
       successMessage,
+      path,
     )
 
   return (
@@ -537,7 +538,9 @@ function BackupList({
   onPick,
 }: BackupListProps): React.ReactElement {
   const groupName = useId()
-  const { versions, state, checkedAt } = record
+  const { versions, state, checkedAt, saveError } = record
+  // After a failed save the newest backup is older than the files on the disk.
+  const isUpToDate = state === 'protected' && saveError === undefined
   return (
     <fieldset disabled={isDisabled} className="min-w-0 space-y-1">
       <legend className="flex w-full items-baseline justify-between gap-3 text-xs">
@@ -567,7 +570,7 @@ function BackupList({
               {formatBackupTime(version.savedAt)}
             </span>
             <span className="ml-auto text-xs text-muted-foreground">
-              {describeVersion(version, index, state)}
+              {describeVersion(version, index, isUpToDate)}
             </span>
           </label>
         ))
@@ -585,12 +588,10 @@ function BackupList({
 function describeVersion(
   { isFirst }: BackupVersion,
   index: number,
-  state: ProtectionStatus['state'],
+  isUpToDate: boolean,
 ): string {
   const notes = [
-    ...(index === 0
-      ? [state === 'protected' ? 'Current files' : 'Newest']
-      : []),
+    ...(index === 0 ? [isUpToDate ? 'Current files' : 'Newest'] : []),
     ...(isFirst ? ['First version'] : []),
   ]
   return notes.join(' · ')

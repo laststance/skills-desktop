@@ -1250,7 +1250,8 @@ export function registerSkillsHandlers(): void {
    * // Symlink source: creates symlink in target agent pointing to same source
    * // Directory source: copies folder recursively to target agent
    */
-  typedHandle(IPC_CHANNELS.SKILLS_COPY_TO_AGENTS, async (_, options) => {
+  // In the queue of Protect, because it changes folder modes of the copy at the end.
+  guardedHandle(IPC_CHANNELS.SKILLS_COPY_TO_AGENTS, async (_, options) => {
     const { skillName, sourcePath, targetAgentIds } = options
     validatePath(sourcePath, getAllowedBases())
     let copied = 0

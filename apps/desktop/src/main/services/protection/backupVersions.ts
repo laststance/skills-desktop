@@ -22,6 +22,7 @@ import {
   copyTree,
   fingerprintTree,
   flushTree,
+  folderModesSchema,
   listFileDigests,
   narrowFolderModes,
   type FolderModes,
@@ -51,7 +52,7 @@ const versionFileSchema = z.object({
   fingerprint: z.string().min(1),
   isFirst: z.boolean(),
   /** Folder modes when this content was last saved, by path inside the skill. */
-  folderModes: z.record(z.string(), z.number().int().nonnegative()),
+  folderModes: folderModesSchema,
 })
 type VersionFile = z.infer<typeof versionFileSchema>
 
@@ -414,6 +415,22 @@ export async function inspectVersion(
     if (isMissingPathError(error)) return 'damaged'
     throw error
   }
+}
+
+/**
+ * Tell whether at least one version can be restored. The check asks it after a save
+ * failed, because `Protected` promises a backup and not only its `version.json`.
+ * @param recordFolder - Folder of the record.
+ * @returns false when every version is damaged or cannot be read.
+ * @example await hasUsableVersion(recordFolder)
+ */
+export async function hasUsableVersion(recordFolder: string): Promise<boolean> {
+  for (const { id } of await listVersions(recordFolder)) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- normally the first one answers it.
+    const inspection = await inspectVersion(recordFolder, id).catch(() => null)
+    if (inspection === 'ok') return true
+  }
+  return false
 }
 
 /**

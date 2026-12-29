@@ -3,7 +3,9 @@ import { constants, createReadStream, type Dirent, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
-import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
+import { z } from 'zod'
+
+import { errorCode } from '@/main/utils/errorCode'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 
 import { ProtectRefusal } from './protectRefusal'
@@ -37,6 +39,19 @@ export interface TreeEntry {
 export type FolderModes = Readonly<Record<string, number>>
 
 /**
+ * Schema for folder modes in `record.json` and `version.json`. `z.record` drops the
+ * name `__proto__`, and then that folder would get wider rights back.
+ */
+export const folderModesSchema = z.custom<FolderModes>(
+  (value) =>
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((mode) => Number.isInteger(mode) && mode >= 0),
+  'Not a list of folder modes.',
+)
+
+/**
  * List a skill folder and everything in it, parents before their content.
  * Links are listed and never followed, so nothing outside the folder is read or
  * changed. Protect, the check, backups and Restore all start from this list.
@@ -47,8 +62,7 @@ export type FolderModes = Readonly<Record<string, number>>
  * // => [{ relativePath: '', kind: 'folder', mode: 0o755, size: 0 }, { relativePath: 'SKILL.md', kind: 'file', mode: 0o644, size: 812 }]
  */
 export async function readTree(root: string): Promise<TreeEntry[]> {
-  const rootStats = await fs.lstat(root)
-  if (!rootStats.isDirectory()) throw new Error(`${root} is not a folder.`)
+  const rootStats = await assertFolder(root)
   const entries: TreeEntry[] = [
     {
       relativePath: '',
@@ -60,7 +74,9 @@ export async function readTree(root: string): Promise<TreeEntry[]> {
   // Grows while it is walked: each folder adds its own content behind itself.
   for (const entry of entries) {
     if (entry.kind !== 'folder') continue
+    // A program can have put a link there since it was listed.
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a skill holds few files; one folder at a time keeps the order fixed and the open files few.
+    await assertFolder(join(root, entry.relativePath))
     const names = await fs.readdir(join(root, entry.relativePath))
     for (const name of names.sort()) {
       const relativePath = join(entry.relativePath, name)
@@ -81,6 +97,16 @@ export async function readTree(root: string): Promise<TreeEntry[]> {
     }
   }
   return entries
+}
+
+/**
+ * Refuse a path that is no real folder, right before something reads or changes it.
+ * @returns Its stats.
+ */
+async function assertFolder(path: string): Promise<Stats> {
+  const stats = await fs.lstat(path)
+  if (!stats.isDirectory()) throw new Error(`${path} is not a folder.`)
+  return stats
 }
 
 /** Kind of one entry; null for a socket, pipe or device, which cannot be copied. */
@@ -279,16 +305,20 @@ export function collectFolderModes(
   known: FolderModes,
   entries: readonly TreeEntry[],
 ): Record<string, number> {
-  const modes: Record<string, number> = { ...known }
+  // A Map, because an object drops an assignment to the name `__proto__`.
+  const modes = new Map(Object.entries(known))
   for (const { relativePath, kind, mode } of entries) {
     if (kind !== 'folder') continue
     const isWritable = (mode & OWNER_WRITE_BIT) !== 0
-    modes[relativePath] =
-      isWritable || !Object.hasOwn(modes, relativePath)
+    const recorded = modes.get(relativePath)
+    modes.set(
+      relativePath,
+      isWritable || recorded === undefined
         ? mode | OWNER_BITS
-        : (modes[relativePath] & (mode | WRITE_BITS)) | OWNER_BITS
+        : (recorded & (mode | WRITE_BITS)) | OWNER_BITS,
+    )
   }
-  return modes
+  return Object.fromEntries(modes)
 }
 
 /**
@@ -353,12 +383,12 @@ export function narrowFolderModes(
   now: FolderModes,
   then: FolderModes,
 ): Record<string, number> {
-  const narrowed: Record<string, number> = { ...now }
+  const narrowed = new Map(Object.entries(now))
   for (const [relativePath, mode] of Object.entries(then)) {
-    const current = Object.hasOwn(now, relativePath) ? now[relativePath] : mode
-    narrowed[relativePath] = (current & mode) | OWNER_BITS
+    const current = narrowed.get(relativePath) ?? mode
+    narrowed.set(relativePath, (current & mode) | OWNER_BITS)
   }
-  return narrowed
+  return Object.fromEntries(narrowed)
 }
 
 /**
@@ -374,7 +404,7 @@ export async function makeReadable(root: string): Promise<void> {
   // Grows while it is walked: a folder has to be readable before its content is.
   for (const folder of folders) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- parents first, so the order matters.
-    const mode = (await fs.lstat(folder)).mode & PERMISSION_BITS
+    const mode = (await assertFolder(folder)).mode & PERMISSION_BITS
     if ((mode & OWNER_READ_BITS) !== OWNER_READ_BITS) {
       await fs.chmod(folder, mode | OWNER_READ_BITS)
     }
@@ -462,16 +492,9 @@ async function moveEntryIn(
   try {
     await fs.link(source, target)
   } catch (error) {
-    // Some volumes know no hard links. Then look first, and move the file whole.
+    // Some volumes know no hard links. A copy refuses a taken name in the same step too.
     if (!NO_HARD_LINK_CODES.has(errorCode(error) ?? '')) throw error
-    const isFree = await fs.lstat(target).then(
-      () => false,
-      (lookupError: unknown) => isMissingPathError(lookupError),
-    )
-    if (!isFree) {
-      throw Object.assign(new Error(`${target} is taken.`), { code: 'EEXIST' })
-    }
-    return fs.rename(source, target)
+    await fs.copyFile(source, target, constants.COPYFILE_EXCL)
   }
   await fs.unlink(source)
 }

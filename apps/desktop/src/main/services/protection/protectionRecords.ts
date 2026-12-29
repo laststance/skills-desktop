@@ -14,6 +14,7 @@ import {
 import { toAbsolutePath, type AbsolutePath } from '@/shared/types'
 
 import { PRIVATE_FOLDER_MODE, writeJsonFile } from './backupVersions'
+import { folderModesSchema } from './folderTree'
 
 /**
  * One directory per protected folder: `<store>/<skill name>-<short id>/`. The
@@ -25,6 +26,8 @@ const RECORD_FILE = 'record.json'
 const DELETED_PREFIX = '.deleted-'
 /** Keeps the readable part of a record name far below the 255 byte limit. */
 const RECORD_NAME_MAX_LENGTH = 60
+/** Random hex digits at the end of a record id. */
+const RECORD_SUFFIX_LENGTH = 8
 
 /** A link in an agent folder that leads to a protected folder. */
 const agentLinkSchema = z.object({
@@ -46,7 +49,7 @@ const recordSchema = z.object({
   /** Decimal text, because inode numbers and nanoseconds can pass 2^53. */
   inode: z.string().regex(/^\d+$/),
   birthTimeNs: z.string().regex(/^\d+$/),
-  folderModes: z.record(z.string(), z.number().int().nonnegative()),
+  folderModes: folderModesSchema,
   agentLinks: z.array(agentLinkSchema),
   /** Result of the last check that could read the folder. */
   lastState: z.enum(['protected', 'needs-repair']),
@@ -207,6 +210,27 @@ async function listStoreFolders(folder: AbsolutePath): Promise<string[]> {
   }
 }
 
+/** First part of a record id: the name of the folder, made safe for a path. */
+function toReadableName(folderName: string): string {
+  return sanitizeName(folderName).slice(0, RECORD_NAME_MAX_LENGTH)
+}
+
+/**
+ * Tell whether a record can be about a folder with this name. The id is all that is
+ * left of a damaged record.
+ * @param id - Id of the record.
+ * @param folderName - Name of the skill folder.
+ * @returns true when the record was made for a folder with this name.
+ * @example isRecordNameOf(toProtectionRecordId('rex-1f2e3d4c'), 'rex') // => true
+ */
+export function isRecordNameOf(
+  id: ProtectionRecordId,
+  folderName: string,
+): boolean {
+  // Without the hyphen and the random digits at its end.
+  return id.slice(0, -(RECORD_SUFFIX_LENGTH + 1)) === toReadableName(folderName)
+}
+
 /**
  * Create the directory of a new record and write its first `record.json`.
  * @param file - Content of the record.
@@ -218,11 +242,9 @@ export async function createRecord(
   file: RecordFile,
 ): Promise<ProtectionRecord> {
   if (!storeFolder) throw new Error('The backup folder is not open yet.')
-  const readableName = sanitizeName(file.folderName).slice(
-    0,
-    RECORD_NAME_MAX_LENGTH,
+  const id = toProtectionRecordId(
+    `${toReadableName(file.folderName)}-${randomUUID().slice(0, RECORD_SUFFIX_LENGTH)}`,
   )
-  const id = toProtectionRecordId(`${readableName}-${randomUUID().slice(0, 8)}`)
   const recordFolder = toAbsolutePath(join(storeFolder, id))
   await fs.mkdir(recordFolder, { recursive: true, mode: PRIVATE_FOLDER_MODE })
   const record = { ...file, id, recordFolder }

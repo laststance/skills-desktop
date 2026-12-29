@@ -280,6 +280,33 @@ describe('a skill that is not protected', () => {
 })
 
 describe('a protected skill', () => {
+  test('shows an error next to the folder whose button was pressed', async () => {
+    // Arrange
+    const twoFolders = { ...rex, protectableFolders: [SHARED_REX, CLAUDE_REX] }
+    const { screen, openSkill } = await renderProtect({
+      skills: [twoFolders],
+      records: [
+        createProtectionStatus(rex),
+        createProtectionStatus(rex, {
+          id: toProtectionRecordId('rex-2a2a2a2a'),
+          path: CLAUDE_REX,
+          scanPaths: [CLAUDE_REX],
+        }),
+      ],
+    })
+    protection.unprotect.mockRejectedValue(new Error('The call broke'))
+    openSkill()
+    const second = screen.getByRole('region', { name: CLAUDE_REX })
+
+    // Act
+    await second.getByRole('button', { name: 'Unprotect' }).click()
+
+    // Assert
+    await expect
+      .element(second.getByRole('alert'))
+      .toMatchTextContent('The call broke')
+  })
+
   test('lists its backups and restores only after the user picked one', async () => {
     // Arrange
     const { screen, store, openSkill } = await renderProtect({
@@ -353,6 +380,12 @@ describe('a protected skill', () => {
         ),
       )
       .toBeVisible()
+    await expect
+      .element(screen.getByText('Newest · First version'))
+      .toBeVisible()
+    expect(
+      screen.getByText('Current files · First version').elements(),
+    ).toHaveLength(0)
   })
 
   test('ends the protection with Unprotect and says how long the backups stay', async () => {

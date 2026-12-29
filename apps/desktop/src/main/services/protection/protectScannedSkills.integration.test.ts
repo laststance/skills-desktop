@@ -421,6 +421,46 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     expect(await readProtectedPaths()).toEqual([mine])
   })
 
+  test('the upgrade asks again while the only folder of a skill cannot be read', async () => {
+    // Arrange
+    await fs.chmod(await installSkill(testHome.claudeDir, 'mine'), 0o000)
+
+    // Act
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine') },
+    ])
+
+    // Assert
+    expect(items).toEqual([{ name: 'mine', outcome: 'waiting' }])
+    expect(await readProtectedPaths()).toEqual([])
+  })
+
+  test('the upgrade leaves a skill alone while its damaged backup record can say that the user unprotected it', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    const other = await installSkill(testHome.sourceDir, 'other')
+    await protectScannedFolders([mine])
+    const { records } = await checkProtection()
+    await unprotectFolder(records[0].id)
+    await fs.writeFile(
+      join(testHome.storeDir, records[0].id, 'record.json'),
+      '{',
+    )
+
+    // Act
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine') },
+      { name: toSkillName('other') },
+    ])
+
+    // Assert
+    expect(items).toEqual([
+      { name: 'mine', outcome: 'waiting' },
+      { name: 'other', outcome: 'protected' },
+    ])
+    expect(await readProtectedPaths()).toEqual([other])
+  })
+
   test('the list still loads when the backup records cannot be read', async () => {
     // Arrange
     const mine = await installSkill(testHome.sourceDir, 'mine')

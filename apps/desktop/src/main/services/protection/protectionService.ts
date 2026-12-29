@@ -40,6 +40,7 @@ import {
   applyVersionLimit,
   getVersionFilesPath,
   collectKeptDigests,
+  hasUsableVersion,
   inspectVersion,
   keepVersion,
   listVersions,
@@ -69,6 +70,7 @@ import {
 } from './folderTree'
 import {
   createRecord,
+  isRecordNameOf,
   deleteRecord,
   isRecordedFolder,
   readFolderIdentity,
@@ -598,7 +600,14 @@ async function checkRecord(
         await applyVersionLimit(stored.recordFolder)
       })
     : undefined
-  return toStatus(checked, checked.lastState, folders, saveError)
+  const hasBackup =
+    saveError === undefined || (await hasUsableVersion(stored.recordFolder))
+  return toStatus(
+    checked,
+    hasBackup ? checked.lastState : 'needs-repair',
+    folders,
+    saveError,
+  )
 }
 
 /**
@@ -918,6 +927,7 @@ export async function unprotectFolder(id: ProtectionRecordId): Promise<void> {
  * Tell why the upgrade must leave a folder to the user.
  * @param path - Skill folder.
  * @returns Reason while the backups of an earlier protection are kept, or null.
+ * @throws While nobody can tell, because a record that can be about it is damaged.
  * @example await findReasonToLeaveAlone('/Users/me/.agents/skills/rex') // => 'You unprotected it.'
  */
 export async function findReasonToLeaveAlone(
@@ -925,7 +935,15 @@ export async function findReasonToLeaveAlone(
 ): Promise<string | null> {
   const identity = await readFolderIdentity(path)
   const place = join(identity.realParent, basename(path))
-  for (const record of (await readRecords()).records) {
+  const { records, unreadable } = await readRecords()
+  const damaged = unreadable.find(({ id }) =>
+    isRecordNameOf(id, basename(path)),
+  )
+  if (damaged) {
+    // It can say that the user unprotected this very folder.
+    throw new Error(`The backup record ${damaged.id} is damaged.`)
+  }
+  for (const record of records) {
     if (isRecordedFolder(record, identity)) {
       return record.unprotectedAt === null ? null : 'You unprotected it.'
     }
@@ -1713,7 +1731,11 @@ export async function openCopiedFolder(
   source: string,
   copy: string,
 ): Promise<void> {
-  const record = await matchRecord(source, await readActiveRecords())
+  // The copy is done by now. A record that cannot be read must not turn it into a
+  // failure, and then the modes of the copy alone decide.
+  const record = await readActiveRecords()
+    .then(async (records) => matchRecord(source, records))
+    .catch(() => null)
   // The copy has the modes that the source had while it was read. A right that the
   // user took from other accounts since Protect stays taken.
   const folderModes = collectFolderModes(

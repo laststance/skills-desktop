@@ -1,4 +1,8 @@
+import * as fs from 'node:fs/promises'
+import { join } from 'node:path'
+
 import { scanSkills } from '@/main/services/skillScanner'
+import { isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
 import type {
   AdoptSavedProtectionItem,
@@ -79,26 +83,42 @@ export async function adoptSavedProtection(
   saved: readonly SavedProtectedSkill[],
 ): Promise<AdoptSavedProtectionResult> {
   const skills = await scanSkills()
-  const { unreadable } = await readSkillsFolders()
+  const { unreadable, scannedByReal } = await readSkillsFolders()
   const items: AdoptSavedProtectionItem[] = []
   for (const { name, folder } of saved) {
     const candidates = findSavedSkills(skills, { name, folder })
+    // The scan leaves out a folder that cannot be read, and that may be this very skill.
+    const isListIncomplete =
+      unreadable.size > 0 ||
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
+      (await hasUnreadableFolder([...scannedByReal.keys()], name))
     if (candidates.length === 0) {
-      // A folder that cannot be read may hold this very skill.
-      items.push({
-        name,
-        outcome: unreadable.size > 0 ? 'waiting' : 'not-found',
-      })
+      items.push({ name, outcome: isListIncomplete ? 'waiting' : 'not-found' })
     }
     for (const skill of candidates) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
-      const item = await adoptSkill(skill, unreadable.size > 0)
+      const item = await adoptSkill(skill, isListIncomplete)
       items.push(
         skill.name === name ? item : { ...item, name, currentName: skill.name },
       )
     }
   }
   return { items }
+}
+
+/** true when a skills folder holds an entry with this name that cannot be read. */
+async function hasUnreadableFolder(
+  skillsFolders: readonly string[],
+  name: SkillName,
+): Promise<boolean> {
+  for (const skillsFolder of skillsFolders) {
+    try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one cheap lookup per agent.
+      await fs.access(join(skillsFolder, name, 'SKILL.md'))
+    } catch (error) {
+      if (!isMissingPathError(error)) return true
+    }
+  }
+  return false
 }
 
 /**
