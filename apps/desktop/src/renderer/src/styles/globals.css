@@ -51,16 +51,11 @@
       )
       c h
   );
-  /* Status hues are picked for dark surfaces, so --status-text-max-l caps their
-   * lightness as text in the light theme. Fills keep the full color. */
   --text-color-success: oklch(
-    from var(--success)
+    from var(--status-success)
       calc(
-        min(l, var(--status-text-max-l)) +
-          (
-            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
-              min(l, var(--status-text-max-l))
-          ) *
+        l +
+          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -92,73 +87,55 @@
       c h
   );
   --text-color-amber-300: oklch(
-    from var(--color-amber-300)
+    from var(--status-amber-300)
       calc(
-        min(l, var(--status-text-max-l)) +
-          (
-            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
-              min(l, var(--status-text-max-l))
-          ) *
+        l +
+          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
   );
   --text-color-amber-400: oklch(
-    from var(--color-amber-400)
+    from var(--status-amber-400)
       calc(
-        min(l, var(--status-text-max-l)) +
-          (
-            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
-              min(l, var(--status-text-max-l))
-          ) *
+        l +
+          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
   );
   --text-color-amber-500: oklch(
-    from var(--color-amber-500)
+    from var(--status-amber-500)
       calc(
-        min(l, var(--status-text-max-l)) +
-          (
-            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
-              min(l, var(--status-text-max-l))
-          ) *
+        l +
+          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
   );
   --text-color-emerald-400: oklch(
-    from var(--color-emerald-400)
+    from var(--status-emerald-400)
       calc(
-        min(l, var(--status-text-max-l)) +
-          (
-            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
-              min(l, var(--status-text-max-l))
-          ) *
+        l +
+          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
   );
   --text-color-emerald-500: oklch(
-    from var(--color-emerald-500)
+    from var(--status-emerald-500)
       calc(
-        min(l, var(--status-text-max-l)) +
-          (
-            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
-              min(l, var(--status-text-max-l))
-          ) *
+        l +
+          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
   );
   --text-color-sky-300: oklch(
-    from var(--color-sky-300)
+    from var(--status-sky-300)
       calc(
-        min(l, var(--status-text-max-l)) +
-          (
-            clamp(var(--window-text-floor), l, var(--window-text-ceiling)) -
-              min(l, var(--status-text-max-l))
-          ) *
+        l +
+          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
           min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
       )
       c h
@@ -329,6 +306,34 @@
 
     --success: oklch(0.55 0.17 155);
     --success-foreground: oklch(0.99 0.01 155);
+  }
+
+  /* Status hues are picked for dark surfaces, so each mode caps their lightness
+   * as text (--status-text-max-l). Only `text-*` reads these tokens: fills keep
+   * the full color. */
+  .dark,
+  .light {
+    --status-success: oklch(
+      from var(--success) min(l, var(--status-text-max-l)) c h
+    );
+    --status-amber-300: oklch(
+      from var(--color-amber-300) min(l, var(--status-text-max-l)) c h
+    );
+    --status-amber-400: oklch(
+      from var(--color-amber-400) min(l, var(--status-text-max-l)) c h
+    );
+    --status-amber-500: oklch(
+      from var(--color-amber-500) min(l, var(--status-text-max-l)) c h
+    );
+    --status-emerald-400: oklch(
+      from var(--color-emerald-400) min(l, var(--status-text-max-l)) c h
+    );
+    --status-emerald-500: oklch(
+      from var(--color-emerald-500) min(l, var(--status-text-max-l)) c h
+    );
+    --status-sky-300: oklch(
+      from var(--color-sky-300) min(l, var(--status-text-max-l)) c h
+    );
   }
 
   /* ============================================
