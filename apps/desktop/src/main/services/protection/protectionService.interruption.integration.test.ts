@@ -52,6 +52,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   )
 })
 
+// Waiting for the disk matters for a power cut, not for a killed process, and it takes
+// nearly all the time of these tests.
+vi.mock('@/main/utils/fsyncPath', () => ({
+  fsyncPathOrThrow: async () => undefined,
+}))
+
 const {
   createProtectionTestHome,
   deleteByForce,
@@ -151,7 +157,7 @@ const FIRST_CONTENT = {
   'docs/notes.md': 'first notes',
 }
 
-// Each test runs one action up to 40 times, and every run flushes to the disk.
+// Each test runs one action up to 80 times.
 describe.skipIf(isRoot)(
   'Protect when the app is killed',
   { timeout: 60_000 },
@@ -227,22 +233,20 @@ describe.skipIf(isRoot)(
             await service.restoreVersion(id, chosen)
             await expectProtectedWith({ ...FIRST_CONTENT, 'SKILL.md': 'c' })
           }
-          // The edit made just before Restore is never lost. A folder that was
-          // half emptied is a version too, and that one has no SKILL.md.
+          // The edit made just before Restore is never lost, and a folder that was
+          // half emptied never becomes a version.
           const texts = await Promise.all(
             ((await readStatus())?.versions ?? []).map(async (version) =>
-              fs
-                .readFile(
-                  join(
-                    testHome.storeDir,
-                    id,
-                    'versions',
-                    version.id,
-                    'files/SKILL.md',
-                  ),
-                  'utf8',
-                )
-                .catch(() => 'no SKILL.md'),
+              fs.readFile(
+                join(
+                  testHome.storeDir,
+                  id,
+                  'versions',
+                  version.id,
+                  'files/SKILL.md',
+                ),
+                'utf8',
+              ),
             ),
           )
           expect(texts).toContain('newest')
@@ -252,6 +256,98 @@ describe.skipIf(isRoot)(
 
       // Assert
       expect(killPoints).toBeGreaterThan(15)
+    })
+
+    test.each([
+      {
+        action: 'Repair',
+        finish: async (id: ProtectionStatus['id']): Promise<void> => service.repairFolder(id),
+        folderMode: '555',
+      },
+      {
+        action: 'Unprotect',
+        finish: async (id: ProtectionStatus['id']): Promise<void> =>
+          service.unprotectFolder(id),
+        folderMode: '755',
+      },
+    ])(
+      '$action finishes a Restore that was stopped at any step, and never keeps half of the files',
+      async ({ finish, folderMode }) => {
+        // Arrange
+        let status: ProtectionStatus | undefined
+
+        // Act
+        const killPoints = await killAtEveryStep({
+          arrange: async () => {
+            await protectRex()
+            await fs.writeFile(join(rexPath, 'SKILL.md'), 'second')
+            status = await readStatus()
+          },
+          act: async () => {
+            if (!status) throw new Error('rex is not protected')
+            await service.restoreVersion(status.id, status.versions[1].id)
+          },
+          assertAfterKill: async () => {
+            const after = await readStatus()
+            if (!after) throw new Error('The record is gone')
+            const wasOpened = after.state === 'needs-repair'
+            await finish(after.id)
+
+            // Assert: all files of one version, and no version of its own for the mix.
+            expect(await readSkill(rexPath)).toEqual({
+              ...FIRST_CONTENT,
+              'SKILL.md': wasOpened ? '# First' : 'second',
+            })
+            expect(readMode(join(rexPath, 'docs'))).toBe(folderMode)
+            expect(
+              await fs.readdir(join(testHome.storeDir, after.id, 'versions')),
+            ).toHaveLength(2)
+          },
+        })
+
+        // Assert
+        expect(killPoints).toBeGreaterThan(15)
+      },
+    )
+
+    test('Repair keeps an edit that was made after a Restore was stopped', async () => {
+      // Arrange
+      await resetTestHome(testHome)
+      await writeSkill(rexPath, FIRST_FILES)
+      await protectRex()
+      await fs.writeFile(join(rexPath, 'SKILL.md'), 'second')
+      const status = await readStatus()
+      if (!status) throw new Error('rex is not protected')
+      killSwitch.interlude = {
+        before: 'unlink',
+        run: async (): Promise<void> => {
+          killSwitch.isKilled = true
+        },
+      }
+      await service
+        .restoreVersion(status.id, status.versions[1].id)
+        .catch(() => undefined)
+      killSwitch.isKilled = false
+      await fs.writeFile(join(rexPath, 'SKILL.md'), 'written after the stop')
+
+      // Act
+      await service.repairFolder(status.id)
+
+      // Assert
+      expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
+      const versions = (await readStatus())?.versions ?? []
+      expect(versions).toHaveLength(3)
+      const saved = join(testHome.storeDir, status.id, 'versions')
+      const texts = await Promise.all(
+        versions.map(async ({ id }) =>
+          fs.readFile(join(saved, id, 'files/SKILL.md'), 'utf8'),
+        ),
+      )
+      expect(texts.sort()).toEqual([
+        '# First',
+        'second',
+        'written after the stop',
+      ])
     })
 
     test('Restore replaces nothing when an editor saves a file after the backup was made', async () => {
@@ -264,7 +360,8 @@ describe.skipIf(isRoot)(
       if (!status) throw new Error('rex is not protected')
       killSwitch.interlude = {
         before: 'chmod',
-        run: async (): Promise<void> => fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit'),
+        run: async (): Promise<void> =>
+          fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit'),
       }
 
       // Act

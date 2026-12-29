@@ -63,6 +63,11 @@ export interface ProtectionStatus {
   checkedAt: IsoTimestamp
   /** Newest first. */
   versions: BackupVersion[]
+  /**
+   * Agent links that lead nowhere until Restore brings a missing folder back. They
+   * have no row in the list, and deleting an agent folder leaves them behind.
+   */
+  waitingLinks: AbsolutePath[]
   /** Why the last change could not be saved as a version; absent when all is saved. */
   saveError?: string
 }

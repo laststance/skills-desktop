@@ -41,6 +41,7 @@ export function createProtectionStatus(
         isFirst: true,
       },
     ],
+    waitingLinks: [],
     ...overrides,
   }
 }

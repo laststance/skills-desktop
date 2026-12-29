@@ -240,6 +240,7 @@ export const storyProtection: ProtectionStatus = {
   scanPaths: [toAbsolutePath('/Users/raphtalia/.codex/skills/open-to-dia')],
   state: 'protected',
   checkedAt: toIsoTimestamp('2026-12-30T01:12:00.000Z'),
+  waitingLinks: [],
   versions: [
     {
       id: toBackupVersionId('1798593120000-cccccccc'),

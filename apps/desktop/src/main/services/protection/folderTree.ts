@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { constants, type Stats } from 'node:fs'
+import { constants, createReadStream, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 
@@ -15,6 +15,7 @@ const WRITE_BITS = 0o222
 const OWNER_WRITE_BIT = 0o200
 /** Owner bits a folder needs before its content can change. */
 const OWNER_BITS = 0o700
+const OWNER_READ_BITS = 0o500
 /** Any of these makes a file executable. */
 const EXECUTE_BITS = 0o111
 /** Finder rewrites this file by itself, so a change in it is not an edit. */
@@ -95,9 +96,10 @@ async function digestEntry(
 ): Promise<string> {
   if (kind === 'folder') return ''
   if (kind === 'link') return fs.readlink(path)
-  return createHash('sha256')
-    .update(await fs.readFile(path))
-    .digest('hex')
+  const hash = createHash('sha256')
+  // In pieces, so a file that grew far past the limit needs no memory of its size.
+  for await (const chunk of createReadStream(path)) hash.update(chunk)
+  return hash.digest('hex')
 }
 
 /**
@@ -111,7 +113,7 @@ async function digestEntry(
 export async function fingerprintTree(root: string): Promise<string> {
   const hash = createHash('sha256')
   for (const { relativePath, kind, mode } of await readTree(root)) {
-    if (relativePath.split('/').at(-1) === FINDER_METADATA_FILE) continue
+    if (basename(relativePath) === FINDER_METADATA_FILE) continue
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the hash needs the entries in order, and one open file at a time is enough for a skill.
     const content = await digestEntry(join(root, relativePath), kind)
     const isExecutable = kind === 'file' && (mode & EXECUTE_BITS) !== 0
@@ -166,32 +168,23 @@ export async function flushTree(root: string): Promise<void> {
 }
 
 /**
- * Tell whether two trees have a file with the same path and the same bytes. It
- * tells a copy of a skill that was edited since from another skill of that name.
- * @param first - One tree.
- * @param second - The other tree.
- * @returns true at the first file they share.
- * @example await sharesFile('/Users/me/.agents/skills/rex', versionFilesPath)
+ * Describe every file and link of a tree by its path and content, so that two trees
+ * can be compared file by file. {@link fingerprintTree} only compares whole trees.
+ * @param root - Real folder to read.
+ * @returns One text for each file or link; equal texts mean equal files.
+ * @example const saved = new Set(await listFileDigests(versionFilesPath))
  */
-export async function sharesFile(
-  first: string,
-  second: string,
-): Promise<boolean> {
-  const others = new Set(
-    (await readTree(second))
-      .filter(({ kind }) => kind === 'file')
-      .map(({ relativePath }) => relativePath),
-  )
-  for (const { relativePath, kind } of await readTree(first)) {
-    if (kind !== 'file' || !others.has(relativePath)) continue
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- stops at the first match.
-    const [one, other] = await Promise.all([
-      digestEntry(join(first, relativePath), kind),
-      digestEntry(join(second, relativePath), kind),
-    ])
-    if (one === other) return true
+export async function listFileDigests(root: string): Promise<string[]> {
+  const digests: string[] = []
+  for (const { relativePath, kind } of await readTree(root)) {
+    if (kind === 'folder' || basename(relativePath) === FINDER_METADATA_FILE) {
+      continue
+    }
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time is enough for a skill.
+    const content = await digestEntry(join(root, relativePath), kind)
+    digests.push(JSON.stringify([relativePath, kind, content]))
   }
-  return false
+  return digests
 }
 
 /**
@@ -281,6 +274,29 @@ export async function removeWriteBits(root: string): Promise<void> {
 }
 
 /**
+ * Give the owner the right to read every folder of a skill. Someone can take it away
+ * with `chmod 000`, and then nothing could list the folders to put their modes
+ * back. Repair, Restore and Unprotect call it. It adds no write bit.
+ * @param root - Real folder.
+ * @returns Promise that resolves once {@link readTree} can read the folder.
+ * @example await makeReadable('/Users/me/.agents/skills/rex')
+ */
+export async function makeReadable(root: string): Promise<void> {
+  const folders = [root]
+  // Grows while it is walked: a folder has to be readable before its content is.
+  for (const folder of folders) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- parents first, so the order matters.
+    const mode = (await fs.lstat(folder)).mode & PERMISSION_BITS
+    if ((mode & OWNER_READ_BITS) !== OWNER_READ_BITS) {
+      await fs.chmod(folder, mode | OWNER_READ_BITS)
+    }
+    for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
+      if (entry.isDirectory()) folders.push(join(folder, entry.name))
+    }
+  }
+}
+
+/**
  * Give every folder of a skill its recorded mode back.
  * @param root - Real folder to open up.
  * @param modes - Recorded modes. A folder without one gets the owner's write bit.
@@ -291,6 +307,7 @@ export async function restoreFolderModes(
   root: string,
   modes: FolderModes,
 ): Promise<void> {
+  await makeReadable(root)
   for (const { relativePath, kind, mode } of await readTree(root)) {
     if (kind !== 'folder') continue
     const recorded = Object.hasOwn(modes, relativePath)

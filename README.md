@@ -97,7 +97,7 @@ A skill you wrote yourself cannot be downloaded again. Click the shield on its c
 
 Protect is there for skills with no recorded repository (the card says `Local`). It refuses a folder that holds a `.git` and one over 10 MB.
 
-It prevents accidents. It does not stop `sudo`, a program that changes the folder permissions first, or moving the whole skills folder away. **Needs repair** on a card means that the permissions changed: click it, then **Repair**.
+It prevents accidents. It does not stop `sudo`, a program that changes the folder permissions first, or moving the whole skills folder away. **Needs repair** on a card means that the permissions changed, or that a restore was cut off: click it, then **Repair**.
 
 After **Unprotect** the backups stay for 30 days and come back when you protect the skill again. A copy that another program makes of a protected skill is read-only too: run `chmod -R u+w <folder>` on the copy. Before you remove this app, unprotect your skills, or run the same command on each of them.
 

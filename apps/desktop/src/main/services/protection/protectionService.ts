@@ -14,6 +14,7 @@ import {
   type ProtectionRecordId,
   type ProtectionState,
   type ProtectionStatus,
+  toBackupVersionId,
 } from '@/shared/protection'
 import {
   toAbsolutePath,
@@ -33,6 +34,7 @@ import {
 import {
   applyVersionLimit,
   getVersionFilesPath,
+  holdsOnlySavedFiles,
   inspectVersion,
   keepVersion,
   listVersions,
@@ -45,11 +47,12 @@ import {
   findChangeableFolder,
   fingerprintTree,
   hasWritableFolder,
+  listFileDigests,
+  makeReadable,
   readTree,
   removeWriteBits,
   replaceTreeContent,
   restoreFolderModes,
-  sharesFile,
   type FolderModes,
   type TreeEntry,
 } from './folderTree'
@@ -297,7 +300,9 @@ async function findInParent(
           : identity.inode === record.inode &&
             identity.birthTimeNs === record.birthTimeNs
       if (stats.isDirectory() && isSameFolder) {
-        return { kind: 'found', path, identity }
+        // The parent can be a link by now, and links are compared by the real path.
+        const realPath = toAbsolutePath(join(identity.realParent, name))
+        return { kind: 'found', path: realPath, identity }
       }
     } catch (error) {
       // An entry can vanish between the two calls. Any other error is doubt.
@@ -356,13 +361,17 @@ async function findCopy(
     const isSavedVersion = versions.some(
       (version) => version.fingerprint === fingerprint,
     )
-    const isEditedCopy = async (): Promise<boolean> =>
-      versions.length > 0 &&
-      !hasWritableFolder(await readTree(path)) &&
-      (await sharesFile(
-        path,
-        getVersionFilesPath(record.recordFolder, versions[0].id),
-      ))
+    const isEditedCopy = async (): Promise<boolean> => {
+      if (versions.length === 0 || hasWritableFolder(await readTree(path))) {
+        return false
+      }
+      const saved = new Set(
+        await listFileDigests(
+          getVersionFilesPath(record.recordFolder, versions[0].id),
+        ),
+      )
+      return (await listFileDigests(path)).some((digest) => saved.has(digest))
+    }
     return isSavedVersion || (await isEditedCopy())
       ? { kind: 'found', path: toAbsolutePath(path), identity }
       : { kind: 'missing' }
@@ -412,6 +421,14 @@ async function toStatus(
     versions: (await listVersions(record.recordFolder)).map(
       ({ id, savedAt, isFirst }) => ({ id, savedAt, isFirst }),
     ),
+    waitingLinks:
+      state === 'missing'
+        ? folders.links
+            .filter(({ linkPath }) =>
+              record.agentLinks.some((link) => link.linkPath === linkPath),
+            )
+            .map(({ linkPath }) => toAbsolutePath(linkPath))
+        : [],
     ...(saveError === undefined ? {} : { saveError }),
   }
 }
@@ -462,7 +479,9 @@ async function checkRecord(
   if (place.kind === 'missing') return toStatus(record, 'missing', folders)
 
   const found = withPlace(record, place)
-  const isProtected = await isFullyProtected(place.path, stored.recordFolder)
+  const isProtected =
+    stored.unfinishedRestore === null &&
+    (await isFullyProtected(place.path, stored.recordFolder))
   const checked: ProtectionRecord = {
     ...found,
     lastState: isProtected ? 'protected' : 'needs-repair',
@@ -476,6 +495,9 @@ async function checkRecord(
   await reportFailure(stored, async () => saveIfChanged(stored, checked))
   const saveError = isProtected
     ? await reportFailure(stored, async () => {
+        // Every return to the window ends here, so a skill that grew far past the
+        // limit must not be read and copied each time.
+        assertSizeWithinLimit(await readTree(place.path))
         // One try: a file that is being edited right now is saved next time.
         await saveVersion(stored.recordFolder, place.path, { attempts: 1 })
         await applyVersionLimit(stored.recordFolder)
@@ -523,6 +545,7 @@ async function checkRecordSafely(
       scanPaths: [path],
       state: lastState,
       checkedAt: toIsoTimestamp(record.checkedAt),
+      waitingLinks: [],
       versions: [],
       saveError: extractErrorMessage(error),
     }
@@ -584,6 +607,11 @@ function assertNoGitFolder(entries: readonly TreeEntry[]): void {
  */
 function assertSuitable(entries: readonly TreeEntry[]): void {
   assertNoGitFolder(entries)
+  assertSizeWithinLimit(entries)
+}
+
+/** Refuse a folder whose backups would take too much time and space. */
+function assertSizeWithinLimit(entries: readonly TreeEntry[]): void {
   const totalBytes = entries.reduce((total, { size }) => total + size, 0)
   if (totalBytes > PROTECT_MAX_FOLDER_BYTES) {
     throw new ProtectRefusal(
@@ -646,6 +674,7 @@ export async function protectFolder(options: {
     const previous = await findRecordToContinue(identity, basename(path))
     const wasActive = previous?.unprotectedAt === null
     const isProtectedNow = wasActive && isRecordedFolder(previous, identity)
+    if (isProtectedNow && (await finishRestore(previous, path))) return
     const file = {
       schemaVersion: 1 as const,
       skillName,
@@ -661,6 +690,7 @@ export async function protectFolder(options: {
       ),
       lastState: 'needs-repair' as const,
       checkedAt: new Date().toISOString(),
+      unfinishedRestore: null,
       unprotectedAt: null,
     }
     const record = previous
@@ -724,8 +754,9 @@ function unreadableParentError(record: ProtectionRecord): Error {
 }
 
 /**
- * Protect a folder again whose permissions changed, or whose Protect or Restore
- * did not finish. The current content is saved as a version first.
+ * Protect a folder again whose permissions changed or whose Protect did not finish.
+ * The current content is saved as a version first. When a Restore did not finish,
+ * Repair finishes it.
  * @param id - Record of the folder.
  * @returns Promise that resolves once the folder is protected.
  * @throws With a reason to show in the dialog. The folder still needs repair then.
@@ -734,11 +765,14 @@ function unreadableParentError(record: ProtectionRecord): Error {
 export async function repairFolder(id: ProtectionRecordId): Promise<void> {
   return runInProtectionQueue(async () => {
     const { record, path } = await readRecordWithFolder(id)
+    if (await finishRestore(record, path)) return
+    await makeReadable(path)
     const entries = await readTree(path)
     assertSuitable(entries)
     const repaired: ProtectionRecord = {
       ...record,
       folderModes: collectFolderModes(record.folderModes, entries),
+      unfinishedRestore: null,
     }
     await writeRecord(repaired)
     await saveAndClose(repaired, path)
@@ -758,8 +792,14 @@ export async function repairFolder(id: ProtectionRecordId): Promise<void> {
 export async function unprotectFolder(id: ProtectionRecordId): Promise<void> {
   return runInProtectionQueue(async () => {
     const { record, path } = await readRecordWithFolder(id)
+    // Unprotect hides the backups, so it must not leave half of the files behind.
+    await finishRestore(record, path)
     await restoreFolderModes(path, record.folderModes)
-    await writeRecord({ ...record, unprotectedAt: new Date().toISOString() })
+    await writeRecord({
+      ...record,
+      unfinishedRestore: null,
+      unprotectedAt: new Date().toISOString(),
+    })
   })
 }
 
@@ -809,14 +849,16 @@ export async function restoreVersion(
     if (inspection === 'damaged') {
       throw new Error('The files of this version changed. Pick another one.')
     }
-    const files = getVersionFilesPath(record.recordFolder, versionId)
     const place = await locateFolder(record)
     if (place.kind === 'unreadable') throw unreadableParentError(record)
     await keepVersion(record.recordFolder, versionId)
     if (place.kind === 'found') {
-      await restoreInPlace(withPlace(record, place), place.path, files)
+      await restoreInPlace(withPlace(record, place), place.path, versionId)
     } else {
-      await restoreMissing(record, files)
+      await restoreMissing(
+        record,
+        getVersionFilesPath(record.recordFolder, versionId),
+      )
     }
   })
 }
@@ -831,13 +873,15 @@ function restoredMode(modes: FolderModes) {
 
 /**
  * Restore into the existing folder. It keeps its inode, so agent links go on
- * working. The current content is saved first, so the user can go back.
+ * working. The current content is saved first, so the user can go back. The record
+ * names the version until the end, so {@link finishRestore} can go on after a stop.
  */
 async function restoreInPlace(
   record: ProtectionRecord,
   path: AbsolutePath,
-  files: string,
+  versionId: BackupVersionId,
 ): Promise<void> {
+  await makeReadable(path)
   const entries = await readTree(path)
   assertNoGitFolder(entries)
   const current: ProtectionRecord = {
@@ -845,19 +889,48 @@ async function restoreInPlace(
     folderModes: collectFolderModes(record.folderModes, entries),
   }
   await writeRecord(current)
-  if (!(await saveVersion(record.recordFolder, path))) {
+  // A stopped Restore can leave files of two versions. Saving that mix would only
+  // push a real version out.
+  const isHalfRestored =
+    record.unfinishedRestore !== null &&
+    (await holdsOnlySavedFiles(record.recordFolder, path))
+  if (!isHalfRestored && !(await saveVersion(record.recordFolder, path))) {
     throw new Error(CHANGED_DURING_COPY)
   }
+  await writeRecord({ ...current, unfinishedRestore: versionId })
   await restoreFolderModes(path, current.folderModes)
   // An edit made since the save is in no version yet, so it must not be replaced.
-  const [saved] = await listVersions(record.recordFolder)
-  if ((await fingerprintTree(path)) !== saved.fingerprint) {
+  if (!(await holdsOnlySavedFiles(record.recordFolder, path))) {
     await removeWriteBits(path)
+    await writeRecord(current)
     throw new Error(CHANGED_DURING_COPY)
   }
-  await replaceTreeContent(path, files, restoredMode(current.folderModes))
+  await replaceTreeContent(
+    path,
+    getVersionFilesPath(record.recordFolder, versionId),
+    restoredMode(current.folderModes),
+  )
   await recreateAgentLinks(current.agentLinks, path)
   await removeWriteBits(path)
+  await writeRecord({ ...current, unfinishedRestore: null })
+}
+
+/**
+ * Go on with a Restore that was stopped halfway. Repair, Unprotect and a second
+ * Protect call it, so none of them takes half of the files for the skill.
+ * @returns false when there is nothing to finish, or the version is no longer usable.
+ */
+async function finishRestore(
+  record: ProtectionRecord,
+  path: AbsolutePath,
+): Promise<boolean> {
+  if (record.unfinishedRestore === null) return false
+  const versionId = toBackupVersionId(record.unfinishedRestore)
+  if ((await inspectVersion(record.recordFolder, versionId)) !== 'ok') {
+    return false
+  }
+  await restoreInPlace(record, path, versionId)
+  return true
 }
 
 /** Hidden sibling in which a missing skill is built before it gets its name. */
@@ -892,7 +965,7 @@ async function restoreMissing(
   await fs.mkdir(restoreFolder, { recursive: true })
   await copyTree(files, restoreFolder, restoredMode(record.folderModes))
   const { stats, ...identity } = await readFolderIdentity(restoreFolder)
-  await writeRecord({ ...record, ...identity })
+  await writeRecord({ ...record, ...identity, unfinishedRestore: null })
   await fs.rename(restoreFolder, path)
   await recreateAgentLinks(record.agentLinks, path)
   await removeWriteBits(path)

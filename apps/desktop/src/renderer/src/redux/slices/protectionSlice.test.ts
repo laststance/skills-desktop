@@ -227,20 +227,8 @@ describe('entries that stay when an agent folder is deleted', () => {
       protectableFolders: [CLAUDE_REX],
     })
     const goneTarget = toAbsolutePath('/home/me/.agents/skills/gone')
+    // The scan reports no row for a link that waits for Restore.
     const waitingLink = toAbsolutePath('/home/me/.cursor/skills/gone')
-    const broken = makeRex({
-      name: toSkillName('gone'),
-      path: waitingLink,
-      isOrphan: true,
-      protectableFolders: undefined,
-      symlinks: [
-        makeSlot('cursor', {
-          status: 'broken',
-          linkPath: waitingLink,
-          targetPath: goneTarget,
-        }),
-      ],
-    })
     const stranger = makeRex({
       name: toSkillName('other'),
       path: toAbsolutePath('/home/me/.agents/skills/other'),
@@ -252,23 +240,29 @@ describe('entries that stay when an agent folder is deleted', () => {
         makeSlot('claude-code', { status: 'missing' }),
       ],
     })
-    const store = createStore([local, broken, stranger])
+    const store = createStore([local, stranger])
 
     // Act
     setProtectionRecords(store, [
       createProtectionStatus({ name: local.name, path: CLAUDE_REX }),
       createProtectionStatus(
-        { name: broken.name, path: goneTarget },
-        { state: 'missing' },
+        { name: toSkillName('gone'), path: goneTarget },
+        { state: 'missing', waitingLinks: [waitingLink] },
       ),
     ])
 
     // Assert
     expect(
-      collectProtectedAgentSlotPaths(store.getState(), { id: 'cursor' }),
+      collectProtectedAgentSlotPaths(store.getState(), {
+        id: 'cursor',
+        path: toAbsolutePath('/home/me/.cursor/skills'),
+      }),
     ).toEqual([CURSOR_REX, waitingLink])
     expect(
-      collectProtectedAgentSlotPaths(store.getState(), { id: 'claude-code' }),
+      collectProtectedAgentSlotPaths(store.getState(), {
+        id: 'claude-code',
+        path: toAbsolutePath('/home/me/.claude/skills'),
+      }),
     ).toEqual([CLAUDE_REX])
   })
 })

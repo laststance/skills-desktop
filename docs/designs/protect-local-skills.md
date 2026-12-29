@@ -330,6 +330,9 @@ Codex reviewed the first summary and then the plan after its engineering review.
 - **Protecting again after Unprotect makes the current content the first version.** The earlier one can then be dropped by the limit.
 - **A version is checked against its files before it counts as saved,** and a damaged one is copied again. The limit counts only versions that Restore can use.
 - **Restore moves the picked version to the top first,** because it can be the next one the limit drops. It compares the skill with the saved copy once more before it replaces anything.
+- **The record names the version while Restore runs.** After a stop, Repair, Unprotect and a second Protect finish that Restore. A mix of two versions never becomes a version of its own, and an edit made after the stop is saved first.
+- **A skill that grew past 10 MB is not saved by the check any more.** The dialog says so, and Restore still works.
+- **Repair, Restore and Unprotect give the owner the read right back first,** so `chmod 000` on a folder does not lock the user out.
 - **A link that waits for the place of a missing skill is guarded** even when no check has seen it before.
 - **Restore points a link at the restored folder** when its recorded target leads to another skill by now.
 - **The upgrade finds a renamed skill by its saved inode,** and asks again when only some of its folders could be protected.

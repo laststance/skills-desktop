@@ -51,6 +51,11 @@ const recordSchema = z.object({
   /** Result of the last check that could read the folder. */
   lastState: z.enum(['protected', 'needs-repair']),
   checkedAt: z.iso.datetime(),
+  /**
+   * Version that Restore is putting back right now. After a stop it says that the
+   * folder can hold half of the files, and Repair goes on from there.
+   */
+  unfinishedRestore: z.string().min(1).nullable(),
   /** Set by Unprotect; the backups are deleted some days later. */
   unprotectedAt: z.iso.datetime().nullable(),
 })

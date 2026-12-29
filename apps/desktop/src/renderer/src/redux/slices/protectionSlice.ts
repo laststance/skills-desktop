@@ -274,21 +274,18 @@ function isGuardedSlot(
   slot: SymlinkInfo,
   records: readonly ProtectionStatus[],
 ): boolean {
-  if (slot.status === 'missing') return false
-  // Only a broken link waits for a missing folder; anything else leads elsewhere.
-  const isWaiting = slot.status === 'broken'
+  // A broken link is counted by the record that it waits for.
+  if (slot.status === 'missing' || slot.status === 'broken') return false
   const folder = slot.isLocal ? slot.linkPath : slot.targetPath
   return records.some(
     ({ state, scanPaths }) =>
-      folder !== undefined &&
-      (state === 'missing') === isWaiting &&
-      scanPaths.includes(folder),
+      folder !== undefined && state !== 'missing' && scanPaths.includes(folder),
   )
 }
 
 /**
  * List what stays when the user deletes one agent folder: protected folders in it,
- * and links to protected folders.
+ * links to protected folders, and links that wait for a missing one.
  * @param state - Current Redux state with the scan and the records.
  * @param agent - Agent whose skills folder is about to be deleted.
  * @returns Paths of the slots that stay.
@@ -296,13 +293,17 @@ function isGuardedSlot(
  */
 export function collectProtectedAgentSlotPaths(
   state: ProtectionSelectorState,
-  agent: Pick<Agent, 'id'>,
+  agent: Pick<Agent, 'id' | 'path'>,
 ): AbsolutePath[] {
   const records = selectProtectionRecords(state)
-  return selectSkillsItems(state)
+  const slots = selectSkillsItems(state)
     .flatMap(({ symlinks }) => symlinks)
     .filter((slot) => slot.agentId === agent.id && isGuardedSlot(slot, records))
     .map(({ linkPath }) => linkPath)
+  const waiting = records
+    .flatMap(({ waitingLinks }) => waitingLinks)
+    .filter((linkPath) => linkPath.startsWith(`${agent.path}/`))
+  return [...slots, ...waiting]
 }
 
 export default protectionSlice.reducer

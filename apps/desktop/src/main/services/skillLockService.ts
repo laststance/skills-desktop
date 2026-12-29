@@ -675,7 +675,7 @@ async function holdsRealAgentDirectory(dirName: string): Promise<boolean> {
  * itself, or an agent link that Restore still needs. The scan and the prune both
  * ask, so the dashboard never offers a record that the prune would refuse.
  * @param dirName - Sanitized directory name, matching what the CLI resolves.
- * @returns true when at least one place under this name must stay.
+ * @returns true when at least one place under this name must stay, or cannot be read.
  * @example await isKeptByProtect('rex') // => false
  */
 async function isKeptByProtect(dirName: string): Promise<boolean> {
@@ -685,10 +685,20 @@ async function isKeptByProtect(dirName: string): Promise<boolean> {
       [installDir, scanDir].map(resolveAgentSkillsPath),
     ),
   ])
-  const guarded = await findProtectedPaths(
-    [...folders].map((folder) => join(folder, dirName)),
-  )
-  return guarded.size > 0
+  try {
+    const guarded = await findProtectedPaths(
+      [...folders].map((folder) => join(folder, dirName)),
+    )
+    return guarded.size > 0
+  } catch (error) {
+    // As in {@link holdsRealAgentDirectory}: doubt keeps this one name, and the
+    // others go on.
+    console.warn('skillLockService: could not ask Protect about a name', {
+      name: dirName,
+      message: extractErrorMessage(error),
+    })
+    return true
+  }
 }
 
 /**

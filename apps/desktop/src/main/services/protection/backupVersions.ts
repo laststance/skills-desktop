@@ -17,7 +17,12 @@ import {
 } from '@/shared/protection'
 import { toIsoTimestamp } from '@/shared/types'
 
-import { copyTree, fingerprintTree, flushTree } from './folderTree'
+import {
+  copyTree,
+  fingerprintTree,
+  flushTree,
+  listFileDigests,
+} from './folderTree'
 
 /**
  * The saved copies of one protected folder:
@@ -386,6 +391,37 @@ export async function inspectVersion(
     if (isMissingPathError(error)) return 'damaged'
     throw error
   }
+}
+
+/**
+ * Tell whether every file of a skill is in a backup, in any version. Restore asks it
+ * right before it replaces files. After a stopped Restore the folder can hold files
+ * of two versions, and that mix must not become a version of its own.
+ * @param recordFolder - Folder of the record.
+ * @param skillFolder - Folder whose files are about to be replaced.
+ * @returns true when replacing them loses nothing.
+ * @example await holdsOnlySavedFiles(recordFolder, '/Users/me/.agents/skills/rex')
+ */
+export async function holdsOnlySavedFiles(
+  recordFolder: string,
+  skillFolder: string,
+): Promise<boolean> {
+  const saved = new Set<string>()
+  for (const { id } of await listVersions(recordFolder)) {
+    try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- six small versions, and only around a Restore.
+      const digests = await listFileDigests(
+        getVersionFilesPath(recordFolder, id),
+      )
+      for (const digest of digests) saved.add(digest)
+    } catch (error) {
+      // A version that lost files saves nothing for the user.
+      if (!isMissingPathError(error)) throw error
+    }
+  }
+  return (await listFileDigests(skillFolder)).every((digest) =>
+    saved.has(digest),
+  )
 }
 
 /**

@@ -1291,6 +1291,76 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
     })
   })
 
+  describe('a skill that changed far from what Protect left', () => {
+    test.each([
+      // Unprotect gives the recorded mode back. Until then it is enough to read.
+      ['Repair', '500'],
+      ['Restore', '555'],
+      ['Unprotect', '755'],
+    ])(
+      '%s works after someone took every right from a folder in it',
+      async (action, mode) => {
+        // Arrange
+        await protectRex()
+        const { id, versions } = await checkOne()
+        await fs.chmod(join(rexPath, 'docs'), 0o000)
+        expect((await checkOne()).state).toBe('needs-repair')
+
+        // Act
+        if (action === 'Repair') await service.repairFolder(id)
+        if (action === 'Restore') {
+          await service.restoreVersion(id, versions[0].id)
+        }
+        if (action === 'Unprotect') await service.unprotectFolder(id)
+
+        // Assert
+        expect(readMode(join(rexPath, 'docs'))).toBe(mode)
+        expect((await readSkill(rexPath))['SKILL.md']).toBe('# Rex')
+      },
+    )
+
+    test('a file that grew past the limit is not copied at every check, and Restore still brings the skill back', async () => {
+      // Arrange
+      await protectRex()
+      await fs.truncate(join(rexPath, 'SKILL.md'), 11 * 1024 * 1024)
+      const reported = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined)
+
+      // Act
+      const { id, state, versions, saveError } = await checkOne()
+
+      // Assert
+      expect(state).toBe('protected')
+      expect(versions).toHaveLength(1)
+      expect(saveError).toBe(
+        'This folder is larger than 10 MB, the limit for backups.',
+      )
+      reported.mockRestore()
+      await service.restoreVersion(id, versions[0].id)
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('# Rex')
+    })
+
+    test('a missing skill names the links that wait for it, and no link that is gone', async () => {
+      // Arrange
+      const waiting = join(testHome.cursorDir, 'rex')
+      const gone = join(testHome.claudeDir, 'rex')
+      await writeSkill(rexPath, REX_FILES)
+      await fs.symlink(rexPath, waiting)
+      await fs.symlink(rexPath, gone)
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      expect((await checkOne()).waitingLinks).toEqual([])
+      await fs.rm(gone)
+      await deleteByForce(rexPath)
+
+      // Act & Assert
+      expect((await checkOne()).waitingLinks).toEqual([waiting])
+    })
+  })
+
   describe('doubt about the records', () => {
     test('a damaged record keeps the skill it may be about, and says which backups to delete', async () => {
       // Arrange

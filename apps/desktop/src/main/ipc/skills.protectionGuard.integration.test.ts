@@ -55,7 +55,7 @@ const { registerSkillLockHandlers } = await import('./skillLock')
 const { openRecordStore } =
   await import('@/main/services/protection/protectionRecords')
 const protection = await import('@/main/services/protection/protectionService')
-const { flushPruneQueue, queuePrune, scanStaleLockEntries } =
+const { flushPruneQueue, pruneLockEntries, queuePrune, scanStaleLockEntries } =
   await import('@/main/services/skillLockService')
 
 /** Protected skill in the shared folder, with a link in the Cursor folder. */
@@ -391,6 +391,23 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
     expect(JSON.parse(await fs.readFile(lockFile, 'utf8')).skills).toEqual({
       rex: { source: 'me/rex' },
     })
+  })
+
+  test('answers the lock scan and the prune also while a skills folder cannot be read', async () => {
+    // Arrange: `docs` is gone, and nobody can tell what is in the agent folder.
+    await fs.writeFile(
+      lockFile,
+      JSON.stringify({ version: 3, skills: { docs: { source: 'me/docs' } } }),
+    )
+    await fs.chmod(testHome.cursorDir, 0o000)
+
+    // Act
+    const scan = await scanStaleLockEntries()
+    const prune = await pruneLockEntries([toSkillName('docs')])
+
+    // Assert
+    expect(scan).toEqual({ status: 'ok', names: [], unprunable: [] })
+    expect(prune).toMatchObject({ pruned: [], skipped: ['docs'] })
   })
 
   test('copies a protected skill to an agent as a normal folder', async () => {

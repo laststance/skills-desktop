@@ -249,16 +249,16 @@ Protect blocks deletion of a Local skill inside and outside the app and keeps ba
 
 **States** — read from the disk at launch, after every refresh and when the window gets focus:
 
-| State          | Condition                                                            | Shown as                                                |
-| -------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
-| Not protected  | No record                                                            | `Shield` icon                                           |
-| `Protected`    | No folder of the skill has a write bit, and a complete backup exists | `ShieldCheck` icon and a `Protected` badge              |
-| `Needs repair` | The folder is there, but one of the two is not true                  | Amber `ShieldAlert` icon and badge                      |
-| `Missing`      | The folder is not in its skills folder                               | A notice above the list with `Restore…` and `Unprotect` |
+| State          | Condition                                                                        | Shown as                                                |
+| -------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Not protected  | No record                                                                        | `Shield` icon                                           |
+| `Protected`    | No folder of the skill has a write bit, and a complete backup exists             | `ShieldCheck` icon and a `Protected` badge              |
+| `Needs repair` | The folder is there, but one of the two is not true, or a Restore did not finish | Amber `ShieldAlert` icon and badge                      |
+| `Missing`      | The folder is not in its skills folder                                           | A notice above the list with `Restore…` and `Unprotect` |
 
 A skill with a folder in two places has a record for each. While only some are protected, the badge says `Protected 1 of 2`. A protected folder whose `SKILL.md` is gone has no card, so it gets a notice too.
 
-**Backups** — `<userData>/protected-skills/<skill name>-<short id>/` holds `record.json` and `versions/`. The app keeps the first version and the 5 newest different ones, and applies the limit only when a check finds the skill `Protected`. After Unprotect they stay for 30 days. Restore saves the current files as a version first.
+**Backups** — `<userData>/protected-skills/<skill name>-<short id>/` holds `record.json` and `versions/`. The app keeps the first version and the 5 newest different ones, and applies the limit only when a check finds the skill `Protected`. After Unprotect they stay for 30 days. Restore saves the current files as a version first. The record names the restored version until the end, so Repair, Unprotect and a second Protect finish a Restore that was stopped.
 
 **In the app** — Delete, Unlink, the bulk actions, the agent folder delete, both symlink cleanups and the lock prune keep protected skills, links to them, and links that wait for a missing one. A refused delete has the code `EPROTECTED`.
 
