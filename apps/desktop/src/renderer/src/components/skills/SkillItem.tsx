@@ -8,9 +8,10 @@ import {
   FolderX,
   Link2,
   Link2Off,
-  Lock,
-  LockOpen,
   Plus,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -50,10 +51,11 @@ import {
   selectCategoryForSkill,
 } from '@/renderer/src/redux/slices/bookmarkSlice'
 import {
-  addProtection,
-  removeProtection,
+  openProtectDialog,
   selectIsProtected,
-} from '@/renderer/src/redux/slices/protectSlice'
+  selectProtectionByName,
+  type SkillProtection,
+} from '@/renderer/src/redux/slices/protectionSlice'
 import {
   selectIsBulkOpBusy,
   selectRange,
@@ -85,6 +87,7 @@ import { categoryAppearance } from '../bookmarks/categoryAppearance'
 
 import { canBookmarkSkill, skillToBookmarkData } from './bookmarkHelpers'
 import { computeRangeSelection } from './bulkDeleteHelpers'
+import { getProtectionLabel } from './protectionCopy'
 import { partitionGlobalDeleteTargets } from './reviewedDestructiveTargets'
 import {
   getBulkIneligibilityReason,
@@ -105,51 +108,61 @@ declare global {
 
 interface ProtectButtonProps {
   skillName: SkillName
-  /**
-   * Scan-time identity of the skill directory, stored with the lock so a later
-   * rename can be followed. `undefined` for rows the scan had none for (agent-only
-   * links, orphans) — those locks stay name-only, exactly as before.
-   */
-  identity: Skill['filesystemIdentity']
+  state: SkillProtection['state']
   /** Whether the bookmark button is visible (affects horizontal positioning). */
   showBookmark: boolean
   /** Whether an X button (unlink or delete) is visible (affects positioning). */
   hasXButton: boolean
 }
 
+/** Glyph, color and hint of the shield for each state. */
+const PROTECT_BUTTON_LOOKS: Record<
+  SkillProtection['state'],
+  { icon: LucideIcon; className: string; label: string; hint: string }
+> = {
+  unprotected: {
+    icon: Shield,
+    className:
+      'text-muted-foreground opacity-40 hover:opacity-70 focus-visible:opacity-100',
+    label: 'Protect',
+    hint: 'Protect from deletion…',
+  },
+  protected: {
+    icon: ShieldCheck,
+    className: 'text-foreground',
+    label: 'Protected:',
+    hint: 'Protected — open for backups and Unprotect',
+  },
+  'partly-protected': {
+    icon: ShieldCheck,
+    className: 'text-foreground',
+    label: 'Protected in part:',
+    hint: 'Protected in part — open to see its folders',
+  },
+  'needs-repair': {
+    icon: ShieldAlert,
+    className: 'text-amber-400',
+    label: 'Needs repair:',
+    hint: 'Needs repair — open to protect it again',
+  },
+}
+
 /**
- * Lock / unlock toggle shown on every skill row. Manages its own Redux state
- * so the parent SkillItem only needs `isProtected` for status and action guards.
- * @param props - Skill name, its filesystem identity, and the sibling-button flags used for positioning.
- * @returns Tooltip-wrapped lock icon button that dispatches protect actions.
+ * Shield on every card that Protect can cover. It changes nothing by itself: it
+ * opens {@link ProtectDialog}, so the explanation is always one click away.
+ * @param props - Skill name, its protection state, and the sibling-button flags used for positioning.
+ * @returns Tooltip-wrapped shield button.
  * @example
- * <ProtectButton skillName="task" identity={skill.filesystemIdentity} showBookmark={true} hasXButton={false} />
+ * <ProtectButton skillName="task" state="protected" showBookmark={true} hasXButton={false} />
  */
 const ProtectButton = function ProtectButton({
   skillName,
-  identity,
+  state,
   showBookmark,
   hasXButton,
 }: ProtectButtonProps): React.ReactElement {
   const dispatch = useAppDispatch()
-  const isProtected = useAppSelector((state) =>
-    selectIsProtected(state, skillName),
-  )
-
-  const handleToggle = (e: React.MouseEvent): void => {
-    e.stopPropagation()
-    dispatch(
-      isProtected
-        ? removeProtection(skillName)
-        : // Recorded at lock time, not left to the next scan: the identity the
-          // user is locking is the one on screen right now, and a rename before
-          // the next `fetchSkills` would otherwise slip through unfollowed.
-          addProtection({
-            name: skillName,
-            identity: identity && { dev: identity.dev, ino: identity.ino },
-          }),
-    )
-  }
+  const { icon: Icon, className, label, hint } = PROTECT_BUTTON_LOOKS[state]
 
   const rightClass =
     showBookmark && hasXButton
@@ -163,29 +176,34 @@ const ProtectButton = function ProtectButton({
       <TooltipTrigger asChild>
         <button
           type="button"
-          onClick={handleToggle}
-          aria-label={isProtected ? `Unlock ${skillName}` : `Lock ${skillName}`}
+          onKeyDown={(event) => {
+            // The card opens its own details on these keys.
+            if (event.key === 'Enter' || event.key === ' ')
+              event.stopPropagation()
+          }}
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch(openProtectDialog({ kind: 'skill', name: skillName }))
+          }}
+          onFocus={(event) => {
+            // The dialog gives the focus back when it closes. A tooltip opened by
+            // that would cover the name of the skill that was just protected.
+            if (!event.currentTarget.matches(':focus-visible'))
+              event.preventDefault()
+          }}
+          aria-haspopup="dialog"
+          aria-label={`${label} ${skillName}`}
           data-testid={`skill-protect-${skillName}`}
           className={cn(
             'absolute top-3.5 size-7 flex items-center justify-center rounded-md z-10 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
             rightClass,
-            isProtected
-              ? 'text-foreground'
-              : 'text-muted-foreground opacity-40 hover:opacity-70 focus-visible:opacity-100',
+            className,
           )}
         >
-          {isProtected ? (
-            <Lock className="h-3.5 w-3.5" />
-          ) : (
-            <LockOpen className="h-3.5 w-3.5" />
-          )}
+          <Icon className="h-3.5 w-3.5" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="left">
-        {isProtected
-          ? 'Protected — cannot be deleted or removed'
-          : 'Click to protect'}
-      </TooltipContent>
+      <TooltipContent side="left">{hint}</TooltipContent>
     </Tooltip>
   )
 }
@@ -343,7 +361,7 @@ const AMBER_STATUS_BADGE_CLASS =
 /**
  * Hides a title-row word below the 24rem "icon tier" card width while
  * keeping it in the a11y tree (`@max-` compiles to `width < 24rem`, measured
- * on the card's content box). Single-sourced so the six collapsing labels
+ * on the card's content box). Single-sourced so the collapsing labels
  * can't drift onto different breakpoints ({@link SkillTitleRow}).
  */
 const ICON_TIER_WORD_CLASS = '@max-[24rem]:sr-only'
@@ -390,12 +408,65 @@ function AmberStatusBadge({
   )
 }
 
+/**
+ * Says in the title row that a skill is protected, or that its protection needs
+ * repair. Shows nothing for a skill that is not protected, and nothing in the icon
+ * tier: without its word it would repeat the shield button of the same row and cut
+ * the name to a letter or two.
+ * @param props - Protection of the skill, and the test hook of its row.
+ * @returns Badge for a card that is wide enough for the word, or null.
+ * @example <ProtectionBadge protection={protection} testId="skill-protection-badge-rex" />
+ */
+function ProtectionBadge({
+  protection,
+  testId,
+}: {
+  protection: SkillProtection
+  testId: string
+}): React.ReactElement | null {
+  const label = getProtectionLabel(protection)
+  if (label === null) return null
+  if (protection.state === 'needs-repair') {
+    return (
+      <span className="contents @max-[24rem]:hidden">
+        <AmberStatusBadge
+          icon={ShieldAlert}
+          word={label}
+          ariaLabel="Needs repair — this skill can be deleted by another program"
+          title="The folder permissions changed, or a restore did not finish"
+          testId={testId}
+        />
+      </span>
+    )
+  }
+  const explanation =
+    protection.state === 'partly-protected'
+      ? `${label} folders — the others can still be deleted outside this app`
+      : `${label} — deletion is blocked, also outside this app`
+  return (
+    <span
+      // react-doctor-disable-next-line react-doctor/prefer-tag-over-role -- composed "Protected" status pill collapsed to one labelled graphic via role="img"+aria-label. <img> needs a src and cannot contain the badge text.
+      role="img"
+      data-testid={testId}
+      className={cn(
+        badgeVariants({ variant: 'outline' }),
+        'h-5 shrink-0 gap-1 border-border bg-muted px-1.5 py-0 text-[10px] font-semibold leading-none text-foreground @max-[24rem]:hidden',
+      )}
+      aria-label={explanation}
+      title={explanation}
+    >
+      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  )
+}
+
 interface SkillTitleRowProps {
   skill: Skill
   isLinked: boolean
   isLocalSkill: boolean
   isInaccessibleSkill: boolean
-  isProtected: boolean
+  protection: SkillProtection | undefined
   showAddButton: boolean
   showGStackBadge: boolean
   onAddClick: React.MouseEventHandler<HTMLButtonElement>
@@ -406,8 +477,8 @@ interface SkillTitleRowProps {
  *
  * Icon tier: below a 24rem card width (`@max-[24rem]` compiles to `width <
  * 24rem` on the card's content box, so with the 1px border it engages once
- * the outer width drops under ~386px) the word badges (`Protected`,
- * `inaccessible`, `orphan`, `unreadable`) and the `Add` / `G-Stack` labels
+ * the outer width drops under ~386px) the word badges (`inaccessible`,
+ * `orphan`, `unreadable`) and the `Add` / `G-Stack` labels
  * collapse to icon-only — the words go `sr-only` and each element keeps its
  * accessible name / `title`, the same words→glyph pattern as
  * {@link SelectionIndicator}. ("Icon tier" not "narrow tier" — the list
@@ -419,14 +490,14 @@ interface SkillTitleRowProps {
  * @param props - Skill state flags and Add click handler for one list row.
  * @returns Header row with a clean skill heading plus adjacent actions.
  * @example
- * <SkillTitleRow skill={skill} isLinked={false} isLocalSkill={false} isInaccessibleSkill={false} isProtected={false} showAddButton showGStackBadge={false} onAddClick={handleAddClick} />
+ * <SkillTitleRow skill={skill} isLinked={false} isLocalSkill={false} isInaccessibleSkill={false} protection={undefined} showAddButton showGStackBadge={false} onAddClick={handleAddClick} />
  */
 const SkillTitleRow = function SkillTitleRow({
   skill,
   isLinked,
   isLocalSkill,
   isInaccessibleSkill,
-  isProtected,
+  protection,
   showAddButton,
   showGStackBadge,
   onAddClick,
@@ -450,21 +521,11 @@ const SkillTitleRow = function SkillTitleRow({
         <span className="truncate" title={skill.name}>
           {skill.name}
         </span>
-        {isProtected && (
-          <span
-            // react-doctor-disable-next-line react-doctor/prefer-tag-over-role -- composed "Protected" status pill collapsed to one labelled graphic via role="img"+aria-label. <img> needs a src and cannot contain the badge text.
-            role="img"
-            data-testid={`skill-protected-badge-${skill.name}`}
-            className={cn(
-              badgeVariants({ variant: 'outline' }),
-              'h-5 shrink-0 gap-1 border-border bg-muted px-1.5 py-0 text-[10px] font-semibold leading-none text-foreground',
-            )}
-            aria-label="Protected — bulk delete and unlink skip this skill"
-            title="Protected — bulk delete and unlink skip this skill"
-          >
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            <span className={ICON_TIER_WORD_CLASS}>Protected</span>
-          </span>
+        {protection && (
+          <ProtectionBadge
+            protection={protection}
+            testId={`skill-protection-badge-${skill.name}`}
+          />
         )}
         {isInaccessibleSkill && (
           <AmberStatusBadge
@@ -563,6 +624,9 @@ export const SkillItem = function SkillItem({
   const isBookmarked = useAppSelector((state) =>
     selectIsBookmarked(state, skill.name),
   )
+  const protection = useAppSelector((state) =>
+    selectProtectionByName(state).get(skill.name),
+  )
   const isProtected = useAppSelector((state) =>
     selectIsProtected(state, skill.name),
   )
@@ -653,7 +717,7 @@ export const SkillItem = function SkillItem({
     // would race it, and whichever side loses reports a spurious failure.
     if (isBulkOpBusy) return
     // Protection is enforced here too so future UI refactors cannot stage a
-    // locked skill for removal by accidentally showing the button.
+    // protected skill for removal by accidentally showing the button.
     if (isProtected) return
     const targetSymlink = selectedAgentSymlink ?? selectedLocalSkillInfo
     if (targetSymlink) {
@@ -925,12 +989,14 @@ export const SkillItem = function SkillItem({
           <SkillItemOverlayActions
             skill={skill}
             protectButton={
-              <ProtectButton
-                skillName={skill.name}
-                identity={skill.filesystemIdentity}
-                showBookmark={showBookmark}
-                hasXButton={showUnlinkButtonBase || showDeleteButtonBase}
-              />
+              protection ? (
+                <ProtectButton
+                  skillName={skill.name}
+                  state={protection.state}
+                  showBookmark={showBookmark}
+                  hasXButton={showUnlinkButtonBase || showDeleteButtonBase}
+                />
+              ) : null
             }
             selectedAgentName={selectedAgentName}
             isLocalSkill={isLocalSkill}
@@ -950,7 +1016,7 @@ export const SkillItem = function SkillItem({
               // Room for the absolute-positioned corner buttons, so "+ Add" never
               // slides under them. `globals.css` uses it on the title line only.
               getCardCornerSpaceClass({
-                showProtect: true,
+                showProtect: protection !== undefined,
                 showBookmark,
                 showUnlinkButton: showUnlinkButtonBase,
                 // Use the pre-gate value: ProtectButton position is computed from
@@ -978,7 +1044,7 @@ export const SkillItem = function SkillItem({
                   isLinked={isLinked}
                   isLocalSkill={isLocalSkill}
                   isInaccessibleSkill={isInaccessibleSkill}
-                  isProtected={isProtected}
+                  protection={protection}
                   showAddButton={showAddButton}
                   showGStackBadge={showGStackBadge}
                   onAddClick={handleAddClick}
@@ -1122,12 +1188,12 @@ const SkillItemOverlayActions = function SkillItemOverlayActions({
       {globalDeleteButton ? (
         <Tooltip>
           <TooltipTrigger asChild>{globalDeleteButton}</TooltipTrigger>
-          {/* Keep the recovery hint clear of the adjacent Unlock control. */}
+          {/* Keep the recovery hint clear of the adjacent shield. */}
           <TooltipContent
             side={isProtected ? 'bottom' : 'left'}
             align={isProtected ? 'end' : 'center'}
           >
-            {isProtected ? 'Unlock to delete' : 'Delete'}
+            {isProtected ? 'Unprotect to delete' : 'Delete'}
           </TooltipContent>
         </Tooltip>
       ) : null}

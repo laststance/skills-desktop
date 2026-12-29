@@ -21,7 +21,7 @@ export interface PartitionedGlobalDeleteTargets {
   orphanRecords: ReviewedOrphanCleanupRecord[]
   staleDeleteErrors: BulkDeleteItemResult[]
   orphanErrors: BulkDeleteItemResult[]
-  /** Skills skipped because the user has locked them — silently excluded from delete/orphan paths. */
+  /** Skills skipped because they are protected — excluded from delete/orphan paths. */
   protectedErrors: BulkDeleteItemResult[]
 }
 
@@ -52,11 +52,11 @@ function isReviewedOrphanCleanupSlot(
 
 /**
  * Split reviewed global delete rows into source/local deletes and orphan cleanup.
- * Protected names (locked by the user) are intercepted first and returned in
+ * Protected names are intercepted first and returned in
  * `protectedErrors` — they never reach the delete or orphan paths.
  * @param skills - Skill rows exactly visible when the confirmation opened.
  * @param skillNames - Display names selected for deletion.
- * @param protectedNames - Skill names the user has locked (from protectSlice).
+ * @param protectedNames - Skill names that Protect guards (from protectionSlice).
  * @returns Reviewed targets plus stale/preflight errors and skipped protected entries.
  * @example partitionGlobalDeleteTargets(skills, ['task'], new Set(['task']))
  */
@@ -73,13 +73,13 @@ export function partitionGlobalDeleteTargets(
   const protectedErrors: BulkDeleteItemResult[] = []
 
   for (const skillName of skillNames) {
-    // Protected check runs first — a locked skill is never deleted regardless of orphan status.
+    // Protected check runs first — a protected skill is never deleted regardless of orphan status.
     if (protectedNames.has(skillName)) {
       protectedErrors.push({
         skillName,
         outcome: 'error',
         error: {
-          message: 'Skill is protected. Unlock it before deleting.',
+          message: 'Skill is protected. Unprotect it before deleting.',
           code: 'EPROTECTED',
         },
       })

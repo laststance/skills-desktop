@@ -26,7 +26,7 @@ import {
   selectBookmarkItems,
   selectCategoryMemberNames,
 } from './slices/bookmarkSlice'
-import { selectProtectedNamesSet } from './slices/protectSlice'
+import { selectProtectedNamesSet } from './slices/protectionSlice'
 import {
   selectInFlightDeleteNames,
   selectInFlightUnlinkNames,
@@ -716,7 +716,7 @@ export const selectVisibleSkillNames = createSelector(
  * {@link getBulkIneligibilityReason} — keep the guard order in sync.
  * @param skill - Visible skill row.
  * @param selectedAgentId - Active agent filter; null means global delete flow.
- * @param protectedNames - Skill names locked by the user.
+ * @param protectedNames - Skill names that Protect guards.
  * @returns True when bulk action can safely include this row.
  * @example
  * isBulkSelectableSkill(validSkill, 'cursor', new Set()) // => true

@@ -5,6 +5,8 @@ import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import { InspectorToggle } from '@/renderer/src/components/layout/InspectorToggle'
+import protectionReducer from '@/renderer/src/redux/slices/protectionSlice'
+import protectReducer from '@/renderer/src/redux/slices/protectSlice'
 import rendererPreferencesReducer, {
   type RendererPreferencesState,
 } from '@/renderer/src/redux/slices/rendererPreferencesSlice'
@@ -102,6 +104,8 @@ async function renderApp(
   const store = configureStore({
     reducer: {
       settings: settingsReducer,
+      protect: protectReducer,
+      protection: protectionReducer,
       rendererPreferences: rendererPreferencesReducer,
       skills: skillsReducer,
       theme: themeReducer,

@@ -83,14 +83,14 @@ async function renderSkillRows(skills: Skill[]) {
     { default: skillsReducer, fetchSkills },
     { default: agentsReducer },
     { default: bookmarkReducer },
-    { default: protectReducer },
+    { default: protectionReducer },
     { SkillItem },
   ] = await Promise.all([
     import('@/renderer/src/redux/slices/uiSlice'),
     import('@/renderer/src/redux/slices/skillsSlice'),
     import('@/renderer/src/redux/slices/agentsSlice'),
     import('@/renderer/src/redux/slices/bookmarkSlice'),
-    import('@/renderer/src/redux/slices/protectSlice'),
+    import('@/renderer/src/redux/slices/protectionSlice'),
     import('./SkillItem'),
   ])
   const store = configureStore({
@@ -99,7 +99,7 @@ async function renderSkillRows(skills: Skill[]) {
       skills: skillsReducer,
       agents: agentsReducer,
       bookmarks: bookmarkReducer,
-      protect: protectReducer,
+      protection: protectionReducer,
     },
   })
   store.dispatch(fetchSkills.fulfilled(skills, 'req-id'))

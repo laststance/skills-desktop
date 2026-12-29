@@ -97,7 +97,7 @@ async function renderPane(skills: Skill[], pane = DEFAULT_PANE) {
     { default: skillLockReducer },
     { default: bookmarksReducer },
     { default: settingsReducer },
-    { default: protectReducer },
+    { default: protectionReducer },
     { listenerMiddleware },
     { MainContent },
   ] = await Promise.all([
@@ -107,7 +107,7 @@ async function renderPane(skills: Skill[], pane = DEFAULT_PANE) {
     import('@/renderer/src/redux/slices/skillLockSlice'),
     import('@/renderer/src/redux/slices/bookmarkSlice'),
     import('@/renderer/src/redux/slices/settingsSlice'),
-    import('@/renderer/src/redux/slices/protectSlice'),
+    import('@/renderer/src/redux/slices/protectionSlice'),
     import('@/renderer/src/redux/listener'),
     import('./MainContent'),
   ])
@@ -120,7 +120,7 @@ async function renderPane(skills: Skill[], pane = DEFAULT_PANE) {
       agents: agentsSlice.default,
       bookmarks: bookmarksReducer,
       settings: settingsReducer,
-      protect: protectReducer,
+      protection: protectionReducer,
     },
     preloadedState: { settings: { ...DEFAULT_SETTINGS } },
     middleware: (getDefaultMiddleware) =>

@@ -13,7 +13,7 @@ import { isLinkedSourceSkill } from '@/shared/types'
  * @returns The reason sentence, or `null` when the row is actually eligible.
  * @example
  * getBulkIneligibilityReason({ isProtected: true, isLocalSkill: false, selectedAgentSymlinkStatus: null })
- * // => 'Protected — unlock to include in bulk actions'
+ * // => 'Protected — unprotect to include in bulk actions'
  */
 export function getBulkIneligibilityReason(input: {
   isProtected: boolean
@@ -22,7 +22,7 @@ export function getBulkIneligibilityReason(input: {
   selectedAgentSymlinkStatus: SymlinkInfo['status'] | null
 }): string | null {
   if (input.isProtected) {
-    return 'Protected — unlock to include in bulk actions'
+    return 'Protected — unprotect to include in bulk actions'
   }
   if (input.isLinkedSource)
     return 'Linked source folder — manage this link on disk'
@@ -163,7 +163,7 @@ export function getSkillItemVisibility(
   return {
     // Delete is the primary cleanup action for orphans in global view —
     // sweeping the dangling row removes every agent-side symlink at once.
-    // Protected skills keep this slot visible but disabled; unlock before deleting.
+    // Protected skills keep this slot visible but disabled; unprotect before deleting.
     showDeleteButton: !selectedAgentId && !linkedSource,
     // Orphan skills have no live source to symlink _to_, so the Add button
     // (which opens AddSymlinkModal / CopyToAgentsModal) would surface a flow
@@ -201,7 +201,7 @@ export function getSkillItemVisibility(
 
 /**
  * Tailwind class with the room that a card's title line leaves for the corner
- * buttons. The lock, the bookmark and the X are `absolute` overlays outside the
+ * buttons. The shield, the bookmark and the X are `absolute` overlays outside the
  * content flow, so without it the "Add" control slides under them. Only the
  * title line is as high as the buttons: `globals.css` reads the variable there,
  * and the lines below use the full width of the card.
@@ -215,7 +215,7 @@ export function getSkillItemVisibility(
  *
  * @param flags - Which overlay buttons render (from `getSkillItemVisibility` + `canBookmarkSkill`)
  * @returns
- * - 4.5rem: lock, bookmark and an X
+ * - 4.5rem: shield, bookmark and an X
  * - 2.75rem: two of the three
  * - 1rem: exactly one
  * - 0rem: no overlay button

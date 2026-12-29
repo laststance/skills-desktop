@@ -304,6 +304,7 @@ describe('store wiring (singleton assembly)', () => {
       'bookmarks',
       'dashboard',
       'protect',
+      'protection',
       'rendererPreferences',
       'settings',
       'skillLock',

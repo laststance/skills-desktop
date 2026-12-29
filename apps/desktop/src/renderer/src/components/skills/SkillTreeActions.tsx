@@ -1,4 +1,9 @@
-import { Bookmark, Lock, MoreHorizontal } from 'lucide-react'
+import {
+  Bookmark,
+  MoreHorizontal,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react'
 import type { ReactElement } from 'react'
 
 import {
@@ -14,10 +19,9 @@ import {
   selectIsBookmarked,
 } from '@/renderer/src/redux/slices/bookmarkSlice'
 import {
-  addProtection,
-  removeProtection,
-  selectIsProtected,
-} from '@/renderer/src/redux/slices/protectSlice'
+  openProtectDialog,
+  selectProtectionByName,
+} from '@/renderer/src/redux/slices/protectionSlice'
 import {
   selectIsBulkOpBusy,
   setSkillToAddSymlinks,
@@ -28,6 +32,7 @@ import { setBulkConfirm } from '@/renderer/src/redux/slices/uiSlice'
 import type { Skill, SkillName } from '@/shared/types'
 
 import { canBookmarkSkill, skillToBookmarkData } from './bookmarkHelpers'
+import { getProtectionLabel } from './protectionCopy'
 import { partitionGlobalDeleteTargets } from './reviewedDestructiveTargets'
 import { getSkillItemVisibility } from './skillItemHelpers'
 
@@ -50,14 +55,18 @@ export function SkillTreeActions({
 }): ReactElement {
   const dispatch = useAppDispatch()
   const agentId = useAppSelector((state) => state.ui.selectedAgentId)
-  const locked = useAppSelector((state) => selectIsProtected(state, skill.name))
+  const protection = useAppSelector((state) =>
+    selectProtectionByName(state).get(skill.name),
+  )
+  const protectionLabel = protection ? getProtectionLabel(protection) : null
+  const isProtected = protectionLabel !== null
   const bookmarked = useAppSelector((state) =>
     selectIsBookmarked(state, skill.name),
   )
   const busy = useAppSelector(selectIsBulkOpBusy)
   const visibility = getSkillItemVisibility(agentId, skill)
   const remove = (): void => {
-    if (busy || locked || ambiguous) return
+    if (busy || isProtected || ambiguous) return
     const targets = partitionGlobalDeleteTargets(
       [skill],
       [skill.name],
@@ -80,9 +89,18 @@ export function SkillTreeActions({
       className="ml-auto flex shrink-0 items-center gap-0.5"
       onClick={(event) => event.stopPropagation()}
     >
-      {locked && (
-        <Lock aria-label="Locked" className="size-3 text-muted-foreground" />
-      )}
+      {protectionLabel !== null &&
+        (protection?.state === 'needs-repair' ? (
+          <ShieldAlert
+            aria-label={protectionLabel}
+            className="size-3 text-amber-400"
+          />
+        ) : (
+          <ShieldCheck
+            aria-label={protectionLabel}
+            className="size-3 text-muted-foreground"
+          />
+        ))}
       {bookmarked && (
         <Bookmark aria-label="Bookmarked" className="size-3 text-primary" />
       )}
@@ -108,21 +126,16 @@ export function SkillTreeActions({
               Retry loading files
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            disabled={ambiguous}
-            onSelect={() =>
-              dispatch(
-                locked
-                  ? removeProtection(skill.name)
-                  : addProtection({
-                      name: skill.name,
-                      identity: skill.filesystemIdentity,
-                    }),
-              )
-            }
-          >
-            {locked ? 'Unlock' : 'Lock'}
-          </DropdownMenuItem>
+          {protection && (
+            <DropdownMenuItem
+              disabled={ambiguous}
+              onSelect={() =>
+                dispatch(openProtectDialog({ kind: 'skill', name: skill.name }))
+              }
+            >
+              {protectionLabel ?? 'Protect'}…
+            </DropdownMenuItem>
+          )}
           {canBookmarkSkill(skill) && (
             <DropdownMenuItem
               disabled={ambiguous}
@@ -164,12 +177,12 @@ export function SkillTreeActions({
           )}
           {visibility.showUnlinkButton && (
             <DropdownMenuItem
-              disabled={busy || locked || ambiguous}
+              disabled={busy || isProtected || ambiguous}
               onSelect={() => {
                 const symlink =
                   visibility.selectedAgentSymlink ??
                   visibility.selectedLocalSkillInfo
-                if (symlink && !locked && !busy)
+                if (symlink && !isProtected && !busy)
                   dispatch(setSkillToUnlink({ skill, symlink }))
               }}
             >
@@ -178,7 +191,7 @@ export function SkillTreeActions({
           )}
           {visibility.showDeleteButton && (
             <DropdownMenuItem
-              disabled={busy || locked || ambiguous}
+              disabled={busy || isProtected || ambiguous}
               onSelect={remove}
             >
               Delete…

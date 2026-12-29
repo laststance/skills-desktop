@@ -12,6 +12,8 @@ import {
 } from '@/shared/backgrounds'
 import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings'
 
+import protectionReducer from './redux/slices/protectionSlice'
+import protectReducer from './redux/slices/protectSlice'
 import rendererPreferencesReducer from './redux/slices/rendererPreferencesSlice'
 import settingsReducer, { setSettings } from './redux/slices/settingsSlice'
 import skillsReducer from './redux/slices/skillsSlice'
@@ -141,6 +143,8 @@ async function renderAppWithSettings(settings: Partial<Settings>) {
   const store = configureStore({
     reducer: {
       settings: settingsReducer,
+      protect: protectReducer,
+      protection: protectionReducer,
       rendererPreferences: rendererPreferencesReducer,
       skills: skillsReducer,
       theme: themeReducer,

@@ -6,6 +6,7 @@ import type {
   SourceFilterMode,
   SourceKey,
 } from '@/renderer/src/redux/slices/uiSlice'
+import { createProtectionStatus } from '@/renderer/src/test-utils/protection'
 import {
   repositoryId,
   toAbsolutePath,
@@ -134,10 +135,14 @@ function buildState(overrides: {
       items: overrides.bookmarks ?? [],
       categories: STARTER_CATEGORIES,
     },
-    protect: {
-      // `protect.items` holds ProtectedSkill records; these fixtures only care
-      // about the name, so the identity the rename reconciler uses is omitted.
-      items: (overrides.protectedSkillNames ?? []).map((name) => ({ name })),
+    protect: { items: [] },
+    protection: {
+      records: (overrides.skills ?? [])
+        .filter(({ name }) => overrides.protectedSkillNames?.includes(name))
+        .map((skill) => createProtectionStatus(skill)),
+      unreadableRecords: [],
+      dialogTarget: null,
+      upgradeItems: [],
     },
   }
 }

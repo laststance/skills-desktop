@@ -1,3 +1,8 @@
+import {
+  toBackupVersionId,
+  toProtectionRecordId,
+  type ProtectionStatus,
+} from '@/shared/protection'
 import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings'
 import {
   repositoryId,
@@ -184,6 +189,9 @@ export const storySkills: Skill[] = [
         isLocal: true,
       },
     ],
+    protectableFolders: [
+      toAbsolutePath('/Users/raphtalia/.codex/skills/open-to-dia'),
+    ],
   },
   {
     name: toSkillName('retired-skill'),
@@ -220,6 +228,36 @@ export const storySkills: Skill[] = [
     ],
   },
 ]
+
+/**
+ * Record of the Local story skill, as `protection:check` answers it.
+ * @example { ...storyProtection, state: 'missing' }
+ */
+export const storyProtection: ProtectionStatus = {
+  id: toProtectionRecordId('open-to-dia-1f2e3d4c'),
+  skillName: toSkillName('open-to-dia'),
+  path: toAbsolutePath('/Users/raphtalia/.codex/skills/open-to-dia'),
+  scanPaths: [toAbsolutePath('/Users/raphtalia/.codex/skills/open-to-dia')],
+  state: 'protected',
+  checkedAt: toIsoTimestamp('2026-12-30T01:12:00.000Z'),
+  versions: [
+    {
+      id: toBackupVersionId('1798593120000-cccccccc'),
+      savedAt: toIsoTimestamp('2026-12-30T01:12:00.000Z'),
+      isFirst: false,
+    },
+    {
+      id: toBackupVersionId('1798532400000-bbbbbbbb'),
+      savedAt: toIsoTimestamp('2026-12-29T08:20:00.000Z'),
+      isFirst: false,
+    },
+    {
+      id: toBackupVersionId('1798300000000-aaaaaaaa'),
+      savedAt: toIsoTimestamp('2026-12-26T15:46:40.000Z'),
+      isFirst: true,
+    },
+  ],
+}
 
 export const storyBookmarks: BookmarkedSkill[] = [
   {

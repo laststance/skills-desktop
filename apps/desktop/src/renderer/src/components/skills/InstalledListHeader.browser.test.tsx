@@ -8,6 +8,7 @@ import { render } from 'vitest-browser-react'
 import '@/renderer/src/styles/globals.css'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
+import { protectSkills } from '@/renderer/src/test-utils/protection'
 import type { AgentId } from '@/shared/constants'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Skill, SkillName, SymlinkInfo } from '@/shared/types'
@@ -71,7 +72,7 @@ function makeCursorSkill(
  * @param options.skills - Skill rows loaded into the Installed list.
  * @param options.selectedNames - Names ticked before mount.
  * @param options.agentId - Active agent filter; null = global delete view.
- * @param options.protectedNames - Skills locked against bulk actions.
+ * @param options.protectedNames - Skills protected against bulk actions.
  * @param options.countDisplay - Where the visible-skill count lives; `tab` by default.
  * @param options.headerWidthPx - The header's own width, which picks its layout tier.
  * @param options.onCopyAction - Optional copy callback; omit to hide Copy to…
@@ -101,13 +102,13 @@ async function renderHeader(options: {
   const [
     { default: skillsReducer, fetchSkills, selectAll },
     { default: uiReducer, selectAgent },
-    { default: protectReducer, addProtection },
+    { default: protectionReducer },
     { default: settingsReducer, setSettings },
     { InstalledListHeader },
   ] = await Promise.all([
     import('@/renderer/src/redux/slices/skillsSlice'),
     import('@/renderer/src/redux/slices/uiSlice'),
-    import('@/renderer/src/redux/slices/protectSlice'),
+    import('@/renderer/src/redux/slices/protectionSlice'),
     import('@/renderer/src/redux/slices/settingsSlice'),
     import('./InstalledListHeader'),
   ])
@@ -116,7 +117,7 @@ async function renderHeader(options: {
     reducer: {
       skills: skillsReducer,
       ui: uiReducer,
-      protect: protectReducer,
+      protection: protectionReducer,
       settings: settingsReducer,
     },
   })
@@ -124,7 +125,10 @@ async function renderHeader(options: {
   store.dispatch(fetchSkills.fulfilled(skills, 'skills-req'))
   store.dispatch(setSettings({ ...DEFAULT_SETTINGS }))
   if (agentId !== null) store.dispatch(selectAgent(agentId))
-  for (const name of protectedNames) store.dispatch(addProtection({ name }))
+  protectSkills(
+    store,
+    ...skills.filter(({ name }) => protectedNames.includes(name)),
+  )
   if (selectedNames.length > 0) store.dispatch(selectAll(selectedNames))
 
   const onPrimaryAction = vi.fn()
@@ -403,16 +407,16 @@ describe('InstalledListHeader master checkbox', () => {
   })
 
   test('selects only the linked, unprotected rows from the master checkbox in agent view', async () => {
-    // Arrange — Cursor view: one linked row, one broken link, one locked row
+    // Arrange — Cursor view: one linked row, one broken link, one protected row
     const { screen, store } = await renderHeader({
       skills: [
         makeCursorSkill(toSkillName('broken-skill'), 'broken'),
         makeCursorSkill(toSkillName('linked-skill'), 'valid'),
-        makeCursorSkill(toSkillName('locked-skill'), 'valid'),
+        makeCursorSkill(toSkillName('guarded-skill'), 'valid'),
       ],
       selectedNames: [],
       agentId: 'cursor',
-      protectedNames: [toSkillName('locked-skill')],
+      protectedNames: [toSkillName('guarded-skill')],
     })
 
     // Act

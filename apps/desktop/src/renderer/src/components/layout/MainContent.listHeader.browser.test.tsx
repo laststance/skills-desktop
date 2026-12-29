@@ -125,7 +125,7 @@ async function renderMainContentWithListHeader() {
     { default: agentsReducer },
     { default: bookmarksReducer },
     { default: settingsReducer },
-    { default: protectReducer },
+    { default: protectionReducer },
     { listenerMiddleware },
     { MainContent },
   ] = await Promise.all([
@@ -135,7 +135,7 @@ async function renderMainContentWithListHeader() {
     import('@/renderer/src/redux/slices/agentsSlice'),
     import('@/renderer/src/redux/slices/bookmarkSlice'),
     import('@/renderer/src/redux/slices/settingsSlice'),
-    import('@/renderer/src/redux/slices/protectSlice'),
+    import('@/renderer/src/redux/slices/protectionSlice'),
     import('@/renderer/src/redux/listener'),
     import('./MainContent'),
   ])
@@ -148,7 +148,7 @@ async function renderMainContentWithListHeader() {
       agents: agentsReducer,
       bookmarks: bookmarksReducer,
       settings: settingsReducer,
-      protect: protectReducer,
+      protection: protectionReducer,
     },
     preloadedState: {
       settings: { ...DEFAULT_SETTINGS },

@@ -143,7 +143,7 @@ describe('buildAgentUnlinkTargets', () => {
 
 describe('partitionGlobalDeleteTargets — protected names', () => {
   test('routes a protected skill to protectedErrors and excludes it from delete targets', () => {
-    // Arrange — a normal source skill selected for deletion, but locked by the user.
+    // Arrange — a normal source skill selected for deletion, but protected.
     const sourceSkill: Skill = {
       name: toSkillName('task'),
       description: 'desc',
@@ -168,7 +168,7 @@ describe('partitionGlobalDeleteTargets — protected names', () => {
         outcome: 'error',
         error: {
           code: 'EPROTECTED',
-          message: 'Skill is protected. Unlock it before deleting.',
+          message: 'Skill is protected. Unprotect it before deleting.',
         },
       },
     ])
@@ -179,8 +179,8 @@ describe('partitionGlobalDeleteTargets — protected names', () => {
   })
 
   test('routes a protected orphan skill to protectedErrors and bypasses the orphan cleanup path', () => {
-    // Arrange — an orphan skill (isOrphan=true) that the user has locked.
-    // The orphan check runs after the protected check, so a locked orphan
+    // Arrange — an orphan skill (isOrphan=true) that is protected.
+    // The orphan check runs after the protected check, so a protected orphan
     // must never reach orphan-cleanup records.
     const orphanSkill: Skill = {
       name: toSkillName('abandoned'),
@@ -215,8 +215,8 @@ describe('partitionGlobalDeleteTargets — protected names', () => {
     expect(result.orphanErrors).toEqual([])
   })
 
-  test('only routes the locked skill to protectedErrors when deleting a mixed batch', () => {
-    // Arrange — two skills selected; only one is locked. The unlocked skill must
+  test('only routes the protected skill to protectedErrors when deleting a mixed batch', () => {
+    // Arrange — two skills selected; only one is protected. The other skill must
     // have filesystemIdentity so partitionGlobalDeleteTargets routes it to
     // deleteTargets rather than staleDeleteErrors.
     const identity: FilesystemEntryIdentity = {
@@ -229,18 +229,18 @@ describe('partitionGlobalDeleteTargets — protected names', () => {
     }
     const skills: Skill[] = [
       {
-        name: toSkillName('locked'),
+        name: toSkillName('guarded'),
         description: 'desc',
-        path: toAbsolutePath('/Users/me/.agents/skills/locked'),
+        path: toAbsolutePath('/Users/me/.agents/skills/guarded'),
         symlinkCount: toSymlinkCount(0),
         symlinks: [],
         isSource: true,
         isOrphan: false,
       },
       {
-        name: toSkillName('unlocked'),
+        name: toSkillName('other'),
         description: 'desc',
-        path: toAbsolutePath('/Users/me/.agents/skills/unlocked'),
+        path: toAbsolutePath('/Users/me/.agents/skills/other'),
         filesystemIdentity: identity,
         symlinkCount: toSymlinkCount(0),
         symlinks: [],
@@ -252,15 +252,15 @@ describe('partitionGlobalDeleteTargets — protected names', () => {
     // Act
     const result = partitionGlobalDeleteTargets(
       skills,
-      [toSkillName('locked'), toSkillName('unlocked')],
-      new Set([toSkillName('locked')]),
+      [toSkillName('guarded'), toSkillName('other')],
+      new Set([toSkillName('guarded')]),
     )
 
-    // Assert — only the locked skill is skipped; unlocked proceeds to deleteTargets
+    // Assert — only the protected skill is skipped; the other proceeds to deleteTargets
     expect(result.protectedErrors).toHaveLength(1)
-    expect(result.protectedErrors[0].skillName).toBe('locked')
+    expect(result.protectedErrors[0].skillName).toBe('guarded')
     expect(result.deleteTargets).toHaveLength(1)
-    expect(result.deleteTargets[0].skillName).toBe('unlocked')
+    expect(result.deleteTargets[0].skillName).toBe('other')
   })
 })
 

@@ -3,6 +3,7 @@ import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
+import { protectSkills } from '@/renderer/src/test-utils/protection'
 import type { Agent, FilesystemEntryIdentity, Skill } from '@/shared/types'
 import {
   toAbsolutePath,
@@ -102,8 +103,8 @@ async function renderDeleteDialog(options: { agent?: Agent } = {}) {
     await import('@/renderer/src/redux/slices/agentsSlice')
   const { default: skillsReducer } =
     await import('@/renderer/src/redux/slices/skillsSlice')
-  const { default: protectReducer } =
-    await import('@/renderer/src/redux/slices/protectSlice')
+  const { default: protectionReducer } =
+    await import('@/renderer/src/redux/slices/protectionSlice')
   const { default: uiReducer } =
     await import('@/renderer/src/redux/slices/uiSlice')
   const { setAgentToDelete } =
@@ -114,7 +115,7 @@ async function renderDeleteDialog(options: { agent?: Agent } = {}) {
     reducer: {
       agents: agentsReducer,
       skills: skillsReducer,
-      protect: protectReducer,
+      protection: protectionReducer,
       ui: uiReducer,
     },
   })
@@ -160,7 +161,7 @@ describe('AgentDeleteDialog confirm action', () => {
       .toBeGreaterThan(0)
   })
 
-  test('sends protected agent slot paths so folder delete preserves them', async () => {
+  test('reports how many protected entries the folder delete kept', async () => {
     // Arrange
     mockRemoveAllFromAgent.mockResolvedValue({
       success: true,
@@ -193,10 +194,8 @@ describe('AgentDeleteDialog confirm action', () => {
     const { screen, store } = await renderDeleteDialog({ agent })
     const { fetchSkills } =
       await import('@/renderer/src/redux/slices/skillsSlice')
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     store.dispatch(fetchSkills.fulfilled([protectedSkill], 'skills-request'))
-    store.dispatch(addProtection({ name: toSkillName('protected-task') }))
+    protectSkills(store, protectedSkill)
 
     // Act
     await screen.getByRole('button', { name: /^Delete$/i }).click()
@@ -209,7 +208,6 @@ describe('AgentDeleteDialog confirm action', () => {
       agentId: 'claude-code',
       agentPath: '/Users/test/.claude/skills',
       filesystemIdentity: directoryIdentity,
-      protectedSkillPaths: ['/Users/test/.claude/skills/folder-basename'],
     })
     expect(mockToastSuccess).toHaveBeenCalledWith(
       'Deleted unprotected skills for Claude Code',

@@ -125,7 +125,7 @@ export const renderBulkDeleteDescription = ({
   orphanCleanupCount?: number
   staleDeleteCount?: number
   orphanRescanCount?: number
-  /** Skills the user has locked; they will be silently skipped by the delete. */
+  /** Protected skills; the delete skips them. */
   protectedCount?: number
   sourceSummary: SourceFilterSummary | null
 }): React.ReactNode => {

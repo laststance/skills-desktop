@@ -1089,7 +1089,7 @@ export const {
 export default skillsSlice.reducer
 
 // --- Named selectors ---
-export const selectSkillsItems = (state: RootState): Skill[] =>
+export const selectSkillsItems = (state: Pick<RootState, 'skills'>): Skill[] =>
   state.skills.items
 export const selectSkillsLoading = (state: RootState): boolean =>
   state.skills.loading

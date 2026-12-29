@@ -22,7 +22,7 @@ import {
   selectFilteredSkills,
   selectSelectedSkillNamesSet,
 } from '@/renderer/src/redux/selectors'
-import { selectIsProtected } from '@/renderer/src/redux/slices/protectSlice'
+import { selectIsProtected } from '@/renderer/src/redux/slices/protectionSlice'
 import {
   fetchSkills,
   inspectSkillFile,
@@ -738,14 +738,16 @@ function TreeSelectionCheckbox({
   'checked' | 'eligible' | 'ambiguous' | 'busy' | 'check'
 > & { skill: Skill }): ReactElement {
   const agentId = useAppSelector((state) => state.ui.selectedAgentId)
-  const locked = useAppSelector((state) => selectIsProtected(state, skill.name))
+  const isProtected = useAppSelector((state) =>
+    selectIsProtected(state, skill.name),
+  )
   const visibility = getSkillItemVisibility(agentId, skill)
   const reason = ambiguous.has(skill.name)
     ? 'Duplicate skill name — review its location before bulk actions'
     : eligible.has(skill.name)
       ? null
       : getBulkIneligibilityReason({
-          isProtected: locked,
+          isProtected,
           isLocalSkill: visibility.isLocalSkill,
           selectedAgentSymlinkStatus:
             visibility.selectedAgentSymlink?.status ?? null,

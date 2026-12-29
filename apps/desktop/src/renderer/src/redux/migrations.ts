@@ -217,7 +217,7 @@ function migrateV3ToV4(state: MigratableState): void {
  * skill came back unlocked. v5 stores {@link ProtectedSkill} records that also
  * carry the directory inode. No inode can be invented for an existing payload
  * — `lstat` results are not persisted — so every upgraded lock ships without
- * one and `protectSlice` backfills it on the first scan.
+ * one. Later versions read only the names, see {@link ProtectedSkill}.
  *
  * Never throws on a malformed payload: `migrate()` rejecting makes
  * `@laststance/redux-storage-middleware` `removeItem` the whole key, which
