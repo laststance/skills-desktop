@@ -1250,6 +1250,23 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(throughAlias)).toBe(true)
     })
 
+    test('a link stops a delete while nobody can tell where it leads', async () => {
+      // Arrange
+      await protectRex()
+      const locked = join(testHome.home, 'locked')
+      await fs.mkdir(locked)
+      await fs.symlink(rexPath, join(locked, 'rex'))
+      const linkPath = join(testHome.cursorDir, 'rex')
+      await fs.symlink(join(locked, 'rex'), linkPath)
+      await deleteByForce(rexPath)
+      await fs.chmod(locked, 0o000)
+
+      // Act & Assert
+      await expect(service.assertNotProtected(linkPath)).rejects.toThrow(
+        'EACCES',
+      )
+    })
+
     test('Restore never links an agent to the skill that took the old name', async () => {
       // Arrange
       const linkPath = join(testHome.cursorDir, 'rex')

@@ -38,6 +38,11 @@ const VERSIONS_FOLDER = 'versions'
 const FILES_FOLDER = 'files'
 const VERSION_FILE = 'version.json'
 const UNFINISHED_PREFIX = '.unfinished-'
+/**
+ * Versions a stopped Restore can have mixed: the content before it, the picked one,
+ * and the one picked for the next try. They are always the newest.
+ */
+const RESTORE_VERSION_COUNT = 3
 /** Backups are the user's own files, so no other account may read them. */
 export const PRIVATE_FOLDER_MODE = 0o700
 
@@ -412,8 +417,8 @@ export async function inspectVersion(
 }
 
 /**
- * Tell whether every file of a skill is in a backup that the limit will not drop
- * next. Restore asks it before files are gone for good. After a stopped Restore the
+ * Tell whether every file of a skill is in one of the versions that Restore works
+ * with, which the limit drops last. Restore asks it before files are gone for good. After a stopped Restore the
  * folder can hold files of two versions, and that mix must not become a version.
  * @param recordFolder - Folder of the record.
  * @param skillFolder - Folder whose files are about to be replaced.
@@ -426,7 +431,7 @@ export async function holdsOnlySavedFiles(
 ): Promise<boolean> {
   const saved = new Set<string>()
   const versions = await listVersions(recordFolder)
-  for (const { id } of versions.slice(0, PROTECT_NEWER_VERSION_LIMIT)) {
+  for (const { id } of versions.slice(0, RESTORE_VERSION_COUNT)) {
     try {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a few small versions, and only around a Restore.
       const digests = await listFileDigests(

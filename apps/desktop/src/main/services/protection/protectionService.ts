@@ -203,8 +203,15 @@ async function matchMissingFolder(
   hopsLeft = MAX_LINK_HOPS,
 ): Promise<ProtectionRecord | null> {
   // The whole skills folder can be gone. Then the path itself has to do.
-  const place = await resolveParent(path).catch(() => resolve(path))
-  const target = await fs.readlink(path).catch(() => null)
+  const place = await resolveParent(path).catch((error: unknown) => {
+    if (isMissingPathError(error)) return resolve(path)
+    throw error
+  })
+  const target = await fs.readlink(path).catch((error: unknown) => {
+    // EINVAL: something is there, and it is no link.
+    if (isMissingPathError(error) || errorCode(error) === 'EINVAL') return null
+    throw error
+  })
   const record = records.find(
     ({ agentLinks, realParent, scannedParent, folderName }) =>
       target === null
@@ -975,7 +982,7 @@ async function restoreInPlace(
   // Out of the way of every editor now. What was edited since the save is in no
   // version yet, so it goes back.
   if (!(await holdsOnlySavedFiles(record.recordFolder, oldContent))) {
-    await moveIn(oldContent, path)
+    await moveIntoSkill(record, oldContent, path)
     await removeWriteBits(path)
     await writeRecord(current)
     throw new Error(CHANGED_DURING_COPY)
@@ -991,13 +998,13 @@ async function restoreInPlace(
 }
 
 /**
- * Fill the emptied skill folder with a version. An editor can make a file again in
- * this moment. Then the Restore stays unfinished, and the next try saves that file.
+ * Move content into the emptied skill folder, if that is still the same folder and
+ * nobody made a file again. Otherwise the Restore stays unfinished, and the next try
+ * saves what is there first.
  */
-async function putNewContent(
+async function moveIntoSkill(
   record: ProtectionRecord,
-  versionId: BackupVersionId,
-  newContent: string,
+  content: string,
   path: AbsolutePath,
 ): Promise<void> {
   const { stats, ...identity } = await readFolderIdentity(path)
@@ -1005,11 +1012,21 @@ async function putNewContent(
     throw new Error(CHANGED_DURING_COPY)
   }
   try {
-    await moveIn(newContent, path)
+    await moveIn(content, path)
   } catch (error) {
     const isTaken = ['EEXIST', 'ENOTEMPTY'].includes(errorCode(error) ?? '')
     throw isTaken ? new Error(CHANGED_DURING_COPY) : error
   }
+}
+
+/** Fill the emptied skill folder with a version, and prove that it holds just that. */
+async function putNewContent(
+  record: ProtectionRecord,
+  versionId: BackupVersionId,
+  newContent: string,
+  path: AbsolutePath,
+): Promise<void> {
+  await moveIntoSkill(record, newContent, path)
   const version = (await listVersions(record.recordFolder)).find(
     ({ id }) => id === versionId,
   )

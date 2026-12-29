@@ -82,9 +82,7 @@ export async function adoptSavedProtection(
   const { unreadable } = await readSkillsFolders()
   const items: AdoptSavedProtectionItem[] = []
   for (const { name, folder } of saved) {
-    const skill =
-      findByFolder(skills, folder) ??
-      skills.find((candidate) => candidate.name === name)
+    const skill = findSavedSkill(skills, { name, folder })
     if (skill) {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
       const item = await adoptSkill(skill, unreadable.size > 0)
@@ -103,22 +101,26 @@ export async function adoptSavedProtection(
 }
 
 /**
- * Find a saved skill by its folder, because a renamed one can have left its name to
- * another. macOS can give a volume another device number after a reboot, so a single
- * folder with that inode number counts too.
+ * Find the row of a saved skill. Its folder counts first, because a renamed skill can
+ * have left its name to another one. macOS can give a volume another device number
+ * after a reboot. So when the name is gone too, a single folder with that inode number
+ * is taken for the renamed skill.
  */
-function findByFolder(
+function findSavedSkill(
   skills: readonly Skill[],
-  folder: SavedProtectedSkill['folder'],
+  { name, folder }: SavedProtectedSkill,
 ): Skill | undefined {
-  if (!folder) return undefined
-  const candidates = skills.filter(
-    ({ filesystemIdentity }) => filesystemIdentity?.ino === folder.ino,
+  const sameInode = skills.filter(
+    ({ filesystemIdentity }) =>
+      folder !== undefined && filesystemIdentity?.ino === folder.ino,
   )
-  const exact = candidates.find(
-    ({ filesystemIdentity }) => filesystemIdentity?.dev === folder.dev,
+  return (
+    sameInode.find(
+      ({ filesystemIdentity }) => filesystemIdentity?.dev === folder?.dev,
+    ) ??
+    skills.find((candidate) => candidate.name === name) ??
+    (sameInode.length === 1 ? sameInode[0] : undefined)
   )
-  return exact ?? (candidates.length === 1 ? candidates[0] : undefined)
 }
 
 /** Protect one folder, unless a second try would take back a choice of the user. */

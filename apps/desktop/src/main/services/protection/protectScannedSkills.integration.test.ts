@@ -331,14 +331,46 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     expect(await readProtectedPaths()).toEqual([mine])
   })
 
-  test('the upgrade follows a skill that was renamed while the app was closed', async () => {
-    // Arrange: another device number, as after a reboot.
-    const old = await installSkill(testHome.sourceDir, 'mine')
-    const { dev, ino } = await fs.stat(old)
-    const renamed = join(testHome.sourceDir, 'renamed')
-    await fs.rename(old, renamed)
-    await writeSkill(renamed, { 'SKILL.md': '---\nname: renamed\n---\n' })
-    await installSkill(testHome.sourceDir, 'mine')
+  test.each([
+    {
+      what: 'and another skill has its old name',
+      isReplaced: true,
+      reboots: 0,
+    },
+    {
+      what: 'and the volume has another number',
+      isReplaced: false,
+      reboots: 1,
+    },
+  ])(
+    'the upgrade follows a skill that was renamed while the app was closed, $what',
+    async ({ isReplaced, reboots }) => {
+      // Arrange
+      const old = await installSkill(testHome.sourceDir, 'mine')
+      const { dev, ino } = await fs.stat(old)
+      const renamed = join(testHome.sourceDir, 'renamed')
+      await fs.rename(old, renamed)
+      await writeSkill(renamed, { 'SKILL.md': '---\nname: renamed\n---\n' })
+      if (isReplaced) await installSkill(testHome.sourceDir, 'mine')
+
+      // Act
+      const { items } = await adoptSavedProtection([
+        { name: toSkillName('mine'), folder: { dev: dev + reboots, ino } },
+      ])
+
+      // Assert
+      expect(items).toEqual([
+        { name: 'mine', currentName: 'renamed', outcome: 'protected' },
+      ])
+      expect(await readProtectedPaths()).toEqual([renamed])
+    },
+  )
+
+  test('the upgrade takes the name before a folder on another volume', async () => {
+    // Arrange: `other` has the inode number that `mine` had elsewhere.
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    const other = await installSkill(testHome.sourceDir, 'other')
+    const { dev, ino } = await fs.stat(other)
 
     // Act
     const { items } = await adoptSavedProtection([
@@ -346,10 +378,8 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     ])
 
     // Assert
-    expect(items).toEqual([
-      { name: 'mine', currentName: 'renamed', outcome: 'protected' },
-    ])
-    expect(await readProtectedPaths()).toEqual([renamed])
+    expect(items).toEqual([{ name: 'mine', outcome: 'protected' }])
+    expect(await readProtectedPaths()).toEqual([mine])
   })
 
   test('the list still loads when the backup records cannot be read', async () => {
