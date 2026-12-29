@@ -218,6 +218,23 @@ function isSamePlace(one: string, other: string): boolean {
   return fold(one) === fold(other)
 }
 
+/** Find the record whose folder belongs to a place, also after the skills folder moved. */
+async function findByPlace(
+  place: string,
+  records: readonly ProtectionRecord[],
+): Promise<ProtectionRecord | undefined> {
+  for (const record of records) {
+    const { realParent, scannedParent, folderName } = record
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one lookup per record, and only for a path that leads nowhere.
+    const currentParent = await readCurrentParent(record)
+    const isPlace = [realParent, scannedParent, currentParent].some((parent) =>
+      isSamePlace(place, join(parent, folderName)),
+    )
+    if (isPlace) return record
+  }
+  return undefined
+}
+
 /**
  * Find the missing folder that a path waits for. It goes from link to link, because
  * one of them can be a recorded one, or the last can lead to the place of the folder.
@@ -237,15 +254,14 @@ async function matchMissingFolder(
     if (leadsNowhere(error) || errorCode(error) === 'EINVAL') return null
     throw error
   })
-  const record = records.find(
-    ({ agentLinks, realParent, scannedParent, folderName }) =>
-      target === null
-        ? isSamePlace(place, join(realParent, folderName)) ||
-          isSamePlace(place, join(scannedParent, folderName))
-        : agentLinks.some(
+  const record =
+    target === null
+      ? await findByPlace(place, records)
+      : records.find(({ agentLinks }) =>
+          agentLinks.some(
             (link) => link.linkPath === place && link.target === target,
           ),
-  )
+        )
   if (record || target === null || hopsLeft === 0) return record ?? null
   // Not `resolve`: it takes `..` off the text, and a folder on the way can be a link.
   const next = isAbsolute(target) ? target : `${dirname(place)}/${target}`
@@ -939,7 +955,9 @@ export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
     })
     for (const workFolder of workFolders) {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
-      await fs.rm(workFolder, { recursive: true, force: true })
+      if (await isRealFolder(workFolder)) {
+        await fs.rm(workFolder, { recursive: true, force: true })
+      }
     }
     return deleteRecord(record.recordFolder)
   })
@@ -1261,14 +1279,16 @@ async function discardWorkFolder(
   if (!(await isRealFolder(workFolder))) return
   const oldContent = join(workFolder, OLD_CONTENT)
   const checkedContent = join(workFolder, CHECKED_CONTENT)
-  // Both are there when a stop came between the two. Then the way back is over.
+  // Both are there when a stop came between the two. Then the way back is over, as it
+  // is after a finished Restore.
   const canGoBack =
     skillPath !== null &&
+    record.unfinishedRestore !== null &&
     (await isRealFolder(oldContent)) &&
-    !(await isRealFolder(checkedContent))
+    (await isFree(checkedContent))
   if (canGoBack) {
     const isAllBack = await putBack(record, oldContent, skillPath)
-    if (!isAllBack && record.unfinishedRestore !== null) {
+    if (!isAllBack) {
       await fs.mkdir(checkedContent)
       await deleteSavedContent(record, oldContent)
       return
@@ -1284,11 +1304,15 @@ async function rescueWorkFolder(
   workFolder: string,
 ): Promise<void> {
   if (!(await isRealFolder(workFolder))) return
-  const names = [OLD_CONTENT, CHECKED_CONTENT, MIXED_CONTENT]
   // A stop while the new content moved in can leave a file under two names, here and
   // in the skill. Then an edit in the skill is in this one too, and can be only here.
-  const hasStartedToMoveIn = !(await isFree(join(workFolder, CHECKED_CONTENT)))
-  if (hasStartedToMoveIn) names.push(NEW_CONTENT)
+  // Before the record names the version, it is only a copy of a backup.
+  const names = [
+    ...(record.unfinishedRestore === null ? [] : [NEW_CONTENT]),
+    MIXED_CONTENT,
+    OLD_CONTENT,
+    CHECKED_CONTENT,
+  ]
   for (const name of names) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- normally none of them is there.
     await rescueFiles(record, join(workFolder, name))
@@ -1327,10 +1351,13 @@ async function rescueFiles(
   folder: string,
 ): Promise<void> {
   if (!(await isRealFolder(folder))) return
+  if ((await fs.readdir(folder)).length === 0) return
   const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
   const rescued = (await listRescued(rescuedFolder)).map((name) =>
     join(rescuedFolder, name),
   )
+  // An earlier try can have failed right before this, and its copy counts below.
+  if (rescued.length > 0) await fsyncPathOrThrow(rescuedFolder)
   if (await holdsOnlySavedFiles(recordFolder, folder, rescued)) return
   const name = `${Date.now()}-${randomUUID().slice(0, 8)}`
   // The name starts with a dot until the copy is proven, so no part of one counts.
@@ -1508,5 +1535,10 @@ export async function openCopiedFolder(
   copy: string,
 ): Promise<void> {
   const record = await matchRecord(source, await readActiveRecords())
-  await restoreFolderModes(copy, record?.folderModes ?? {})
+  // A right that the user took from other accounts since stays taken in the copy.
+  const folderModes = collectFolderModes(
+    record?.folderModes ?? {},
+    await readTree(source),
+  )
+  await restoreFolderModes(copy, folderModes)
 }

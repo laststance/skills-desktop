@@ -1280,6 +1280,23 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       // Act & Assert
       expect(await isGuarded(rexPath)).toBe(true)
       expect(await isGuarded(linkPath)).toBe(true)
+      await deleteByForce(join(moved, 'rex'))
+      expect(await isGuarded(linkPath)).toBe(true)
+    })
+
+    test('a copy for another agent keeps the rights that the user took away since', async () => {
+      // Arrange
+      await protectRex()
+      await fs.chmod(join(rexPath, 'docs'), 0o700)
+      const copy = join(testHome.cursorDir, 'rex')
+      await fs.cp(rexPath, copy, { recursive: true })
+
+      // Act
+      await service.openCopiedFolder(rexPath, copy)
+
+      // Assert
+      expect(readMode(join(copy, 'docs'))).toBe('700')
+      expect(readMode(copy)).toBe('755')
     })
 
     test('a link stops a delete while nobody can tell where it leads', async () => {

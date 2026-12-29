@@ -751,6 +751,32 @@ describe.skipIf(isRoot)(
         ])
       })
 
+      test('puts nothing back into a skill whose Restore was finished', async () => {
+        // Arrange: a clean-up that was cut off left old content behind.
+        await service.restoreVersion(id, first)
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        await writeSkill(join(workFolder, 'old'), { 'extra.md': 'second' })
+
+        // Act
+        await service.finishInterruptedWork()
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+      })
+
+      test('Delete backups leaves a file alone that has the name of its work folder', async () => {
+        // Arrange
+        const stranger = join(testHome.sourceDir, `.restore-${id}`)
+        await fs.writeFile(stranger, 'mine')
+        await deleteByForce(rexPath)
+
+        // Act
+        await service.deleteBackups(id)
+
+        // Assert
+        expect(await fs.readFile(stranger, 'utf8')).toBe('mine')
+      })
+
       test('Delete backups first shows the files that no backup has', async () => {
         // Arrange
         await stopWithEditMovedOut()
@@ -1068,7 +1094,7 @@ describe.skipIf(isRoot)(
       })
 
       // Assert
-      expect(killPoints).toBe(3)
+      expect(killPoints).toBe(2)
     })
   },
 )
