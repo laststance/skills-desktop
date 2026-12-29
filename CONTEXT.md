@@ -16,6 +16,38 @@ it is. Health is the app's view of drift; a stale lock entry and a broken slot
 are two kinds of it.
 _Avoid_: inconsistency, desync, corruption
 
+### Protect
+
+**Local**:
+A skill with no recorded repository, so nothing says where to download it again.
+The card shows `Local`. While the skill lock cannot be read, the source is
+unknown, and unknown is not Local.
+_Avoid_: own skill, custom skill, untracked skill
+
+**Protect**:
+Making a Local skill undeletable and keeping backups of it. It works on the disk:
+the skill's folders lose their write permission, so other programs cannot delete
+it either. Its opposite is **Unprotect**, and the state is **Protected**. It has
+nothing to do with the skill lock.
+_Avoid_: lock, unlock, pin, freeze
+
+**Backup**:
+One saved version of a protected skill. The app keeps the first version and the 5
+newest different ones. **Restore** puts one back and saves the current files first.
+Deleting in the app has its own trash with Undo, which is not a backup.
+_Avoid_: snapshot, history, copy
+
+**Needs repair**:
+A protected skill whose folder is there, but which could be deleted again or has no
+complete backup. **Repair** protects it again.
+_Avoid_: broken, unlocked, invalid
+
+**Missing**:
+A protected skill whose folder is gone. Its backups and agent links stay until the
+user restores it or deletes the backups. A missing symlink slot is another thing: an
+agent that never had the skill.
+_Avoid_: deleted, lost, orphan
+
 ### Skill lock
 
 **Skill lock**:

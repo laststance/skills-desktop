@@ -26,6 +26,7 @@ Skills Desktop provides a GUI to manage and monitor the skills already on your M
 - **73 AI Agents Supported** - Auto-detects Claude Code, Cursor, Codex, Gemini CLI, and more
 - **Symlink Status Visualization** - Valid (✓), Broken (◐), Inaccessible (!), Missing (○) indicators
 - **Skills in Columns** - List and Tree fill the window with up to four columns. Hide the Inspector on the right (⌃⌘I) to give its space to the skills
+- **Protect** - Block deletion of the skills you wrote yourself, also from Terminal and AI agents, and keep backups of them. See [Protect your own skills](#protect-your-own-skills)
 - **Customizable Dashboard** - Widget-based home view with skill stats, symlink health, agent coverage, and bookmarks — drag, resize, and arrange across multiple pages
 - **54 Themes** - 34 OKLCH color themes (17 hues × light/dark) + 2 pure neutral + 18 tinted neutral
 - **Background Opacity** - In Settings → Appearance, choose Entire or Section and adjust backgrounds from 0–100% while text and icons stay solid. Reset restores 100%; each mode keeps its own values. See the [opacity behavior](DESIGN.md#window-opacity) and [settings contract](SPEC.md#settings-window).
@@ -85,6 +86,20 @@ updates, SHA-pinned least-privilege Actions, and branch protection.
 In the skill list, click a skill’s bookmark button. Choose a category such as **Security**, or press Escape to leave it uncategorized. To find it again, filter **Bookmarks** in the sidebar by the category you chose and open the bookmark. Click the repository link to reopen its source. When the skill has no recorded repository, its details show **Local**. Click a saved card’s category button to rename, recolor, or create a category.
 
 Use **List / Tree** above the skill list to choose cards or an expandable hierarchy. Tree opens skill folders on demand. Select a file to preview it on the right, or use arrow keys to navigate and Enter to open. While the panel on the right is hidden, skills and files open in a dialog instead. Space selects an eligible skill for bulk actions; files and folders never become delete targets. **Collapse all** closes the hierarchy without reloading it. Search and agent/source filters work in either view, and the view choice survives restart.
+
+## Protect your own skills
+
+A skill you wrote yourself cannot be downloaded again. Click the shield on its card, or **Protect…** in the Tree view menu, to protect it:
+
+- **Deletion is blocked**, also outside this app: `rm -rf`, an AI agent and `npx skills remove` all fail, and every file stays. The app takes the write permission from the skill's folders for this, so it also works while the app is closed.
+- **Backups are kept on this Mac**: the first version and the 5 newest different ones. The app saves a new version when you open it or return to its window. Open the shield again to restore one. If the skill is gone, a notice above the list offers **Restore…**, which also brings back its agent links.
+- **You can still edit its files** in Claude Code, VS Code, Cursor or Vim. Tools that replace a file instead of writing into it, such as `sed -i`, fail and leave the file as it was. To add, rename or remove a file, click **Unprotect** first.
+
+Protect is there for skills with no recorded repository (the card says `Local`). It refuses a folder that holds a `.git` and one over 10 MB.
+
+It prevents accidents. It does not stop `sudo`, a program that changes the folder permissions first, or moving the whole skills folder away. **Needs repair** on a card means that the permissions changed: click it, then **Repair**.
+
+After **Unprotect** the backups stay for 30 days and come back when you protect the skill again. A copy that another program makes of a protected skill is read-only too: run `chmod -R u+w <folder>` on the copy. Before you remove this app, unprotect your skills, or run the same command on each of them.
 
 ## Development
 

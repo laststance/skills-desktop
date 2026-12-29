@@ -1298,6 +1298,8 @@ Deferred from the #347 pre-landing review (cycle 3) and its adversarial pass.
 
 ## Skill deletion protection follow-ups (2026-06-16)
 
+Since [ADR 0005](docs/adr/0005-protect-removes-folder-write-permission.md) Protect works on the disk, in the main process. The two fixed entries below describe the earlier list in `localStorage`; only the upgrade still reads it.
+
 ### ~~P2. Skill rename silently drops its lock~~
 
 **Status:** FIXED (PR K). Two corrections to the original entry. First, "renamed on disk" understated the trigger: `Skill.name` is `SKILL.md` frontmatter `name:` falling back to the directory name (`metadataParser.ts:25`), so editing that one frontmatter line renames the skill just as effectively as `mv` does, and neither touches the directory's inode. Second, the deferral rested on "same accepted trade-off as bookmarks" — a false analogy. `BookmarkedSkill` (`shared/types.ts`) points at a remote `repo`/`url` and has no local path, so no stable local identity exists for it; `protect.items` names a local directory whose `Skill.filesystemIdentity` the scan already captures on every source row. Bookmarks genuinely cannot do this; locks always could.
@@ -1314,7 +1316,7 @@ Deferred from the #347 pre-landing review (cycle 3) and its adversarial pass.
 
 **Context:** Skills with `isLocal: true` (agent-unique, not in the universal `~/.agents/skills/` dir) are at higher risk of accidental deletion. The plan considered auto-protecting them, but user chose manual lock only for this release.
 
-**Fix direction:** After gathering usage data on the manual lock feature, consider showing a "Protect automatically?" nudge for `isLocal` skills on first lock of any skill.
+**Fix direction:** After gathering usage data on Protect, consider offering it for the other Local skills when the user protects the first one.
 
 **Why deferred:** User explicitly chose "manual lock only" — deferred until there is evidence of demand.
 
