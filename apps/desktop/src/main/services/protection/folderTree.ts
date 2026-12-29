@@ -3,6 +3,7 @@ import { constants, createReadStream, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
+import { errorCode } from '@/main/utils/errorCode'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 
 import { ProtectRefusal } from './protectRefusal'
@@ -377,10 +378,18 @@ export async function moveIn(from: string, to: string): Promise<void> {
       await fs.rename(source, target)
       continue
     }
-    // `rename` would replace a file, and these two never do.
+    // `rename` would replace a file, and these never do.
     if (entry.isSymbolicLink()) {
       await fs.symlink(await fs.readlink(source), target)
-    } else await fs.link(source, target)
+    } else {
+      try {
+        await fs.link(source, target)
+      } catch (error) {
+        if (errorCode(error) === 'EEXIST') throw error
+        // Some volumes know no hard links.
+        await fs.copyFile(source, target, constants.COPYFILE_EXCL)
+      }
+    }
     await fs.unlink(source)
   }
 }

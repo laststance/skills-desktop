@@ -26,6 +26,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const changing = new Set([
     'chmod',
     'copyFile',
+    'link',
     'mkdir',
     'rename',
     'rm',
@@ -495,6 +496,116 @@ describe.skipIf(isRoot)(
           'last edit',
           'second',
         ])
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+      })
+
+      test('puts the skill back whole when the app died with half of it moved out', async () => {
+        // Arrange: SKILL.md is out, and an edited file is still in the skill.
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rename' && path === join(rexPath, 'SKILL.md'),
+          run: async (): Promise<void> => {
+            await fs.writeFile(join(rexPath, 'docs/notes.md'), 'last edit')
+            killSwitch.changesLeft = 0
+          },
+        }
+        await expect(service.restoreVersion(id, first)).rejects.toThrow(
+          'killed',
+        )
+        killSwitch.changesLeft = Number.POSITIVE_INFINITY
+        killSwitch.isKilled = false
+        await fs.chmod(rexPath, 0o777)
+
+        // Act
+        await service.finishInterruptedWork()
+
+        // Assert
+        expect(await readSkill(rexPath)).toEqual({
+          ...FIRST_CONTENT,
+          'SKILL.md': 'second',
+          'docs/notes.md': 'last edit',
+        })
+        expect(readMode(rexPath)).toBe('755')
+      })
+
+      test('keeps the edit beside the backups when its file was made again after the app died', async () => {
+        // Arrange
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rename' && path === join(rexPath, 'SKILL.md'),
+          run: async (): Promise<void> => {
+            await fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit')
+            killSwitch.changesLeft = 0
+          },
+        }
+        await expect(service.restoreVersion(id, first)).rejects.toThrow(
+          'killed',
+        )
+        killSwitch.changesLeft = Number.POSITIVE_INFINITY
+        killSwitch.isKilled = false
+        await fs.writeFile(join(rexPath, 'SKILL.md'), 'made again')
+
+        // Act
+        await service.finishInterruptedWork()
+
+        // Assert: a part of a skill is no version.
+        const recordFolder = join(testHome.storeDir, id)
+        const rescued = (await fs.readdir(recordFolder)).find((name) =>
+          name.startsWith('rescued-'),
+        )
+        expect(await readSkill(join(recordFolder, rescued ?? 'none'))).toEqual({
+          'SKILL.md': 'last edit',
+        })
+        expect(await fs.readdir(join(recordFolder, 'versions'))).toHaveLength(2)
+        expect((await readSkill(rexPath))['SKILL.md']).toBe('made again')
+      })
+
+      test('stops it when a new file appears, so the restored skill holds nothing else', async () => {
+        // Arrange
+        const newContent = join(testHome.sourceDir, `.restore-${id}`, 'new')
+        killSwitch.interlude = {
+          isBefore: (name, path) => name === 'readdir' && path === newContent,
+          run: async (): Promise<void> => {
+            killSwitch.interlude = {
+              isBefore: (name, path) =>
+                name === 'link' && path === join(newContent, 'SKILL.md'),
+              run: async (): Promise<void> =>
+                fs.writeFile(join(rexPath, 'extra.md'), 'extra'),
+            }
+          },
+        }
+
+        // Act
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        await service.repairFolder(id)
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        const versionsFolder = join(testHome.storeDir, id, 'versions')
+        const files = await Promise.all(
+          (await fs.readdir(versionsFolder)).map(async (version) =>
+            readSkill(join(versionsFolder, version, 'files')),
+          ),
+        )
+        expect(files.map((content) => content['extra.md'])).toContain('extra')
+      })
+
+      test('works on a volume without hard links', async () => {
+        // Arrange
+        killSwitch.interlude = {
+          isBefore: (name) => name === 'link',
+          run: async () => {
+            throw Object.assign(new Error('no links'), { code: 'ENOTSUP' })
+          },
+        }
+
+        // Act
+        await service.restoreVersion(id, first)
+
+        // Assert
         await expectProtectedWithoutLink(FIRST_CONTENT)
       })
 

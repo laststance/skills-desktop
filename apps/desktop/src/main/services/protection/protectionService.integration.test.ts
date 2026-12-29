@@ -1240,6 +1240,14 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       const otherCase = join(testHome.cursorDir, 'Upper')
       await fs.symlink(join(testHome.sourceDir, 'REX'), otherCase)
       expect(await isGuarded(otherCase)).toBe(true)
+      // `alias/..` is the folder above the place that `alias` leads to.
+      const deep = join(testHome.sourceDir, 'deep')
+      const alias = join(testHome.cursorDir, 'alias')
+      const throughAlias = join(testHome.cursorDir, 'through-alias')
+      await fs.mkdir(deep)
+      await fs.symlink(deep, alias)
+      await fs.symlink('alias/../rex', throughAlias)
+      expect(await isGuarded(throughAlias)).toBe(true)
     })
 
     test('Restore never links an agent to the skill that took the old name', async () => {
@@ -1378,7 +1386,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       // What the user took from other accounts stays taken. The owner can read again.
       ['Repair', '500'],
       ['Restore', '500'],
-      ['Unprotect', '755'],
+      ['Unprotect', '700'],
     ])(
       '%s works after someone took every right from a folder in it',
       async (action, mode) => {
@@ -1485,6 +1493,20 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(readMode(join(rexPath, 'docs'))).toBe('500')
       await service.unprotectFolder(id)
       expect(readMode(join(rexPath, 'docs'))).toBe('700')
+    })
+
+    test('Unprotect keeps the mode that the user gave a folder while it was protected', async () => {
+      // Arrange
+      await protectRex()
+      const { id } = await checkOne()
+      await fs.chmod(join(rexPath, 'docs'), 0o700)
+
+      // Act
+      await service.unprotectFolder(id)
+
+      // Assert
+      expect(readMode(join(rexPath, 'docs'))).toBe('700')
+      expect(readMode(rexPath)).toBe('755')
     })
 
     test('a version keeps the narrowest folder mode it was saved with', async () => {
