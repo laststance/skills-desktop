@@ -417,21 +417,18 @@ export async function inspectVersion(
 }
 
 /**
- * Find the folders that hold a file which is in no copy. Restore asks it right before
- * old content is deleted. Only the versions that Restore works with count, because the
- * limit drops them last. The copies are read first, so the folders are read at the end.
+ * Collect what the backups hold, so that Restore can tell which old files are kept.
+ * Only the versions that Restore works with count, because the limit drops them last.
  * @param recordFolder - Folder of the record.
- * @param folders - Folders that are deleted next.
  * @param otherCopies - Further folders with copies that count, such as rescued files.
- * @returns The folders to copy first; empty when deleting them loses nothing.
- * @example await findUnsavedFolders(recordFolder, [oldContent]) // => []
+ * @returns Digests as {@link listFileDigests} gives them.
+ * @example await collectKeptDigests(recordFolder, [])
  */
-export async function findUnsavedFolders(
+export async function collectKeptDigests(
   recordFolder: string,
-  folders: readonly string[],
-  otherCopies: readonly string[] = [],
-): Promise<string[]> {
-  const saved = new Set<string>()
+  otherCopies: readonly string[],
+): Promise<Set<string>> {
+  const kept = new Set<string>()
   const versions = await listVersions(recordFolder)
   const copies = [
     ...versions
@@ -442,18 +439,12 @@ export async function findUnsavedFolders(
   for (const copy of copies) {
     try {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a few small versions, and only around a Restore.
-      for (const digest of await listFileDigests(copy)) saved.add(digest)
+      for (const digest of await listFileDigests(copy)) kept.add(digest)
     } catch {
       // A version that cannot be read proves nothing, and the others still can.
     }
   }
-  const unsaved: string[] = []
-  for (const folder of folders) {
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time is enough for a skill.
-    const digests = await listFileDigests(folder)
-    if (!digests.every((digest) => saved.has(digest))) unsaved.push(folder)
-  }
-  return unsaved
+  return kept
 }
 
 /**

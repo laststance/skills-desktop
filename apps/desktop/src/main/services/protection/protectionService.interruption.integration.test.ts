@@ -1,6 +1,6 @@
 import type * as NodeFs from 'node:fs/promises'
 import type * as NodeOs from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -458,7 +458,8 @@ describe.skipIf(isRoot)(
         'checked',
       )
       killSwitch.interlude = {
-        isBefore: (name, path) => name === 'rm' && path === dirname(checked),
+        isBefore: (name, path) =>
+          name === 'unlink' && String(path).startsWith(checked),
         run: async (): Promise<void> => {
           killSwitch.isKilled = true
           throw new Error('killed')
@@ -864,6 +865,84 @@ describe.skipIf(isRoot)(
           'last edit',
           'second',
         ])
+      })
+
+      test('keeps a save that an editor makes while the old files are being deleted', async () => {
+        // Arrange
+        const checked = join(testHome.sourceDir, `.restore-${id}`, 'checked')
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'unlink' && path === join(checked, 'docs/notes.md'),
+          run: async (): Promise<void> =>
+            fs.writeFile(join(checked, 'SKILL.md'), 'at the last moment'),
+        }
+
+        // Act
+        await service.restoreVersion(id, first)
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'at the last moment',
+          'second',
+        ])
+      })
+
+      test('keeps a new file that comes in while the old files are being deleted', async () => {
+        // Arrange
+        const lateFolder = join(
+          testHome.sourceDir,
+          `.restore-${id}`,
+          'checked/docs',
+        )
+        killSwitch.interlude = {
+          isBefore: (name, path) => name === 'rmdir' && path === lateFolder,
+          run: async (): Promise<void> =>
+            fs.writeFile(join(lateFolder, 'late.md'), 'late'),
+        }
+
+        // Act
+        await service.restoreVersion(id, first)
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        const rescuedFolder = join(testHome.storeDir, id, 'rescued')
+        const [rescued] = await fs.readdir(rescuedFolder)
+        expect(await readSkill(join(rescuedFolder, rescued))).toHaveProperty(
+          ['docs/late.md'],
+          'late',
+        )
+      })
+
+      test('deletes nothing that Restore did not put into its work folder', async () => {
+        // Arrange
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        await fs.mkdir(workFolder)
+        await fs.writeFile(join(workFolder, 'mine.txt'), 'mine')
+
+        // Act
+        await service.restoreVersion(id, first)
+
+        // Assert
+        expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
+        expect((await readStatus())?.state).toBe('protected')
+        expect(await readSkill(workFolder)).toEqual({ 'mine.txt': 'mine' })
+      })
+
+      test('deletes no file that has the name of a folder with old content', async () => {
+        // Arrange
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        await fs.mkdir(workFolder)
+        await fs.writeFile(join(workFolder, 'old'), 'mine')
+
+        // Act
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow('is not a folder.')
+        expect(await fs.readFile(join(workFolder, 'old'), 'utf8')).toBe('mine')
+        expect((await readSkill(rexPath))['SKILL.md']).toBe('second')
       })
 
       test('deletes nothing while an editor does not stop saving', async () => {

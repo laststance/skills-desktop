@@ -20,7 +20,7 @@ const OWNER_READ_BITS = 0o500
 /** Any of these makes a file executable. */
 const EXECUTE_BITS = 0o111
 /** Finder rewrites this file by itself, so a change in it is not an edit. */
-const FINDER_METADATA_FILE = '.DS_Store'
+export const FINDER_METADATA_FILE = '.DS_Store'
 
 /** One entry of a skill folder, read without following links. */
 export interface TreeEntry {
@@ -174,20 +174,77 @@ export async function flushTree(root: string): Promise<void> {
  * can be compared file by file. {@link fingerprintTree} only compares whole trees.
  * @param root - Real folder to read.
  * @returns One text for each file or link; equal texts mean equal files.
- * @example const saved = new Set(await listFileDigests(versionFilesPath))
+ * @example const kept = new Set(await listFileDigests(versionFilesPath))
  */
 export async function listFileDigests(root: string): Promise<string[]> {
   const digests: string[] = []
-  for (const { relativePath, kind, mode } of await readTree(root)) {
-    if (kind === 'folder' || basename(relativePath) === FINDER_METADATA_FILE) {
-      continue
-    }
+  for (const entry of await readTree(root)) {
+    if (entry.kind === 'folder' || isFinderMetadata(entry)) continue
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time is enough for a skill.
-    const content = await digestEntry(join(root, relativePath), kind)
-    const isExecutable = kind === 'file' && (mode & EXECUTE_BITS) !== 0
-    digests.push(JSON.stringify([relativePath, kind, isExecutable, content]))
+    digests.push(await describeFile(root, entry))
   }
   return digests
+}
+
+/** Finder writes this file by itself, so it is nothing the user can lose. */
+function isFinderMetadata({ relativePath }: TreeEntry): boolean {
+  return basename(relativePath) === FINDER_METADATA_FILE
+}
+
+/** Path, kind, content and executable bit of one file or link as a text. */
+async function describeFile(
+  root: string,
+  { relativePath, kind, mode }: TreeEntry,
+): Promise<string> {
+  const content = await digestEntry(join(root, relativePath), kind)
+  const isExecutable = kind === 'file' && (mode & EXECUTE_BITS) !== 0
+  return JSON.stringify([relativePath, kind, isExecutable, content])
+}
+
+/**
+ * Delete a folder of old content file by file, each one right after it was compared.
+ * Restore calls it instead of a recursive delete, which also takes what came in since
+ * the last look.
+ * @param root - Folder to delete.
+ * @param kept - Result of {@link listFileDigests} for all copies.
+ * @returns false when it stopped at a file that is in no copy, which stays.
+ * @throws When there is no folder at the path, or it cannot be read.
+ * @example await deleteKeptTree(oldContent, new Set(await listFileDigests(copy)))
+ */
+export async function deleteKeptTree(
+  root: string,
+  kept: ReadonlySet<string>,
+): Promise<boolean> {
+  // Backwards, so that the content comes before the folder around it.
+  for (const entry of (await readTree(root)).reverse()) {
+    const path = join(root, entry.relativePath)
+    if (entry.kind === 'folder') {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- in this order only.
+      if (!(await removeEmptyFolder(path))) return false
+      continue
+    }
+    const isKept =
+      isFinderMetadata(entry) || kept.has(await describeFile(root, entry))
+    if (!isKept) return false
+    await fs.unlink(path)
+  }
+  return true
+}
+
+/**
+ * Remove a folder only when nothing is in it.
+ * @param path - Folder to remove.
+ * @returns false when it holds something, and then it stays.
+ * @example await removeEmptyFolder(workFolder)
+ */
+export async function removeEmptyFolder(path: string): Promise<boolean> {
+  try {
+    await fs.rmdir(path)
+    return true
+  } catch (error) {
+    if (errorCode(error) === 'ENOTEMPTY') return false
+    throw error
+  }
 }
 
 /**

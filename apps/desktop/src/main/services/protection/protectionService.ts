@@ -39,7 +39,7 @@ import {
   PRIVATE_FOLDER_MODE,
   applyVersionLimit,
   getVersionFilesPath,
-  findUnsavedFolders,
+  collectKeptDigests,
   inspectVersion,
   keepVersion,
   listVersions,
@@ -53,7 +53,10 @@ import {
   flushTree,
   fingerprintTree,
   hasWritableFolder,
+  deleteKeptTree,
+  FINDER_METADATA_FILE,
   listFileDigests,
+  removeEmptyFolder,
   makeReadable,
   moveIn,
   moveOut,
@@ -963,12 +966,13 @@ export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
         await rescueWorkFolder(record, workFolder)
       }
     })
-    for (const workFolder of workFolders) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
-      if (await isRealFolder(workFolder)) {
-        await fs.rm(workFolder, { recursive: true, force: true })
+    // Asked again: a file can come in until the folder is gone.
+    await refuseWhenFilesWereRescued(record, async () => {
+      for (const workFolder of workFolders) {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
+        await discardWorkFolder(record, workFolder, null)
       }
-    }
+    })
     return deleteRecord(record.recordFolder)
   })
 }
@@ -1086,10 +1090,10 @@ async function moveOldContentOut(
   const oldContent = join(workFolder, OLD_CONTENT)
   await fs.mkdir(oldContent)
   await moveOut(path, oldContent)
-  const unsaved = await findUnsavedFolders(record.recordFolder, [oldContent])
-  if (unsaved.length > 0) {
+  const kept = await collectKeptDigests(record.recordFolder, [])
+  if (!(await holdsOnly(oldContent, kept))) {
     await moveIntoSkill(current, oldContent, path)
-    await fs.rm(workFolder, { recursive: true, force: true })
+    await discardWorkFolder(record, workFolder, null)
     await removeWriteBits(path)
     await writeRecord(current)
     throw new Error(CHANGED_DURING_COPY)
@@ -1104,12 +1108,12 @@ async function moveMixOut(
   workFolder: string,
 ): Promise<void> {
   const mix = join(workFolder, MIXED_CONTENT)
-  await deleteSavedContent(record, mix)
+  await deleteOldContent(record, [mix])
   await fs.mkdir(mix)
   // Fails on a file that cannot be read, while everything is still in its place.
   await listFileDigests(path)
   await moveOut(path, mix)
-  await deleteSavedContent(record, mix)
+  await deleteOldContent(record, [mix])
 }
 
 /** Change the mode of a folder by its open handle, so a swapped path cannot redirect it. */
@@ -1187,7 +1191,7 @@ async function buildNewContent(
   }
   // The skill can be private while the folder around it is not.
   await fs.chmod(workFolder, PRIVATE_FOLDER_MODE)
-  await deleteSavedContent(record, newContent)
+  await deleteOldContent(record, [newContent])
   await copyTree(
     getVersionFilesPath(record.recordFolder, versionId),
     newContent,
@@ -1301,12 +1305,41 @@ async function discardWorkFolder(
     const isAllBack = await putBack(record, oldContent, skillPath)
     if (!isAllBack) {
       await fs.mkdir(checkedContent)
-      await deleteSavedContent(record, oldContent)
+      await deleteOldContent(record, [oldContent])
       return
     }
   }
-  await rescueWorkFolder(record, workFolder)
-  await fs.rm(workFolder, { recursive: true, force: true })
+  if (!(await hasStartedToMoveIn(record, workFolder))) {
+    // Only a copy of a backup, which can be half finished.
+    const unusedCopy = join(workFolder, NEW_CONTENT)
+    await fs.rm(unusedCopy, { recursive: true, force: true })
+  }
+  await deleteOldContent(record, listWorkContent(workFolder))
+  await fs.rm(join(workFolder, FINDER_METADATA_FILE), { force: true })
+  // What is still in it is not from a Restore, so it stays with its folder.
+  await removeEmptyFolder(workFolder)
+}
+
+/** Folders in a work folder. The last one says that a skill can hold a mix. */
+function listWorkContent(workFolder: string): string[] {
+  return [NEW_CONTENT, MIXED_CONTENT, OLD_CONTENT, CHECKED_CONTENT].map(
+    (name) => join(workFolder, name),
+  )
+}
+
+/**
+ * Tell whether files of the new content can be in the skill already. A stop can leave
+ * one under two names, here and there. Then an edit in the skill is in this one too,
+ * and can be only here.
+ */
+async function hasStartedToMoveIn(
+  { unfinishedRestore }: ProtectionRecord,
+  workFolder: string,
+): Promise<boolean> {
+  return (
+    unfinishedRestore !== null ||
+    !(await isFree(join(workFolder, CHECKED_CONTENT)))
+  )
 }
 
 /** Keep what a work folder holds and no backup has. It deletes nothing. */
@@ -1315,21 +1348,11 @@ async function rescueWorkFolder(
   workFolder: string,
 ): Promise<void> {
   if (!(await isRealFolder(workFolder))) return
-  // A stop while the new content moved in can leave a file under two names, here and
-  // in the skill. Then an edit in the skill is in this one too, and can be only here.
-  // Before that it is only a copy of a backup.
-  const hasStartedToMoveIn =
-    record.unfinishedRestore !== null ||
-    !(await isFree(join(workFolder, CHECKED_CONTENT)))
-  const names = [
-    ...(hasStartedToMoveIn ? [NEW_CONTENT] : []),
-    MIXED_CONTENT,
-    OLD_CONTENT,
-    CHECKED_CONTENT,
-  ]
+  const [newContent, ...oldContent] = listWorkContent(workFolder)
+  const isNewUsed = await hasStartedToMoveIn(record, workFolder)
   await rescueFiles(
     record,
-    names.map((name) => join(workFolder, name)),
+    isNewUsed ? [newContent, ...oldContent] : oldContent,
   )
 }
 
@@ -1359,22 +1382,18 @@ async function putBack(
 /**
  * Copy folders of old content beside the versions when a file in them is kept nowhere
  * else. It is a part of a skill, so it is no version: it would push a whole one out.
- *
- * An editor can hold an old file open and save while it is copied. So it looks again
- * after every copy, and is done only when all files of all folders are kept somewhere.
+ * An editor can hold an old file open and save while it is copied, so it looks again
+ * after every copy.
+ * @returns What is kept by now, for {@link deleteKeptTree}.
  * @throws When someone does not stop saving, so that the caller deletes nothing.
  */
 async function rescueFiles(
   { recordFolder }: ProtectionRecord,
   candidates: readonly string[],
-): Promise<void> {
+): Promise<ReadonlySet<string>> {
   const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
   for (let attempt = 0; attempt <= PROTECT_COPY_ATTEMPTS; attempt++) {
-    // Listed in every round, because a file can also come into an empty folder.
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the second round only looks, unless someone saved.
-    const folders = await listFilledFolders(candidates)
-    // Nothing was left behind, which is the normal case.
-    if (folders.length === 0) return
     const rescued = (await listRescued(rescuedFolder)).map((name) =>
       join(rescuedFolder, name),
     )
@@ -1383,25 +1402,25 @@ async function rescueFiles(
       await fsyncPathOrThrow(rescuedFolder)
       await fsyncPathOrThrow(recordFolder)
     }
-    const unsaved = await findUnsavedFolders(recordFolder, folders, rescued)
-    if (unsaved.length === 0) return
+    const kept = await collectKeptDigests(recordFolder, rescued)
+    const unsaved: string[] = []
+    for (const candidate of candidates) {
+      if (await isFree(candidate)) continue
+      if (!(await holdsOnly(candidate, kept))) unsaved.push(candidate)
+    }
+    if (unsaved.length === 0) return kept
     if (attempt === PROTECT_COPY_ATTEMPTS) break
     for (const folder of unsaved) await copyToRescued(rescuedFolder, folder)
   }
   throw new Error(CHANGED_DURING_COPY)
 }
 
-/** The real folders of a list that hold something. */
-async function listFilledFolders(
-  candidates: readonly string[],
-): Promise<string[]> {
-  const folders: string[] = []
-  for (const candidate of candidates) {
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- four names at most.
-    if (!(await isRealFolder(candidate))) continue
-    if ((await fs.readdir(candidate)).length > 0) folders.push(candidate)
-  }
-  return folders
+/** true when every file of a folder is in a copy. */
+async function holdsOnly(
+  folder: string,
+  kept: ReadonlySet<string>,
+): Promise<boolean> {
+  return (await listFileDigests(folder)).every((digest) => kept.has(digest))
 }
 
 /** Copy one folder of old content to the rescued files, under a name of its own. */
@@ -1429,13 +1448,29 @@ async function copyToRescued(
   }
 }
 
-/** Delete a folder of old content, after a copy of what is kept nowhere else. */
-async function deleteSavedContent(
+/**
+ * Delete folders of old content, after a copy of what is kept nowhere else. It deletes
+ * only files that it compared right before, so whatever comes in meanwhile stays, and
+ * the next round keeps it.
+ * @throws When someone does not stop saving. Then the rest is still there.
+ */
+async function deleteOldContent(
   record: ProtectionRecord,
-  folder: string,
+  folders: readonly string[],
 ): Promise<void> {
-  await rescueFiles(record, [folder])
-  await fs.rm(folder, { recursive: true, force: true })
+  for (let attempt = 0; attempt < PROTECT_COPY_ATTEMPTS; attempt++) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one round, unless something came in.
+    const kept = await rescueFiles(record, folders)
+    let isGone = true
+    for (const folder of folders) {
+      if (await isFree(folder)) continue
+      isGone = await deleteKeptTree(folder, kept)
+      // The order counts, so the ones behind it wait for the next round.
+      if (!isGone) break
+    }
+    if (isGone) return
+  }
+  throw new Error(CHANGED_DURING_COPY)
 }
 
 /**
