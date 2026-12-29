@@ -72,12 +72,16 @@ if (!(await isStapled(dmg))) {
 }
 
 const dmgBytes = await readFile(dmg)
-const dmgEntry = new RegExp(
-  `(- url: ${names.dmg.replaceAll('.', '\\.')}\\n\\s+sha512: )\\S+(\\n\\s+size: )\\d+`,
+const dmgEntry = parsed.files.find((file) => file.url === names.dmg)
+if (!dmgEntry) throw new Error(`${names.dmg} missing from latest-mac.yml`)
+// The hash is unique in the yml, so it marks the DMG's own two lines.
+const staleLines = `sha512: ${dmgEntry.sha512}\n    size: ${dmgEntry.size}`
+if (!yml.includes(staleLines))
+  throw new Error(`${names.dmg}: unexpected layout in latest-mac.yml`)
+yml = yml.replace(
+  staleLines,
+  `sha512: ${sha512Base64(dmgBytes)}\n    size: ${dmgBytes.length}`,
 )
-if (!dmgEntry.test(yml))
-  throw new Error(`${names.dmg} missing from latest-mac.yml`)
-yml = yml.replace(dmgEntry, `$1${sha512Base64(dmgBytes)}$2${dmgBytes.length}`)
 // Temp file + rename so an interrupted run never leaves a truncated manifest.
 await writeFile(`${ymlPath}.tmp`, yml)
 await rename(`${ymlPath}.tmp`, ymlPath)
