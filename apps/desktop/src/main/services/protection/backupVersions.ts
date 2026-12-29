@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
 import { z } from 'zod'
 
@@ -22,6 +23,7 @@ import {
   fingerprintTree,
   flushTree,
   listFileDigests,
+  type FolderModes,
 } from './folderTree'
 
 /**
@@ -42,13 +44,14 @@ const versionFileSchema = z.object({
   savedAt: z.iso.datetime(),
   fingerprint: z.string().min(1),
   isFirst: z.boolean(),
+  /** Folder modes when this content was last saved, by path inside the skill. */
+  folderModes: z.record(z.string(), z.number().int().nonnegative()),
 })
 type VersionFile = z.infer<typeof versionFileSchema>
 
-/** A complete version with the fingerprint of its files. */
-interface SavedVersion extends BackupVersion {
-  fingerprint: string
-}
+/** A complete version with what is needed to compare and restore it. */
+interface SavedVersion
+  extends BackupVersion, Pick<VersionFile, 'fingerprint' | 'folderModes'> {}
 
 /**
  * Write a small JSON file so that a crash or power cut leaves the old one or the
@@ -158,6 +161,8 @@ export async function listVersions(
 
 /** How {@link saveVersion} works for each caller. */
 interface SaveVersionOptions {
+  /** Recorded folder modes, because a protected folder shows them without write bits. */
+  folderModes: FolderModes
   /** Tries when the folder changes during the copy. */
   attempts?: number
   /**
@@ -176,15 +181,16 @@ interface SaveVersionOptions {
  * @param options - Number of tries, and whether this becomes the first version.
  * @returns true when the content is saved, false when it kept changing.
  * @throws When the folder cannot be read or the copy cannot be written.
- * @example await saveVersion(recordFolder, '/Users/me/.agents/skills/rex')
+ * @example await saveVersion(recordFolder, '/Users/me/.agents/skills/rex', { folderModes: record.folderModes })
  */
 export async function saveVersion(
   recordFolder: string,
   skillFolder: string,
   {
+    folderModes,
     attempts = PROTECT_COPY_ATTEMPTS,
     isNewFirst = false,
-  }: SaveVersionOptions = {},
+  }: SaveVersionOptions,
 ): Promise<boolean> {
   for (let attempt = 0; attempt < attempts; attempt++) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each try starts only after the one before it failed, and looks at the folder again.
@@ -196,11 +202,16 @@ export async function saveVersion(
     // Damaged files must not stand for this content, or the next Restore of
     // another version would replace the only good copy.
     if (known && (await inspectVersion(recordFolder, known.id)) === 'ok') {
-      if (known !== versions[0] || (isNewFirst && !known.isFirst)) {
+      if (
+        known !== versions[0] ||
+        (isNewFirst && !known.isFirst) ||
+        !isDeepStrictEqual(known.folderModes, folderModes)
+      ) {
         await writeVersionFile(recordFolder, known.id, {
           savedAt: getNextSaveTime(versions),
           fingerprint,
           isFirst: known.isFirst || isNewFirst,
+          folderModes,
         })
       }
       if (isNewFirst) await unpinOthers(recordFolder, known.id)
@@ -211,6 +222,7 @@ export async function saveVersion(
       savedAt: getNextSaveTime(versions),
       fingerprint,
       isFirst: isNewFirst || versions.length === 0 || known?.isFirst === true,
+      folderModes,
     })
     if (id === null) continue
     // The damaged version goes only now that a good one holds the same content.
@@ -237,11 +249,12 @@ export async function keepVersion(
   const versions = await listVersions(recordFolder)
   const version = versions.find((candidate) => candidate.id === id)
   if (!version || version === versions[0]) return
-  const { fingerprint, isFirst } = version
+  const { fingerprint, isFirst, folderModes } = version
   await writeVersionFile(recordFolder, id, {
     savedAt: getNextSaveTime(versions),
     fingerprint,
     isFirst,
+    folderModes,
   })
 }
 
@@ -350,12 +363,13 @@ export async function applyVersionLimit(
   const versions = await listVersions(recordFolder)
   const newer = versions.filter(({ isFirst }) => !isFirst)
   if (newer.length <= PROTECT_NEWER_VERSION_LIMIT) return versions
-  // A version that Restore refuses must not push out one that works. It stays too,
-  // because the user can still take single files from it.
+  // A version that is damaged or cannot be read must not push out one that works. It
+  // stays too, because the user can still take single files from it.
   const usable: BackupVersionId[] = []
   for (const { id } of newer) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one small version at a time, and only while there are too many.
-    if ((await inspectVersion(recordFolder, id)) === 'ok') usable.push(id)
+    const inspection = await inspectVersion(recordFolder, id).catch(() => null)
+    if (inspection === 'ok') usable.push(id)
   }
   const dropped = new Set(usable.slice(PROTECT_NEWER_VERSION_LIMIT))
   for (const id of dropped) {

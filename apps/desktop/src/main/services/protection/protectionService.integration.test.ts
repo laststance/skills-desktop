@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import type * as NodeOs from 'node:os'
 import { join } from 'node:path'
@@ -1231,7 +1232,10 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       await deleteByForce(rexPath)
 
       // Act & Assert
+      const linkToLink = join(testHome.claudeDir, 'rex')
+      await fs.symlink(linkPath, linkToLink)
       expect(await isGuarded(linkPath)).toBe(true)
+      expect(await isGuarded(linkToLink)).toBe(true)
       expect(await isGuarded(otherLink)).toBe(false)
     })
 
@@ -1433,6 +1437,52 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
 
       // Assert
       expect(readMode(join(rexPath, 'docs'))).toBe('700')
+    })
+
+    test('Restore opens no folder wider than it was when the version was saved', async () => {
+      // Arrange: a private folder, opened up after its secret was gone.
+      await writeSkill(rexPath, {
+        'SKILL.md': '# Rex',
+        'private/token.txt': 'secret',
+      })
+      const path = toAbsolutePath(rexPath)
+      const skillName = toSkillName('rex')
+      await fs.chmod(join(rexPath, 'private'), 0o700)
+      await service.protectFolder({ path, skillName })
+      const { id, versions } = await checkOne()
+      await service.unprotectFolder(id)
+      await fs.writeFile(join(rexPath, 'private/token.txt'), '')
+      await fs.chmod(join(rexPath, 'private'), 0o755)
+      await service.protectFolder({ path, skillName })
+      expect(readMode(join(rexPath, 'private'))).toBe('555')
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect(readMode(join(rexPath, 'private'))).toBe('500')
+      await service.unprotectFolder(id)
+      expect(readMode(join(rexPath, 'private'))).toBe('700')
+      expect(readMode(rexPath)).toBe('755')
+    })
+
+    test('nobody else can look into the folder in which Restore works', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+      const seen: string[] = []
+      const watcher = setInterval(() => {
+        if (existsSync(workFolder)) seen.push(readMode(workFolder))
+      }, 0)
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+      clearInterval(watcher)
+
+      // Assert
+      expect(new Set(seen)).toEqual(new Set(['700']))
+      await expect(fs.lstat(workFolder)).rejects.toThrow('ENOENT')
     })
 
     test('asks for another version when the picked one was damaged after a Restore was stopped', async () => {

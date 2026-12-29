@@ -176,13 +176,14 @@ export async function flushTree(root: string): Promise<void> {
  */
 export async function listFileDigests(root: string): Promise<string[]> {
   const digests: string[] = []
-  for (const { relativePath, kind } of await readTree(root)) {
+  for (const { relativePath, kind, mode } of await readTree(root)) {
     if (kind === 'folder' || basename(relativePath) === FINDER_METADATA_FILE) {
       continue
     }
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time is enough for a skill.
     const content = await digestEntry(join(root, relativePath), kind)
-    digests.push(JSON.stringify([relativePath, kind, content]))
+    const isExecutable = kind === 'file' && (mode & EXECUTE_BITS) !== 0
+    digests.push(JSON.stringify([relativePath, kind, isExecutable, content]))
   }
   return digests
 }
@@ -271,6 +272,27 @@ export async function removeWriteBits(root: string): Promise<void> {
       'An access control list (ACL) still allows changes in this folder. Remove it, then try again.',
     )
   }
+}
+
+/**
+ * Combine the folder modes of today with those of a saved version. Restore uses it:
+ * files that were in a private folder must not become readable for other accounts,
+ * because the folder was opened up after they were gone.
+ * @param now - Recorded modes of the folder.
+ * @param then - Modes when the version was saved.
+ * @returns For each folder what both allow; the owner keeps every right.
+ * @example narrowFolderModes({ '': 0o755 }, { '': 0o700, docs: 0o755 }) // => { '': 0o700, docs: 0o755 }
+ */
+export function narrowFolderModes(
+  now: FolderModes,
+  then: FolderModes,
+): Record<string, number> {
+  const narrowed: Record<string, number> = { ...now }
+  for (const [relativePath, mode] of Object.entries(then)) {
+    const current = Object.hasOwn(now, relativePath) ? now[relativePath] : mode
+    narrowed[relativePath] = (current & mode) | OWNER_BITS
+  }
+  return narrowed
 }
 
 /**

@@ -10,7 +10,7 @@ import type { AbsolutePath, Skill, SkillName } from '@/shared/types'
 
 import { readSkillsFolders } from './agentLinks'
 import { collectSkillFolders } from './protectableFolders'
-import { protectFolder, wasUnprotected } from './protectionService'
+import { isLeftToUser, protectFolder } from './protectionService'
 import { ProtectRefusal } from './protectRefusal'
 
 /**
@@ -82,14 +82,9 @@ export async function adoptSavedProtection(
   const { unreadable } = await readSkillsFolders()
   const items: AdoptSavedProtectionItem[] = []
   for (const { name, folder } of saved) {
-    // The folder first: a renamed skill can have left its name to another one.
     const skill =
-      skills.find(
-        ({ filesystemIdentity }) =>
-          folder !== undefined &&
-          filesystemIdentity?.dev === folder.dev &&
-          filesystemIdentity.ino === folder.ino,
-      ) ?? skills.find((candidate) => candidate.name === name)
+      findByFolder(skills, folder) ??
+      skills.find((candidate) => candidate.name === name)
     if (skill) {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
       const item = await adoptSkill(skill, unreadable.size > 0)
@@ -108,6 +103,38 @@ export async function adoptSavedProtection(
 }
 
 /**
+ * Find a saved skill by its folder, because a renamed one can have left its name to
+ * another. macOS can give a volume another device number after a reboot, so a single
+ * folder with that inode number counts too.
+ */
+function findByFolder(
+  skills: readonly Skill[],
+  folder: SavedProtectedSkill['folder'],
+): Skill | undefined {
+  if (!folder) return undefined
+  const candidates = skills.filter(
+    ({ filesystemIdentity }) => filesystemIdentity?.ino === folder.ino,
+  )
+  const exact = candidates.find(
+    ({ filesystemIdentity }) => filesystemIdentity?.dev === folder.dev,
+  )
+  return exact ?? (candidates.length === 1 ? candidates[0] : undefined)
+}
+
+/** Protect one folder, unless a second try would take back a choice of the user. */
+async function tryToAdopt(
+  folder: AbsolutePath,
+  name: SkillName,
+): Promise<ProtectFailure | null> {
+  try {
+    if (await isLeftToUser(folder)) return null
+  } catch (error) {
+    return { reason: extractErrorMessage(error), canPass: true }
+  }
+  return tryToProtect(folder, name)
+}
+
+/**
  * Protect every folder of a saved skill, unless it can be downloaded again.
  * @param skill - Scanned row of the skill.
  * @param isListIncomplete - A skills folder could not be read, so the skill can have
@@ -123,10 +150,8 @@ async function adoptSkill(
   // losing its protection would be the worse mistake.
   const outcomes: Array<ProtectFailure | null> = []
   for (const folder of await collectSkillFolders(skill)) {
-    // A second try must not take back what the user decided since the first one.
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the protection queue runs them one by one anyway.
-    const isUserChoice = await wasUnprotected(folder)
-    outcomes.push(isUserChoice ? null : await tryToProtect(folder, name))
+    outcomes.push(await tryToAdopt(folder, name))
   }
   // Also when another folder is protected already: the name must stay until all are.
   if (isListIncomplete || outcomes.some((failure) => failure?.canPass)) {

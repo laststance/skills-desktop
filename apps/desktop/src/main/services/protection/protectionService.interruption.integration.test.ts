@@ -14,8 +14,11 @@ import { toAbsolutePath, toSkillName } from '@/shared/types'
 const killSwitch = vi.hoisted(() => ({
   changesLeft: Number.POSITIVE_INFINITY,
   isKilled: false,
-  /** Runs once, right before the first change of a kind. Acts as another program. */
-  interlude: null as null | { before: string; run: () => Promise<void> },
+  /** Runs once, right before a chosen disk call. Acts as another program. */
+  interlude: null as null | {
+    isBefore: (name: string, path: unknown) => boolean
+    run: () => Promise<void>
+  },
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -40,7 +43,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
           else killSwitch.changesLeft -= 1
         }
         if (killSwitch.isKilled) throw new Error('killed')
-        if (killSwitch.interlude?.before === name) {
+        if (killSwitch.interlude?.isBefore(name, args[0])) {
           const { run } = killSwitch.interlude
           killSwitch.interlude = null
           await run()
@@ -141,10 +144,17 @@ async function killAtEveryStep(options: {
 async function expectProtectedWith(
   files: Record<string, string>,
 ): Promise<void> {
+  await expectProtectedWithoutLink(files)
+  expect(await fs.readlink(linkPath)).toBe(rexPath)
+}
+
+/** The same for a skill that no agent has a link to. */
+async function expectProtectedWithoutLink(
+  files: Record<string, string>,
+): Promise<void> {
   const status = await readStatus()
   expect(status?.state).toBe('protected')
   expect(await readSkill(rexPath)).toEqual(files)
-  expect(await fs.readlink(linkPath)).toBe(rexPath)
   expect(readMode(join(rexPath, 'docs'))).toBe('555')
   // Nothing unfinished is left in the skills folder or in the store.
   expect(await fs.readdir(testHome.sourceDir)).toEqual(['rex'])
@@ -352,29 +362,99 @@ describe.skipIf(isRoot)(
       expect(stops).toBeGreaterThan(3)
     })
 
-    test('Restore replaces nothing when an editor saves a file after the backup was made', async () => {
-      // Arrange
-      await resetTestHome(testHome)
-      await writeSkill(rexPath, FIRST_FILES)
-      await protectRex()
-      await fs.writeFile(join(rexPath, 'SKILL.md'), 'second')
-      const status = await readStatus()
-      if (!status) throw new Error('rex is not protected')
-      killSwitch.interlude = {
-        before: 'chmod',
-        run: async (): Promise<void> =>
-          fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit'),
+    describe('an editor that saves during a Restore', () => {
+      let id: ProtectionStatus['id']
+      let first: ProtectionStatus['versions'][number]['id']
+
+      beforeEach(async () => {
+        await resetTestHome(testHome)
+        await writeSkill(rexPath, FIRST_FILES)
+        await protectRex()
+        await fs.writeFile(join(rexPath, 'SKILL.md'), 'second')
+        const status = await readStatus()
+        if (!status) throw new Error('rex is not protected')
+        id = status.id
+        first = status.versions[1].id
+      })
+
+      /** SKILL.md of every version, also of one that is only a part of the skill. */
+      async function readBackedUpTexts(): Promise<string[]> {
+        const versionsFolder = join(testHome.storeDir, id, 'versions')
+        return Promise.all(
+          (await fs.readdir(versionsFolder)).map(async (version) =>
+            fs.readFile(
+              join(versionsFolder, version, 'files/SKILL.md'),
+              'utf8',
+            ),
+          ),
+        )
       }
 
-      // Act
-      const restore = service.restoreVersion(status.id, status.versions[1].id)
+      test('stops it when the edit came after the backup, and keeps the edit', async () => {
+        // Arrange
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rename' && path === join(rexPath, 'SKILL.md'),
+          run: async (): Promise<void> =>
+            fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit'),
+        }
 
-      // Assert
-      await expect(restore).rejects.toThrow(
-        'The files changed while they were copied.',
-      )
-      expect((await readSkill(rexPath))['SKILL.md']).toBe('last edit')
-      expect((await readStatus())?.state).toBe('protected')
+        // Act
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        expect((await readSkill(rexPath))['SKILL.md']).toBe('last edit')
+        expect((await readStatus())?.state).toBe('protected')
+      })
+
+      test('finds the edit in the backups when the app died right after it', async () => {
+        // Arrange: the edited file is moved out, and nothing after that happens.
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rename' && path === join(rexPath, 'SKILL.md'),
+          run: async (): Promise<void> => {
+            await fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit')
+            killSwitch.changesLeft = 0
+          },
+        }
+        await expect(service.restoreVersion(id, first)).rejects.toThrow(
+          'killed',
+        )
+        killSwitch.changesLeft = Number.POSITIVE_INFINITY
+        killSwitch.isKilled = false
+
+        // Act
+        await service.finishInterruptedWork()
+
+        // Assert
+        expect(await readBackedUpTexts()).toContain('last edit')
+        await service.repairFolder(id)
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+      })
+
+      test('stops it when a file was made again, and the next try saves that file', async () => {
+        // Arrange: everything is moved out, and Restore looks at what it moved.
+        const oldContent = join(testHome.sourceDir, `.restore-${id}`, 'old')
+        killSwitch.interlude = {
+          isBefore: (name, path) => name === 'readdir' && path === oldContent,
+          run: async (): Promise<void> =>
+            fs.writeFile(join(rexPath, 'SKILL.md'), 'made again'),
+        }
+
+        // Act
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        await service.repairFolder(id)
+        expect(await readBackedUpTexts()).toContain('made again')
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+      })
     })
 
     test('Restore of a missing skill can be pressed again after a stop at any step', async () => {

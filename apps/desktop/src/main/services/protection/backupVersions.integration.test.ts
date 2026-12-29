@@ -35,10 +35,13 @@ const {
 const skill = join(testHome.sourceDir, 'rex')
 const recordFolder = join(testHome.storeDir, 'rex-00000000')
 
+/** Folder modes as the record of the skill has them. */
+const MODES = { '': 0o755 }
+
 /** Save the skill with this text in its SKILL.md. */
 async function saveText(text: string): Promise<void> {
   await writeSkill(skill, { 'SKILL.md': text })
-  await saveVersion(recordFolder, skill)
+  await saveVersion(recordFolder, skill, { folderModes: MODES })
 }
 
 /** Text of SKILL.md in every saved version, newest first. */
@@ -134,14 +137,14 @@ describe('backups of a protected skill', () => {
   test('sees a changed executable bit as a new version, but not a Finder file', async () => {
     // Arrange
     await writeSkill(skill, { 'SKILL.md': '# Rex', 'run.sh': 'echo' })
-    await saveVersion(recordFolder, skill)
+    await saveVersion(recordFolder, skill, { folderModes: MODES })
 
     // Act
     await fs.writeFile(join(skill, '.DS_Store'), 'Finder')
-    await saveVersion(recordFolder, skill)
+    await saveVersion(recordFolder, skill, { folderModes: MODES })
     const afterFinder = (await listVersions(recordFolder)).length
     await fs.chmod(join(skill, 'run.sh'), 0o755)
-    await saveVersion(recordFolder, skill)
+    await saveVersion(recordFolder, skill, { folderModes: MODES })
 
     // Assert
     expect(afterFinder).toBe(1)
@@ -154,7 +157,7 @@ describe('backups of a protected skill', () => {
     await fs.symlink('SKILL.md', join(skill, 'README.md'))
 
     // Act
-    await saveVersion(recordFolder, skill)
+    await saveVersion(recordFolder, skill, { folderModes: MODES })
 
     // Assert
     const [version] = await listVersions(recordFolder)
@@ -178,7 +181,9 @@ describe('backups of a protected skill', () => {
     })
 
     // Act
-    const isSaved = await saveVersion(recordFolder, skill)
+    const isSaved = await saveVersion(recordFolder, skill, {
+      folderModes: MODES,
+    })
 
     // Assert
     expect(isSaved).toBe(false)
@@ -195,7 +200,9 @@ describe('backups of a protected skill', () => {
     })
 
     // Act
-    const isSaved = await saveVersion(recordFolder, skill)
+    const isSaved = await saveVersion(recordFolder, skill, {
+      folderModes: MODES,
+    })
 
     // Assert
     expect(isSaved).toBe(true)
@@ -233,7 +240,10 @@ describe('backups of a protected skill', () => {
       // Arrange
       for (const earlier of ['old', 'b']) await saveText(earlier)
       await writeSkill(skill, { 'SKILL.md': text })
-      await saveVersion(recordFolder, skill, { isNewFirst: true })
+      await saveVersion(recordFolder, skill, {
+        folderModes: MODES,
+        isNewFirst: true,
+      })
 
       // Act
       for (const bad of ['bad1', 'bad2', 'bad3', 'bad4', 'bad5', 'bad6']) {
@@ -267,7 +277,7 @@ describe('backups of a protected skill', () => {
       await fs.chmod(savedFile, 0o000)
 
       // Act
-      const save = saveVersion(recordFolder, skill)
+      const save = saveVersion(recordFolder, skill, { folderModes: MODES })
 
       // Assert
       await expect(save).rejects.toThrow('EACCES')
@@ -287,7 +297,7 @@ describe('backups of a protected skill', () => {
     vi.mocked(fs.copyFile).mockRejectedValueOnce(new Error('ENOSPC'))
 
     // Act
-    const save = saveVersion(recordFolder, skill)
+    const save = saveVersion(recordFolder, skill, { folderModes: MODES })
 
     // Assert
     await expect(save).rejects.toThrow('ENOSPC')
@@ -321,6 +331,38 @@ describe('backups of a protected skill', () => {
     ])
   })
 
+  test.skipIf(isRoot)(
+    'goes on dropping old versions while one of them cannot be read',
+    async () => {
+      // Arrange
+      for (const text of ['first', 'b', 'c', 'd', 'e', 'f', 'g']) {
+        await saveText(text)
+      }
+      const oldest = (await listVersions(recordFolder))[5]
+      const lockedFile = join(
+        getVersionFilesPath(recordFolder, oldest.id),
+        'SKILL.md',
+      )
+      await fs.chmod(lockedFile, 0o000)
+      await saveText('h')
+
+      // Act
+      await applyVersionLimit(recordFolder)
+
+      // Assert
+      await fs.chmod(lockedFile, 0o600)
+      expect(await readSavedTexts()).toEqual([
+        'h',
+        'g',
+        'f',
+        'e',
+        'd',
+        'b',
+        'first',
+      ])
+    },
+  )
+
   test('saves no second copy when the content goes back to a saved one during the copy', async () => {
     // Arrange
     await saveText('first')
@@ -336,7 +378,9 @@ describe('backups of a protected skill', () => {
     })
 
     // Act
-    const isSaved = await saveVersion(recordFolder, skill)
+    const isSaved = await saveVersion(recordFolder, skill, {
+      folderModes: MODES,
+    })
 
     // Assert
     expect(isSaved).toBe(true)

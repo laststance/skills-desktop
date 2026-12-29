@@ -32,6 +32,7 @@ import {
   type SkillsFolders,
 } from './agentLinks'
 import {
+  PRIVATE_FOLDER_MODE,
   applyVersionLimit,
   getVersionFilesPath,
   holdsOnlySavedFiles,
@@ -49,6 +50,7 @@ import {
   hasWritableFolder,
   makeReadable,
   moveContent,
+  narrowFolderModes,
   readTree,
   removeWriteBits,
   restoreFolderModes,
@@ -81,6 +83,8 @@ import { ProtectRefusal } from './protectRefusal'
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
 /** Mode for a folder of a backup that has no recorded mode. */
 const DEFAULT_FOLDER_MODE = 0o755
+/** As many links as macOS follows in one path. */
+const MAX_LINK_HOPS = 32
 const CHANGED_DURING_COPY =
   'The files changed while they were copied. Try again when nothing edits them.'
 
@@ -172,29 +176,35 @@ async function matchRecord(
     const { identity } = followed
     return records.find((record) => isRecordedFolder(record, identity)) ?? null
   }
-  const place = await resolveParent(path).catch(() => null)
-  if (followed.kind === 'absent') {
-    return (
-      records.find(
-        ({ realParent, folderName }) => join(realParent, folderName) === place,
-      ) ?? null
-    )
-  }
-  // The link cannot be followed. It is guarded when it is a recorded one, or when
-  // it was made after the last check and waits for the place of a missing folder.
-  const target = await fs.readlink(path)
-  const targetPath = resolve(dirname(place ?? path), target)
+  return matchMissingFolder(path, records)
+}
+
+/**
+ * Find the missing folder that a path waits for. It goes from link to link, because
+ * one of them can be a recorded one, or the last can lead to the place of the folder.
+ */
+async function matchMissingFolder(
+  path: string,
+  records: readonly ProtectionRecord[],
+  hopsLeft = MAX_LINK_HOPS,
+): Promise<ProtectionRecord | null> {
   // The whole skills folder can be gone. Then the path itself has to do.
-  const targetPlace = await resolveParent(targetPath).catch(() => targetPath)
-  return (
-    records.find(
-      ({ agentLinks, realParent, scannedParent, folderName }) =>
-        agentLinks.some(
-          (link) => link.linkPath === place && link.target === target,
-        ) ||
-        join(realParent, folderName) === targetPlace ||
-        join(scannedParent, folderName) === targetPlace,
-    ) ?? null
+  const place = await resolveParent(path).catch(() => path)
+  const target = await fs.readlink(path).catch(() => null)
+  const record = records.find(
+    ({ agentLinks, realParent, scannedParent, folderName }) =>
+      target === null
+        ? place === join(realParent, folderName) ||
+          place === join(scannedParent, folderName)
+        : agentLinks.some(
+            (link) => link.linkPath === place && link.target === target,
+          ),
+  )
+  if (record || target === null || hopsLeft === 0) return record ?? null
+  return matchMissingFolder(
+    resolve(dirname(place), target),
+    records,
+    hopsLeft - 1,
   )
 }
 
@@ -498,7 +508,10 @@ async function checkRecord(
         // limit must not be read and copied each time.
         assertSizeWithinLimit(await readTree(place.path))
         // One try: a file that is being edited right now is saved next time.
-        await saveVersion(stored.recordFolder, place.path, { attempts: 1 })
+        await saveVersion(stored.recordFolder, place.path, {
+          folderModes: stored.folderModes,
+          attempts: 1,
+        })
         await applyVersionLimit(stored.recordFolder)
       })
     : undefined
@@ -715,7 +728,10 @@ async function saveAndClose(
   path: string,
   isNewFirst = false,
 ): Promise<void> {
-  const isSaved = await saveVersion(record.recordFolder, path, { isNewFirst })
+  const isSaved = await saveVersion(record.recordFolder, path, {
+    folderModes: record.folderModes,
+    isNewFirst,
+  })
   if (!isSaved) throw new Error(CHANGED_DURING_COPY)
   await removeWriteBits(path)
 }
@@ -802,17 +818,19 @@ export async function unprotectFolder(id: ProtectionRecordId): Promise<void> {
 }
 
 /**
- * Tell whether the user ended the protection of a folder. The upgrade asks before it
- * tries a saved name again.
+ * Tell whether the upgrade must leave a folder to the user: they ended its
+ * protection, or it took the place of another protected skill.
  * @param path - Skill folder.
- * @returns true while the backups of the ended protection are kept.
- * @example await wasUnprotected('/Users/me/.agents/skills/rex')
+ * @returns true while the backups of that protection are kept.
+ * @example await isLeftToUser('/Users/me/.agents/skills/rex')
  */
-export async function wasUnprotected(path: AbsolutePath): Promise<boolean> {
+export async function isLeftToUser(path: AbsolutePath): Promise<boolean> {
   const identity = await readFolderIdentity(path)
-  return (await readRecords()).records.some(
-    (record) =>
-      record.unprotectedAt !== null && isRecordedFolder(record, identity),
+  const place = join(identity.realParent, basename(path))
+  return (await readRecords()).records.some((record) =>
+    isRecordedFolder(record, identity)
+      ? record.unprotectedAt !== null
+      : join(record.realParent, record.folderName) === place,
   )
 }
 
@@ -869,7 +887,10 @@ export async function restoreVersion(
       await restoreInPlace(withPlace(record, place), place.path, versionId)
     } else {
       await restoreMissing(
-        record,
+        {
+          ...record,
+          folderModes: await getRestoredModes(record, versionId),
+        },
         getVersionFilesPath(record.recordFolder, versionId),
       )
     }
@@ -907,7 +928,11 @@ async function restoreInPlace(
   const isHalfRestored =
     record.unfinishedRestore !== null &&
     (await holdsOnlySavedFiles(record.recordFolder, path))
-  if (!isHalfRestored && !(await saveVersion(record.recordFolder, path))) {
+  const { folderModes } = current
+  if (
+    !isHalfRestored &&
+    !(await saveVersion(record.recordFolder, path, { folderModes }))
+  ) {
     throw new Error(CHANGED_DURING_COPY)
   }
   // Built next to the skill first, so a full disk stops Restore before it changes
@@ -915,12 +940,18 @@ async function restoreInPlace(
   const workFolder = getRestoreFolder(dirname(path), record.id)
   const newContent = join(workFolder, 'new')
   const oldContent = join(workFolder, 'old')
-  await fs.rm(workFolder, { recursive: true, force: true })
-  await fs.mkdir(oldContent, { recursive: true })
+  await discardWorkFolder(record, workFolder)
+  // The skill can be private while the folder around it is not.
+  await fs.mkdir(workFolder, { mode: PRIVATE_FOLDER_MODE })
+  await fs.mkdir(oldContent)
+  const restored: ProtectionRecord = {
+    ...current,
+    folderModes: await getRestoredModes(current, versionId),
+  }
   await copyTree(
     getVersionFilesPath(record.recordFolder, versionId),
     newContent,
-    restoredMode(current.folderModes),
+    restoredMode(restored.folderModes),
   )
 
   await writeRecord({ ...current, unfinishedRestore: versionId })
@@ -934,14 +965,54 @@ async function restoreInPlace(
     await writeRecord(current)
     throw new Error(CHANGED_DURING_COPY)
   }
+  // An editor can have made a file again meanwhile. The next try saves it first.
+  if (!(await isEmptyFolder(path))) throw new Error(CHANGED_DURING_COPY)
+  await fs.chmod(path, restoredMode(restored.folderModes)(''))
   await moveContent(newContent, path)
   await recreateAgentLinks(current.agentLinks, path)
   await removeWriteBits(path)
-  await writeRecord({ ...current, unfinishedRestore: null })
+  await writeRecord({ ...restored, unfinishedRestore: null })
   // The skill is whole by now, and the next launch deletes what is left here.
-  await fs
-    .rm(workFolder, { recursive: true, force: true })
-    .catch(() => undefined)
+  await discardWorkFolder(record, workFolder).catch(() => undefined)
+}
+
+/** Folder modes after a Restore, never wider than when the version was saved. */
+async function getRestoredModes(
+  { recordFolder, folderModes }: ProtectionRecord,
+  versionId: BackupVersionId,
+): Promise<Record<string, number>> {
+  const versions = await listVersions(recordFolder)
+  const version = versions.find(({ id }) => id === versionId)
+  return narrowFolderModes(folderModes, version?.folderModes ?? {})
+}
+
+/** true for a real folder with nothing in it. */
+async function isEmptyFolder(path: string): Promise<boolean> {
+  const isFolder = (await fs.lstat(path)).isDirectory()
+  return isFolder && (await fs.readdir(path)).length === 0
+}
+
+/**
+ * Delete the folder in which Restore worked. After a stop it can hold the only copy
+ * of an edit that was made in the last moment, so that becomes a version first.
+ */
+async function discardWorkFolder(
+  { recordFolder, folderModes }: ProtectionRecord,
+  workFolder: string,
+): Promise<void> {
+  const oldContent = join(workFolder, 'old')
+  const hasOldContent = await fs.lstat(oldContent).then(
+    () => true,
+    (error: unknown) => {
+      if (isMissingPathError(error)) return false
+      throw error
+    },
+  )
+  if (hasOldContent && !(await holdsOnlySavedFiles(recordFolder, oldContent))) {
+    const isSaved = await saveVersion(recordFolder, oldContent, { folderModes })
+    if (!isSaved) throw new Error(CHANGED_DURING_COPY)
+  }
+  await fs.rm(workFolder, { recursive: true, force: true })
 }
 
 /**
@@ -1021,22 +1092,30 @@ export async function finishInterruptedWork(): Promise<void> {
       await removeUnfinishedRecords()
       for (const record of (await readRecords()).records) {
         // react-doctor-disable-next-line react-doctor/async-await-in-loop -- launch-only sweep over a few records.
-        await removeUnfinishedVersions(record.recordFolder)
-        for (const parent of new Set([
-          record.realParent,
-          await readCurrentParent(record),
-        ])) {
-          await fs.rm(getRestoreFolder(parent, record.id), {
-            recursive: true,
-            force: true,
-          })
-        }
+        await removeLeftovers(record)
       }
     } catch (error) {
-      // Leftovers cost space and nothing else, so launch goes on.
       console.warn('protection: could not clean up', extractErrorMessage(error))
     }
   })
+}
+
+/** Delete what a stop left for one record. An error must not keep the others. */
+async function removeLeftovers(record: ProtectionRecord): Promise<void> {
+  try {
+    await removeUnfinishedVersions(record.recordFolder)
+    const parents = [record.realParent, await readCurrentParent(record)]
+    for (const parent of new Set(parents)) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one parent, or two after the skills folder moved.
+      await discardWorkFolder(record, getRestoreFolder(parent, record.id))
+    }
+  } catch (error) {
+    // Leftovers cost space and nothing else, so launch goes on.
+    console.warn('protection: could not clean up', {
+      record: record.id,
+      message: extractErrorMessage(error),
+    })
+  }
 }
 
 /**

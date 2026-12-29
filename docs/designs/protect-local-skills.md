@@ -89,7 +89,7 @@ These rules only decide who may start. A protected skill that later gets a recor
 
 - `record.json`: skill name, path, inode, birth time, original mode of the skill folder and each subfolder, the agent links seen at the last check, the time of the last check, and `unprotectedAt` (empty while protected)
 - `versions/<version id>/files/`: the backup files
-- `versions/<version id>/version.json`: time, content fingerprint, and whether it is the first version. An unfinished copy has a folder name that starts with `.unfinished-`
+- `versions/<version id>/version.json`: time, content fingerprint, folder modes, and whether it is the first version. An unfinished copy has a folder name that starts with `.unfinished-`
 
 A record is written to a temporary file, flushed, renamed, and its directory is flushed. If a record cannot be read, the app deletes nothing. It shows one notice with `Show in Finder` and `Delete backups`, which asks first.
 
@@ -331,13 +331,14 @@ Codex reviewed the first summary and then the plan after its engineering review.
 - **A version is checked against its files before it counts as saved,** and a damaged one is copied again. The limit counts only versions that Restore can use, and never deletes a damaged one.
 - **Restore swaps the content.** It builds the version in a hidden folder next to the skill, moves the old content out, compares that with the backups once more, and moves the new content in. So a stop leaves only whole files, and a full disk stops it before it changes anything.
 - **Restore moves the picked version to the top first,** because it can be the next one the limit drops.
-- **Folder permissions are not part of a version.** They belong to the folder, and the user set them last. Files come back with the mode they had.
+- **Restore opens no folder wider than it was when the version was saved.** Each version keeps the folder modes of its time, and Restore uses what both allow. So files from a formerly private folder do not become readable for other accounts.
+- **What an editor saves during a Restore is never thrown away.** Restore stops and puts the content back, or the next check of its work folder saves it as a version.
 - **The record names the version while Restore runs.** After a stop, Repair, Unprotect and a second Protect finish that Restore. A mix of two versions never becomes a version of its own, and an edit made after the stop is saved first.
 - **A skill that grew past 10 MB is not saved by the check any more.** The dialog says so, and Restore still works.
 - **Repair, Restore and Unprotect give the owner the read right back first,** so `chmod 000` on a folder does not lock the user out.
 - **A link that waits for the place of a missing skill is guarded** even when no check has seen it before.
 - **Restore points a link at the restored folder** when its recorded target leads to another skill by now.
-- **The upgrade finds a renamed skill by its saved device and inode number.** It asks again while a folder cannot be read or copied, and leaves a folder alone that the user unprotected meanwhile.
+- **The upgrade finds a renamed skill by its saved device and inode number.** It asks again while a folder cannot be read or copied, and leaves a folder alone that the user unprotected meanwhile, or that took the place of another protected skill.
 - **The upgrade keeps a name for the next launch after an error that can pass,** such as a full disk.
 - **The upgrade result is a notice with a close button,** not a toast. It lists names, and a toast is gone before they are read.
 

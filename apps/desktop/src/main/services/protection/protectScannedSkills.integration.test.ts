@@ -8,6 +8,7 @@ import { toAbsolutePath, toSkillName } from '@/shared/types'
 
 import {
   createProtectionTestHome,
+  deleteByForce,
   isRoot,
   readMode,
   removeTestHome,
@@ -283,6 +284,27 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     expect(readMode(mine)).toBe('755')
   })
 
+  test('a second try of the upgrade leaves another skill alone that took the place of a missing one', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    await fs.chmod(testHome.cursorDir, 0o000)
+    await adoptSavedProtection([{ name: toSkillName('mine') }])
+    await deleteByForce(mine)
+    await writeSkill(mine, {
+      'SKILL.md': '---\nname: mine\n---\n# Another skill',
+    })
+
+    // Act
+    await adoptSavedProtection([{ name: toSkillName('mine') }])
+
+    // Assert
+    const { records } = await checkProtection()
+    expect(
+      records.map(({ state, versions }) => [state, versions.length]),
+    ).toEqual([['missing', 1]])
+    expect(readMode(mine)).toBe('755')
+  })
+
   test('the upgrade asks again while a skills folder cannot be read, because it can hold one more copy', async () => {
     // Arrange
     const mine = await installSkill(testHome.sourceDir, 'mine')
@@ -299,7 +321,7 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
   })
 
   test('the upgrade follows a skill that was renamed while the app was closed', async () => {
-    // Arrange
+    // Arrange: another device number, as after a reboot.
     const old = await installSkill(testHome.sourceDir, 'mine')
     const { dev, ino } = await fs.stat(old)
     const renamed = join(testHome.sourceDir, 'renamed')
@@ -309,7 +331,7 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
 
     // Act
     const { items } = await adoptSavedProtection([
-      { name: toSkillName('mine'), folder: { dev, ino } },
+      { name: toSkillName('mine'), folder: { dev: dev + 1, ino } },
     ])
 
     // Assert
