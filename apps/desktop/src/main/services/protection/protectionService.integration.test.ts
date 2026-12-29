@@ -1675,6 +1675,92 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(rexStatus.saveError).toContain('EACCES')
     })
 
+    test('a version that cannot be read right now is reported and not dropped', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      await fs.chmod(
+        join(testHome.storeDir, id, 'versions', versions[0].id, 'version.json'),
+        0o000,
+      )
+
+      // Act
+      const status = await checkOne()
+
+      // Assert
+      expect(status.state).toBe('protected')
+      expect(status.saveError).toContain('EACCES')
+    })
+
+    test('the clean-up at launch goes on after a record that cannot be read, and never stops the launch', async () => {
+      // Arrange
+      const reported = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined)
+      await protectRex()
+      const other = await writeSkill(join(testHome.sourceDir, 'zoo'), {
+        'SKILL.md': '# Zoo',
+      })
+      await service.protectFolder({
+        path: other,
+        skillName: toSkillName('zoo'),
+      })
+      const { records } = await service.checkProtection()
+      const [rexId, zooId] = ['rex', 'zoo'].map(
+        (name) => records.find(({ skillName }) => skillName === name)?.id ?? '',
+      )
+      const leftover = join(
+        testHome.storeDir,
+        zooId,
+        'versions/.unfinished-1-aaaaaaaa',
+      )
+      await fs.mkdir(leftover)
+      await fs.chmod(join(testHome.storeDir, rexId, 'versions'), 0o000)
+
+      // Act
+      await service.finishInterruptedWork()
+
+      // Assert
+      await expect(fs.lstat(leftover)).rejects.toThrow('ENOENT')
+      expect(reported).toHaveBeenCalledOnce()
+      await fs.chmod(testHome.storeDir, 0o000)
+      await expect(service.finishInterruptedWork()).resolves.toBeUndefined()
+      expect(reported).toHaveBeenCalledTimes(2)
+      reported.mockRestore()
+    })
+
+    test('Repair protects what is there when no backup works any more, and deletes none', async () => {
+      // Arrange
+      await protectRex()
+      const { id, versions } = await checkOne()
+      const versionFolder = join(
+        testHome.storeDir,
+        id,
+        'versions',
+        versions[0].id,
+      )
+      await fs.writeFile(join(versionFolder, 'files/SKILL.md'), 'damaged')
+      const recordPath = join(testHome.storeDir, id, 'record.json')
+      const record = JSON.parse(await fs.readFile(recordPath, 'utf8'))
+      await fs.writeFile(
+        recordPath,
+        JSON.stringify({ ...record, unfinishedRestore: versions[0].id }),
+      )
+      await fs.writeFile(join(rexPath, 'SKILL.md'), 'what is left')
+
+      // Act
+      await service.repairFolder(id)
+
+      // Assert
+      const status = await checkOne()
+      expect(status.state).toBe('protected')
+      expect(status.versions).toHaveLength(2)
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('what is left')
+      expect(
+        await fs.readFile(join(versionFolder, 'files/SKILL.md'), 'utf8'),
+      ).toBe('damaged')
+    })
+
     test('names the way out for a missing skill, where Unprotect would delete the only copy', async () => {
       // Arrange
       await protectRex()

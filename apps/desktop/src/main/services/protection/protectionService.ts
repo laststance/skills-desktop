@@ -3,6 +3,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
+import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 import {
   PROTECT_BACKUP_RETENTION_DAYS,
   PROTECT_MAX_FOLDER_BYTES,
@@ -184,7 +185,17 @@ async function matchRecord(
   const followed = await followPath(path)
   if (followed.kind === 'reached') {
     const { identity } = followed
-    return records.find((record) => isRecordedFolder(record, identity)) ?? null
+    return (
+      records.find(
+        (record) =>
+          isRecordedFolder(record, identity) ||
+          // The folder around it can have moved, and then the rest has to be exact.
+          (record.inode === identity.inode &&
+            record.birthTimeNs === identity.birthTimeNs) ||
+          // It says how far a stopped Restore came, so it stays with its skill.
+          basename(path) === getWorkFolderName(record.id),
+      ) ?? null
+    )
   }
   return matchMissingFolder(path, records)
 }
@@ -844,14 +855,14 @@ export async function unprotectFolder(id: ProtectionRecordId): Promise<void> {
   return runInProtectionQueue(async () => {
     const before = await readRecordWithFolder(id)
     // Unprotect hides the backups, so it must not leave half of the files behind.
-    const rescuedFolder = join(before.record.recordFolder, RESCUED_FOLDER)
-    const rescuedCount = await countEntries(rescuedFolder)
-    await finishRestore(before.record, before.path)
-    if ((await countEntries(rescuedFolder)) > rescuedCount) {
-      throw new Error(
-        'The restore is finished now, and files that are in no backup were kept. Look at them first, then unprotect.',
+    await refuseWhenFilesWereRescued(before.record, async () => {
+      await finishRestore(before.record, before.path)
+      await discardWorkFolder(
+        before.record,
+        getWorkFolder(dirname(before.path), before.record.id),
+        before.path,
       )
-    }
+    })
     // Read again: finishing a Restore notes the folder modes of today.
     const { record, path } = await readRecordWithFolder(id)
     await makeReadable(path)
@@ -912,10 +923,9 @@ export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
       throw new Error('The folder is there again. Unprotect it instead.')
     }
     const parent = await readCurrentParent(record)
-    await fs.rm(getWorkFolder(parent, record.id), {
-      recursive: true,
-      force: true,
-    })
+    await refuseWhenFilesWereRescued(record, async () =>
+      discardWorkFolder(record, getWorkFolder(parent, record.id), null),
+    )
     return deleteRecord(record.recordFolder)
   })
 }
@@ -1139,8 +1149,28 @@ async function holdsMix(
 ): Promise<boolean> {
   return (
     unfinishedRestore !== null &&
+    (await isRealFolder(workFolder)) &&
     (await isRealFolder(join(workFolder, CHECKED_CONTENT)))
   )
+}
+
+/**
+ * Run the end of a protection, and stop when it brought up files that no backup has.
+ * The record and its backups are deleted soon after, so the user has to see them first.
+ * @throws With the way to go on. A second press finds nothing new and goes through.
+ */
+async function refuseWhenFilesWereRescued(
+  { recordFolder }: ProtectionRecord,
+  finish: () => Promise<void>,
+): Promise<void> {
+  const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
+  const countBefore = await countEntries(rescuedFolder)
+  await finish()
+  if ((await countEntries(rescuedFolder)) > countBefore) {
+    throw new Error(
+      'Files that are in no backup were kept from a restore that was cut off. Look at them first, then press again.',
+    )
+  }
 }
 
 /** Number of entries in a folder; 0 when there is none. */
@@ -1171,12 +1201,14 @@ async function discardWorkFolder(
   workFolder: string,
   skillPath: AbsolutePath | null,
 ): Promise<void> {
+  // Nothing there, or a link to a folder that Restore never made.
+  if (!(await isRealFolder(workFolder))) return
   const oldContent = join(workFolder, OLD_CONTENT)
   if (skillPath !== null && (await isRealFolder(oldContent))) {
     const isAllBack = await putBack(record, oldContent, skillPath)
     if (!isAllBack && record.unfinishedRestore !== null) {
-      await deleteSavedContent(record, oldContent)
       await fs.mkdir(join(workFolder, CHECKED_CONTENT), { recursive: true })
+      await deleteSavedContent(record, oldContent)
       return
     }
   }
@@ -1228,6 +1260,8 @@ async function deleteSavedContent(
     })
     await copyTree(folder, rescued, () => PRIVATE_FOLDER_MODE)
     await flushTree(rescued)
+    await fsyncPathOrThrow(dirname(rescued))
+    await fsyncPathOrThrow(recordFolder)
     if ((await fingerprintTree(rescued)) !== (await fingerprintTree(folder))) {
       throw new Error(CHANGED_DURING_COPY)
     }
@@ -1262,9 +1296,14 @@ async function finishRestore(
   return true
 }
 
-/** Hidden sibling in which Restore works. The scan skips the name. */
+/** Name of the folder in which Restore works. The scan skips names with a dot. */
+function getWorkFolderName(id: ProtectionRecordId): string {
+  return `.restore-${id}`
+}
+
+/** Path of the folder in which Restore works, beside the skill. */
 function getWorkFolder(parent: string, id: ProtectionRecordId): string {
-  return join(parent, `.restore-${id}`)
+  return join(parent, getWorkFolderName(id))
 }
 
 /**
@@ -1343,6 +1382,8 @@ async function removeLeftovers(record: ProtectionRecord): Promise<void> {
       // It tells Repair that the skill holds a mix, also when the skill cannot be
       // seen right now.
       if (await holdsMix(record, workFolder)) continue
+      // The skill can come back, and then the content goes back into it.
+      if (record.unfinishedRestore !== null && place.kind !== 'found') continue
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one parent, or two after the skills folder moved.
       await discardWorkFolder(
         record,

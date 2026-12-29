@@ -799,6 +799,8 @@ async function trashUnprotectedAgentEntries(
       // deletion; re-check it before each mutation so the loop cannot
       // follow a fresh symlink into an unrelated directory.
       await assertReviewedAgentFolderStillCurrent(agentPath, reviewedIdentity)
+      // The entry itself can be another one by now, too.
+      await assertNotProtected(entryPath)
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial filesystem mutations preserve predictable Trash ordering and stop on the first protected-folder delete failure.
       const entry = await trashUnprotectedAgentEntry(entryPath)
       if (entry) removed.push(entry)

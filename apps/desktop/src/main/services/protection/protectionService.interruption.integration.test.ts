@@ -648,12 +648,98 @@ describe.skipIf(isRoot)(
 
         // Assert
         await expect(unprotect).rejects.toThrow(
-          'files that are in no backup were kept',
+          'Files that are in no backup were kept',
         )
         expect((await readStatus())?.rescuedPath).toBeDefined()
         await service.unprotectFolder(id)
         expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
         expect(await readStatus()).toBeUndefined()
+      })
+
+      /** Stop a Restore right after SKILL.md, with an edit in it, was moved out. */
+      async function stopWithEditMovedOut(): Promise<void> {
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rename' && path === join(rexPath, 'SKILL.md'),
+          run: async (): Promise<void> => {
+            await fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit')
+            killSwitch.changesLeft = 0
+          },
+        }
+        await expect(service.restoreVersion(id, first)).rejects.toThrow(
+          'killed',
+        )
+        killSwitch.changesLeft = Number.POSITIVE_INFINITY
+        killSwitch.isKilled = false
+      }
+
+      test('puts the content back later when the skill is away at the next launch', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        const away = join(testHome.home, 'away')
+        await fs.rename(rexPath, away)
+        await service.finishInterruptedWork()
+        await fs.rename(away, rexPath)
+
+        // Act
+        await service.finishInterruptedWork()
+
+        // Assert
+        expect(await readSkill(rexPath)).toEqual({
+          ...FIRST_CONTENT,
+          'SKILL.md': 'last edit',
+        })
+      })
+
+      test('Delete backups first shows the files that no backup has', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        await deleteByForce(rexPath)
+
+        // Act
+        const deletion = service.deleteBackups(id)
+
+        // Assert
+        await expect(deletion).rejects.toThrow(
+          'Files that are in no backup were kept',
+        )
+        expect((await readStatus())?.rescuedPath).toBeDefined()
+        await service.deleteBackups(id)
+        expect(await readStatus()).toBeUndefined()
+        expect(await fs.readdir(testHome.sourceDir)).toEqual([])
+      })
+
+      test('never touches a folder that a link in the place of its work folder leads to', async () => {
+        // Arrange
+        const photos = join(testHome.home, 'photos')
+        await writeSkill(join(photos, 'checked'), { 'a.jpg': 'mine' })
+        await writeSkill(join(photos, 'old'), { 'b.jpg': 'mine' })
+        await fs.symlink(photos, join(testHome.sourceDir, `.restore-${id}`))
+
+        // Act
+        await service.finishInterruptedWork()
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow('is not a real folder.')
+        expect(await readSkill(photos)).toEqual({
+          'checked/': 'folder',
+          'checked/a.jpg': 'mine',
+          'old/': 'folder',
+          'old/b.jpg': 'mine',
+        })
+        expect((await readSkill(rexPath))['SKILL.md']).toBe('second')
+      })
+
+      test('keeps its work folder when the agent folder around the skill is deleted', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+
+        // Act & Assert
+        expect(await service.findProtectedPaths([rexPath, workFolder])).toEqual(
+          new Set([rexPath, workFolder]),
+        )
       })
 
       test('leaves the skill protected when the Restore was refused and the app starts again', async () => {
@@ -703,6 +789,67 @@ describe.skipIf(isRoot)(
         expect((await readSkill(join(rescuedPath, rescued)))['extra.md']).toBe(
           'extra',
         )
+      })
+
+      test('overwrites no file that was made again on a volume without hard links', async () => {
+        // Arrange
+        killSwitch.interlude = {
+          isBefore: (name) => name === 'link',
+          run: async () => {
+            await fs.writeFile(join(rexPath, 'SKILL.md'), 'made again')
+            throw Object.assign(new Error('no links'), { code: 'ENOTSUP' })
+          },
+        }
+
+        // Act
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        expect((await readSkill(rexPath))['SKILL.md']).toBe('made again')
+      })
+
+      test('puts nothing into another folder that took the place of the skill meanwhile', async () => {
+        // Arrange
+        const oldContent = join(testHome.sourceDir, `.restore-${id}`, 'old')
+        killSwitch.interlude = {
+          isBefore: (name, path) => name === 'readdir' && path === oldContent,
+          run: async (): Promise<void> => {
+            await fs.rename(rexPath, join(testHome.home, 'away'))
+            await fs.mkdir(rexPath)
+          },
+        }
+
+        // Act
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        expect(await fs.readdir(rexPath)).toEqual([])
+      })
+
+      test('changes nothing while its work folder cannot be read', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        await fs.chmod(workFolder, 0o000)
+
+        // Act
+        const repair = service.repairFolder(id)
+
+        // Assert
+        await expect(repair).rejects.toThrow('EACCES')
+        await fs.chmod(workFolder, 0o700)
+        await service.repairFolder(id)
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'last edit',
+          'second',
+        ])
       })
 
       test('works on a volume without hard links', async () => {
@@ -834,7 +981,7 @@ describe.skipIf(isRoot)(
       })
 
       // Assert
-      expect(killPoints).toBe(3)
+      expect(killPoints).toBe(2)
     })
   },
 )
