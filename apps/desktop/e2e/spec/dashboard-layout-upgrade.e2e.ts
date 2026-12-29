@@ -5,9 +5,11 @@ test('a dashboard saved by v0.40.0 opens without the Welcome card and the Action
   appWindow,
 }) => {
   // Arrange — a version 7 layout with the Actions tab open. The last tab has its
-  // own name, so a fresh default dashboard cannot pass for the upgraded one.
+  // own name, so a fresh default dashboard cannot pass for the upgraded one. The
+  // init script runs before the app reads storage, so a pending save of the first
+  // launch cannot overwrite the layout.
   await waitForInitialScan(appWindow)
-  await appWindow.evaluate(() => {
+  await appWindow.addInitScript(() => {
     const key = 'skills-desktop-state'
     const saved = JSON.parse(localStorage.getItem(key) ?? '{"state":{}}')
     saved.version = 7

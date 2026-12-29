@@ -53,8 +53,8 @@ export const SourceCard = function SourceCard(): React.ReactElement {
   })
 
   const handleRefresh = async (): Promise<void> => {
-    // Not awaited: a failed lock scan has its own state in Symlink Health, so it
-    // must not raise the "Failed to refresh data" toast.
+    // Not awaited: as in `refreshAllData`, a failed lock scan only hides the
+    // stale count. The skill data did refresh, so no failure toast.
     void dispatch(fetchStaleLockEntries())
     try {
       await Promise.all([
