@@ -587,21 +587,21 @@ async function checkRecord(
   // Two tries of their own: a version that cannot be saved must not keep a new
   // name or a new link out of the record.
   await reportFailure(stored, async () => saveIfChanged(stored, checked))
+  let isSaved = false
   const saveError = isProtected
     ? await reportFailure(stored, async () => {
         // Every return to the window ends here, so a skill that grew far past the
         // limit must not be read and copied each time.
         assertSizeWithinLimit(await readTree(place.path))
         // One try: a file that is being edited right now is saved next time.
-        await saveVersion(stored.recordFolder, place.path, {
+        isSaved = await saveVersion(stored.recordFolder, place.path, {
           folderModes: checked.folderModes,
           attempts: 1,
         })
         await applyVersionLimit(stored.recordFolder)
       })
     : undefined
-  const hasBackup =
-    saveError === undefined || (await hasUsableVersion(stored.recordFolder))
+  const hasBackup = isSaved || (await hasUsableVersion(stored.recordFolder))
   return toStatus(
     checked,
     hasBackup ? checked.lastState : 'needs-repair',
@@ -1196,7 +1196,7 @@ async function moveIntoSkill(
 /** Prove that the skill holds just the files of a version, and nothing more. */
 async function assertHoldsVersion(
   record: ProtectionRecord,
-  path: AbsolutePath,
+  path: string,
   versionId: BackupVersionId,
 ): Promise<void> {
   const versions = await listVersions(record.recordFolder)
@@ -1663,8 +1663,10 @@ async function restoreMissing(
     unfinishedRestore: null,
   })
   await fs.rename(newContent, path)
-  await recreateAgentLinks(restored.agentLinks, path)
+  // Closed first, so that nothing can be added between the proof and the end.
   await removeWriteBits(path)
+  await assertHoldsVersion(record, path, versionId)
+  await recreateAgentLinks(restored.agentLinks, path)
   // The skill is whole by now, and the next launch deletes what is left here.
   await removeWorkFolder(workFolder).catch(() => undefined)
 }

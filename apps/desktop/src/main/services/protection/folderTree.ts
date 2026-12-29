@@ -492,9 +492,11 @@ async function moveEntryIn(
   try {
     await fs.link(source, target)
   } catch (error) {
-    // Some volumes know no hard links. A copy refuses a taken name in the same step too.
+    // Some volumes know no hard links. Then an empty file takes the name first, which
+    // fails when it is taken, and the whole file replaces only that one.
     if (!NO_HARD_LINK_CODES.has(errorCode(error) ?? '')) throw error
-    await fs.copyFile(source, target, constants.COPYFILE_EXCL)
+    await fs.writeFile(target, '', { flag: 'wx' })
+    return fs.rename(source, target)
   }
   await fs.unlink(source)
 }

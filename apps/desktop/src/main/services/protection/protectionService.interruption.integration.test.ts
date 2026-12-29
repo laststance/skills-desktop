@@ -1389,15 +1389,14 @@ describe.skipIf(isRoot)(
 
       test('overwrites no file that comes in right before the move on a volume without hard links', async () => {
         // Arrange
+        const target = join(rexPath, 'SKILL.md')
         killSwitch.interlude = {
           isBefore: (name) => name === 'link',
           run: async () => {
             killSwitch.interlude = {
-              isBefore: (name, path) =>
-                ['rename', 'copyFile'].includes(name) &&
-                String(path).endsWith('/new/SKILL.md'),
+              isBefore: (name, path) => name === 'writeFile' && path === target,
               run: async (): Promise<void> =>
-                fs.writeFile(join(rexPath, 'SKILL.md'), 'made again'),
+                fs.writeFile(target, 'made again'),
             }
             throw Object.assign(new Error('no links'), { code: 'ENOTSUP' })
           },
@@ -1446,6 +1445,44 @@ describe.skipIf(isRoot)(
           expect(readMode(outside)).toBe('300')
         },
       )
+
+      test('Restore of a missing skill does not end well when a file comes in before the folder is closed', async () => {
+        // Arrange
+        await deleteByForce(rexPath)
+        const lateFile = join(rexPath, 'late.md')
+        killSwitch.interlude = {
+          isBefore: (name, path) => name === 'chmod' && path === rexPath,
+          run: async (): Promise<void> => fs.writeFile(lateFile, 'late'),
+        }
+
+        // Act
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        expect(await fs.readFile(lateFile, 'utf8')).toBe('late')
+      })
+
+      test('is not Protected while the only backup is damaged and the files change during a new one', async () => {
+        // Arrange
+        const versionsFolder = join(testHome.storeDir, id, 'versions')
+        for (const version of await fs.readdir(versionsFolder)) {
+          await fs.unlink(join(versionsFolder, version, 'files/SKILL.md'))
+        }
+        killSwitch.interlude = {
+          isBefore: (name) => name === 'copyFile',
+          run: async (): Promise<void> =>
+            fs.writeFile(join(rexPath, 'SKILL.md'), 'third'),
+        }
+
+        // Act
+        const status = await readStatus()
+
+        // Assert
+        expect(status?.state).toBe('needs-repair')
+      })
 
       test('puts nothing into another folder that took the place of the skill meanwhile', async () => {
         // Arrange

@@ -83,10 +83,12 @@ async function checkOne(): Promise<ProtectionStatus> {
 
 /**
  * Run a command the way a user or an AI agent would run it in Terminal.
+ * @param command - Fixed text that names the paths `$1`, `$2` and so on.
+ * @param paths - Paths for the command.
  * @returns true when it exited with 0.
  */
-async function runShell(command: string): Promise<boolean> {
-  return promisify(execFile)('/bin/sh', ['-c', command]).then(
+async function runShell(command: string, ...paths: string[]): Promise<boolean> {
+  return promisify(execFile)('/bin/sh', ['-c', command, 'sh', ...paths]).then(
     () => true,
     () => false,
   )
@@ -107,24 +109,22 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
 
   describe('a protected skill outside the app', () => {
     test.each([
-      ['rm -rf on the skill', `rm -rf '${rexPath}'`],
-      ['rm -rf on the whole skills folder', `rm -rf '${testHome.sourceDir}'`],
-      [
-        'moving it to another folder',
-        `mv '${rexPath}' '${testHome.home}/rex-moved'`,
-      ],
-      ['deleting one file', `rm -f '${rexPath}/SKILL.md'`],
-      ['adding a file', `touch '${rexPath}/new.md'`],
-      [
-        'deleting a file in a subfolder',
-        `rm -f '${rexPath}/docs/deep/notes.md'`,
-      ],
+      ['rm -rf on the skill', 'rm -rf "$1/rex"'],
+      ['rm -rf on the whole skills folder', 'rm -rf "$1"'],
+      ['moving it to another folder', 'mv "$1/rex" "$2/rex-moved"'],
+      ['deleting one file', 'rm -f "$1/rex/SKILL.md"'],
+      ['adding a file', 'touch "$1/rex/new.md"'],
+      ['deleting a file in a subfolder', 'rm -f "$1/rex/docs/deep/notes.md"'],
     ])('keeps every file after %s', async (_action, command) => {
       // Arrange
       await protectRex()
 
       // Act
-      const didSucceed = await runShell(command)
+      const didSucceed = await runShell(
+        command,
+        testHome.sourceDir,
+        testHome.home,
+      )
 
       // Assert
       expect(didSucceed).toBe(false)
@@ -319,7 +319,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
     test('leaves no record and an open folder when the skill holds something that cannot be copied', async () => {
       // Arrange
       await writeSkill(rexPath, REX_FILES)
-      await runShell(`mkfifo '${rexPath}/pipe'`)
+      await runShell('mkfifo "$1/pipe"', rexPath)
 
       // Act
       const protection = service.protectFolder({
@@ -399,7 +399,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
     test('shows Needs repair after the write bits come back, and saves no version then', async () => {
       // Arrange
       await protectRex()
-      await runShell(`chmod u+w '${rexPath}/docs'`)
+      await runShell('chmod u+w "$1/docs"', rexPath)
       await fs.writeFile(join(rexPath, 'SKILL.md'), '# Changed')
 
       // Act
@@ -648,7 +648,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(readMode(join(rexPath, 'docs'))).toBe('750')
       expect((await service.checkProtection()).records).toEqual([])
       expect(await isGuarded(rexPath)).toBe(false)
-      expect(await runShell(`rm -rf '${rexPath}'`)).toBe(true)
+      expect(await runShell('rm -rf "$1"', rexPath)).toBe(true)
     })
 
     test('keeps the backups, and a new Protect shows them again', async () => {
@@ -782,7 +782,8 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       })
       const { id, versions } = await checkOne()
       await runShell(
-        `cd '${rexPath}' && chmod -R u+w . && rm -rf docs link.md scripts/run.sh && echo x > docs && mkdir -p link.md scripts/run.sh/in extra/deep && touch extra/deep/a`,
+        'cd "$1" && chmod -R u+w . && rm -rf docs link.md scripts/run.sh && echo x > docs && mkdir -p link.md scripts/run.sh/in extra/deep && touch extra/deep/a',
+        rexPath,
       )
 
       // Act
@@ -808,7 +809,9 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       const outside = join(testHome.home, 'outside.md')
       await fs.writeFile(outside, 'my other file')
       await runShell(
-        `chmod u+w '${rexPath}' && rm '${rexPath}/SKILL.md' && ln '${outside}' '${rexPath}/SKILL.md'`,
+        'chmod u+w "$1" && rm "$1/SKILL.md" && ln "$2" "$1/SKILL.md"',
+        rexPath,
+        outside,
       )
 
       // Act
@@ -823,7 +826,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       // Arrange
       await protectRex()
       const { id, versions } = await checkOne()
-      await runShell(`chmod u+w '${rexPath}' && rm '${rexPath}/SKILL.md'`)
+      await runShell('chmod u+w "$1" && rm "$1/SKILL.md"', rexPath)
 
       // Act
       await service.restoreVersion(id, versions[0].id)
@@ -1113,7 +1116,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
 
       // Assert
       expect(readMode(join(copy, 'docs/deep'))).toBe('755')
-      expect(await runShell(`rm -rf '${copy}'`)).toBe(true)
+      expect(await runShell('rm -rf "$1"', copy)).toBe(true)
     })
   })
 
@@ -1897,8 +1900,8 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       test('is refused, because the folder could still be deleted, and never shown as Protected', async () => {
         // Arrange
         const path = await writeSkill(rexPath, REX_FILES)
-        const allowWriting = `chmod +a "$(id -un) allow ${READ_AND_WRITE}" '${rexPath}'`
-        await runShell(allowWriting)
+        const allowWriting = `chmod +a "$(id -un) allow ${READ_AND_WRITE}" "$1"`
+        await runShell(allowWriting, rexPath)
 
         // Act
         const protection = service.protectFolder({
@@ -1911,9 +1914,9 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
           'An access control list (ACL) still allows changes in this folder.',
         )
         expect((await service.checkProtection()).records).toEqual([])
-        await runShell(`chmod -N '${rexPath}'`)
+        await runShell('chmod -N "$1"', rexPath)
         await service.protectFolder({ path, skillName: toSkillName('rex') })
-        await runShell(allowWriting)
+        await runShell(allowWriting, rexPath)
         expect((await checkOne()).state).toBe('needs-repair')
       })
     },
