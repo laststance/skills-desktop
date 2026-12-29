@@ -204,7 +204,8 @@ export function hasWritableFolder(entries: readonly TreeEntry[]): boolean {
 /**
  * Record the mode every folder gets back from Unprotect. A folder that can be
  * written has the mode its owner chose, so that one wins. A folder without write
- * bits was closed by Protect, so its recorded mode stays.
+ * bits was closed by Protect, so its recorded mode stays, minus the rights that the
+ * user took from other accounts since.
  * @param known - Modes recorded so far. Folders that are gone keep theirs, because a backup can bring them back.
  * @param entries - Result of {@link readTree}.
  * @returns Modes for all folders, always with the owner's bits.
@@ -218,9 +219,10 @@ export function collectFolderModes(
   for (const { relativePath, kind, mode } of entries) {
     if (kind !== 'folder') continue
     const isWritable = (mode & OWNER_WRITE_BIT) !== 0
-    if (isWritable || !Object.hasOwn(modes, relativePath)) {
-      modes[relativePath] = mode | OWNER_BITS
-    }
+    modes[relativePath] =
+      isWritable || !Object.hasOwn(modes, relativePath)
+        ? mode | OWNER_BITS
+        : (modes[relativePath] & (mode | WRITE_BITS)) | OWNER_BITS
   }
   return modes
 }
@@ -341,17 +343,44 @@ export async function restoreFolderModes(
 }
 
 /**
- * Move everything in one folder into another one on the same volume. Restore swaps
- * the content of a skill with it. A move takes a file or link as it is and never
- * follows a link, and a stop leaves only whole files.
+ * Move everything out of a folder into an empty one on the same volume. Restore uses
+ * it for the old content of a skill. A move never follows a link in the folder, and a
+ * stop leaves only whole files.
  * @param from - Folder to empty.
- * @param to - Folder that has none of these names.
- * @returns Promise that resolves once `from` is empty.
- * @example await moveContent(skillPath, join(workFolder, 'old'))
+ * @param to - Empty folder that no other program knows.
+ * @returns Promise that resolves once everything was moved.
+ * @example await moveOut(skillPath, join(workFolder, 'old'))
  */
-export async function moveContent(from: string, to: string): Promise<void> {
+export async function moveOut(from: string, to: string): Promise<void> {
   for (const name of await fs.readdir(from)) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names; one at a time, so an error leaves a known state.
     await fs.rename(join(from, name), join(to, name))
+  }
+}
+
+/**
+ * Move everything into a folder in which another program can make a file at any
+ * moment. Each name must be free, and macOS checks that in the same step.
+ * @param from - Folder to empty.
+ * @param to - Skill folder.
+ * @returns Promise that resolves once everything was moved.
+ * @throws When a name is taken. What is there stays, and the rest waits in `from`.
+ * @example await moveIn(join(workFolder, 'new'), skillPath)
+ */
+export async function moveIn(from: string, to: string): Promise<void> {
+  for (const entry of await fs.readdir(from, { withFileTypes: true })) {
+    const source = join(from, entry.name)
+    const target = join(to, entry.name)
+    if (entry.isDirectory()) {
+      // Refuses a folder that has content. An empty one holds nothing to lose.
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as in moveOut.
+      await fs.rename(source, target)
+      continue
+    }
+    // `rename` would replace a file, and these two never do.
+    if (entry.isSymbolicLink()) {
+      await fs.symlink(await fs.readlink(source), target)
+    } else await fs.link(source, target)
+    await fs.unlink(source)
   }
 }

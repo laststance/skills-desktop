@@ -294,10 +294,21 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
       'SKILL.md': '---\nname: mine\n---\n# Another skill',
     })
 
+    await fs.chmod(testHome.cursorDir, 0o755)
+
     // Act
-    await adoptSavedProtection([{ name: toSkillName('mine') }])
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine') },
+    ])
 
     // Assert
+    expect(items).toEqual([
+      {
+        name: 'mine',
+        outcome: 'not-protectable',
+        reason: 'Another protected skill was at this place.',
+      },
+    ])
     const { records } = await checkProtection()
     expect(
       records.map(({ state, versions }) => [state, versions.length]),

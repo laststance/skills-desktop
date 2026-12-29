@@ -10,7 +10,7 @@ import type { AbsolutePath, Skill, SkillName } from '@/shared/types'
 
 import { readSkillsFolders } from './agentLinks'
 import { collectSkillFolders } from './protectableFolders'
-import { isLeftToUser, protectFolder } from './protectionService'
+import { findReasonToLeaveAlone, protectFolder } from './protectionService'
 import { ProtectRefusal } from './protectRefusal'
 
 /**
@@ -127,7 +127,8 @@ async function tryToAdopt(
   name: SkillName,
 ): Promise<ProtectFailure | null> {
   try {
-    if (await isLeftToUser(folder)) return null
+    const reason = await findReasonToLeaveAlone(folder)
+    if (reason) return { reason }
   } catch (error) {
     return { reason: extractErrorMessage(error), canPass: true }
   }

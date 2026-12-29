@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 
 import { getAllowedBases } from '@/main/services/pathValidation'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
@@ -133,15 +133,16 @@ export async function recreateAgentLinks(
       if (errorCode(error) !== 'EEXIST') throw error
     }
     try {
-      await fs.symlink(target, linkPath)
+      // Not `resolve`: it would take `..` off the text, and a folder on the way can
+      // be a link.
+      const reached = await fs
+        .realpath(
+          isAbsolute(target) ? target : `${dirname(linkPath)}/${target}`,
+        )
+        .catch(() => null)
+      await fs.symlink(reached === skillPath ? target : skillPath, linkPath)
     } catch (error) {
       if (errorCode(error) !== 'EEXIST') throw error
-      continue
-    }
-    // Only the link itself tells for sure where its target leads.
-    if ((await fs.realpath(linkPath).catch(() => null)) !== skillPath) {
-      await fs.unlink(linkPath)
-      await fs.symlink(skillPath, linkPath)
     }
   }
 }

@@ -362,6 +362,61 @@ describe.skipIf(isRoot)(
       expect(stops).toBeGreaterThan(3)
     })
 
+    test('nobody else can look into the folder in which Restore works', async () => {
+      // Arrange
+      await resetTestHome(testHome)
+      await writeSkill(rexPath, FIRST_FILES)
+      await protectRex()
+      const status = await readStatus()
+      if (!status) throw new Error('rex is not protected')
+      const workFolder = join(testHome.sourceDir, `.restore-${status.id}`)
+      let mode = ''
+      killSwitch.interlude = {
+        isBefore: (name, path) =>
+          name === 'rename' && path === join(rexPath, 'SKILL.md'),
+        run: async (): Promise<void> => {
+          mode = readMode(workFolder)
+        },
+      }
+
+      // Act
+      await service.restoreVersion(status.id, status.versions[0].id)
+
+      // Assert
+      expect(mode).toBe('700')
+      expect(await fs.readdir(testHome.sourceDir)).toEqual(['rex'])
+    })
+
+    test('a stopped Restore of a missing skill does not take its folder `old` for something else', async () => {
+      // Arrange
+      await resetTestHome(testHome)
+      await writeSkill(rexPath, { 'SKILL.md': '# Rex', 'old/notes.md': 'old' })
+      await protectRex()
+      const status = await readStatus()
+      if (!status) throw new Error('rex is not protected')
+      await deleteByForce(rexPath)
+      killSwitch.interlude = {
+        isBefore: (name, path) =>
+          name === 'rename' && String(path).includes('.restore-'),
+        run: async () => {
+          killSwitch.isKilled = true
+          throw new Error('killed')
+        },
+      }
+      await expect(
+        service.restoreVersion(status.id, status.versions[0].id),
+      ).rejects.toThrow('killed')
+      killSwitch.isKilled = false
+
+      // Act
+      await service.finishInterruptedWork()
+
+      // Assert
+      const after = await readStatus()
+      expect(after?.state).toBe('missing')
+      expect(after?.versions).toHaveLength(1)
+    })
+
     describe('an editor that saves during a Restore', () => {
       let id: ProtectionStatus['id']
       let first: ProtectionStatus['versions'][number]['id']
@@ -377,7 +432,7 @@ describe.skipIf(isRoot)(
         first = status.versions[1].id
       })
 
-      /** SKILL.md of every version, also of one that is only a part of the skill. */
+      /** SKILL.md of every version. Each version has to be a whole skill. */
       async function readBackedUpTexts(): Promise<string[]> {
         const versionsFolder = join(testHome.storeDir, id, 'versions')
         return Promise.all(
@@ -410,7 +465,7 @@ describe.skipIf(isRoot)(
         expect((await readStatus())?.state).toBe('protected')
       })
 
-      test('finds the edit in the backups when the app died right after it', async () => {
+      test('keeps the edit in the skill and then in the backups when the app died right after it', async () => {
         // Arrange: the edited file is moved out, and nothing after that happens.
         killSwitch.interlude = {
           isBefore: (name, path) =>
@@ -429,9 +484,17 @@ describe.skipIf(isRoot)(
         // Act
         await service.finishInterruptedWork()
 
-        // Assert
-        expect(await readBackedUpTexts()).toContain('last edit')
+        // Assert: the skill is as before the Restore, and Repair saves it first.
+        expect(await readSkill(rexPath)).toEqual({
+          ...FIRST_CONTENT,
+          'SKILL.md': 'last edit',
+        })
         await service.repairFolder(id)
+        expect((await readBackedUpTexts()).sort()).toEqual([
+          '# First',
+          'last edit',
+          'second',
+        ])
         await expectProtectedWithoutLink(FIRST_CONTENT)
       })
 
@@ -477,7 +540,10 @@ describe.skipIf(isRoot)(
           // Assert: no half copy is ever offered as the skill.
           const after = await readStatus()
           if (!after) throw new Error('The record is gone')
-          expect(['missing', 'needs-repair']).toContain(after.state)
+          if (after.state === 'protected') {
+            // Only the clean-up was cut off.
+            expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
+          } else expect(['missing', 'needs-repair']).toContain(after.state)
           expect(
             (await fs.readdir(testHome.sourceDir)).filter((name) =>
               name.startsWith('.'),

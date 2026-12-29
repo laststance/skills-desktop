@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import type * as NodeOs from 'node:os'
 import { join } from 'node:path'
@@ -1237,6 +1236,10 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(linkPath)).toBe(true)
       expect(await isGuarded(linkToLink)).toBe(true)
       expect(await isGuarded(otherLink)).toBe(false)
+      // macOS finds `Rex` under `rex`, so a link to it waits as well.
+      const otherCase = join(testHome.cursorDir, 'Upper')
+      await fs.symlink(join(testHome.sourceDir, 'REX'), otherCase)
+      expect(await isGuarded(otherCase)).toBe(true)
     })
 
     test('Restore never links an agent to the skill that took the old name', async () => {
@@ -1372,9 +1375,9 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
 
   describe('a skill that changed far from what Protect left', () => {
     test.each([
-      // Unprotect gives the recorded mode back. Until then it is enough to read.
+      // What the user took from other accounts stays taken. The owner can read again.
       ['Repair', '500'],
-      ['Restore', '555'],
+      ['Restore', '500'],
       ['Unprotect', '755'],
     ])(
       '%s works after someone took every right from a folder in it',
@@ -1466,23 +1469,42 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(readMode(rexPath)).toBe('755')
     })
 
-    test('nobody else can look into the folder in which Restore works', async () => {
+    test('a right that the user takes from other accounts stays taken after Restore', async () => {
       // Arrange
       await protectRex()
-      const { id, versions } = await checkOne()
-      const workFolder = join(testHome.sourceDir, `.restore-${id}`)
-      const seen: string[] = []
-      const watcher = setInterval(() => {
-        if (existsSync(workFolder)) seen.push(readMode(workFolder))
-      }, 0)
+      await fs.chmod(join(rexPath, 'docs'), 0o500)
+      await fs.writeFile(join(rexPath, 'docs/deep/notes.md'), 'private now')
+      const { id, state, versions } = await checkOne()
+      expect(state).toBe('protected')
+      await deleteByForce(rexPath)
 
       // Act
       await service.restoreVersion(id, versions[0].id)
-      clearInterval(watcher)
 
       // Assert
-      expect(new Set(seen)).toEqual(new Set(['700']))
-      await expect(fs.lstat(workFolder)).rejects.toThrow('ENOENT')
+      expect(readMode(join(rexPath, 'docs'))).toBe('500')
+      await service.unprotectFolder(id)
+      expect(readMode(join(rexPath, 'docs'))).toBe('700')
+    })
+
+    test('a version keeps the narrowest folder mode it was saved with', async () => {
+      // Arrange: the same content, first in a private folder and then in an open one.
+      const path = await writeSkill(rexPath, REX_FILES)
+      const skillName = toSkillName('rex')
+      await fs.chmod(join(rexPath, 'docs'), 0o700)
+      await service.protectFolder({ path, skillName })
+      const { id } = await checkOne()
+      await service.unprotectFolder(id)
+      await fs.chmod(join(rexPath, 'docs'), 0o755)
+      await service.protectFolder({ path, skillName })
+      const { versions } = await checkOne()
+      expect(versions).toHaveLength(1)
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect(readMode(join(rexPath, 'docs'))).toBe('500')
     })
 
     test('asks for another version when the picked one was damaged after a Restore was stopped', async () => {

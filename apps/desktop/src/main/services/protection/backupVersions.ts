@@ -23,6 +23,7 @@ import {
   fingerprintTree,
   flushTree,
   listFileDigests,
+  narrowFolderModes,
   type FolderModes,
 } from './folderTree'
 
@@ -199,19 +200,21 @@ export async function saveVersion(
     const known = versions.find(
       (version) => version.fingerprint === fingerprint,
     )
+    // Rights that the user took from other accounts stay taken for this content.
+    const modes = narrowFolderModes(folderModes, known?.folderModes ?? {})
     // Damaged files must not stand for this content, or the next Restore of
     // another version would replace the only good copy.
     if (known && (await inspectVersion(recordFolder, known.id)) === 'ok') {
       if (
         known !== versions[0] ||
         (isNewFirst && !known.isFirst) ||
-        !isDeepStrictEqual(known.folderModes, folderModes)
+        !isDeepStrictEqual(known.folderModes, modes)
       ) {
         await writeVersionFile(recordFolder, known.id, {
           savedAt: getNextSaveTime(versions),
           fingerprint,
           isFirst: known.isFirst || isNewFirst,
-          folderModes,
+          folderModes: modes,
         })
       }
       if (isNewFirst) await unpinOthers(recordFolder, known.id)
@@ -222,7 +225,7 @@ export async function saveVersion(
       savedAt: getNextSaveTime(versions),
       fingerprint,
       isFirst: isNewFirst || versions.length === 0 || known?.isFirst === true,
-      folderModes,
+      folderModes: modes,
     })
     if (id === null) continue
     // The damaged version goes only now that a good one holds the same content.

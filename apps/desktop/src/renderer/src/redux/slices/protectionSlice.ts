@@ -75,7 +75,8 @@ export const adoptSavedProtection = createAsyncThunk<
       // `localStorage` can hold anything, and one bad number would refuse them all.
       ...(identity &&
       Number.isSafeInteger(identity.dev) &&
-      Number.isSafeInteger(identity.ino)
+      Number.isSafeInteger(identity.ino) &&
+      identity.ino > 0
         ? { folder: { dev: identity.dev, ino: identity.ino } }
         : {}),
     }))
