@@ -6,7 +6,7 @@ import { toAbsolutePath, toFileSizeBytes } from '@/shared/types'
 import {
   getBulkIneligibilityReason,
   getCardClickIntent,
-  getCardContentPaddingClass,
+  getCardCornerSpaceClass,
   getSkillItemVisibility,
   type SkillVisibilityInput,
 } from './skillItemHelpers'
@@ -821,7 +821,7 @@ describe('getBulkIneligibilityReason', () => {
   })
 })
 
-describe('getCardContentPaddingClass', () => {
+describe('getCardCornerSpaceClass', () => {
   test('reserves the wide gutter so the Add control never overlaps a stacked bookmark + delete pair', () => {
     // Arrange — global-view repo skill: the bookmark sits at right-7 and the
     // delete X at right-0, two 28px buttons in a 56px stack. This is the exact
@@ -834,10 +834,10 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
-    // Assert — pr-15 (60px) clears the 56px stack with a 4px gap.
-    expect(paddingClass).toBe('pr-15')
+    // Assert — 44px plus the card's 16px padding clears the 56px stack with a 4px gap.
+    expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
   })
 
   test('reserves the wide gutter when a bookmark stacks with the unlink button in agent view', () => {
@@ -850,10 +850,10 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
     // Assert
-    expect(paddingClass).toBe('pr-15')
+    expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
   })
 
   test('reserves a single-button gutter when only the bookmark shows', () => {
@@ -867,10 +867,10 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
-    // Assert — pr-8 (32px) clears one 28px button with a 4px gap.
-    expect(paddingClass).toBe('pr-8')
+    // Assert — 16px plus the card's 16px padding clears one 28px button with a 4px gap.
+    expect(cornerSpaceClass).toBe('[--card-corner-space:1rem]')
   })
 
   test('reserves a single-button gutter when only an X button shows (non-bookmarkable skill)', () => {
@@ -883,13 +883,13 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
     // Assert
-    expect(paddingClass).toBe('pr-8')
+    expect(cornerSpaceClass).toBe('[--card-corner-space:1rem]')
   })
 
-  test('uses normal padding when no overlay buttons render', () => {
+  test('leaves the title line at full width when no overlay buttons render', () => {
     // Arrange — no bookmark, no X (e.g. orphan row in agent view).
     const flags = {
       showProtect: false,
@@ -899,15 +899,15 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
-    // Assert — falls back to the default p-4 right padding.
-    expect(paddingClass).toBe('pr-4')
+    // Assert — only the card's own padding is left.
+    expect(cornerSpaceClass).toBe('[--card-corner-space:0rem]')
   })
 
   test('reserves the widest gutter when the lock, bookmark, and delete buttons all show (three-button stack)', () => {
     // Arrange — protected skill with a bookmark and a delete button: the production
-    // case where ProtectButton sits at right-22 and the stack reaches 132px.
+    // case where ProtectButton sits at right-14 and the stack reaches 84px.
     const flags = {
       showProtect: true,
       showBookmark: true,
@@ -916,10 +916,10 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
-    // Assert — pr-22 (88px) clears the full three-button 84px stack.
-    expect(paddingClass).toBe('pr-22')
+    // Assert — 72px plus the card's 16px padding clears the full 84px stack.
+    expect(cornerSpaceClass).toBe('[--card-corner-space:4.5rem]')
   })
 
   test('reserves the widest gutter when lock, bookmark, and unlink all show', () => {
@@ -932,10 +932,10 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
     // Assert
-    expect(paddingClass).toBe('pr-22')
+    expect(cornerSpaceClass).toBe('[--card-corner-space:4.5rem]')
   })
 
   test('reserves the two-button gutter when lock and bookmark show without an X', () => {
@@ -949,10 +949,10 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
-    // Assert — pr-15 (60px) clears the 56px two-button stack.
-    expect(paddingClass).toBe('pr-15')
+    // Assert — 44px plus the card's 16px padding clears the 56px two-button stack.
+    expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
   })
 
   test('reserves the two-button gutter when lock and an X show without a bookmark', () => {
@@ -965,10 +965,10 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
     // Assert
-    expect(paddingClass).toBe('pr-15')
+    expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
   })
 
   test('reserves a single-button gutter when only the lock button shows', () => {
@@ -982,10 +982,10 @@ describe('getCardContentPaddingClass', () => {
     }
 
     // Act
-    const paddingClass = getCardContentPaddingClass(flags)
+    const cornerSpaceClass = getCardCornerSpaceClass(flags)
 
-    // Assert — pr-8 (32px) clears a single 28px button.
-    expect(paddingClass).toBe('pr-8')
+    // Assert — 16px plus the card's 16px padding clears a single 28px button.
+    expect(cornerSpaceClass).toBe('[--card-corner-space:1rem]')
   })
 })
 

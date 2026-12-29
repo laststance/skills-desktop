@@ -34,7 +34,7 @@ async function panelWidths(appWindow: Page): Promise<number[]> {
  * `toFixed(3)` percentages, so widths land within ~0.005% of 264 — the
  * assertions round to the nearest half pixel for that 1/64px quantization.
  */
-test('keeps both panels at their 264px floor while the separator is dragged past it at the minimum window', async ({
+test('keeps both panels at their 264px floor, down to the minimum window', async ({
   electronApp,
   appWindow,
 }) => {
@@ -57,7 +57,9 @@ test('keeps both panels at their 264px floor while the separator is dragged past
     .poll(async () => (await panelWidths(appWindow))[0])
     .toBeCloseTo(264, 0)
 
-  for (let i = 0; i < 120; i++) await appWindow.keyboard.press('ArrowRight')
+  // Two presses past the 664→264px travel would hide the Inspector instead:
+  // 5% of 928px is 46.4px, so the 9th press is the one that lands on the floor.
+  for (let i = 0; i < 9; i++) await appWindow.keyboard.press('ArrowRight')
   await expect
     .poll(async () => (await panelWidths(appWindow))[1])
     .toBeCloseTo(264, 0)

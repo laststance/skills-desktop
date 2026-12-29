@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 
 import { SymlinkStatus } from '@/renderer/src/components/status/SymlinkStatus'
 import { Button } from '@/renderer/src/components/ui/button'
+import { DialogTitle } from '@/renderer/src/components/ui/dialog'
 import { Separator } from '@/renderer/src/components/ui/separator'
 import { useUpdateSettings } from '@/renderer/src/hooks/useUpdateSettings'
 import { cn } from '@/renderer/src/lib/utils'
@@ -26,6 +27,8 @@ import { SourceLink } from './SourceLink'
 
 interface SkillDetailProps {
   skill: Skill
+  /** True in {@link SkillDetailDialog}: the heading names the dialog and clears its close button. */
+  isInDialog?: boolean
 }
 
 /**
@@ -40,6 +43,7 @@ interface SkillDetailProps {
  */
 export const SkillDetail = function SkillDetail({
   skill,
+  isInDialog = false,
 }: SkillDetailProps): React.ReactElement {
   const settings = useAppSelector((state) => state.settings)
   const override = useAppSelector((state) => state.skills.inspectorTabOverride)
@@ -76,8 +80,14 @@ export const SkillDetail = function SkillDetail({
   return (
     // Fill DetailPanel's remaining height after its drag strip so tab scrollers are not clipped.
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="p-4 border-b border-border">
-        <h2 className="text-lg font-semibold truncate">{skill.name}</h2>
+      <div className={cn('p-4 border-b border-border', isInDialog && 'pr-14')}>
+        {isInDialog ? (
+          <DialogTitle className="truncate leading-7 tracking-normal">
+            {skill.name}
+          </DialogTitle>
+        ) : (
+          <h2 className="text-lg font-semibold truncate">{skill.name}</h2>
+        )}
         {skill.description && (
           <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
             {skill.description}

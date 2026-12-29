@@ -12,7 +12,9 @@ import {
 } from '@/shared/backgrounds'
 import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings'
 
+import rendererPreferencesReducer from './redux/slices/rendererPreferencesSlice'
 import settingsReducer, { setSettings } from './redux/slices/settingsSlice'
+import skillsReducer from './redux/slices/skillsSlice'
 import themeReducer from './redux/slices/themeSlice'
 import uiReducer from './redux/slices/uiSlice'
 
@@ -26,6 +28,9 @@ const backgroundState = vi.hoisted(() => {
   return { snapshot }
 })
 beforeEach(() => {
+  vi.stubGlobal('electron', {
+    view: { onToggleInspector: () => () => undefined },
+  })
   panelCalls.minSizes = []
   panelCalls.defaultSizes = []
   backgroundState.snapshot = {
@@ -59,6 +64,7 @@ vi.mock('react-resizable-panels', () => ({
   Separator: ({ className }: { className?: string }) => (
     <div className={className} />
   ),
+  usePanelRef: () => ({ current: null }),
 }))
 
 vi.mock('sonner', () => ({
@@ -82,6 +88,10 @@ vi.mock('./components/layout/Sidebar', () => ({
   // Keep the real width class so the floor-invariant test measures the
   // sidebar's rendered CSS width instead of hard-coding 272.
   Sidebar: () => <aside aria-label="Agent sidebar" className="w-68" />,
+}))
+
+vi.mock('./components/layout/SkillDetailDialog', () => ({
+  SkillDetailDialog: () => null,
 }))
 
 vi.mock('./components/UpdateToast', () => ({
@@ -131,6 +141,8 @@ async function renderAppWithSettings(settings: Partial<Settings>) {
   const store = configureStore({
     reducer: {
       settings: settingsReducer,
+      rendererPreferences: rendererPreferencesReducer,
+      skills: skillsReducer,
       theme: themeReducer,
       // BackgroundCanvas shares native image failures with the inspector credit.
       ui: uiReducer,

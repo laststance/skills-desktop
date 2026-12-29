@@ -326,3 +326,55 @@ test('a bulk unlink counts and lists only the links it removed itself', async ({
     ).toBe(true)
   }
 })
+
+test('View opens the list in front of the skill details, and Escape closes only the list', async ({
+  appWindow,
+  isolatedHome,
+}) => {
+  // Arrange: with the Inspector hidden, a skill opens in a dialog of its own.
+  const deletedPath = stageSkill(isolatedHome, 'list-over-details-deleted')
+  stageSkill(isolatedHome, 'list-over-details-open')
+  await waitForInitialScan(appWindow)
+  await refreshSkillsState(appWindow)
+  await appWindow.getByRole('button', { name: 'Hide Inspector' }).click()
+  await dispatchAction(appWindow, {
+    type: 'ui/setSearchQuery',
+    payload: 'list-over-details',
+  })
+  await selectSkills(appWindow, ['list-over-details-deleted'])
+  await appWindow
+    .getByRole('button', { name: 'Move selected skill to app trash' })
+    .click()
+  await appWindow.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(
+    appWindow.getByRole('button', { name: 'View', exact: true }),
+  ).toBeVisible()
+  await appWindow
+    .locator('[data-skill-name="list-over-details-open"]')
+    .getByText('list-over-details-open', { exact: true })
+    .click()
+  const details = appWindow.getByRole('dialog', {
+    name: 'list-over-details-open',
+  })
+  await expect(details).toBeVisible()
+
+  // Act: the toast stays usable above the details.
+  await appWindow.locator('[data-sonner-toaster]').getByText('View').click()
+
+  // Assert
+  const list = appWindow.getByRole('dialog', { name: 'Deleted 1 skill' })
+  await expect(
+    list.getByRole('heading', { name: 'Deleted 1 skill' }),
+  ).toBeFocused()
+  await expect(list.getByText(deletedPath, { exact: true })).toBeVisible()
+  await list.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(
+    appWindow.getByRole('dialog', { name: 'Restored 1 skill' }),
+  ).toBeVisible()
+  await appWindow.keyboard.press('Escape')
+  await expect(
+    appWindow.getByRole('dialog', { name: 'Restored 1 skill' }),
+  ).toHaveCount(0)
+  await expect(details).toBeVisible()
+  expect(existsSync(join(deletedPath, 'SKILL.md'))).toBe(true)
+})

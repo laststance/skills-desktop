@@ -673,3 +673,281 @@ describe('row text in the default dark theme', () => {
     },
   )
 })
+
+describe('Tree columns', () => {
+  /** Skills s-00, s-01, … that list one file each. */
+  function makeSkills(count: number): Skill[] {
+    return Array.from({ length: count }, (_value, index) => {
+      const name = `s-${String(index).padStart(2, '0')}`
+      return {
+        ...alpha,
+        name: toSkillName(name),
+        path: toAbsolutePath(`/skills/${name}`),
+      }
+    })
+  }
+
+  /** The Tree in a pane of the given width; `resize` stands for a window or Inspector change. */
+  async function renderTree(items: Skill[], widthPx: number, heightPx = 440) {
+    const store = configureStore({
+      reducer: { skills, ui, agents, bookmarks, protect },
+    })
+    store.dispatch(fetchSkills.fulfilled(items, 'seed', undefined))
+    const screen = await render(
+      <Provider store={store}>
+        <SkillFilesProvider>
+          <div data-testid="pane" style={{ height: heightPx, width: widthPx }}>
+            <SkillsTree collapseToken={0} onExpandedChange={() => undefined} />
+          </div>
+        </SkillFilesProvider>
+      </Provider>,
+    )
+    const pane = screen.getByTestId('pane').element()
+    const resize = (nextWidthPx: number, nextHeightPx = heightPx): void => {
+      if (!(pane instanceof HTMLElement)) return
+      pane.style.width = `${nextWidthPx}px`
+      pane.style.height = `${nextHeightPx}px`
+    }
+    return { screen, store, resize }
+  }
+
+  /** Visible tree rows of each column, left to right. */
+  function readColumns(): string[][] {
+    const columns = new Map<number, string[]>()
+    for (const row of document.querySelectorAll('[role="treeitem"]')) {
+      const left = Math.round(row.getBoundingClientRect().left)
+      columns.set(left, [
+        ...(columns.get(left) ?? []),
+        row.getAttribute('aria-label') ?? '',
+      ])
+    }
+    return [...columns.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([, names]) => names)
+  }
+
+  function getRow(name: string): Element {
+    const row = document.querySelector(
+      `[role="treeitem"][aria-label="${name}"]`,
+    )
+    if (row === null) throw new Error(`${name} is not rendered`)
+    return row
+  }
+
+  test('reads top to bottom, then goes on in the next column', async () => {
+    // Arrange + Act
+    await renderTree(makeSkills(6), 1429)
+
+    // Assert
+    await expect
+      .poll(() => readColumns())
+      .toEqual([['s-00', 's-01'], ['s-02', 's-03'], ['s-04'], ['s-05']])
+  })
+
+  test('opening a skill moves no row of another column', async () => {
+    // Arrange
+    const { screen } = await renderTree(makeSkills(8), 1429)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+    const neighborTop = getRow('s-03').getBoundingClientRect().top
+    const belowTop = getRow('s-01').getBoundingClientRect().top
+
+    // Act
+    await screen
+      .getByRole('button', { name: 'Expand s-00', exact: true })
+      .click()
+    await expect
+      .element(screen.getByRole('treeitem', { name: 'guides', exact: true }))
+      .toBeVisible()
+
+    // Assert — the row below in the same column moves, the neighbor does not
+    expect(getRow('s-01').getBoundingClientRect().top).toBeGreaterThan(belowTop)
+    expect(getRow('s-03').getBoundingClientRect().top).toBe(neighborTop)
+  })
+
+  test('ArrowDown on the last row of a column continues at the top of the next column', async () => {
+    // Arrange
+    const { screen } = await renderTree(makeSkills(8), 1429)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+    const tree = screen.getByRole('tree').element() as HTMLElement
+    tree.focus()
+
+    // Act — s-00, s-01, then across
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+
+    // Assert
+    expect(getRow('s-02').hasAttribute('data-focused')).toBe(true)
+    expect(getRow('s-02').getBoundingClientRect().top).toBe(
+      getRow('s-00').getBoundingClientRect().top,
+    )
+  })
+
+  test('a Shift range across columns ticks exactly the skills between the two in list order', async () => {
+    // Arrange
+    const { store } = await renderTree(makeSkills(8), 1429)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Act — from column one to column three
+    await userEvent.click(getRow('s-01'), { modifiers: ['Meta'] })
+    await userEvent.click(getRow('s-04'), { modifiers: ['Shift'] })
+
+    // Assert
+    expect([...store.getState().skills.selectedSkillNames].sort()).toEqual([
+      's-01',
+      's-02',
+      's-03',
+      's-04',
+    ])
+  })
+
+  test('renders only the rows near the view and brings End into view in the last column', async () => {
+    // Arrange
+    const items = Array.from({ length: 1000 }, (_value, index) => ({
+      ...alpha,
+      name: toSkillName(`skill-${index}`),
+      path: toAbsolutePath(`/skills/${index}`),
+    }))
+    const { screen } = await renderTree(items, 1429)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Act
+    ;(screen.getByRole('tree').element() as HTMLElement).focus()
+    await userEvent.keyboard('{End}')
+
+    // Assert
+    await expect
+      .element(screen.getByRole('treeitem', { name: 'skill-999', exact: true }))
+      .toBeVisible()
+    expect(document.querySelectorAll('[role="treeitem"]').length).toBeLessThan(
+      100,
+    )
+  })
+
+  test('keeps the focused row in view when four columns become one', async () => {
+    // Arrange
+    const { screen, resize } = await renderTree(makeSkills(80), 1429)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+    await userEvent.click(getRow('s-60'))
+
+    // Act
+    resize(437)
+    await expect.poll(() => readColumns()).toHaveLength(1)
+
+    // Assert
+    await expect
+      .element(screen.getByRole('treeitem', { name: 's-60', exact: true }))
+      .toBeVisible()
+    expect(getRow('s-60').hasAttribute('data-focused')).toBe(true)
+  })
+
+  test('keeps the focused row in view when the pane gets wider and shorter at once', async () => {
+    // Arrange — one column at the top; the row starts at 528 of 660px
+    const { resize } = await renderTree(makeSkills(90), 437, 660)
+    await expect.poll(() => readColumns()[0]).toContain('s-12')
+    await userEvent.click(getRow('s-12'))
+
+    // Act — four columns; the row still starts at 528, now below 440px
+    resize(1429, 440)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Assert
+    const scroller = document.querySelector('.skills-list-scrollbar')
+    expect(getRow('s-12').getBoundingClientRect().top).toBe(
+      scroller?.getBoundingClientRect().top,
+    )
+  })
+
+  test('stays at the top when a shorter pane hid the focused row before the columns changed', async () => {
+    // Arrange — the row starts at 528px, so only the taller pane shows it
+    const { resize } = await renderTree(makeSkills(90), 437, 660)
+    await expect.poll(() => readColumns()[0]).toContain('s-12')
+    await userEvent.click(getRow('s-12'))
+    resize(437, 440)
+    const scroller = document.querySelector('.skills-list-scrollbar')
+    await expect.poll(() => scroller?.clientHeight).toBe(440)
+    // The page reports the new height with its next frames.
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    // Act
+    resize(1429, 440)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Assert
+    expect(scroller?.scrollTop).toBe(0)
+  })
+
+  test('keeps the skill the user scrolled to when the columns change without focus', async () => {
+    // Arrange — one column, scrolled to skill 20
+    const { resize } = await renderTree(makeSkills(80), 437)
+    await expect.poll(() => readColumns()).toHaveLength(1)
+    const scroller = document.querySelector('.skills-list-scrollbar')
+    if (scroller === null) throw new Error('scroller is not rendered')
+    scroller.scrollTop = 20 * 44
+    await expect
+      .poll(() => Math.round(getRow('s-20').getBoundingClientRect().top))
+      .toBe(Math.round(scroller.getBoundingClientRect().top))
+
+    // Act + Assert — a narrower column does not take the view back to the top
+    resize(400)
+    await expect
+      .poll(() => Math.round(getRow('s-20').getBoundingClientRect().width))
+      .toBe(389)
+    expect(scroller.scrollTop).toBe(20 * 44)
+
+    // Act — two columns of 40
+    resize(700)
+    await expect.poll(() => readColumns()).toHaveLength(2)
+
+    // Assert
+    await expect
+      .poll(() => Math.round(getRow('s-20').getBoundingClientRect().top))
+      .toBe(Math.round(scroller.getBoundingClientRect().top))
+  })
+
+  test('keeps the skill the user scrolled to when it moves into an added column', async () => {
+    // Arrange — one column, scrolled to skill 30
+    const { resize } = await renderTree(makeSkills(80), 437)
+    await expect.poll(() => readColumns()).toHaveLength(1)
+    const scroller = document.querySelector('.skills-list-scrollbar')
+    if (scroller === null) throw new Error('scroller is not rendered')
+    scroller.scrollTop = 30 * 44
+    await expect
+      .poll(() => Math.round(getRow('s-30').getBoundingClientRect().top))
+      .toBe(Math.round(scroller.getBoundingClientRect().top))
+
+    // Act — four columns of 20; skill 30 is the eleventh of the second
+    resize(1429)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Assert
+    expect(scroller.scrollTop).toBe(10 * 44)
+    expect(getRow('s-30').getBoundingClientRect().top).toBe(
+      scroller.getBoundingClientRect().top,
+    )
+  })
+
+  test('keeps the focused row rendered for screen readers when it moves into an added column', async () => {
+    // Arrange — one column, the keyboard on skill 50
+    const { screen, resize } = await renderTree(makeSkills(80), 437)
+    await expect.poll(() => readColumns()).toHaveLength(1)
+    const scroller = document.querySelector('.skills-list-scrollbar')
+    if (scroller === null) throw new Error('scroller is not rendered')
+    scroller.scrollTop = 48 * 44
+    await expect
+      .element(screen.getByRole('treeitem', { name: 's-50', exact: true }))
+      .toBeVisible()
+    await userEvent.click(getRow('s-50'))
+
+    // Act
+    resize(1429)
+    await expect.poll(() => readColumns()).toHaveLength(4)
+
+    // Assert
+    expect(getRow('s-50').getBoundingClientRect().top).toBe(
+      scroller.getBoundingClientRect().top,
+    )
+    expect(
+      screen.getByRole('tree').element().getAttribute('aria-activedescendant'),
+    ).toBe(getRow('s-50').id)
+  })
+})

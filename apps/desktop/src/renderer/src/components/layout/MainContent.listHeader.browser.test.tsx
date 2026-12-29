@@ -32,6 +32,9 @@ const mockDeleteSkills = vi.fn()
 const mockOnDeleteProgress = vi.fn(() => (): void => {})
 const mockRefreshAllData = vi.hoisted(() => vi.fn())
 
+vi.mock('../background/BackgroundAttribution', () => ({
+  BackgroundAttribution: () => <p>Photographer credit</p>,
+}))
 vi.mock('../skills/SkillsList', () => ({
   SkillsList: () => null,
 }))
@@ -525,18 +528,24 @@ describe('MainContent list header integration', () => {
     expect(screen.getByText(/\d+ selected/).query()).toBeNull()
   })
 
-  test('keeps the List / Tree toggle inside the right edge of the list header in both views', async () => {
+  test('ends the view strip with the Inspector button at the right edge of the list header in both views', async () => {
     // Arrange
     const { screen } = await renderMainContentWithListHeader()
     const toggle = screen.getByRole('radiogroup', { name: 'Skills view' })
+    const inspectorButton = screen.getByRole('button', {
+      name: 'Hide Inspector',
+    })
     const listHeader = screen.getByRole('group', { name: 'List header' })
-    /** Distance the toggle sticks out past the header; 0 means aligned. */
+    /** Distance the button sticks out past the header; 0 means aligned. */
     const measureOverhang = (): number =>
-      toggle.element().getBoundingClientRect().right -
+      inspectorButton.element().getBoundingClientRect().right -
       listHeader.element().getBoundingClientRect().right
 
     // Assert — List view. Poll: globals.css lands a tick late.
     await expect.poll(measureOverhang).toBeCloseTo(0, 0)
+    expect(toggle.element().getBoundingClientRect().right).toBeLessThan(
+      inspectorButton.element().getBoundingClientRect().left,
+    )
 
     // Act
     await screen.getByRole('radio', { name: 'Tree' }).click()
@@ -546,6 +555,44 @@ describe('MainContent list header integration', () => {
       .element(screen.getByRole('radio', { name: 'Tree' }))
       .toBeChecked()
     await expect.poll(measureOverhang).toBeCloseTo(0, 0)
+  })
+
+  test('keeps the photographer credit in the window corner while the Inspector is hidden, and only then', async () => {
+    // Arrange
+    const { screen, store } = await renderMainContentWithListHeader()
+    const { setInspectorOpen } =
+      await import('@/renderer/src/redux/slices/rendererPreferencesSlice')
+    await expect
+      .element(screen.getByRole('group', { name: 'List header' }))
+      .toBeVisible()
+    expect(screen.getByText('Photographer credit').query()).toBeNull()
+
+    // Act
+    store.dispatch(setInspectorOpen(false))
+
+    // Assert — the last thing in the pane, at its bottom edge
+    const credit = screen.getByText('Photographer credit')
+    await expect.element(credit).toBeVisible()
+    expect(credit.element().getBoundingClientRect().bottom).toBeCloseTo(
+      screen.getByRole('main').element().getBoundingClientRect().bottom,
+      0,
+    )
+  })
+
+  test('keeps the strip that moves the window clear of every control below it', async () => {
+    // Arrange + Act
+    const { screen } = await renderMainContentWithListHeader()
+    const strip = document.querySelector('main > .drag-region')
+    if (strip === null) throw new Error('the pane has no drag strip')
+
+    // Assert — a control under it would not get its clicks. Only Electron knows
+    // `app-region`; skill-columns.e2e.ts checks the value there.
+    await expect.poll(() => strip.getBoundingClientRect().height).toBe(16)
+    const stripBottom = strip.getBoundingClientRect().bottom
+    for (const button of screen.getByRole('button').elements())
+      expect(button.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        stripBottom,
+      )
   })
 
   test('shows the visible count in the list header while no skill is selected', async () => {

@@ -264,8 +264,8 @@ Layout structure:
 - Sidebar: fixed `w-68` (272px) in the main app.
 - Settings sidebar: compact `w-50` (200px).
 - Main content: the flexible, scan-first skill list. It has no tab bar.
-- Detail Inspector: collapsible right panel for selected skill detail or
-  dashboard widgets.
+- Detail Inspector: right panel for selected skill detail or dashboard widgets.
+  The user can hide it; see "Hiding the Inspector" below.
 - Dashboard widgets use stable grid dimensions; widget content must not shift
   layout when loading, hovering, or changing state.
 
@@ -279,6 +279,51 @@ Panel resizing:
   immovable there by design (there is no room to give). Never lower the floor;
   if either pane's floor is raised, keep `2 × floor ≤ window minWidth − 272px
 sidebar` or the library silently proportion-shrinks both below floor.
+- The Inspector keeps the pixel width the user gave it, and a wider window gives
+  the new space to the skills. Until the user drags the separator, the split is
+  half and half at every window size. A double-click on the separator goes back
+  to half.
+
+Hiding the Inspector:
+
+- Four ways to hide it: the 28px icon button at the trailing end of the view
+  strip, `View > Toggle Inspector` (⌃⌘I, the shortcut Apple documents for
+  SwiftUI's `InspectorCommands`), a drag past half of its 264px floor, and `End`
+  or `→` at the floor on the focused separator. A drag counts when it ends, so
+  dragging back changes nothing. The first two also bring it back. The View menu
+  command waits while another dialog or menu is open: one of the Dashboard would
+  vanish and come back with the Inspector.
+- Where the window is too small for both 264px floors (a zoomed-in one), both
+  panes get half of the space, and hiding the Inspector still gives all of it to
+  the list.
+- The button stays in the list pane in both states, so it never moves away from
+  the pointer's side of the window or loses the keyboard focus. When the
+  separator or the Inspector itself had the focus, the button takes it.
+- Open or hidden, and the width, survive a restart.
+- While it is hidden, a skill or a file opens in a details modal with the same
+  content: at most 960×720px, 32px from every window edge. The list behind it
+  does not move, which a pane sliding back in would cause. Hiding the Inspector
+  ends the inspection; showing it while the modal is open moves the skill into it.
+- The list pane has its own 16px strip along its top edge that moves the window,
+  because the strip above the Inspector is gone with it. It covers only the
+  toolbar's top padding.
+
+Skill columns:
+
+- List and Tree show 1 to 4 columns, always the same number in both. The count
+  follows the width of the list, not the window, and has no setting: a column is
+  added only while every card keeps 336px. A single column still shrinks to the
+  264px pane. The gap is 12px, the same as between rows.
+- List reads left to right, then down. Cards of one line end together: the line
+  is as tall as its tallest card.
+- Tree reads top to bottom, then on in the next column. An open skill makes only
+  its own column longer, so nothing beside it moves. `↓` on the last row of a
+  column continues at the top of the next one.
+- When the number of columns changes, the reader's place stays. A visible card or
+  row with the keyboard focus goes to the first visible line; otherwise a list at
+  the top stays at the top, and a scrolled one keeps its first visible skill.
+- A card is never rebuilt when it moves to another place. Focus, an open menu
+  and the failure flash stay with the skill.
 
 Rules:
 
@@ -408,8 +453,9 @@ verification status and any remaining native/provider gates belong in
   accepted crop; Fit letterboxing and Tile repetition must not expose discarded
   pixels. Foreground opacity and opaque menus, code and dialogs keep the rules
   above.
-- The main-window credit sits right-aligned in an in-flow Inspector footer, so it
-  owns the window's bottom-right corner. Never float it over panel content: that
+- The main-window credit sits right-aligned in an in-flow footer of the rightmost
+  visible pane, the Inspector or, while that is hidden, the list, so it owns the
+  window's bottom-right corner. Never float it over panel content: that
   corner hosts panel controls. While the image fails to load, hide the credit and let the Retry
   notice own the corner.
 - Crop uses a fixed ratio frame, image movement and zoom; show real source-pixel
@@ -445,7 +491,7 @@ interruptible.
 | Row state, badge, tab color | 120-180ms | `cubic-bezier(0.4, 0, 0.2, 1)` |
 | Popover/dialog enter        | 150-200ms | decelerate / ease-out          |
 | Popover/dialog exit         | 100-150ms | accelerate / ease-in           |
-| Panel resize/collapse       | 180-240ms | standard                       |
+| Panel show/hide             | none      | instant; see below             |
 | Progress width              | 250-350ms | ease-out                       |
 
 Good motion candidates:
@@ -453,8 +499,9 @@ Good motion candidates:
 - Tab indicator and selected row color.
 - Dashboard widget add/remove in edit mode.
 - Undo toast entrance and countdown progress.
-- Inspector open/close, if the panel transition is stable and does not fight
-  `react-resizable-panels`.
+
+Showing and hiding the Inspector is instant. An animated width would pass through
+every column count on the way and move the cards at each one.
 
 Avoid:
 
@@ -620,11 +667,13 @@ Rules:
     restraint — hidden-until-hover hurts it. (Notion, GitHub favorite/star.)
   - Reserve overlay space with padding so revealing a corner action never
     shifts the row's content (zero-layout-shift); align overlays to the title
-    row, not the card's raw top edge.
+    row, not the card's raw top edge. Only the title line reserves it, because
+    only that line is as high as the buttons. The lines below use the full
+    width of the card.
 - The Installed list is virtualized with computed row heights, so a card's
   height must not depend on its width. One-line metadata (the status badges,
-  the "Not linked to any agent" note) stays on one line and runs into the
-  right gutter in a narrow column instead of wrapping. A line that holds a
+  the "Not linked to any agent" note) stays on one line in a narrow column
+  instead of wrapping. A line that holds a
   value of any length, like the source repository, truncates at the text
   column instead (its `title` keeps the whole value), since a long value
   would run past the card. Check these lines in the minimum window, where the
@@ -632,17 +681,18 @@ Rules:
   with padding where a margin could collapse into a neighbor's, since a
   collapsed margin quietly shortens the card against its row slot.
 - A skill card is a `@container`, and its title row has an icon tier below
-  20rem (320px) of card content width — `@max-` queries the content box, so
-  the border-box trigger is ~322px; that's a ~354px panel, reached under
-  ~980px windows at the default split, and at the 264px panel floor the card
-  is ~232px so the tier is always engaged there. ("Icon tier", not "narrow
-  tier" — the header already calls its 24–30rem band "narrow".) In it the
-  word badges
+  24rem (384px) of card content width — `@max-` queries the content box, so
+  the border-box trigger is ~386px. Cards that share a line are usually in this
+  tier: 342px, 379px and 347px in a 1728px window with 2, 3 and 4 columns. The
+  widest single column in it is a ~418px panel, and at the 264px panel floor the
+  card is ~232px. ("Icon tier", not "narrow tier" — the header already calls its
+  24–30rem band "narrow".) In it the word badges
   (`Protected`, `inaccessible`, `orphan`, `unreadable`) and the `Add` /
   `G-Stack` labels collapse to icons — the words go `sr-only`, so accessible
   names and `title` tooltips carry the meaning, mirroring the list header's
   tier contract. Collapse horizontally only: the card's height must never
   depend on its width.
+- A skill name cut by a narrow card keeps the whole name in its `title`.
 
 ### Bulk Selection
 
@@ -714,7 +764,8 @@ Finder list view.)
   selection. A tooltip does not count: one Esc hides it and clears the
   selection. ⌘⇧A, Deselect All in other Mac apps, selects nothing.
   ⌘-click toggles a row and ⇧-click extends the range from the anchor over
-  eligible rows; a plain click still opens the Inspector. Any click on a card
+  eligible rows; a plain click still opens the details, in the Inspector or, while
+  that is hidden, in the details modal. Any click on a card
   or its checkbox takes the keyboard out of the search box and the Inspector,
   so the next ⌘A or Esc reaches the list.
 - The master checkbox tooltip names the key that does what a click would do
@@ -854,8 +905,13 @@ In the global Skills view, a protected row keeps its destructive action slot vis
 
 ### Dialogs, Popovers, and Toasts
 
-- Dialogs should be narrow, task-specific, and action-oriented.
+- Dialogs should be narrow, task-specific, and action-oriented. The details modal
+  is the one exception: it is a reading surface that stands in for the Inspector.
+- An open dialog blocks toasts. Only above the details modal do toasts take
+  clicks, because a delete can still be undone there and nothing else is asked.
 - Popovers should be visually above panels through shadow and border.
+- Tooltips keep 8px from the window edge, so one on a control in the corner does
+  not look cut.
 - Toasts should stay compact, readable, and not shift as timers update.
 - Use motion only for entrance/exit and progress continuity.
 - A toast stays below an open result dialog. Sonner draws toasts above
@@ -945,7 +1001,7 @@ default control size and 20x20pt as the minimum. Our floor is WCAG 2.5.8 AA:
   for it (e.g. the 28px row checkbox gutter). Width is scarce in the center list.
 - A hidden control follows the scale too. `opacity-0` does not set
   `pointer-events: none`, so a gutter that keeps a neighbouring control
-  clickable must clear the hidden box (see `getCardContentPaddingClass`).
+  clickable must clear the hidden box (see `getCardCornerSpaceClass`).
 - Dense row controls may show a smaller glyph inside a 24px-or-larger target. An
   invisible `after:-inset-*` halo can extend the comfortable click area, but
   never over a row that is itself clickable: `opacity-0` controls stay
@@ -971,7 +1027,8 @@ web breakpoints.
 
 Rules:
 
-- Keep the main three-region model: sidebar, content, Inspector.
+- Keep the main three-region model: sidebar, content, Inspector. The Inspector is
+  the one region the user can hide.
 - Panels must remain usable at narrow widths through truncation, wrapping,
   scrolling, or progressive disclosure.
 - Text must not overlap icons, counters, badges, or adjacent actions.
@@ -1076,11 +1133,11 @@ avoid decorative effects.
 
 A bookmark can have one user-defined category. Use its name alongside the full-card wash on Installed cards, Tree roots, sidebar rows and the dashboard widget. Files and directories use their usual surface. Use the theme selector’s 17 chromatic swatches. The light wash mixes 8% pigment at OKLCH lightness 0.65 with the card. The dark wash mixes 20% at lightness 0.28. Both use chroma 0.16 and the existing text, ring and status colors. Selection sits above the wash. An unavailable saved hue displays Blue until the user picks another swatch.
 
-Keep a single category button beside the title. Below 20rem of card content width, move it to the right end of the source line. Preserve the source action, the row height and a 24px minimum target. Show full truncated names on hover and focus. Save before offering to classify. Escape leaves the bookmark saved. If a keyboard edit removes the current match, focus the next surviving category control, the preceding control at the end, or the Installed filter when none remain.
+Keep a single category button beside the title. Below 30rem of card content width, move it to the right end of the source line: the title line would cut both the name and the category there. Preserve the source action, the row height and a 24px minimum target. Show full truncated names on hover and focus. Save before offering to classify. Escape leaves the bookmark saved. If a keyboard edit removes the current match, focus the next surviving category control, the preceding control at the end, or the Installed filter when none remain.
 
 ### Installed Tree presentation
 
-Use a separate 36px view strip above the existing 36px bulk header. Place the compact connected List/Tree segmented control at the trailing edge; reserve a 24px Collapse all target at the leading edge in both modes. List is the default. The strip does not displace or duplicate the filter controls.
+Use a separate 36px view strip above the existing 36px bulk header. Place the compact connected List/Tree segmented control and, after it, the 28px Inspector button at the trailing edge; reserve a 24px Collapse all target at the leading edge in both modes. List is the default. The strip does not displace or duplicate the filter controls.
 
 Tree roots are flat 44px rows; directories, files and status rows are 36px. Use 13px system-font labels, 12px supporting text, 12px indentation per level and a 28px checkbox gutter with at least a 24px pointer target. Preserve the 264px pane floor with truncation and no horizontal scrolling.
 

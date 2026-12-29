@@ -208,6 +208,7 @@ export interface IpcEventContract {
   'settings:changed': { settings: Settings; requestId?: string }
   'backgrounds:changed': BackgroundSnapshot
   'theme:changed': ThemeState
+  'view:toggleInspector': void
   'activity:changed': ActivityEvent[]
 }
 

@@ -89,7 +89,7 @@ import { partitionGlobalDeleteTargets } from './reviewedDestructiveTargets'
 import {
   getBulkIneligibilityReason,
   getCardClickIntent,
-  getCardContentPaddingClass,
+  getCardCornerSpaceClass,
   getSkillItemVisibility,
 } from './skillItemHelpers'
 import { SourceLink } from './SourceLink'
@@ -341,12 +341,12 @@ const AMBER_STATUS_BADGE_CLASS =
   'inline-flex items-center gap-0.5 rounded-md border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 shrink-0'
 
 /**
- * Hides a title-row word below the 20rem "icon tier" card width while
- * keeping it in the a11y tree (`@max-` compiles to `width < 20rem`, measured
+ * Hides a title-row word below the 24rem "icon tier" card width while
+ * keeping it in the a11y tree (`@max-` compiles to `width < 24rem`, measured
  * on the card's content box). Single-sourced so the six collapsing labels
  * can't drift onto different breakpoints ({@link SkillTitleRow}).
  */
-const ICON_TIER_WORD_CLASS = '@max-[20rem]:sr-only'
+const ICON_TIER_WORD_CLASS = '@max-[24rem]:sr-only'
 
 /**
  * One amber "this row needs a look" pill on the title row — a glyph plus a
@@ -354,7 +354,7 @@ const ICON_TIER_WORD_CLASS = '@max-[20rem]:sr-only'
  * keeps the accessible name. Exists so the three sibling badges
  * (inaccessible / orphan / unreadable) share one implementation.
  * @param props.icon - Lucide glyph shown at every tier.
- * @param props.word - Status word; sr-only at or below 20rem card width.
+ * @param props.word - Status word; sr-only below 24rem card width.
  * @param props.ariaLabel - Accessible name for the icon-only form.
  * @param props.title - Hover explanation of the status.
  * @param props.testId - Optional per-skill test hook.
@@ -404,19 +404,18 @@ interface SkillTitleRowProps {
 /**
  * Renders skill identity and compact row actions without merging controls into the heading.
  *
- * Icon tier: below a 20rem card width (`@max-[20rem]` compiles to `width <
- * 20rem` on the card's content box, so with the 1px border it engages once
- * the outer width drops under ~322px) the word badges (`Protected`,
+ * Icon tier: below a 24rem card width (`@max-[24rem]` compiles to `width <
+ * 24rem` on the card's content box, so with the 1px border it engages once
+ * the outer width drops under ~386px) the word badges (`Protected`,
  * `inaccessible`, `orphan`, `unreadable`) and the `Add` / `G-Stack` labels
  * collapse to icon-only — the words go `sr-only` and each element keeps its
  * accessible name / `title`, the same words→glyph pattern as
  * {@link SelectionIndicator}. ("Icon tier" not "narrow tier" — the list
- * header already calls its 24–30rem band "narrow".) Derivation: ~322px outer
- * card width (320px content + 2px border), reached when a panel drops under
- * ~354px (window ≈ 980px at the default 50/50 split); at the
- * {@link PANEL_MIN_WIDTH_PX} floor the card is ~232px, where a single ~70px
- * word badge plus icon actions still leaves ~30px of name. Above the
- * breakpoint the full words render because the budget fits them.
+ * header already calls its 24–30rem band "narrow".) The tier covers the cards
+ * of two, three and four columns in the usual windows, where the words would
+ * cut the skill name: 336px is the narrowest card that shares a row, and a
+ * single column goes down to ~232px at the {@link PANEL_MIN_WIDTH_PX} floor.
+ * Above the breakpoint the full words render because the budget fits them.
  * @param props - Skill state flags and Add click handler for one list row.
  * @returns Header row with a clean skill heading plus adjacent actions.
  * @example
@@ -447,7 +446,10 @@ const SkillTitleRow = function SkillTitleRow({
             aria-label="Local skill"
           />
         )}
-        <span className="truncate">{skill.name}</span>
+        {/* Narrow columns cut long names, so hovering shows the whole one. */}
+        <span className="truncate" title={skill.name}>
+          {skill.name}
+        </span>
         {isProtected && (
           <span
             // react-doctor-disable-next-line react-doctor/prefer-tag-over-role -- composed "Protected" status pill collapsed to one labelled graphic via role="img"+aria-label. <img> needs a src and cannot contain the badge text.
@@ -510,7 +512,7 @@ const SkillTitleRow = function SkillTitleRow({
               {/* mr-0.5 separates icon from word; drop it in the icon tier so
                   the lone glyph stays centered in the ghost button. */}
               <Plus
-                className="mr-0.5 h-3 w-3 @max-[20rem]:mr-0"
+                className="mr-0.5 h-3 w-3 @max-[24rem]:mr-0"
                 aria-hidden="true"
               />
               <span className={ICON_TIER_WORD_CLASS}>Add</span>
@@ -887,7 +889,8 @@ export const SkillItem = function SkillItem({
             // `@container` so {@link SkillTitleRow}'s icon tier keys off the
             // card's own width (panel-driven), not the window — same pattern
             // as {@link InstalledListHeader} / {@link StatsWidget}.
-            'group @container cursor-pointer transition-all hover:border-primary/50 relative motion-reduce:transition-none',
+            // `h-full`: cards that share a row of the grid end on one line.
+            'group @container h-full cursor-pointer transition-all hover:border-primary/50 relative motion-reduce:transition-none',
             // A ticked row tints so the batch reads at a glance; the inspected
             // row's full `border-primary` below still outranks it. The tint is
             // a background image over the card's `bg-card`, which a
@@ -946,16 +949,14 @@ export const SkillItem = function SkillItem({
           <CardContent
             className={cn(
               'bookmark-card-content p-4',
-              // Reserve right space for the absolute-positioned X/bookmark
-              // overlays so the always-visible "+ Add" control never slides
-              // under them. Bookmark + X stack to 56px, so that case needs
-              // pr-15 (60px), not the single-button pr-8 (32px).
-              getCardContentPaddingClass({
+              // Room for the absolute-positioned corner buttons, so "+ Add" never
+              // slides under them. `globals.css` uses it on the title line only.
+              getCardCornerSpaceClass({
                 showProtect: true,
                 showBookmark,
                 showUnlinkButton: showUnlinkButtonBase,
                 // Use the pre-gate value: ProtectButton position is computed from
-                // showDeleteButtonBase, so padding must match that slot count.
+                // showDeleteButtonBase, so the room must match that slot count.
                 showDeleteButton: showDeleteButtonBase,
               }),
             )}

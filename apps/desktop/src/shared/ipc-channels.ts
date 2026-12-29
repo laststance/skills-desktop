@@ -85,6 +85,9 @@ export const IPC_CHANNELS = {
   THEME_BROADCAST: 'theme:broadcast',
   THEME_CHANGED: 'theme:changed',
 
+  // View menu: main owns the shortcut, the renderer owns the Inspector.
+  VIEW_TOGGLE_INSPECTOR: 'view:toggleInspector',
+
   // Activity timeline (dashboard) — append-only event log persisted under
   // userData. `list` hydrates the widget on mount; `changed` broadcasts the
   // new log after each recorded add/remove/sync.

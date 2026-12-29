@@ -214,6 +214,8 @@ async function renderSkillDetail(
         skillsViewMode: 'list' as const,
         markdownPreviewMode: 'code' as const,
         lastSeenVersion: null,
+        inspectorOpen: true,
+        inspectorWidthPx: null,
         hydrated: true,
       },
       agents: {

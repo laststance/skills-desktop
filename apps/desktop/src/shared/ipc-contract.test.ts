@@ -85,6 +85,7 @@ describe('IPC contract alignment', () => {
       [IPC_CHANNELS.SETTINGS_CHANGED]: true,
       [IPC_CHANNELS.BACKGROUNDS_CHANGED]: true,
       [IPC_CHANNELS.THEME_CHANGED]: true,
+      [IPC_CHANNELS.VIEW_TOGGLE_INSPECTOR]: true,
       [IPC_CHANNELS.ACTIVITY_CHANGED]: true,
     } as const satisfies Record<keyof IpcEventContract, true>
 
@@ -93,6 +94,6 @@ describe('IPC contract alignment', () => {
 
     // Runtime assertion: mapping covers exactly the contract keys
     // Assert
-    expect(eventChannelKeys).toHaveLength(11)
+    expect(eventChannelKeys).toHaveLength(12)
   })
 })

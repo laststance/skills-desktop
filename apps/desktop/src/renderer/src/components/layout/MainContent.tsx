@@ -10,6 +10,7 @@ import type React from 'react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { BackgroundAttribution } from '@/renderer/src/components/background/BackgroundAttribution'
 import { LockPruneDialog } from '@/renderer/src/components/dashboard/LockPruneDialog'
 import { SymlinkCleanupDialog } from '@/renderer/src/components/dashboard/SymlinkCleanupDialog'
 import {
@@ -86,7 +87,10 @@ import {
   type SourceFilterViewModel,
 } from '@/renderer/src/redux/selectors'
 import { selectProtectedNamesSet } from '@/renderer/src/redux/slices/protectSlice'
-import { setSkillsViewMode } from '@/renderer/src/redux/slices/rendererPreferencesSlice'
+import {
+  selectIsInspectorOpen,
+  setSkillsViewMode,
+} from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 import {
   clearSelection,
   clearSelectedOrphanSymlinks,
@@ -152,6 +156,9 @@ import type {
 
 import { BookmarkCategoryFilter } from '../bookmarks/BookmarkCategoryFilter'
 
+import { InspectorToggle } from './InspectorToggle'
+import { OPEN_OVERLAY_SELECTOR } from './openOverlay'
+
 /** One row of the skill-type include menu: the filter it selects plus its presentation. */
 interface SkillTypeFilterOption {
   value: SkillTypeFilter
@@ -209,10 +216,6 @@ type ExcludedSkillTypeToggleHandlers = Record<
   ExcludableSkillTypeFilter,
   () => void
 >
-
-/** Open overlays that own Escape and Cmd/Ctrl+A while they are up. */
-const OPEN_OVERLAY_SELECTOR =
-  '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]'
 
 interface InstalledBulkKeyboardShortcutsOptions {
   selectedCount: number
@@ -1062,6 +1065,7 @@ export const MainContent = function MainContent(): React.ReactElement {
   const mode = useAppSelector(
     (state) => state.rendererPreferences.skillsViewMode,
   )
+  const isInspectorOpen = useAppSelector(selectIsInspectorOpen)
   const [collapseToken, setCollapseToken] = useState(0)
   const [treeExpanded, setTreeExpanded] = useState(false)
   const dispatch = useAppDispatch()
@@ -1143,8 +1147,11 @@ export const MainContent = function MainContent(): React.ReactElement {
     <main
       id="main-content"
       tabIndex={-1}
-      className="h-full flex flex-col overflow-hidden outline-none"
+      className="relative h-full flex flex-col overflow-hidden outline-none"
     >
+      {/* Moves the window, like the strip above the Inspector, which may be hidden.
+          It covers only the toolbar's own top padding. */}
+      <div className="drag-region absolute inset-x-0 top-0 h-4" />
       <InstalledToolbar
         sourceFilter={sourceFilter}
         selectedAgentId={selectedAgentId}
@@ -1190,16 +1197,19 @@ export const MainContent = function MainContent(): React.ReactElement {
           >
             <ChevronsDownUp className="size-3.5" />
           </button>
-          <SegmentedControl
-            aria-label="Skills view"
-            size="sm"
-            value={mode}
-            onValueChange={(value) => dispatch(setSkillsViewMode(value))}
-            options={[
-              { value: 'list', label: 'List', icon: ListIcon },
-              { value: 'tree', label: 'Tree', icon: ListTree },
-            ]}
-          />
+          <div className="flex items-center gap-1">
+            <SegmentedControl
+              aria-label="Skills view"
+              size="sm"
+              value={mode}
+              onValueChange={(value) => dispatch(setSkillsViewMode(value))}
+              options={[
+                { value: 'list', label: 'List', icon: ListIcon },
+                { value: 'tree', label: 'Tree', icon: ListTree },
+              ]}
+            />
+            <InspectorToggle />
+          </div>
         </div>
         {/* Reserves the list's scrollbar gutter and each row's pr-[5px], so
                 the header's right edge lines up with the cards below. */}
@@ -1232,6 +1242,9 @@ export const MainContent = function MainContent(): React.ReactElement {
           </SkillsList>
         </div>
       </div>
+
+      {/* The credit belongs in the window's bottom-right corner, whichever pane is there. */}
+      {isInspectorOpen ? null : <BackgroundAttribution />}
 
       <UnlinkDialog />
       <AddSymlinkModal />

@@ -618,6 +618,9 @@ export function installStorybookElectronMock(): void {
       broadcast: async () => undefined,
       onChanged: () => cleanup,
     },
+    view: {
+      onToggleInspector: () => cleanup,
+    },
     activity: {
       list: async () => [],
       onChanged: () => cleanup,
