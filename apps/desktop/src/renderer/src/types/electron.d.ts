@@ -163,6 +163,9 @@ declare global {
         broadcast: (state: ThemeState) => Promise<void>
         onChanged: (callback: (state: ThemeState) => void) => () => void
       }
+      view: {
+        onToggleInspector: (callback: () => void) => () => void
+      }
       activity: {
         list: (options?: ActivityListOptions) => Promise<ActivityEvent[]>
         onChanged: (callback: (events: ActivityEvent[]) => void) => () => void

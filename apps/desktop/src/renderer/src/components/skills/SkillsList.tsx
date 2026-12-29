@@ -1,11 +1,6 @@
 import { SearchX } from 'lucide-react'
 import type React from 'react'
 import { useLayoutEffect, useRef } from 'react'
-import {
-  List,
-  type RowComponentProps,
-  type ListImperativeAPI,
-} from 'react-window'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { useInitialEffect } from '@/renderer/src/hooks/useInitialEffect'
@@ -39,26 +34,10 @@ import { toSearchQuery } from '@/shared/types'
 import { ALL_CATEGORIES } from '../../redux/bookmarkCategories'
 import { EmptyCategoryFilter } from '../bookmarks/BookmarkCategoryFilter'
 
-import {
-  type FilteredEditControl,
-  type FilteredEditHandler,
-  SkillItem,
-} from './SkillItem'
+import { SkillCardGrid, type SkillCardGridHandle } from './SkillCardGrid'
+import type { FilteredEditControl } from './SkillItem'
 import { getEmptyListMessage } from './skillsListHelpers'
 import { getSourceLinkModel } from './sourceLinkHelpers'
-
-/** Base height: padding (32) + title (24) + source link (20) + source-link mb-2 (8) + row gap pb-3 (12) + border (2) + font metrics (3) */
-const ROW_HEIGHT_BASE = 101
-/** Extra height for description (line-clamp-2, text-sm: ~40px + mt-1: 4px) */
-const ROW_HEIGHT_DESCRIPTION = 44
-/** Extra height for status badges row (pt-3: 12px + badge: 22px) */
-const ROW_HEIGHT_BADGES = 34
-
-/** Props passed to SkillRow via rowProps */
-interface SkillRowProps {
-  data: Skill[]
-  onFilteredEdit: FilteredEditHandler
-}
 
 /** Where focus goes once an edit has removed the card that held it. */
 interface PendingFocus {
@@ -182,46 +161,9 @@ function HiddenMatches({
 }
 
 /**
- * Virtual row component for react-window v2.
- * Receives `index` and `style` from List, plus `data` via rowProps.
- * @param props - RowComponentProps with skill data array
- * @returns Rendered skill item wrapped in positioned div
- * @example
- * <List rowComponent={SkillRow} rowProps={{ data: skills }} ... />
- */
-function SkillRow({
-  index,
-  style,
-  data,
-  onFilteredEdit,
-}: RowComponentProps<SkillRowProps>): React.ReactElement {
-  return (
-    <div style={style}>
-      <div className="pb-3 pr-[5px]">
-        <SkillItem skill={data[index]} onFilteredEdit={onFilteredEdit} />
-      </div>
-    </div>
-  )
-}
-
-/**
- * Keys each virtual row by its skill, so row state (the failure flash, an open
- * context menu) stays with that skill when a refresh or filter shifts the rows.
- * react-window keys rows by index otherwise. Module-level so the List gets the
- * stable function it requires.
- * @param index - Row index in the filtered list
- * @param rowProps - The List's rowProps, carrying the visible skills
- * @returns The row's skill name
- * @example
- * getSkillRowKey(0, { data: [taskSkill] }) // => 'task'
- */
-function getSkillRowKey(index: number, { data }: SkillRowProps): Skill['name'] {
-  return data[index].name
-}
-
-/**
- * List of all skills with search, agent filtering, and virtual scrolling.
- * Uses react-window v2 for O(visible) DOM nodes instead of O(n).
+ * List of all skills with search, agent filtering, and the messages for an
+ * empty list. {@link SkillCardGrid} draws the cards; `children` replaces them,
+ * which is how the Tree reuses the loading, error and empty states.
  */
 export const SkillsList = function SkillsList({
   children,
@@ -242,7 +184,7 @@ export const SkillsList = function SkillsList({
   const hiddenMatchCount = useAppSelector(selectSourceHiddenMatchCount)
   const filter = useAppSelector((state) => state.ui.installedCategoryFilter)
   const store = useAppStore()
-  const list = useRef<ListImperativeAPI | null>(null)
+  const grid = useRef<SkillCardGridHandle>(null)
   const pendingFocus = useRef<PendingFocus | undefined>(undefined)
 
   // Remember the pre-edit order. Only relocate focus if this edit actually removes the row.
@@ -271,7 +213,7 @@ export const SkillsList = function SkillsList({
     if (pendingFocus.current === undefined) return
     const { rowName, selector } = pendingFocus.current
     // The Inspector repeats some card controls, so a card's is sought in the list only.
-    const scope = rowName === null ? document : list.current?.element
+    const scope = rowName === null ? document : grid.current?.element
     const control = scope?.querySelector<HTMLElement>(selector)
     if (control) {
       control.focus()
@@ -282,7 +224,7 @@ export const SkillsList = function SkillsList({
     if (pendingFocus.current === undefined) return
     const { rowName } = pendingFocus.current
     const index = filteredSkills.findIndex((skill) => skill.name === rowName)
-    if (index >= 0) list.current?.scrollToRow({ index, align: 'auto' })
+    if (index >= 0) grid.current?.scrollToSkill(index)
     const frame = requestAnimationFrame(focusRenderedCard)
     return (): void => cancelAnimationFrame(frame)
   }, [filteredSkills])
@@ -294,29 +236,6 @@ export const SkillsList = function SkillsList({
   /** Resets the search query to empty; fired by the "Clear search" CTA in the search-miss empty state. */
   const handleClearSearch = (): void => {
     dispatch(setSearchQuery(toSearchQuery('')))
-  }
-
-  /**
-   * Compute row height from skill data without DOM measurement.
-   * @param index - Row index in filteredSkills
-   * @returns Height in px, accounting for description and status badges
-   */
-  const getRowHeight = (index: number): number => {
-    const skill = filteredSkills[index]
-    let height = ROW_HEIGHT_BASE
-    if (skill?.description) height += ROW_HEIGHT_DESCRIPTION
-    if (!selectedAgentId) height += ROW_HEIGHT_BADGES
-    return height
-  }
-
-  const rowProps = {
-    data: filteredSkills,
-    onFilteredEdit: editFilteredRow,
-  }
-  const listStyle = {
-    width: '100%',
-    height: '100%',
-    scrollbarGutter: 'stable',
   }
 
   if (loading && skills.length === 0) {
@@ -412,17 +331,12 @@ export const SkillsList = function SkillsList({
   if (children) return <>{children}</>
 
   return (
-    <List<SkillRowProps>
-      className="skills-list-scrollbar"
-      listRef={list}
-      onRowsRendered={focusRenderedCard}
-      rowComponent={SkillRow}
-      rowCount={filteredSkills.length}
-      rowHeight={getRowHeight}
-      rowKey={getSkillRowKey}
-      rowProps={rowProps}
-      overscanCount={5}
-      style={listStyle}
+    <SkillCardGrid
+      gridRef={grid}
+      skills={filteredSkills}
+      hasStatusBadges={!selectedAgentId}
+      onFilteredEdit={editFilteredRow}
+      onCardsRendered={focusRenderedCard}
     />
   )
 }

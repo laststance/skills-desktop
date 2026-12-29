@@ -49,9 +49,9 @@ describe('Settings → Keybindings', () => {
     // Arrange / Act
     const screen = await render(<Keybindings />)
 
-    // Assert — six canonical KEYBINDINGS map to six <li> rows.
+    // Assert — seven canonical KEYBINDINGS map to seven <li> rows.
     await expect
       .poll(() => screen.container.querySelectorAll('li').length)
-      .toBe(6)
+      .toBe(7)
   })
 })

@@ -3,6 +3,7 @@ import type { Middleware, Reducer } from '@reduxjs/toolkit'
 
 import {
   MARKDOWN_PREVIEW_MODE_KEY,
+  PANEL_MIN_WIDTH_PX,
   RELEASE_NOTES_LAST_SEEN_VERSION_KEY,
   RENDERER_PREFERENCES_STORAGE_KEY,
 } from '@/shared/constants'
@@ -11,6 +12,8 @@ import { createReportingLocalStorage } from './reportingLocalStorage'
 import {
   markReleaseNotesSeen,
   rendererPreferencesHydrated,
+  setInspectorOpen,
+  setInspectorWidthPx,
   setMarkdownPreviewMode,
   setSkillsViewMode,
   syncRendererPreferences,
@@ -19,21 +22,106 @@ import {
 
 type Preferences = Omit<RendererPreferencesState, 'hydrated'>
 
+type PreferenceName = keyof Preferences
+
+/** All that persistence has to know about one saved field. */
+interface PreferenceField<Value> {
+  /** Accepts a stored value; anything else loads as `fallback`. */
+  isValid: (value: unknown) => value is Value
+  fallback: Value
+  /** True for a field that data saved by an older version does not have. */
+  isNew: boolean
+  /** The action a user choice for this field dispatches. */
+  isEdit: (action: unknown) => boolean
+}
+
+/**
+ * The single list of saved fields; everything below derives from it. A field
+ * of {@link RendererPreferencesState} that is missing here does not compile.
+ */
+const PREFERENCE_FIELDS: {
+  [Name in PreferenceName]: PreferenceField<Preferences[Name]>
+} = {
+  skillsViewMode: {
+    isValid: (value) => value === 'list' || value === 'tree',
+    fallback: 'list',
+    isNew: true,
+    isEdit: setSkillsViewMode.match,
+  },
+  markdownPreviewMode: {
+    isValid: (value) => value === 'code' || value === 'reading',
+    fallback: 'code',
+    isNew: false,
+    isEdit: setMarkdownPreviewMode.match,
+  },
+  lastSeenVersion: {
+    isValid: (value): value is string | null =>
+      value === null || (typeof value === 'string' && value.length > 0),
+    fallback: null,
+    isNew: false,
+    isEdit: markReleaseNotesSeen.match,
+  },
+  inspectorOpen: {
+    isValid: (value) => typeof value === 'boolean',
+    fallback: true,
+    isNew: true,
+    isEdit: setInspectorOpen.match,
+  },
+  inspectorWidthPx: {
+    // A width under the pane's floor was never on screen.
+    isValid: (value): value is number | null =>
+      value === null ||
+      (typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value >= PANEL_MIN_WIDTH_PX),
+    fallback: null,
+    isNew: true,
+    isEdit: setInspectorWidthPx.match,
+  },
+}
+
+/** Narrows an object key to a saved field.
+ * @example isPreferenceName('inspectorOpen') // => true
+ */
+function isPreferenceName(name: string): name is PreferenceName {
+  return name in PREFERENCE_FIELDS
+}
+
+const PREFERENCE_NAMES = Object.keys(PREFERENCE_FIELDS).filter(isPreferenceName)
+
+/**
+ * Builds a full set of saved fields by asking for each one, for every place
+ * that chooses between a local, a stored and a default value.
+ * @param pick - Returns the value for one field.
+ * @example mapPreferences((name) => stored[name])
+ */
+function mapPreferences(
+  pick: <Name extends PreferenceName>(name: Name) => Preferences[Name],
+): Preferences {
+  return {
+    skillsViewMode: pick('skillsViewMode'),
+    markdownPreviewMode: pick('markdownPreviewMode'),
+    lastSeenVersion: pick('lastSeenVersion'),
+    inspectorOpen: pick('inspectorOpen'),
+    inspectorWidthPx: pick('inspectorWidthPx'),
+  }
+}
+
+/** Reads one stored property without trusting the stored value's type.
+ * @example readStoredField({ inspectorOpen: 'no' }, 'inspectorOpen') // => 'no'
+ */
+function readStoredField(value: object, name: PreferenceName): unknown {
+  return Object.entries(value).find(([key]) => key === name)?.[1]
+}
+
 /** Validates current or legacy fields before {@link parsePreferences} normalizes a remote notification.
  * @example isCompletePreferences({ markdownPreviewMode: 'reading', lastSeenVersion: null })
  */
 function isCompletePreferences(value: object): boolean {
-  return (
-    (!('skillsViewMode' in value) ||
-      value.skillsViewMode === 'list' ||
-      value.skillsViewMode === 'tree') &&
-    'markdownPreviewMode' in value &&
-    (value.markdownPreviewMode === 'code' ||
-      value.markdownPreviewMode === 'reading') &&
-    'lastSeenVersion' in value &&
-    (value.lastSeenVersion === null ||
-      (typeof value.lastSeenVersion === 'string' &&
-        value.lastSeenVersion.length > 0))
+  return PREFERENCE_NAMES.every((name) =>
+    name in value
+      ? PREFERENCE_FIELDS[name].isValid(readStoredField(value, name))
+      : PREFERENCE_FIELDS[name].isNew,
   )
 }
 
@@ -42,23 +130,11 @@ function isCompletePreferences(value: object): boolean {
  */
 function normalizePreferences(value: unknown): Preferences {
   const candidate = typeof value === 'object' && value !== null ? value : {}
-  return {
-    skillsViewMode:
-      'skillsViewMode' in candidate && candidate.skillsViewMode === 'tree'
-        ? 'tree'
-        : 'list',
-    markdownPreviewMode:
-      'markdownPreviewMode' in candidate &&
-      candidate.markdownPreviewMode === 'reading'
-        ? 'reading'
-        : 'code',
-    lastSeenVersion:
-      'lastSeenVersion' in candidate &&
-      typeof candidate.lastSeenVersion === 'string' &&
-      candidate.lastSeenVersion.length > 0
-        ? candidate.lastSeenVersion
-        : null,
-  }
+  return mapPreferences((name) => {
+    const field = PREFERENCE_FIELDS[name]
+    const stored = readStoredField(candidate, name)
+    return field.isValid(stored) ? stored : field.fallback
+  })
 }
 
 /** Reads only the dedicated middleware envelope; malformed events cannot reset a live choice.
@@ -243,56 +319,34 @@ export function createRendererPreferencesPersistence<
             throw new Error('Cannot read legacy preferences before saving')
           const latest = persisted ?? observed
           // A remote write can finish before its storage event reaches this renderer.
-          for (const field of [
-            'skillsViewMode',
-            'markdownPreviewMode',
-            'lastSeenVersion',
-          ] as const) {
-            if (latest[field] !== observed[field]) dirty.delete(field)
+          for (const name of PREFERENCE_NAMES) {
+            if (latest[name] !== observed[name]) dirty.delete(name)
           }
           const local = storeApi.getState().rendererPreferences
-          saved = {
-            skillsViewMode:
-              dirty.has('skillsViewMode') && edited.has('skillsViewMode')
-                ? local.skillsViewMode
-                : latest.skillsViewMode,
-            // A queued legacy import yields to canonical values created by another window.
-            markdownPreviewMode:
-              dirty.has('markdownPreviewMode') &&
-              (edited.has('markdownPreviewMode') || persisted === null)
-                ? local.markdownPreviewMode
-                : latest.markdownPreviewMode,
-            lastSeenVersion:
-              dirty.has('lastSeenVersion') &&
-              (edited.has('lastSeenVersion') || persisted === null)
-                ? local.lastSeenVersion
-                : latest.lastSeenVersion,
-          }
+          // A queued legacy import, which no edit made, yields to canonical values created by another window.
+          saved = mapPreferences((name) =>
+            dirty.has(name) && (edited.has(name) || persisted === null)
+              ? local[name]
+              : latest[name],
+          )
           storage.setItem(key, serializePreferences(saved))
         })
       },
       removeItem: storage.removeItem,
     },
-    merge: (persisted, current) => ({
-      ...current,
-      rendererPreferences: {
-        ...normalizePreferences(persisted.rendererPreferences),
-        ...(edited.has('skillsViewMode')
-          ? { skillsViewMode: current.rendererPreferences.skillsViewMode }
-          : {}),
-        // Preserve any action made before asynchronous hydration settles.
-        ...(edited.has('markdownPreviewMode')
-          ? {
-              markdownPreviewMode:
-                current.rendererPreferences.markdownPreviewMode,
-            }
-          : {}),
-        ...(edited.has('lastSeenVersion')
-          ? { lastSeenVersion: current.rendererPreferences.lastSeenVersion }
-          : {}),
-        hydrated: false,
-      },
-    }),
+    merge: (persisted, current) => {
+      const stored = normalizePreferences(persisted.rendererPreferences)
+      return {
+        ...current,
+        rendererPreferences: {
+          // Preserve any action made before asynchronous hydration settles.
+          ...mapPreferences((name) =>
+            edited.has(name) ? current.rendererPreferences[name] : stored[name],
+          ),
+          hydrated: false,
+        },
+      }
+    },
     onHydrationComplete: () => {
       hydrationComplete = true
       storeApi?.dispatch(rendererPreferencesHydrated())
@@ -309,13 +363,9 @@ export function createRendererPreferencesPersistence<
     return (next) => {
       const handle = bind(next)
       return (action) => {
-        const field = setSkillsViewMode.match(action)
-          ? 'skillsViewMode'
-          : setMarkdownPreviewMode.match(action)
-            ? 'markdownPreviewMode'
-            : markReleaseNotesSeen.match(action)
-              ? 'lastSeenVersion'
-              : null
+        const field = PREFERENCE_NAMES.find((name) =>
+          PREFERENCE_FIELDS[name].isEdit(action),
+        )
         if (field) {
           const unknownReleaseHistory =
             field === 'lastSeenVersion' &&
@@ -365,11 +415,7 @@ export function createRendererPreferencesPersistence<
       const canonicalWasPresent = canonicalPresent
       canonicalPresent = event.newValue !== null
       // Remote changes win for that field; unrelated unsaved local edits must survive.
-      for (const field of [
-        'skillsViewMode',
-        'markdownPreviewMode',
-        'lastSeenVersion',
-      ] as const) {
+      for (const field of PREFERENCE_NAMES) {
         // A clear already observed by a new local action cannot cancel that newer intent.
         if (
           !edited.has(field) ||
@@ -382,20 +428,11 @@ export function createRendererPreferencesPersistence<
       observed = preferences
       const local = storeApi?.getState().rendererPreferences
       storeApi?.dispatch(
-        syncRendererPreferences({
-          skillsViewMode:
-            dirty.has('skillsViewMode') && local
-              ? local.skillsViewMode
-              : preferences.skillsViewMode,
-          markdownPreviewMode:
-            dirty.has('markdownPreviewMode') && local
-              ? local.markdownPreviewMode
-              : preferences.markdownPreviewMode,
-          lastSeenVersion:
-            dirty.has('lastSeenVersion') && local
-              ? local.lastSeenVersion
-              : preferences.lastSeenVersion,
-        }),
+        syncRendererPreferences(
+          mapPreferences((name) =>
+            dirty.has(name) && local ? local[name] : preferences[name],
+          ),
+        ),
       )
     }
     target.addEventListener('storage', onStorage)

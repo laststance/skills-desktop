@@ -6,6 +6,7 @@ import { MACOS_TRAFFIC_LIGHT_POSITION_PX } from '@/shared/constants'
 import { toPixelHeight, toPixelWidth } from '@/shared/types'
 
 import { registerAllHandlers } from './ipc/handlers'
+import { typedSend } from './ipc/typedSend'
 import { initializeBackgrounds } from './services/backgrounds'
 import { getMainWindow, setMainWindow } from './services/mainWindowState'
 import { getSettings, loadSettings } from './services/settings'
@@ -249,6 +250,20 @@ function createMenu(): void {
         // power users rely on the standard shortcut to inspect visual
         // glitches and capture detail for bug reports (issue #123).
         { role: 'toggleDevTools' },
+        { type: 'separator' },
+        {
+          // The text stays the same like the toggles around it, so main does
+          // not need to know whether the Inspector is open.
+          label: 'Toggle Inspector',
+          accelerator: 'Ctrl+Cmd+I',
+          click: (_item, focusedWindow): void => {
+            const mainWindow = getMainWindow()
+            // Only the main window has an Inspector; with Settings in front,
+            // changing a window behind it would go unnoticed.
+            if (mainWindow === null || focusedWindow !== mainWindow) return
+            typedSend(mainWindow.webContents, 'view:toggleInspector')
+          },
+        },
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },

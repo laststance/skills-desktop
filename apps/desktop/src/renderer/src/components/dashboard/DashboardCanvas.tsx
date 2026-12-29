@@ -1,4 +1,5 @@
 import type React from 'react'
+import { useState } from 'react'
 import ReactGridLayout, {
   useContainerWidth,
   type Layout,
@@ -110,7 +111,11 @@ const DashboardGrid = function DashboardGrid({
   isEditMode,
 }: DashboardGridProps): React.ReactElement {
   const dispatch = useAppDispatch()
-  const { width, containerRef, mounted } = useContainerWidth()
+  const { width: measuredWidth, containerRef, mounted } = useContainerWidth()
+  // A hidden Inspector measures 0px, also for a moment while it comes back.
+  // Unmounting the grid then would lose the Dashboard's scroll position.
+  const [width, setWidth] = useState(measuredWidth)
+  if (measuredWidth > 0 && measuredWidth !== width) setWidth(measuredWidth)
 
   // Shape widgets → RGL layout. `i` must equal the child's `key`, and we
   // carry over min sizes from the registry so RGL enforces them on resize.
@@ -161,7 +166,7 @@ const DashboardGrid = function DashboardGrid({
 
   return (
     <div ref={containerRef} className="h-full w-full">
-      {mounted && width > 0 && (
+      {mounted && (
         <ReactGridLayout
           layout={layout}
           width={width}

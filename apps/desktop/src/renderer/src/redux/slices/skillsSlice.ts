@@ -1,6 +1,7 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 import { createAsyncThunk, createSlice, isPending } from '@reduxjs/toolkit'
 
+import { setInspectorOpen } from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 import type { RootState } from '@/renderer/src/redux/store'
 import type {
   AbsolutePath,
@@ -825,6 +826,14 @@ const skillsSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      // One action for both, so no render sees a hidden Inspector with a skill
+      // still selected: that state means "show the details modal".
+      .addCase(setInspectorOpen, (state, action) => {
+        if (action.payload) return
+        state.selectedSkill = null
+        state.inspectedFile = null
+        state.inspectorTabOverride = null
+      })
       .addCase(fetchSkills.pending, (state) => {
         state.filesGeneration += 1
         state.loading = true
@@ -1118,3 +1127,14 @@ export const selectBulkCopyModalOpen = (state: RootState): boolean =>
 export const selectBulkProgress = (
   state: RootState,
 ): DeleteProgressPayload | null => state.skills.bulkProgress
+
+/**
+ * True while the details modal shows the selected skill, which is whenever the
+ * Inspector is hidden. Derived, so no third flag can disagree with the two.
+ * @example const isOpen = useAppSelector(selectIsSkillDetailDialogOpen)
+ */
+export const selectIsSkillDetailDialogOpen = (
+  state: Pick<RootState, 'skills' | 'rendererPreferences'>,
+): boolean =>
+  !state.rendererPreferences.inspectorOpen &&
+  state.skills.selectedSkill !== null

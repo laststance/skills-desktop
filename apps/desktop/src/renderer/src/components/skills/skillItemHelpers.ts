@@ -200,45 +200,35 @@ export function getSkillItemVisibility(
 }
 
 /**
- * Tailwind right-padding class for a SkillItem card body.
+ * Tailwind class with the room that a card's title line leaves for the corner
+ * buttons. The lock, the bookmark and the X are `absolute` overlays outside the
+ * content flow, so without it the "Add" control slides under them. Only the
+ * title line is as high as the buttons: `globals.css` reads the variable there,
+ * and the lines below use the full width of the card.
  *
- * Exists because the action buttons (lock + bookmark + X) are `absolute`-positioned
- * overlays out of the content flow, so the body needs a manual right gutter to
- * keep its always-visible title-row controls (the "+ Add" button) from sliding
- * under those overlays.
+ * The X counts even though it rests at `opacity-0`: hiding a button that way
+ * does not set `pointer-events: none`, so it keeps taking clicks (DESIGN.md,
+ * Target sizing).
  *
- * The gutter reserves for the X even though it rests at `opacity-0`: hiding a
- * button that way does not set `pointer-events: none`, so it keeps eating
- * clicks at rest (DESIGN.md, Target sizing). Its box therefore does carry a
- * layout cost, so it uses the same 28px scale as the other two.
- *
- * Button positions (each 28px wide — the DESIGN.md `icon` token; the previous
- * 44px boxes reserved 144px around three 14px glyphs, squeezing the card
- * description to 70px at an 800px window):
- * - X (delete/unlink): right-0
- * - bookmark: right-7 when X shows, else right-0
- * - lock: right-14 when both X and bookmark show, else adjusts left
- *
- * Each returned value is the occupied stack (28px per slot) plus 4px of gap.
+ * Each value is 28px per button plus 4px of gap, minus the card's own 16px of
+ * right padding.
  *
  * @param flags - Which overlay buttons render (from `getSkillItemVisibility` + `canBookmarkSkill`)
  * @returns
- * - `'pr-22'` (88px): lock AND bookmark AND an X button all show → clear the 84px stack
- * - `'pr-15'` (60px): two of the three overlay slots occupied → clear 56px
- * - `'pr-8'` (32px): exactly one overlay slot occupied → clear 28px
- * - `'pr-4'` (16px): no overlay buttons → normal card padding
+ * - 4.5rem: lock, bookmark and an X
+ * - 2.75rem: two of the three
+ * - 1rem: exactly one
+ * - 0rem: no overlay button
  * @example
- * getCardContentPaddingClass({ showProtect: true, showBookmark: true, showUnlinkButton: false, showDeleteButton: true }) // => 'pr-22'
- * getCardContentPaddingClass({ showProtect: false, showBookmark: true, showUnlinkButton: false, showDeleteButton: true }) // => 'pr-15'
- * getCardContentPaddingClass({ showProtect: false, showBookmark: true, showUnlinkButton: false, showDeleteButton: false }) // => 'pr-8'
- * getCardContentPaddingClass({ showProtect: false, showBookmark: false, showUnlinkButton: false, showDeleteButton: false }) // => 'pr-4'
+ * getCardCornerSpaceClass({ showProtect: true, showBookmark: true, showUnlinkButton: false, showDeleteButton: true }) // => '[--card-corner-space:4.5rem]'
+ * getCardCornerSpaceClass({ showProtect: true, showBookmark: false, showUnlinkButton: false, showDeleteButton: false }) // => '[--card-corner-space:1rem]'
  */
-export function getCardContentPaddingClass(flags: {
+export function getCardCornerSpaceClass(flags: {
   showProtect: boolean
   showBookmark: boolean
   showUnlinkButton: boolean
   showDeleteButton: boolean
-}): 'pr-22' | 'pr-15' | 'pr-8' | 'pr-4' {
+}): `[--card-corner-space:${'4.5' | '2.75' | '1' | '0'}rem]` {
   const { showProtect, showBookmark, showUnlinkButton, showDeleteButton } =
     flags
   const hasXButton = showUnlinkButton || showDeleteButton
@@ -246,10 +236,10 @@ export function getCardContentPaddingClass(flags: {
   const overlayCount = [showProtect, showBookmark, hasXButton].filter(
     Boolean,
   ).length
-  if (overlayCount >= 3) return 'pr-22'
-  if (overlayCount === 2) return 'pr-15'
-  if (overlayCount === 1) return 'pr-8'
-  return 'pr-4'
+  if (overlayCount >= 3) return '[--card-corner-space:4.5rem]'
+  if (overlayCount === 2) return '[--card-corner-space:2.75rem]'
+  if (overlayCount === 1) return '[--card-corner-space:1rem]'
+  return '[--card-corner-space:0rem]'
 }
 
 /**

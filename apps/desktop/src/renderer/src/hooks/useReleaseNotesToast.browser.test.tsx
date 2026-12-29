@@ -150,6 +150,8 @@ test('waits for hydrated preferences and shows the update cue once across Strict
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.21.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
     }),
   )
   store.dispatch(rendererPreferencesHydrated())

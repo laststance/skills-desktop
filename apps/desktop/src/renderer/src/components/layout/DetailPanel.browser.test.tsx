@@ -69,11 +69,14 @@ async function createStore() {
     await import('@/renderer/src/redux/slices/skillsSlice')
   const { default: settingsReducer } =
     await import('@/renderer/src/redux/slices/settingsSlice')
+  const { default: rendererPreferencesReducer } =
+    await import('@/renderer/src/redux/slices/rendererPreferencesSlice')
   return configureStore({
     reducer: {
       ui: uiReducer,
       skills: skillsReducer,
       settings: settingsReducer,
+      rendererPreferences: rendererPreferencesReducer,
     },
     preloadedState: {
       settings: { ...DEFAULT_SETTINGS },

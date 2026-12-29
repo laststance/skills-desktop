@@ -196,6 +196,12 @@ contextBridge.exposeInMainWorld('electron', {
       typedInvoke('theme:broadcast', state),
     onChanged: createIpcListener<ThemeState>(IPC_CHANNELS.THEME_CHANGED),
   },
+  // View menu items that change the layout of the main window.
+  view: {
+    onToggleInspector: createIpcListener<void>(
+      IPC_CHANNELS.VIEW_TOGGLE_INSPECTOR,
+    ),
+  },
   // Activity timeline — append-only event log owned by main (userData/
   // activity-log.json). Renderer hydrates via `activity:list` and converges
   // via the `activity:changed` broadcast, mirroring the settings sync above.

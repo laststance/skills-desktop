@@ -12,6 +12,8 @@
 
 ### Added
 
+- Skills now fill the width of the window in up to four columns, in List and in Tree. The app picks the number by itself. In Tree, opening a skill makes only its own column longer.
+- Hide the panel on the right to give its space to the skills: with the button next to List and Tree, with View > Toggle Inspector (⌃⌘I), or by dragging its edge to the side. While it is hidden, a skill or file opens in a window of its own above the list. The app remembers whether the panel was open and how wide it was.
 - Exclude repositories from the Installed list and search. The repository menu now has Include and Exclude modes and a `Local` row for skills with no recorded repository, and Option-click on a repository name excludes it. When the filter hides what you search for, the empty list says so and offers "Show it".
 - Hover an agent in the sidebar to see how many skills are left in a folder that agent used before.
 - Optional Installed Tree view with lazy skill folders, nested file previews, keyboard navigation, shared file discovery and persistent List/Tree preference.

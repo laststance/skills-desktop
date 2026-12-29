@@ -182,6 +182,8 @@ describe('FileContent Markdown modes', () => {
         skillsViewMode: 'list',
         markdownPreviewMode: 'reading',
         lastSeenVersion: null,
+        inspectorOpen: true,
+        inspectorWidthPx: null,
       }),
     )
 

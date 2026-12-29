@@ -25,6 +25,7 @@ Skills Desktop provides a GUI to manage and monitor the skills already on your M
 
 - **73 AI Agents Supported** - Auto-detects Claude Code, Cursor, Codex, Gemini CLI, and more
 - **Symlink Status Visualization** - Valid (✓), Broken (◐), Inaccessible (!), Missing (○) indicators
+- **Skills in Columns** - List and Tree fill the window with up to four columns. Hide the Inspector on the right (⌃⌘I) to give its space to the skills
 - **Customizable Dashboard** - Widget-based home view with skill stats, symlink health, agent coverage, and bookmarks — drag, resize, and arrange across multiple pages
 - **54 Themes** - 34 OKLCH color themes (17 hues × light/dark) + 2 pure neutral + 18 tinted neutral
 - **Background Opacity** - In Settings → Appearance, choose Entire or Section and adjust backgrounds from 0–100% while text and icons stay solid. Reset restores 100%; each mode keeps its own values. See the [opacity behavior](DESIGN.md#window-opacity) and [settings contract](SPEC.md#settings-window).
@@ -83,7 +84,7 @@ updates, SHA-pinned least-privilege Actions, and branch protection.
 
 In the skill list, click a skill’s bookmark button. Choose a category such as **Security**, or press Escape to leave it uncategorized. To find it again, filter **Bookmarks** in the sidebar by the category you chose and open the bookmark. Click the repository link to reopen its source. When the skill has no recorded repository, its details show **Local**. Click a saved card’s category button to rename, recolor, or create a category.
 
-Use **List / Tree** above the skill list to choose cards or an expandable hierarchy. Tree opens skill folders on demand. Select a file to preview it on the right, or use arrow keys to navigate and Enter to open. Space selects an eligible skill for bulk actions; files and folders never become delete targets. **Collapse all** closes the hierarchy without reloading it. Search and agent/source filters work in either view, and the view choice survives restart.
+Use **List / Tree** above the skill list to choose cards or an expandable hierarchy. Tree opens skill folders on demand. Select a file to preview it on the right, or use arrow keys to navigate and Enter to open. While the panel on the right is hidden, skills and files open in a dialog instead. Space selects an eligible skill for bulk actions; files and folders never become delete targets. **Collapse all** closes the hierarchy without reloading it. Search and agent/source filters work in either view, and the view choice survives restart.
 
 ## Development
 

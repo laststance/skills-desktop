@@ -11,10 +11,12 @@ const TooltipTrigger = TooltipPrimitive.Trigger
  * Tooltip content with elevated background and subtle border.
  * Matches Pencil design: bg-elevated (#334155), border-subtle, shadow.
  * @param sideOffset - Distance from trigger element (default: 6px)
+ * @param collisionPadding - Smallest gap to the window edge (default: 8px)
  */
 const TooltipContent = function TooltipContent({
   className,
   sideOffset = 6,
+  collisionPadding = 8,
   ref,
   ...props
 }: React.ComponentPropsWithRef<typeof TooltipPrimitive.Content>) {
@@ -23,6 +25,7 @@ const TooltipContent = function TooltipContent({
       <TooltipPrimitive.Content
         ref={ref}
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         className={cn(
           'opaque-surface z-50 overflow-hidden rounded-md',
           'bg-slate-700 border border-slate-600',

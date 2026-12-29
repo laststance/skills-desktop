@@ -147,7 +147,7 @@ Agent definitions are synced with [vercel-labs/skills CLI](https://github.com/ve
 
 ### Dashboard
 
-When no skill is selected, the detail panel renders a customizable, widget-based dashboard (`DashboardCanvas`) as the home view. The skill list stays in the center panel, and the window has no tab bar. Layout is a draggable, resizable grid persisted across launches via the Redux `dashboard` slice.
+When no skill is selected, the detail panel renders a customizable, widget-based dashboard (`DashboardCanvas`) as the home view. The skill list stays in the center panel, and the window has no tab bar. The user can hide the panel; a skill opened meanwhile shows in a modal. Layout is a draggable, resizable grid persisted across launches via the Redux `dashboard` slice.
 
 - [x] Widget grid with drag-to-move and resize (edit mode via `DashboardEditToolbar`)
 - [x] Multiple dashboard pages with tab navigation (`DashboardPageTabs`)
@@ -984,10 +984,11 @@ Internal IDs map to CLI identifiers via `AGENT_DEFINITIONS`:
 
 ## Optional Installed Tree
 
+- List and Tree show 1 to 4 columns, the same number in both, chosen by the width of the list: a column is added only while every card keeps 336px. List reads left to right, Tree top to bottom.
 - List remains the default. The separate 36px view strip retains its position in either mode; the existing filters and bulk header keep their semantics.
 - List and Tree show the same skills, one row each. The source view lists the skills of the source folder; an agent view also lists links that only this agent has, and two such links to one folder are two rows in both modes. The inspected row and file are marked under the skill they were opened from.
 - Tree hierarchy is skill → relative directory → previewable file. Search remains skill-metadata search: children never bypass a hidden root. Filename/content search and repository grouping are deferred.
-- Root label/Enter inspects the skill. Disclosure/Right expands; Left collapses or moves to the parent. Up/Down/Home/End move keyboard focus only. Directories toggle with Enter/Space; files open in the Inspector's temporary Files tab.
+- Root label/Enter inspects the skill. Disclosure/Right expands; Left collapses or moves to the parent. Up/Down/Home/End move keyboard focus only. Directories toggle with Enter/Space; files open in the temporary Files tab of the Inspector or, while it is hidden, of the details modal.
 - Root Space, checkbox and Command-click toggle eligible bulk selection; Shift extends the range across filtered eligible roots. Command-A/Escape retain the existing Installed shortcuts. Descendants are never bulk mutation targets. Shift-F10 opens the root actions menu; Tab leaves the tree.
 - List/Tree switching preserves search, filters, inspected file and bulk selection. First Tree entry reveals the current visible file without moving keyboard focus. Collapse all cancels a pending reveal and performs no filesystem work.
 - Loading, empty, partial, missing, denied, size/depth limits and transient failure states are distinct. Retry is manual and keeps a readable subset. Missing roots require Rescan; fixed limits do not invite ineffective retries.
