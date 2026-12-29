@@ -35,10 +35,6 @@ import {
 export const WIDGET_SIZES: Readonly<
   Record<WidgetType, { defaultSize: WidgetSize; minSize: WidgetSize }>
 > = {
-  welcome: {
-    defaultSize: { w: toGridColumnSpan(6), h: toGridRowSpan(3) },
-    minSize: { w: toGridColumnSpan(4), h: toGridRowSpan(2) },
-  },
   stats: {
     defaultSize: { w: toGridColumnSpan(3), h: toGridRowSpan(2) },
     minSize: { w: toGridColumnSpan(2), h: toGridRowSpan(2) },
@@ -54,10 +50,6 @@ export const WIDGET_SIZES: Readonly<
   bookmarks: {
     defaultSize: { w: toGridColumnSpan(3), h: toGridRowSpan(3) },
     minSize: { w: toGridColumnSpan(2), h: toGridRowSpan(2) },
-  },
-  'quick-actions': {
-    defaultSize: { w: toGridColumnSpan(6), h: toGridRowSpan(3) },
-    minSize: { w: toGridColumnSpan(3), h: toGridRowSpan(3) },
   },
   'agent-heatmap': {
     defaultSize: { w: toGridColumnSpan(6), h: toGridRowSpan(4) },

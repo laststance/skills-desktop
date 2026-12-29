@@ -10,19 +10,14 @@ import '@/renderer/src/styles/globals.css'
 /**
  * Render the WidgetPicker open, inside a real-reducer store seeded with one
  * empty page so a clicked widget lands via the normal add path. dashboard /
- * skills / agents are the only slices the default (Welcome) and Skill Stats
+ * skills / agents are the only slices the Skill Stats and Agent Coverage
  * previews read from — the preview mounts the REAL widget body.
  * @param onOpenChange - Spy for the dialog's open-state callback.
- * @param options - `welcomeDismissed` pre-dispatches `dismissWelcome()` to
- *   simulate a returning user (Welcome's body then renders only a muted hint).
  * @returns Render handle + the Redux store for state assertions.
  */
-async function renderPicker(
-  onOpenChange: (open: boolean) => void,
-  options: { welcomeDismissed?: boolean } = {},
-) {
+async function renderPicker(onOpenChange: (open: boolean) => void) {
   const [
-    { default: dashboardReducer, addPage, dismissWelcome },
+    { default: dashboardReducer, addPage },
     { default: skillsReducer },
     { default: agentsReducer },
     { default: widgetPickerReducer },
@@ -45,8 +40,6 @@ async function renderPicker(
   })
   // One empty page so the clicked widget is placed via the common add path.
   store.dispatch(addPage({ name: toDashboardPageName('Test Page') }))
-  // Simulate a returning user who already dismissed the Welcome card.
-  if (options.welcomeDismissed) store.dispatch(dismissWelcome())
 
   const screen = await render(
     <Provider store={store}>
@@ -59,37 +52,28 @@ async function renderPicker(
 describe('WidgetPicker', () => {
   test('previews the first widget live when the modal opens', async () => {
     // Arrange + Act
-    const { store } = await renderPicker(vi.fn())
+    const { screen } = await renderPicker(vi.fn())
 
-    // Assert: the preview stage is driven by Welcome when the user has not
-    // dismissed that widget before.
+    // Assert: the focused row and the preview stage agree on Skill Stats.
     await expect
-      .poll(() => store.getState().widgetPicker.activePreviewType)
-      .toBe('welcome')
-  })
-
-  test('seeds the open-default preview on the next widget when Welcome was already dismissed', async () => {
-    // Arrange + Act: returning user — Welcome is dismissed, so its body would
-    // render only a muted hint and make a useless first frame.
-    const { store } = await renderPicker(vi.fn(), { welcomeDismissed: true })
-
-    // Assert: the stage opens on Skill Stats instead...
+      .element(screen.getByRole('button', { name: /skill stats/i }))
+      .toHaveFocus()
     await expect
-      .poll(() => store.getState().widgetPicker.activePreviewType)
-      .toBe('stats')
+      .element(screen.getByTestId('widget-picker-preview-body'))
+      .toHaveAttribute('data-preview-type', 'stats')
   })
 
   test('swaps the preview to the live component of the hovered widget', async () => {
     // Arrange
-    const { screen, store } = await renderPicker(vi.fn())
+    const { screen } = await renderPicker(vi.fn())
 
-    // Act: hover the Skill Stats row.
-    await screen.getByRole('button', { name: /skill stats/i }).hover()
+    // Act: hover Agent Coverage, because the preview already opens on Skill Stats.
+    await screen.getByRole('button', { name: /agent coverage/i }).hover()
 
-    // Assert: the Stats widget body now drives the preview...
+    // Assert: the Agent Coverage body now drives the preview.
     await expect
-      .poll(() => store.getState().widgetPicker.activePreviewType)
-      .toBe('stats')
+      .element(screen.getByTestId('widget-picker-preview-body'))
+      .toHaveAttribute('data-preview-type', 'coverage')
   })
 
   test('adds the clicked widget to the page and closes the modal', async () => {
@@ -110,18 +94,18 @@ describe('WidgetPicker', () => {
 
   test('updates the preview when a row receives keyboard focus', async () => {
     // Arrange
-    const { screen, store } = await renderPicker(vi.fn())
+    const { screen } = await renderPicker(vi.fn())
 
-    // Act: move keyboard focus onto the Skill Stats row (no pointer involved).
-    const statsRow = screen
-      .getByRole('button', { name: /skill stats/i })
+    // Act: move keyboard focus onto the Agent Coverage row (no pointer involved).
+    const coverageRow = screen
+      .getByRole('button', { name: /agent coverage/i })
       .element()
-    if (statsRow instanceof HTMLElement) statsRow.focus()
+    if (coverageRow instanceof HTMLElement) coverageRow.focus()
 
     // Assert: focus alone drives the live preview, so keyboard users get the
     // same preview as mouse users.
     await expect
-      .poll(() => store.getState().widgetPicker.activePreviewType)
-      .toBe('stats')
+      .element(screen.getByTestId('widget-picker-preview-body'))
+      .toHaveAttribute('data-preview-type', 'coverage')
   })
 })

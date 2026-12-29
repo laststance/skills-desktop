@@ -159,12 +159,10 @@ When no skill is selected, the detail panel renders a customizable, widget-based
 
 | Widget         | Shows                                                                                  |
 | -------------- | -------------------------------------------------------------------------------------- |
-| Welcome        | Dismissible introduction card shown on first launch                                    |
 | Skill Stats    | Totals for skills, linked skills, and agents at a glance                               |
 | Symlink Health | Valid vs. broken symlinks across all agents; "Scan issues" opens orphan/broken cleanup |
 | Agent Coverage | Which agents have which skills — quick matrix view                                     |
 | Bookmarks      | Saved skills, their optional category and known repository                             |
-| Quick Actions  | Frequent actions: refresh, reset layout                                                |
 
 **Experimental widgets** — hidden from the picker unless `FEATURE_FLAGS.ENABLE_DASHBOARD_EXPERIMENTAL` is enabled:
 

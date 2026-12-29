@@ -41,7 +41,9 @@ export interface MigratableState {
 }
 
 /**
- * Per-widget minimum sizes. **Mirror** of `WIDGET_REGISTRY[*].minSize` in
+ * v4 floor — the Symlink Health widget's `minSize.h` grew 2 → 3 after its
+ * "Scan issues" action row clipped against the card's bottom edge at h=2.
+ * **Mirror** of `WIDGET_REGISTRY['health'].minSize` in
  * `src/renderer/src/components/dashboard/widgets/registry.ts`. Lives here as a
  * plain map so this module stays free of the widget-component graph (lucide
  * icons, slice imports), preventing a circular import via the renderer
@@ -50,18 +52,6 @@ export interface MigratableState {
  * **When you bump a widget's `minSize` in the registry, add the new floor
  * here AND ship a new migration.** Otherwise persisted layouts on the prior
  * floor will silently violate the registry constraint after upgrade.
- */
-export const V2_WIDGET_MIN_SIZES = {
-  'quick-actions': { w: toGridColumnSpan(3), h: toGridRowSpan(3) },
-} as const satisfies Partial<Record<WidgetType, WidgetSize>>
-
-/**
- * v4 floor — the Symlink Health widget's `minSize.h` grew 2 → 3 after its
- * "Scan issues" action row clipped against the card's bottom edge at h=2.
- * **Mirror** of `WIDGET_REGISTRY['health'].minSize`, kept here for the
- * same reason as {@link V2_WIDGET_MIN_SIZES} — this module must stay free of
- * the widget-component graph. Same contract: bump the registry, add the floor
- * here, AND ship a migration.
  */
 export const V4_WIDGET_MIN_SIZES = {
   health: { w: toGridColumnSpan(2), h: toGridRowSpan(3) },
@@ -109,10 +99,10 @@ function migrateV0ToV1(state: MigratableState): void {
 
 /**
  * Walk every persisted dashboard widget and clamp `{w,h}` upward to a per-type
- * floor — the shared engine behind the v1 → v2 and v3 → v4 dashboard
- * migrations. Both raised a widget's registry `minSize`, so layouts persisted
- * on the old floor must be rewritten in storage; otherwise react-grid-layout
- * re-clamps them mid-render and shoves the user's arranged neighbors. Mutates
+ * floor — the engine behind the v3 → v4 dashboard migration. When a widget's
+ * registry `minSize` grows, layouts persisted on the old floor must be rewritten
+ * in storage; otherwise react-grid-layout re-clamps them mid-render and shoves
+ * the user's arranged neighbors. Mutates
  * `state.dashboard` in place and no-ops when the slice is missing or malformed
  * (a thrown migration makes the storage middleware wipe every persisted slice).
  *
@@ -177,19 +167,6 @@ function clampPersistedWidgetSizes(
       if (typeof widget.h === 'number' && widget.h < min.h) widget.h = min.h
     }
   }
-}
-
-/**
- * v1 → v2 migration for the dashboard slice. The Quick Actions widget's
- * `minSize.h` was bumped from 2 to 3 alongside a `GRID_ROW_HEIGHT_PX`
- * increase (48 → 64). Persisted layouts saved before the bump carry the old
- * `h: 2` for Quick Actions; without a clamp, react-grid-layout would silently
- * re-clamp on first render, shoving neighboring widgets and producing a
- * surprise jolt for users who carefully arranged their dashboard. Delegates to
- * {@link clampPersistedWidgetSizes} with the v2 floors.
- */
-function migrateV1ToV2(state: MigratableState): void {
-  clampPersistedWidgetSizes(state, V2_WIDGET_MIN_SIZES, 'migrateV1ToV2')
 }
 
 /**
@@ -293,6 +270,12 @@ const V7_REMOVED_WIDGET_TYPES: ReadonlySet<unknown> = new Set([
   'whats-new',
 ])
 
+/** Dashboard widgets that v8 no longer ships. Neither has a registry entry. */
+const V8_REMOVED_WIDGET_TYPES: ReadonlySet<unknown> = new Set([
+  'welcome',
+  'quick-actions',
+])
+
 /**
  * Drop widgets the app no longer ships from every persisted dashboard page.
  * A page goes away only when this step emptied it: a page the user left empty
@@ -303,12 +286,16 @@ const V7_REMOVED_WIDGET_TYPES: ReadonlySet<unknown> = new Set([
  * storage middleware remove the whole key. Malformed entries stay as they are.
  *
  * @param state - migratable persisted state; `dashboard` may be any shape.
+ * @param removedTypes - widget types that this schema version stopped shipping.
  * @returns nothing — `state.dashboard` is mutated in place.
  * @example
  * // pages: [Overview, Discovery(trending, whats-new)] → [Overview]
- * removeRetiredWidgets(state)
+ * removeRetiredWidgets(state, V7_REMOVED_WIDGET_TYPES)
  */
-function removeRetiredWidgets(state: MigratableState): void {
+function removeRetiredWidgets(
+  state: MigratableState,
+  removedTypes: ReadonlySet<unknown>,
+): void {
   if (!state.dashboard || typeof state.dashboard !== 'object') return
   const dashboard = state.dashboard as {
     pages?: unknown
@@ -323,7 +310,7 @@ function removeRetiredWidgets(state: MigratableState): void {
       (widget) =>
         !widget ||
         typeof widget !== 'object' ||
-        !V7_REMOVED_WIDGET_TYPES.has((widget as { type?: unknown }).type),
+        !removedTypes.has((widget as { type?: unknown }).type),
     )
     // Untouched pages, empty ones included, are the user's own arrangement.
     if (keptWidgets.length === page.widgets.length) continue
@@ -412,8 +399,22 @@ function relinkRegistryBookmarks(state: MigratableState): void {
  * screens left behind: their dashboard widgets and their skills.sh links.
  */
 function migrateV6ToV7(state: MigratableState): void {
-  removeRetiredWidgets(state)
+  removeRetiredWidgets(state, V7_REMOVED_WIDGET_TYPES)
   relinkRegistryBookmarks(state)
+}
+
+/**
+ * v7 → v8 migration for the Welcome and Quick Actions removal. Drops both
+ * widgets from the saved dashboard, and with them the Actions page unless the
+ * user put another widget there. Also drops the Welcome dismissal flag, which
+ * nothing reads any more. Saved positions stay: react-grid-layout moves the
+ * remaining widgets up on mount and saves the result.
+ */
+function migrateV7ToV8(state: MigratableState): void {
+  removeRetiredWidgets(state, V8_REMOVED_WIDGET_TYPES)
+  if (state.dashboard && typeof state.dashboard === 'object') {
+    delete (state.dashboard as { welcomeDismissed?: unknown }).welcomeDismissed
+  }
 }
 
 /**
@@ -430,7 +431,9 @@ export function migrateState<T extends MigratableState>(
   state: T,
   oldVersion: number,
 ): T {
-  let current = oldVersion
+  // Storage is untyped. A version saved as text would match no case below, and
+  // the throw makes the middleware delete every saved setting.
+  let current = Number(oldVersion)
   while (current < PERSIST_STATE_VERSION) {
     switch (current) {
       case 0:
@@ -438,7 +441,7 @@ export function migrateState<T extends MigratableState>(
         current = 1
         break
       case 1:
-        migrateV1ToV2(state)
+        // v2 only resized the Quick Actions widget, which v8 removes.
         current = 2
         break
       case 2:
@@ -460,6 +463,10 @@ export function migrateState<T extends MigratableState>(
       case 6:
         migrateV6ToV7(state)
         current = 7
+        break
+      case 7:
+        migrateV7ToV8(state)
+        current = 8
         break
       default:
         throw new Error(

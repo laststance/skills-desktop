@@ -503,7 +503,7 @@ describe('persisted state boot (full localStorage)', () => {
     const { setMarkdownPreviewMode } =
       await import('./slices/rendererPreferencesSlice')
     await vi.waitFor(() =>
-      expect(JSON.parse(values.get(PERSIST_STORAGE_KEY)!).version).toBe(7),
+      expect(JSON.parse(values.get(PERSIST_STORAGE_KEY)!).version).toBe(8),
     )
     const lastSaved = values.get(PERSIST_STORAGE_KEY)
     full = true

@@ -84,7 +84,7 @@ test('managing installed skills makes no outbound request and starts no process'
     const dashboardPages = page
       .getByRole('tablist', { name: 'Dashboard pages' })
       .getByRole('tab')
-    await expect(dashboardPages).toHaveCount(3)
+    await expect(dashboardPages).toHaveCount(2)
     for (const dashboardPage of await dashboardPages.all()) {
       await dashboardPage.click()
       await expect(dashboardPage).toHaveAttribute('aria-selected', 'true')

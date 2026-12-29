@@ -29,13 +29,12 @@ async function createTestStore() {
  * @param dashboard - Full dashboard slice state to preload.
  * @returns A configured store seeded with that dashboard state.
  * @example
- * const store = await createTestStoreWithDashboard({ pages: [page], currentPageId: 'p_stale' as DashboardPageId, isEditMode: false, welcomeDismissed: false, initialized: true })
+ * const store = await createTestStoreWithDashboard({ pages: [page], currentPageId: 'p_stale' as DashboardPageId, isEditMode: false, initialized: true })
  */
 async function createTestStoreWithDashboard(dashboard: {
   pages: DashboardPage[]
   currentPageId: DashboardPageId | null
   isEditMode: boolean
-  welcomeDismissed: boolean
   lockPruneBannerDismissed: boolean
   initialized: boolean
 }) {
@@ -59,13 +58,12 @@ describe('dashboardSlice', () => {
       expect(state.pages).toEqual([])
       expect(state.currentPageId).toBeNull()
       expect(state.isEditMode).toBe(false)
-      expect(state.welcomeDismissed).toBe(false)
       expect(state.initialized).toBe(false)
     })
   })
 
   describe('seedDefaultsIfEmpty', () => {
-    test('lays out the three default pages and selects the first on first run', async () => {
+    test('lays out the two default pages and selects the first on first run', async () => {
       // Arrange
       const { seedDefaultsIfEmpty } = await import('./dashboardSlice')
       const store = await createTestStore()
@@ -77,7 +75,6 @@ describe('dashboardSlice', () => {
       const state = store.getState().dashboard
       expect(state.pages.map((page) => page.name)).toEqual([
         'Overview',
-        'Actions',
         'Personal',
       ])
       expect(state.currentPageId).toBe(state.pages[0].id)
@@ -108,13 +105,13 @@ describe('dashboardSlice', () => {
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
-      const discoveryPage = store.getState().dashboard.pages[1]
+      const personalPage = store.getState().dashboard.pages[1]
 
       // Act
-      store.dispatch(setCurrentPage(discoveryPage.id))
+      store.dispatch(setCurrentPage(personalPage.id))
 
       // Assert
-      expect(store.getState().dashboard.currentPageId).toBe(discoveryPage.id)
+      expect(store.getState().dashboard.currentPageId).toBe(personalPage.id)
     })
 
     test('stays on the current page when asked to navigate to a stale page id', async () => {
@@ -163,15 +160,15 @@ describe('dashboardSlice', () => {
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
-      // Actions page seeds with 1 widget → room for more.
-      const actionsPage = store.getState().dashboard.pages[2]
-      store.dispatch(setCurrentPage(actionsPage.id))
+      // Personal page seeds with 1 widget → room for more.
+      const personalPage = store.getState().dashboard.pages[1]
+      store.dispatch(setCurrentPage(personalPage.id))
 
       // Act
       store.dispatch(addWidget({ type: 'stats' }))
 
       // Assert
-      const currentPage = store.getState().dashboard.pages[2]
+      const currentPage = store.getState().dashboard.pages[1]
       expect(currentPage.widgets.length).toBe(2)
       const appendedWidget = currentPage.widgets[currentPage.widgets.length - 1]
       expect(appendedWidget.type).toBe('stats')
@@ -183,17 +180,19 @@ describe('dashboardSlice', () => {
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
-      // Overview seeds with 4 widgets — hits MAX_WIDGETS_PER_PAGE.
       const overviewPage = store.getState().dashboard.pages[0]
       store.dispatch(setCurrentPage(overviewPage.id))
+      // Overview seeds with 3 widgets; a 4th hits MAX_WIDGETS_PER_PAGE.
+      store.dispatch(addWidget({ type: 'bookmarks' }))
+      expect(store.getState().dashboard.pages[0].widgets.length).toBe(4)
 
       // Act
       store.dispatch(addWidget({ type: 'stats' }))
 
       // Assert
       const state = store.getState().dashboard
-      // 3 seeded pages + 1 auto-created overflow page.
-      expect(state.pages.length).toBe(4)
+      // 2 seeded pages + 1 auto-created overflow page.
+      expect(state.pages.length).toBe(3)
       // Auto-created page becomes the current page.
       expect(state.currentPageId).toBe(state.pages[state.pages.length - 1].id)
     })
@@ -213,7 +212,6 @@ describe('dashboardSlice', () => {
         pages: [firstPage],
         currentPageId: 'p_gone' as DashboardPageId,
         isEditMode: false,
-        welcomeDismissed: false,
         lockPruneBannerDismissed: false,
         initialized: true,
       })
@@ -366,16 +364,16 @@ describe('dashboardSlice', () => {
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
-      // Actions page seeds with a single widget.
-      const actionsPage = store.getState().dashboard.pages[2]
-      const onlyWidgetId = actionsPage.widgets[0].id
+      // Personal page seeds with a single widget.
+      const personalPage = store.getState().dashboard.pages[1]
+      const onlyWidgetId = personalPage.widgets[0].id
 
       // Act
       store.dispatch(removeWidget(onlyWidgetId))
 
       // Assert
-      // 3 seeded pages, the emptied Actions page is dropped → 2 remain.
-      expect(store.getState().dashboard.pages.length).toBe(2)
+      // 2 seeded pages, the emptied Personal page is dropped → 1 remains.
+      expect(store.getState().dashboard.pages.length).toBe(1)
     })
 
     test('ignores removeWidget when the widget id is not found on any page', async () => {
@@ -407,40 +405,34 @@ describe('dashboardSlice', () => {
 
       // Assert
       const state = store.getState().dashboard
-      // 3 seeded pages + 1 newly added page.
-      expect(state.pages.length).toBe(4)
+      // 2 seeded pages + 1 newly added page.
+      expect(state.pages.length).toBe(3)
       const lastPage = state.pages[state.pages.length - 1]
       expect(lastPage.widgets).toEqual([])
       expect(state.currentPageId).toBe(lastPage.id)
     })
 
     test('does not reuse a page name after a middle auto-named page is deleted', async () => {
-      // Arrange: seed 3 named pages, then auto-add "Page 4" and "Page 5".
+      // Arrange: seed 2 named pages, then auto-add "Page 3" and "Page 4".
       const { addPage, removePage, seedDefaultsIfEmpty } =
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
+      store.dispatch(addPage()) // => "Page 3"
       store.dispatch(addPage()) // => "Page 4"
-      store.dispatch(addPage()) // => "Page 5"
-      const pageFour = store
+      const pageThree = store
         .getState()
-        .dashboard.pages.find((page) => page.name === 'Page 4')
-      if (!pageFour) throw new Error('expected an auto-named "Page 4"')
+        .dashboard.pages.find((page) => page.name === 'Page 3')
+      if (!pageThree) throw new Error('expected an auto-named "Page 3"')
 
-      // Act: delete the middle "Page 4", then auto-add another page.
-      store.dispatch(removePage(pageFour.id))
+      // Act: delete the middle "Page 3", then auto-add another page.
+      store.dispatch(removePage(pageThree.id))
       store.dispatch(addPage())
 
-      // Assert: the new page skips the still-present "Page 5" and becomes
-      // "Page 6", so no two tabs ever share a name.
+      // Assert: the new page skips the still-present "Page 4" and becomes
+      // "Page 5", so no two tabs ever share a name.
       const names = store.getState().dashboard.pages.map((page) => page.name)
-      expect(names).toEqual([
-        'Overview',
-        'Actions',
-        'Personal',
-        'Page 5',
-        'Page 6',
-      ])
+      expect(names).toEqual(['Overview', 'Personal', 'Page 4', 'Page 5'])
       expect(new Set(names).size).toBe(names.length)
     })
 
@@ -450,12 +442,12 @@ describe('dashboardSlice', () => {
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
-      const discoveryPage = store.getState().dashboard.pages[1]
+      const personalPage = store.getState().dashboard.pages[1]
 
       // Act
       store.dispatch(
         renamePage({
-          pageId: discoveryPage.id,
+          pageId: personalPage.id,
           name: toDashboardPageName('Exploration'),
         }),
       )
@@ -470,14 +462,14 @@ describe('dashboardSlice', () => {
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
-      const discoveryPage = store.getState().dashboard.pages[1]
+      const personalPage = store.getState().dashboard.pages[1]
 
       // Act
-      store.dispatch(removePage(discoveryPage.id))
+      store.dispatch(removePage(personalPage.id))
 
       // Assert
       const pages = store.getState().dashboard.pages
-      expect(pages.some((p) => p.id === discoveryPage.id)).toBe(false)
+      expect(pages.some((p) => p.id === personalPage.id)).toBe(false)
     })
 
     test('jumps to the previous page after deleting the page being viewed', async () => {
@@ -487,17 +479,16 @@ describe('dashboardSlice', () => {
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
       const pages = store.getState().dashboard.pages
-      const actionsPage = pages[2]
-      const discoveryPage = pages[1]
+      const [overviewPage, personalPage] = pages
       // View the page we are about to delete so currentPageId === target.
-      store.dispatch(setCurrentPage(actionsPage.id))
+      store.dispatch(setCurrentPage(personalPage.id))
 
       // Act
-      store.dispatch(removePage(actionsPage.id))
+      store.dispatch(removePage(personalPage.id))
 
       // Assert
       // Deleting the active page lands the view on its predecessor.
-      expect(store.getState().dashboard.currentPageId).toBe(discoveryPage.id)
+      expect(store.getState().dashboard.currentPageId).toBe(overviewPage.id)
     })
 
     test('keeps the last remaining page when asked to delete it', async () => {
@@ -533,7 +524,7 @@ describe('dashboardSlice', () => {
       // Assert
       // No page adopted the new name — the seeded titles stay intact.
       expect(store.getState().dashboard.pages.map((page) => page.name)).toEqual(
-        ['Overview', 'Actions', 'Personal'],
+        ['Overview', 'Personal'],
       )
     })
 
@@ -548,35 +539,15 @@ describe('dashboardSlice', () => {
       store.dispatch(removePage('p_not_a_real_id' as DashboardPageId))
 
       // Assert
-      // All three seeded pages remain — nothing matched, nothing removed.
-      expect(store.getState().dashboard.pages.length).toBe(3)
+      // Both seeded pages remain — nothing matched, nothing removed.
+      expect(store.getState().dashboard.pages.length).toBe(2)
     })
   })
 
-  describe('dismissWelcome', () => {
-    test('keeps the welcome message dismissed even after a reset to defaults', async () => {
-      // Arrange
-      const { dismissWelcome, resetToDefaults } =
-        await import('./dashboardSlice')
-      const store = await createTestStore()
-
-      // Act
-      store.dispatch(dismissWelcome())
-
-      // Assert
-      expect(store.getState().dashboard.welcomeDismissed).toBe(true)
-
-      // Act
-      // Reset wipes arrangements but must preserve dismissal state.
-      store.dispatch(resetToDefaults())
-
-      // Assert
-      expect(store.getState().dashboard.welcomeDismissed).toBe(true)
-    })
-
+  describe('dismissLockPruneBanner', () => {
     test('keeps the stale-lock announcement dismissed across a layout reset', async () => {
       // Arrange — resetToDefaults restores the widget arrangement, not the
-      // user's one-time dismissals.
+      // user's one-time dismissal.
       const store = await createTestStore()
       const { dismissLockPruneBanner, resetToDefaults } =
         await import('./dashboardSlice')
@@ -599,7 +570,7 @@ describe('dashboardSlice', () => {
       store.dispatch(seedDefaultsIfEmpty())
       store.dispatch(toggleEditMode())
       store.dispatch(addPage({ name: toDashboardPageName('Custom') }))
-      expect(store.getState().dashboard.pages.length).toBe(4)
+      expect(store.getState().dashboard.pages.length).toBe(3)
       expect(store.getState().dashboard.isEditMode).toBe(true)
 
       // Act
@@ -607,7 +578,7 @@ describe('dashboardSlice', () => {
 
       // Assert
       const state = store.getState().dashboard
-      expect(state.pages.length).toBe(3)
+      expect(state.pages.length).toBe(2)
       expect(state.isEditMode).toBe(false)
       expect(state.currentPageId).toBe(state.pages[0].id)
     })
@@ -625,11 +596,7 @@ describe('dashboardSlice', () => {
       const pages = selectDashboardPages(store.getState())
 
       // Assert
-      expect(pages.map((page) => page.name)).toEqual([
-        'Overview',
-        'Actions',
-        'Personal',
-      ])
+      expect(pages.map((page) => page.name)).toEqual(['Overview', 'Personal'])
     })
 
     test('reports which page tab is currently active', async () => {
@@ -638,14 +605,14 @@ describe('dashboardSlice', () => {
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
-      const discoveryPage = store.getState().dashboard.pages[1]
-      store.dispatch(setCurrentPage(discoveryPage.id))
+      const personalPage = store.getState().dashboard.pages[1]
+      store.dispatch(setCurrentPage(personalPage.id))
 
       // Act
       const currentPageId = selectCurrentPageId(store.getState())
 
       // Assert
-      expect(currentPageId).toBe(discoveryPage.id)
+      expect(currentPageId).toBe(personalPage.id)
     })
 
     test('resolves the active page object from the selected id', async () => {
@@ -654,14 +621,14 @@ describe('dashboardSlice', () => {
         await import('./dashboardSlice')
       const store = await createTestStore()
       store.dispatch(seedDefaultsIfEmpty())
-      const actionsPage = store.getState().dashboard.pages[2]
-      store.dispatch(setCurrentPage(actionsPage.id))
+      const personalPage = store.getState().dashboard.pages[1]
+      store.dispatch(setCurrentPage(personalPage.id))
 
       // Act
       const currentPage = selectCurrentPage(store.getState())
 
       // Assert
-      expect(currentPage?.id).toBe(actionsPage.id)
+      expect(currentPage?.id).toBe(personalPage.id)
     })
 
     test('falls back to the first page when no page has been selected yet', async () => {
@@ -693,7 +660,6 @@ describe('dashboardSlice', () => {
           pages: [],
           currentPageId: 'p_gone' as DashboardPageId,
           isEditMode: false,
-          welcomeDismissed: false,
           lockPruneBannerDismissed: false,
           initialized: true,
         },
@@ -734,22 +700,6 @@ describe('dashboardSlice', () => {
 
       // Assert
       expect(selectIsEditMode(store.getState())).toBe(true)
-    })
-
-    test('reflects whether the welcome widget has been dismissed', async () => {
-      // Arrange
-      const { dismissWelcome, selectWelcomeDismissed } =
-        await import('./dashboardSlice')
-      const store = await createTestStore()
-
-      // Assert
-      expect(selectWelcomeDismissed(store.getState())).toBe(false)
-
-      // Act
-      store.dispatch(dismissWelcome())
-
-      // Assert
-      expect(selectWelcomeDismissed(store.getState())).toBe(true)
     })
 
     test('signals once first-run defaults have been seeded', async () => {

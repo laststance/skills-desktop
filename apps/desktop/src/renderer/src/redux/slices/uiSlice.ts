@@ -724,9 +724,8 @@ const uiSlice = createSlice({
           state.selectedBookmarkForDetail = null
       })
       // ── Source stats refresh — drives the spinner on the Refresh button ──
-      // `isRefreshing` is the source of truth for `selectIsRefreshing`, which
-      // SourceCard and QuickActionsWidget read to disable the button and spin
-      // the icon. Without these three handlers it would stay `false` forever.
+      // SourceCard reads `isRefreshing` to disable the button and spin the icon.
+      // Without these three handlers it would stay `false` forever.
       .addCase(fetchSourceStats.pending, (state) => {
         state.isRefreshing = true
       })
@@ -873,8 +872,6 @@ export const selectSourceFilterMode = (state: RootState): SourceFilterMode =>
   state.ui.sourceFilterMode
 export const selectSelectedAgentId = (state: RootState): AgentId | null =>
   state.ui.selectedAgentId
-export const selectIsRefreshing = (state: RootState): boolean =>
-  state.ui.isRefreshing
 export const selectSyncPreview = (state: RootState): SyncPreviewResult | null =>
   state.ui.syncPreview
 export const selectSyncResult = (state: RootState): SyncExecuteResult | null =>

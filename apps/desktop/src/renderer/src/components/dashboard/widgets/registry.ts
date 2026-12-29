@@ -4,9 +4,7 @@ import {
   Bookmark,
   FileClock,
   Grid3x3,
-  Hand,
   HeartPulse,
-  Zap,
 } from 'lucide-react'
 
 import type {
@@ -19,10 +17,8 @@ import { AgentHeatmapWidget } from './AgentHeatmapWidget'
 import { BookmarksWidget } from './BookmarksWidget'
 import { CoverageWidget } from './CoverageWidget'
 import { HealthWidget } from './HealthWidget'
-import { QuickActionsWidget } from './QuickActionsWidget'
 import { WIDGET_SIZES } from './sizes'
 import { StatsWidget } from './StatsWidget'
-import { WelcomeWidget } from './WelcomeWidget'
 
 // ============================================================================
 // Widget Registry
@@ -34,15 +30,6 @@ import { WelcomeWidget } from './WelcomeWidget'
 // ============================================================================
 
 export const WIDGET_REGISTRY: Readonly<Record<WidgetType, WidgetDefinition>> = {
-  welcome: {
-    type: 'welcome',
-    label: 'Welcome',
-    description: 'Introduction card shown on first launch — dismissible.',
-    icon: Hand,
-    defaultSize: WIDGET_SIZES.welcome.defaultSize,
-    minSize: WIDGET_SIZES.welcome.minSize,
-    Component: WelcomeWidget,
-  },
   stats: {
     type: 'stats',
     label: 'Skill Stats',
@@ -78,15 +65,6 @@ export const WIDGET_REGISTRY: Readonly<Record<WidgetType, WidgetDefinition>> = {
     defaultSize: WIDGET_SIZES.bookmarks.defaultSize,
     minSize: WIDGET_SIZES.bookmarks.minSize,
     Component: BookmarksWidget,
-  },
-  'quick-actions': {
-    type: 'quick-actions',
-    label: 'Quick Actions',
-    description: 'Frequent actions: refresh and reset the layout.',
-    icon: Zap,
-    defaultSize: WIDGET_SIZES['quick-actions'].defaultSize,
-    minSize: WIDGET_SIZES['quick-actions'].minSize,
-    Component: QuickActionsWidget,
   },
   'agent-heatmap': {
     type: 'agent-heatmap',

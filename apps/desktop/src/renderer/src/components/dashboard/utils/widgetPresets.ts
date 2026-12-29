@@ -22,14 +22,11 @@ import { newDashboardPageId, newWidgetInstanceId } from './ids'
 // ============================================================================
 // Default dashboard preset
 // ----------------------------------------------------------------------------
-// Shown on first launch. Three pages mirror the "information architecture" of
-// the app: Overview (at-a-glance state) → Actions (things to do) → Personal
-// (your saved work). Overview ships full — four widgets, equal to
-// MAX_WIDGETS_PER_PAGE (one is the dismissable Welcome card); the other pages
-// hold one. Adding a widget to a page that is already
-// full is non-destructive: `addWidget` drops the new widget onto a
-// freshly-created page and navigates there. Once Welcome is dismissed, Overview
-// falls to three widgets and accepts an in-place add.
+// Shown on first launch. Two pages: Overview (at-a-glance state) → Personal
+// (your saved work). Overview holds three widgets, one below
+// MAX_WIDGETS_PER_PAGE, so one more can be added in place. Adding a widget to a
+// full page is non-destructive: `addWidget` drops it onto a freshly-created
+// page and navigates there.
 // ============================================================================
 
 /** Specification for a page-to-be-built — layout is laid out by hand per preset. */
@@ -49,35 +46,16 @@ const PAGE_SPECS: readonly PageSpec[] = [
   {
     name: toDashboardPageName('Overview'),
     widgets: [
-      {
-        type: 'welcome',
-        x: toGridColumnStart(0),
-        y: toGridRowStart(0),
-        w: toGridColumnSpan(6),
-        h: toGridRowSpan(3),
-      },
-      { type: 'stats', x: toGridColumnStart(0), y: toGridRowStart(3) },
-      // health inherits its h=3 default (sizes.ts), occupying rows 3-5 at
-      // x3-5, so coverage starts at row 6 to clear it. (At y=5 the vertical
-      // compactor would push coverage to 6 on mount anyway; hand-author the
+      { type: 'stats', x: toGridColumnStart(0), y: toGridRowStart(0) },
+      // health inherits its h=3 default (sizes.ts), occupying rows 0-2 at
+      // x3-5, so coverage starts at row 3 to clear it. (At y=2 the vertical
+      // compactor would push coverage to 3 on mount anyway; hand-author the
       // honest value rather than rely on runtime collision-resolution.)
-      { type: 'health', x: toGridColumnStart(3), y: toGridRowStart(3) },
+      { type: 'health', x: toGridColumnStart(3), y: toGridRowStart(0) },
       {
         type: 'coverage',
         x: toGridColumnStart(0),
-        y: toGridRowStart(6),
-        w: toGridColumnSpan(6),
-        h: toGridRowSpan(3),
-      },
-    ],
-  },
-  {
-    name: toDashboardPageName('Actions'),
-    widgets: [
-      {
-        type: 'quick-actions',
-        x: toGridColumnStart(0),
-        y: toGridRowStart(0),
+        y: toGridRowStart(3),
         w: toGridColumnSpan(6),
         h: toGridRowSpan(3),
       },
@@ -98,16 +76,16 @@ const PAGE_SPECS: readonly PageSpec[] = [
 ]
 
 /**
- * Build the default 3-page dashboard. Called once on first launch (or when
+ * Build the default 2-page dashboard. Called once on first launch (or when
  * the persisted state is empty). Subsequent launches load whatever the user
  * arranged.
  *
- * @returns Three dashboard pages with preset widget layouts.
+ * @returns Two dashboard pages with preset widget layouts.
  * @example
  * const state = buildDefaultDashboardPages()
- * state.length                       // => 3
+ * state.length                       // => 2
  * state[0].name                      // => "Overview"
- * state[0].widgets.map(w => w.type)  // => ["welcome", "stats", "health", "coverage"]
+ * state[0].widgets.map(w => w.type)  // => ["stats", "health", "coverage"]
  */
 export function buildDefaultDashboardPages(): DashboardPage[] {
   return PAGE_SPECS.map((spec) => ({

@@ -829,9 +829,8 @@ Use them on toolbar buttons where the shortcut is non-obvious:
 ### Cards and Widgets
 
 - Removing an action must remove its trigger and explanatory copy together.
-  Keep surviving actions in their existing layout; an odd final Quick Actions
-  tile spans the row so the grid has no vacant cell. Preserve the remaining
-  controls' accessible names, keyboard order and neutral visual weight.
+  Keep surviving actions in their existing layout, and preserve their accessible
+  names, keyboard order and neutral visual weight.
 
 - Use cards for repeated standalone items, dashboard widgets, dialogs, and
   genuinely framed tools.

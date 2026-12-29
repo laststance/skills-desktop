@@ -39,13 +39,13 @@ function stageCleanupSkills(home: string): void {
   )
 }
 
-test('global Sync is absent while source tools and Quick Actions remain available', async ({
+test('global Sync is absent while the source tools and dashboard Reset remain available', async ({
   appWindow,
 }) => {
   // Arrange
   await waitForInitialScan(appWindow)
   // Act
-  await appWindow.getByRole('tab', { name: 'Actions', exact: true }).click()
+  await appWindow.getByRole('button', { name: 'Edit', exact: true }).click()
   // Assert
   await expect(
     appWindow.getByRole('button', { name: 'Sync', exact: true }),
@@ -57,10 +57,7 @@ test('global Sync is absent while source tools and Quick Actions remain availabl
     appWindow.getByRole('button', { name: 'Source folder actions' }),
   ).toBeVisible()
   await expect(
-    appWindow.getByRole('button', { name: 'Refresh', exact: true }),
-  ).toBeVisible()
-  await expect(
-    appWindow.getByRole('button', { name: 'Reset Layout', exact: true }),
+    appWindow.getByRole('button', { name: 'Reset', exact: true }),
   ).toBeVisible()
 })
 

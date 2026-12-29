@@ -7,6 +7,7 @@ import { toSearchQuery } from '@/shared/types'
 
 const mockSourceGetStats = vi.fn()
 const mockSkillsGetAll = vi.fn()
+const mockScanStaleLockEntries = vi.fn()
 const mockAgentsGetAll = vi.fn()
 const mockRevealInFinder = vi.fn()
 const mockOpenInTerminal = vi.fn()
@@ -34,6 +35,12 @@ beforeEach(() => {
   })
   mockSkillsGetAll.mockReset()
   mockSkillsGetAll.mockResolvedValue([])
+  mockScanStaleLockEntries.mockReset()
+  mockScanStaleLockEntries.mockResolvedValue({
+    status: 'ok',
+    names: [],
+    unprunable: [],
+  })
   mockAgentsGetAll.mockReset()
   mockAgentsGetAll.mockResolvedValue([])
   mockRevealInFinder.mockReset()
@@ -50,6 +57,7 @@ beforeEach(() => {
     },
     skills: {
       getAll: mockSkillsGetAll,
+      scanStaleLockEntries: mockScanStaleLockEntries,
     },
     agents: {
       getAll: mockAgentsGetAll,
@@ -67,7 +75,7 @@ afterEach(() => {
 
 /**
  * Build the narrow store SourceCard reads and dispatches through.
- * @returns Redux store with real ui, skills, and agents reducers.
+ * @returns Redux store with real ui, skills, agents, and skillLock reducers.
  */
 async function createStore() {
   const { default: uiReducer } =
@@ -76,12 +84,15 @@ async function createStore() {
     await import('@/renderer/src/redux/slices/skillsSlice')
   const { default: agentsReducer } =
     await import('@/renderer/src/redux/slices/agentsSlice')
+  const { default: skillLockReducer } =
+    await import('@/renderer/src/redux/slices/skillLockSlice')
 
   return configureStore({
     reducer: {
       ui: uiReducer,
       skills: skillsReducer,
       agents: agentsReducer,
+      skillLock: skillLockReducer,
     },
   })
 }
@@ -155,6 +166,44 @@ describe('Sidebar → SourceCard refresh', () => {
       expect(mockSkillsGetAll).toHaveBeenCalled()
       expect(mockAgentsGetAll).toHaveBeenCalled()
     })
+  })
+
+  test('updates the stale lock entries when Refresh is clicked', async () => {
+    // Arrange — a record went stale since the last scan.
+    mockScanStaleLockEntries.mockResolvedValue({
+      status: 'ok',
+      names: ['deleted-skill'],
+      unprunable: [],
+    })
+    const { screen, store } = await renderSourceCard()
+
+    // Act
+    await screen.getByRole('button', { name: /^Refresh skills/i }).click()
+
+    // Assert
+    await expect
+      .poll(() => store.getState().skillLock.staleNames)
+      .toEqual(['deleted-skill'])
+  })
+
+  test('shows no failure toast when only the lock scan rejects', async () => {
+    // Arrange
+    mockScanStaleLockEntries.mockRejectedValue(new Error('IPC failed'))
+    const { screen, store } = await renderSourceCard()
+
+    // Act
+    await screen.getByRole('button', { name: /^Refresh skills/i }).click()
+
+    // Assert — wait until the scan and the whole refresh have settled.
+    await expect
+      .poll(() => store.getState().skillLock.status)
+      .toBe('unavailable')
+    await expect
+      .element(
+        screen.getByRole('button', { name: 'Refresh skills and agent status' }),
+      )
+      .toBeEnabled()
+    expect(toastError).not.toHaveBeenCalled()
   })
 
   test('shows a failure toast when a refresh request rejects', async () => {

@@ -25,8 +25,7 @@ import { WidgetPicker } from './WidgetPicker'
  *   - "+ Widget" opens WidgetPicker (the reducer auto-overflows to a new
  *      page when the current one is full).
  *   - "+ Page" appends a blank page and switches to it.
- *   - "Reset" asks for confirmation, then restores the default preset
- *      (welcomeDismissed is preserved — reset is layout-only).
+ *   - "Reset" asks for confirmation, then restores the default preset.
  *
  * Gating the destructive affordances behind the edit toggle mirrors how
  * native macOS apps hide customization until the user opts in — clean
