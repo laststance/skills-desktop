@@ -34,6 +34,8 @@ import {
 } from '@/renderer/src/components/skills/bulkDeleteHelpers'
 import { CopyToAgentsModal } from '@/renderer/src/components/skills/CopyToAgentsModal'
 import { InstalledListHeader } from '@/renderer/src/components/skills/InstalledListHeader'
+import { ProtectDialog } from '@/renderer/src/components/skills/ProtectDialog'
+import { ProtectionNotices } from '@/renderer/src/components/skills/ProtectionNotices'
 import {
   buildAgentUnlinkTargets,
   type PartitionedGlobalDeleteTargets,
@@ -86,7 +88,7 @@ import {
   selectSourceFilterViewModel,
   type SourceFilterViewModel,
 } from '@/renderer/src/redux/selectors'
-import { selectProtectedNamesSet } from '@/renderer/src/redux/slices/protectSlice'
+import { selectProtectedNamesSet } from '@/renderer/src/redux/slices/protectionSlice'
 import {
   selectIsInspectorOpen,
   setSkillsViewMode,
@@ -1180,6 +1182,7 @@ export const MainContent = function MainContent(): React.ReactElement {
         onClearAgent={handleClearFilter}
         onClearOrphanMode={() => handleSkillTypeFilterChange('all')}
       />
+      <ProtectionNotices />
 
       {/* The header sits outside the list's scroller, so it never scrolls away. */}
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col pt-3 pb-4 pl-4 pr-[5px]">
@@ -1253,6 +1256,7 @@ export const MainContent = function MainContent(): React.ReactElement {
       <CleanupAgentDialog />
       <SymlinkCleanupDialog />
       <LockPruneDialog />
+      <ProtectDialog />
 
       {/*
          Bulk delete / unlink confirmation. Copy is driven by

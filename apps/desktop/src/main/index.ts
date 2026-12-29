@@ -3,12 +3,14 @@ import { join } from 'path'
 import { app, BrowserWindow, Menu, nativeImage, screen } from 'electron'
 
 import { MACOS_TRAFFIC_LIGHT_POSITION_PX } from '@/shared/constants'
-import { toPixelHeight, toPixelWidth } from '@/shared/types'
+import { toAbsolutePath, toPixelHeight, toPixelWidth } from '@/shared/types'
 
 import { registerAllHandlers } from './ipc/handlers'
 import { typedSend } from './ipc/typedSend'
 import { initializeBackgrounds } from './services/backgrounds'
 import { getMainWindow, setMainWindow } from './services/mainWindowState'
+import { openRecordStore } from './services/protection/protectionRecords'
+import { finishInterruptedWork } from './services/protection/protectionService'
 import { getSettings, loadSettings } from './services/settings'
 import { createOrFocusSettingsWindow } from './services/settingsWindow'
 import { startupCleanup as runTrashStartupCleanup } from './services/trashService'
@@ -295,6 +297,12 @@ app.whenReady().then(async () => {
   if (isE2EBackgroundLaunch && process.platform === 'darwin') {
     app.setActivationPolicy('accessory')
   }
+
+  // Protect must know its records before any handler can delete something.
+  openRecordStore(toAbsolutePath(app.getPath('userData')))
+  // Takes its place in the protection queue now, so the first check of the
+  // window already runs behind it.
+  void finishInterruptedWork()
 
   // Register IPC handlers before creating window
   registerAllHandlers()

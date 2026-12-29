@@ -6,6 +6,7 @@ import { render } from 'vitest-browser-react'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import type { AgentFolderGroup } from '@/renderer/src/redux/slices/uiSlice'
+import { protectSkills } from '@/renderer/src/test-utils/protection'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Agent, FilesystemEntryIdentity, Skill } from '@/shared/types'
 import {
@@ -128,8 +129,8 @@ async function renderAgentFolderMenu(
     await import('@/renderer/src/redux/slices/agentsSlice')
   const { default: skillsReducer } =
     await import('@/renderer/src/redux/slices/skillsSlice')
-  const { default: protectReducer } =
-    await import('@/renderer/src/redux/slices/protectSlice')
+  const { default: protectionReducer } =
+    await import('@/renderer/src/redux/slices/protectionSlice')
   const { default: uiReducer } =
     await import('@/renderer/src/redux/slices/uiSlice')
   const { default: settingsReducer } =
@@ -139,7 +140,7 @@ async function renderAgentFolderMenu(
     reducer: {
       agents: agentsReducer,
       skills: skillsReducer,
-      protect: protectReducer,
+      protection: protectionReducer,
       ui: uiReducer,
       settings: settingsReducer,
     },
@@ -262,7 +263,6 @@ describe('Hidden agent folder deletion', () => {
       agentId: 'cline',
       agentPath: '/Users/test/.cline/skills',
       filesystemIdentity: directoryIdentity,
-      protectedSkillPaths: [],
     })
     expect(mockToastSuccess).toHaveBeenCalledWith(
       'Deleted skills from 1 hidden agent',
@@ -282,8 +282,6 @@ describe('Hidden agent folder deletion', () => {
     const { screen, store } = await renderAgentFolderMenu([cline])
     const { fetchSkills } =
       await import('@/renderer/src/redux/slices/skillsSlice')
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     const protectedSkill: Skill = {
       name: toSkillName('protected-task'),
       description: 'Protected source skill',
@@ -305,7 +303,7 @@ describe('Hidden agent folder deletion', () => {
       isOrphan: false,
     }
     store.dispatch(fetchSkills.fulfilled([protectedSkill], 'protected-skills'))
-    store.dispatch(addProtection({ name: toSkillName('protected-task') }))
+    protectSkills(store, protectedSkill)
     mockRemoveAllFromAgent.mockResolvedValue({
       removed: [{ path: '/Users/test/.cline/skills/one', kind: 'symlink' }],
       kept: ['/Users/test/.cline/skills/protected-slot'],
@@ -323,7 +321,6 @@ describe('Hidden agent folder deletion', () => {
       agentId: 'cline',
       agentPath: '/Users/test/.cline/skills',
       filesystemIdentity: directoryIdentity,
-      protectedSkillPaths: ['/Users/test/.cline/skills/protected-slot'],
     })
     expect(mockToastSuccess).toHaveBeenCalledWith(
       'Deleted skills from 1 hidden agent',
@@ -412,7 +409,6 @@ describe('Hidden agent folder deletion', () => {
       agentId: 'warp',
       agentPath: '/Users/test/.warp/skills',
       filesystemIdentity: directoryIdentity,
-      protectedSkillPaths: [],
     })
     expect(mockToastError).toHaveBeenCalledWith(
       'Some skills folders could not be deleted',
@@ -475,7 +471,6 @@ describe('Hidden agent folder deletion', () => {
       agentId: 'warp',
       agentPath: '/Users/test/.warp/skills',
       filesystemIdentity: directoryIdentity,
-      protectedSkillPaths: [],
     })
   })
 
@@ -511,7 +506,6 @@ describe('Hidden agent folder deletion', () => {
       agentId: 'cline',
       agentPath: '/Users/test/.cline/skills',
       filesystemIdentity: directoryIdentity,
-      protectedSkillPaths: [],
     })
     expect(mockToastError).toHaveBeenCalledWith(
       'Some skills folders could not be deleted',

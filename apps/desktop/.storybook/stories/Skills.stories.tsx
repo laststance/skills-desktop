@@ -14,6 +14,8 @@ import { CopyToAgentsModal } from '@/renderer/src/components/skills/CopyToAgents
 import { FileContent } from '@/renderer/src/components/skills/FileContent'
 import { FileTabs } from '@/renderer/src/components/skills/FileTabs'
 import { InstalledListHeader } from '@/renderer/src/components/skills/InstalledListHeader'
+import { ProtectDialog } from '@/renderer/src/components/skills/ProtectDialog'
+import { ProtectionNotices } from '@/renderer/src/components/skills/ProtectionNotices'
 import { SearchBox } from '@/renderer/src/components/skills/SearchBox'
 import { SkillDetail } from '@/renderer/src/components/skills/SkillDetail'
 import { SkillItem } from '@/renderer/src/components/skills/SkillItem'
@@ -23,18 +25,21 @@ import { UndoToast } from '@/renderer/src/components/skills/UndoToast'
 import { UnlinkDialog } from '@/renderer/src/components/skills/UnlinkDialog'
 
 import {
+  storyProtection,
   storySkillFileContent,
   storySkillFiles,
   storySkills,
   storyTombstoneIds,
 } from '../fixtures'
 import { StoryCard, StoryGrid } from '../storybook-utils'
+import { toProtectionRecordId } from '@/shared/protection'
 import {
   toAbsolutePath,
   toFileName,
   toFileSizeBytes,
   toIsoTimestamp,
   toSearchQuery,
+  toSkillName,
 } from '@/shared/types'
 import type { RemovedEntry } from '@/shared/types'
 
@@ -368,6 +373,161 @@ export const CopyToAgentsDialogOpen: Story = {
         },
         skills: {
           skillToCopy: storySkills[2],
+        },
+      },
+    },
+  },
+}
+
+/** Opens the Protect dialog for the Local story skill. */
+const protectDialogTarget = {
+  kind: 'skill' as const,
+  name: storyProtection.skillName,
+}
+
+export const ProtectDialogNotProtected: Story = {
+  render: () => <ProtectDialog />,
+  parameters: {
+    skillsDesktop: {
+      state: { protection: { dialogTarget: protectDialogTarget } },
+    },
+  },
+}
+
+export const ProtectDialogProtected: Story = {
+  render: () => <ProtectDialog />,
+  parameters: {
+    skillsDesktop: {
+      state: {
+        protection: {
+          records: [storyProtection],
+          dialogTarget: protectDialogTarget,
+        },
+      },
+    },
+  },
+}
+
+export const ProtectDialogNeedsRepair: Story = {
+  render: () => <ProtectDialog />,
+  parameters: {
+    skillsDesktop: {
+      state: {
+        protection: {
+          records: [{ ...storyProtection, state: 'needs-repair' as const }],
+          dialogTarget: protectDialogTarget,
+        },
+      },
+    },
+  },
+}
+
+export const ProtectDialogMissing: Story = {
+  render: () => <ProtectDialog />,
+  parameters: {
+    skillsDesktop: {
+      state: {
+        protection: {
+          records: [{ ...storyProtection, state: 'missing' as const }],
+          dialogTarget: { kind: 'record' as const, id: storyProtection.id },
+        },
+      },
+    },
+  },
+}
+
+const sharedFolder = toAbsolutePath(
+  '/Users/raphtalia/.agents/skills/open-to-dia',
+)
+
+export const ProtectDialogTwoFolders: Story = {
+  render: () => <ProtectDialog />,
+  parameters: {
+    skillsDesktop: {
+      state: {
+        skills: {
+          items: storySkills.map((skill) =>
+            skill.name === storyProtection.skillName
+              ? {
+                  ...skill,
+                  protectableFolders: [sharedFolder, storyProtection.path],
+                }
+              : skill,
+          ),
+        },
+        protection: {
+          records: [storyProtection],
+          dialogTarget: protectDialogTarget,
+        },
+      },
+    },
+  },
+}
+
+export const ProtectNotices: Story = {
+  render: () => (
+    <StoryCard label="ProtectionNotices / upgrade, missing, no card, damaged">
+      <ProtectionNotices />
+    </StoryCard>
+  ),
+  parameters: {
+    skillsDesktop: {
+      state: {
+        skills: { items: [] },
+        protection: {
+          records: [
+            { ...storyProtection, state: 'missing' as const },
+            {
+              ...storyProtection,
+              id: toProtectionRecordId('rex-2a2a2a2a'),
+              skillName: toSkillName('rex'),
+              state: 'needs-repair' as const,
+            },
+          ],
+          unreadableRecords: [
+            {
+              id: toProtectionRecordId('old-3b3b3b3b'),
+              path: toAbsolutePath('/Users/raphtalia/protected-skills/old'),
+            },
+          ],
+          upgradeItems: [
+            { name: toSkillName('open-to-dia'), outcome: 'protected' as const },
+            { name: toSkillName('yomiyasu'), outcome: 'downloaded' as const },
+            { name: toSkillName('docs'), outcome: 'not-found' as const },
+          ],
+        },
+      },
+    },
+  },
+}
+
+/** The Local story skill as a card in the narrowest, a usual and a wide column. */
+const renderProtectCards = (): React.ReactElement => (
+  <StoryGrid columns={2}>
+    {[232, 347, 480].map((width) => (
+      <StoryCard key={width} label={`SkillItem / ${width}px`}>
+        <div style={{ width }}>
+          <SkillItem skill={storySkills[2]!} />
+        </div>
+      </StoryCard>
+    ))}
+  </StoryGrid>
+)
+
+export const ProtectCards: Story = {
+  render: renderProtectCards,
+  parameters: {
+    skillsDesktop: { state: { protection: { records: [storyProtection] } } },
+  },
+}
+
+export const ProtectCardsNeedRepair: Story = {
+  render: renderProtectCards,
+  parameters: {
+    skillsDesktop: {
+      state: {
+        protection: {
+          records: [{ ...storyProtection, state: 'needs-repair' as const }],
         },
       },
     },

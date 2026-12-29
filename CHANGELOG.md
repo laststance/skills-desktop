@@ -12,6 +12,7 @@
 
 ### Added
 
+- Protect now blocks deletion outside this app too. It takes the write permission from the folders of a skill you wrote yourself, so `rm -rf`, an AI agent or `npx skills remove` cannot delete it, also while the app is closed. You can still edit its files. The app keeps backups, the first version and the 5 newest ones, and restores them after a deletion or a bad edit. The shield on the card opens a dialog that explains all of this.
 - Skills now fill the width of the window in up to four columns, in List and in Tree. The app picks the number by itself. In Tree, opening a skill makes only its own column longer.
 - Hide the panel on the right to give its space to the skills: with the button next to List and Tree, with View > Toggle Inspector (⌃⌘I), or by dragging its edge to the side. While it is hidden, a skill or file opens in a window of its own above the list. The app remembers whether the panel was open and how wide it was.
 - See exactly what a delete removed. The message after a delete or a bulk unlink has a `View` button that opens a list with the full path of every item, what was kept, and what could not be deleted. You can filter and copy the paths, and undo a skill delete from the list.
@@ -24,6 +25,7 @@
 
 ### Changed
 
+- `Lock` and `Unlock` on skill cards are now called `Protect` and `Unprotect`. Protect is offered only for skills with no recorded repository, because the others can be downloaded again. At the first launch the app takes over the skills you had protected and tells you what became of each one.
 - Refresh in the sidebar now also looks for lock records of deleted skills, so Symlink Health shows them without a restart.
 - A new dashboard has two tabs, Overview and Personal. ⌘2 opens Personal, and Overview has room for one more widget.
 - The filter strip above the list and the agent rows in the sidebar are more compact: `Clear` is 28px tall and an agent row 32px, both down from 44px. More agents fit on screen without scrolling.

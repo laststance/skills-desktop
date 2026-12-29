@@ -721,7 +721,7 @@ describe('getSkillItemVisibility', () => {
 })
 
 describe('getBulkIneligibilityReason', () => {
-  test('names the protection lock before anything else so a protected valid-linked row still explains itself', () => {
+  test('names the protection before anything else so a protected valid-linked row still explains itself', () => {
     // Arrange — protected skill WITH a valid agent link. Without the
     // protected-first ordering the 'valid' early return would produce null
     // and the disabled checkbox would go silent.
@@ -733,7 +733,7 @@ describe('getBulkIneligibilityReason', () => {
 
     // Act & Assert
     expect(getBulkIneligibilityReason(input)).toBe(
-      'Protected — unlock to include in bulk actions',
+      'Protected — unprotect to include in bulk actions',
     )
   })
 
@@ -905,7 +905,7 @@ describe('getCardCornerSpaceClass', () => {
     expect(cornerSpaceClass).toBe('[--card-corner-space:0rem]')
   })
 
-  test('reserves the widest gutter when the lock, bookmark, and delete buttons all show (three-button stack)', () => {
+  test('reserves the widest gutter when the shield, bookmark, and delete buttons all show (three-button stack)', () => {
     // Arrange — protected skill with a bookmark and a delete button: the production
     // case where ProtectButton sits at right-14 and the stack reaches 84px.
     const flags = {
@@ -922,8 +922,8 @@ describe('getCardCornerSpaceClass', () => {
     expect(cornerSpaceClass).toBe('[--card-corner-space:4.5rem]')
   })
 
-  test('reserves the widest gutter when lock, bookmark, and unlink all show', () => {
-    // Arrange — agent-view skill with lock + bookmark + unlink X.
+  test('reserves the widest gutter when shield, bookmark, and unlink all show', () => {
+    // Arrange — agent-view skill with shield + bookmark + unlink X.
     const flags = {
       showProtect: true,
       showBookmark: true,
@@ -938,9 +938,9 @@ describe('getCardCornerSpaceClass', () => {
     expect(cornerSpaceClass).toBe('[--card-corner-space:4.5rem]')
   })
 
-  test('reserves the two-button gutter when lock and bookmark show without an X', () => {
+  test('reserves the two-button gutter when shield and bookmark show without an X', () => {
     // Arrange — bookmarked source skill that has no X (e.g. broken agent row in
-    // install view but the user has locked it): lock + bookmark = two-button stack.
+    // install view but the user has protected it): shield + bookmark = two-button stack.
     const flags = {
       showProtect: true,
       showBookmark: true,
@@ -955,8 +955,8 @@ describe('getCardCornerSpaceClass', () => {
     expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
   })
 
-  test('reserves the two-button gutter when lock and an X show without a bookmark', () => {
-    // Arrange — non-bookmarkable skill (no source) with lock + delete X.
+  test('reserves the two-button gutter when shield and an X show without a bookmark', () => {
+    // Arrange — non-bookmarkable skill (no source) with shield + delete X.
     const flags = {
       showProtect: true,
       showBookmark: false,
@@ -971,9 +971,9 @@ describe('getCardCornerSpaceClass', () => {
     expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
   })
 
-  test('reserves a single-button gutter when only the lock button shows', () => {
+  test('reserves a single-button gutter when only the shield shows', () => {
     // Arrange — an agent-view row with no unlink action or bookmark keeps only
-    // the lock control at right-0.
+    // the shield at right-0.
     const flags = {
       showProtect: true,
       showBookmark: false,

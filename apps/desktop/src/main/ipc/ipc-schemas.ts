@@ -188,6 +188,13 @@ export const manifestSchema = z.union([
   manifestV1Schema,
 ])
 
+/**
+ * Names of one record and of one saved version. Both become folder names under
+ * `userData`, so nothing that could leave that folder is accepted.
+ */
+const protectionRecordIdArg = z.string().regex(/^[a-z0-9._-]+-[a-f0-9]{8}$/)
+const backupVersionIdArg = z.string().regex(/^\d+-[a-f0-9]{8}$/)
+
 const skillFilesRequestSchema = z.strictObject({
   root: absolutePathArg,
   requestId: z.string().min(1).max(100),
@@ -239,7 +246,6 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
       agentId: nonEmptyString,
       agentPath: absolutePathArg,
       filesystemIdentity: filesystemEntryIdentitySchema,
-      protectedSkillPaths: z.array(absolutePathArg).optional(),
     }),
   ]),
   'skills:createSymlinks': z.tuple([
@@ -324,6 +330,39 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
       tombstoneIds: z
         .array(tombstoneIdSchema)
         .min(1, 'At least one deleted skill required for undo'),
+    }),
+  ]),
+
+  // Protect
+  'protection:check': z.tuple([]),
+  'protection:protect': z.tuple([
+    z.strictObject({ paths: z.array(absolutePathArg).min(1) }),
+  ]),
+  'protection:repair': z.tuple([z.strictObject({ id: protectionRecordIdArg })]),
+  'protection:restore': z.tuple([
+    z.strictObject({
+      id: protectionRecordIdArg,
+      versionId: backupVersionIdArg,
+    }),
+  ]),
+  'protection:unprotect': z.tuple([
+    z.strictObject({ id: protectionRecordIdArg }),
+  ]),
+  // A damaged record can sit in a folder that the user renamed, so any plain
+  // folder name is fine here; the service only deletes names it found itself.
+  'protection:deleteBackups': z.tuple([
+    z.strictObject({ id: skillNameString }),
+  ]),
+  'protection:adoptSaved': z.tuple([
+    z.strictObject({
+      skills: z
+        .array(
+          z.strictObject({
+            name: nonEmptyString,
+            folder: z.strictObject({ dev: z.int(), ino: z.int() }).optional(),
+          }),
+        )
+        .min(1),
     }),
   ]),
 

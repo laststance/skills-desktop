@@ -544,6 +544,13 @@ export interface Skill {
   isSourceUnreadable?: boolean
   /** Full URL to the source repository. @example "https://github.com/vercel-labs/skills.git" */
   sourceUrl?: HttpUrl
+  /**
+   * Real folders of this row that Protect can cover. Present only for a Local
+   * skill (no recorded repository) with its own `SKILL.md`; a folder that two
+   * scanned paths lead to is listed once. Set by `scanSkills()`.
+   * @example ["/Users/me/.agents/skills/rex", "/Users/me/.claude/skills/rex"]
+   */
+  protectableFolders?: AbsolutePath[]
 }
 
 /**
@@ -1037,8 +1044,9 @@ export interface UnlinkResult {
 }
 
 /**
- * IPC argument for `skills:removeAllFromAgent` — wipes one agent skills folder, unless protected slot paths are supplied so those direct children are left behind.
- * @example { agentId: 'claude-code', agentPath: '/Users/me/.claude/skills', protectedSkillPaths: ['/Users/me/.claude/skills/locked'] }
+ * IPC argument for `skills:removeAllFromAgent` — wipes one agent skills folder.
+ * The main process keeps protected skills and links to them by itself.
+ * @example { agentId: 'claude-code', agentPath: '/Users/me/.claude/skills', filesystemIdentity }
  */
 export interface RemoveAllFromAgentOptions {
   /** Agent whose skills directory will be cleared. */
@@ -1047,8 +1055,6 @@ export interface RemoveAllFromAgentOptions {
   agentPath: AbsolutePath
   /** Review-time directory identity for the agent skills folder. */
   filesystemIdentity: FilesystemEntryIdentity
-  /** Protected direct-child slots to preserve when deleting the agent folder. */
-  protectedSkillPaths?: AbsolutePath[]
 }
 
 /**

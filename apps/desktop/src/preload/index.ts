@@ -8,7 +8,17 @@ import type {
   BackgroundSnapshot,
 } from '@/shared/backgrounds'
 import { IPC_CHANNELS } from '@/shared/ipc-channels'
-import type { BackgroundsApi, IpcEventContract } from '@/shared/ipc-contract'
+import type {
+  BackgroundsApi,
+  IpcEventContract,
+  ProtectionApi,
+} from '@/shared/ipc-contract'
+import type {
+  AdoptSavedProtectionOptions,
+  ProtectFoldersOptions,
+  ProtectionRecordOptions,
+  RestoreVersionOptions,
+} from '@/shared/protection'
 import type { Settings, SettingsPatch } from '@/shared/settings'
 import type { SkillFilesRequest } from '@/shared/skillFiles'
 import type { ThemeState } from '@/shared/theme'
@@ -92,6 +102,23 @@ contextBridge.exposeInMainWorld('electron', {
     pruneLockEntries: async (options: PruneLockEntriesOptions) =>
       typedInvoke('skills:lock:prune', options),
   },
+  // Protect API. Main owns the permissions, the records and the backups; the
+  // renderer asks for the state again after every change.
+  protection: {
+    check: async () => typedInvoke('protection:check'),
+    protect: async (options: ProtectFoldersOptions) =>
+      typedInvoke('protection:protect', options),
+    repair: async (options: ProtectionRecordOptions) =>
+      typedInvoke('protection:repair', options),
+    restore: async (options: RestoreVersionOptions) =>
+      typedInvoke('protection:restore', options),
+    unprotect: async (options: ProtectionRecordOptions) =>
+      typedInvoke('protection:unprotect', options),
+    deleteBackups: async (options: ProtectionRecordOptions) =>
+      typedInvoke('protection:deleteBackups', options),
+    adoptSaved: async (options: AdoptSavedProtectionOptions) =>
+      typedInvoke('protection:adoptSaved', options),
+  } satisfies ProtectionApi,
   // Agents API
   agents: {
     getAll: async () => typedInvoke('agents:getAll'),

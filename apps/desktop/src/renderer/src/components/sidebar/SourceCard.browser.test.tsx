@@ -9,6 +9,7 @@ const mockSourceGetStats = vi.fn()
 const mockSkillsGetAll = vi.fn()
 const mockScanStaleLockEntries = vi.fn()
 const mockAgentsGetAll = vi.fn()
+const mockProtectionCheck = vi.fn()
 const mockRevealInFinder = vi.fn()
 const mockOpenInTerminal = vi.fn()
 
@@ -41,6 +42,8 @@ beforeEach(() => {
     names: [],
     unprunable: [],
   })
+  mockProtectionCheck.mockReset()
+  mockProtectionCheck.mockResolvedValue({ records: [], unreadableRecords: [] })
   mockAgentsGetAll.mockReset()
   mockAgentsGetAll.mockResolvedValue([])
   mockRevealInFinder.mockReset()
@@ -62,6 +65,9 @@ beforeEach(() => {
     agents: {
       getAll: mockAgentsGetAll,
     },
+    protection: {
+      check: mockProtectionCheck,
+    },
     folder: {
       revealInFinder: mockRevealInFinder,
       openInTerminal: mockOpenInTerminal,
@@ -75,7 +81,7 @@ afterEach(() => {
 
 /**
  * Build the narrow store SourceCard reads and dispatches through.
- * @returns Redux store with real ui, skills, agents, and skillLock reducers.
+ * @returns Redux store with real ui, skills, agents, skillLock and protection reducers.
  */
 async function createStore() {
   const { default: uiReducer } =
@@ -86,6 +92,8 @@ async function createStore() {
     await import('@/renderer/src/redux/slices/agentsSlice')
   const { default: skillLockReducer } =
     await import('@/renderer/src/redux/slices/skillLockSlice')
+  const { default: protectionReducer } =
+    await import('@/renderer/src/redux/slices/protectionSlice')
 
   return configureStore({
     reducer: {
@@ -93,6 +101,7 @@ async function createStore() {
       skills: skillsReducer,
       agents: agentsReducer,
       skillLock: skillLockReducer,
+      protection: protectionReducer,
     },
   })
 }
@@ -184,6 +193,17 @@ describe('Sidebar → SourceCard refresh', () => {
     await expect
       .poll(() => store.getState().skillLock.staleNames)
       .toEqual(['deleted-skill'])
+  })
+
+  test('saves the last edits of protected skills when Refresh is clicked', async () => {
+    // Arrange: the check in the main process saves a new backup version.
+    const { screen } = await renderSourceCard()
+
+    // Act
+    await screen.getByRole('button', { name: /^Refresh skills/i }).click()
+
+    // Assert
+    await expect.poll(() => mockProtectionCheck.mock.calls.length).toBe(1)
   })
 
   test('shows no failure toast when only the lock scan rejects', async () => {

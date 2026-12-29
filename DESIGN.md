@@ -104,7 +104,7 @@ Rules:
 
 - Do not make status colors follow user theme hue.
 - Pair color with text, icon, position, or count; do not rely on color alone.
-- **Amber semantic cap** — amber carries exactly two meanings: broken/inaccessible status (`text-amber-400`) and the bookmark accent (`text-amber-500`). A third semantic (e.g. a lock/protection state) must use a different hue — `text-foreground` is the safe default. Adding a third amber role degrades both existing meanings.
+- **Amber semantic cap** — amber carries exactly two meanings: broken/inaccessible status (`text-amber-400`), which includes a protection that needs repair or lost its folder, and the bookmark accent (`text-amber-500`). A third semantic (e.g. `Protected`, a state that works) must use a different hue — `text-foreground` is the safe default. Adding a third amber role degrades both existing meanings.
 - Keep backgrounds low-chroma and accents high-chroma.
 - In neutral themes, linked state must never collapse to gray.
 - Avoid single-hue UIs. Theme presets can tint the app, but surfaces should
@@ -687,10 +687,13 @@ Rules:
   widest single column in it is a ~418px panel, and at the 264px panel floor the
   card is ~232px. ("Icon tier", not "narrow tier" — the header already calls its
   24–30rem band "narrow".) In it the word badges
-  (`Protected`, `inaccessible`, `orphan`, `unreadable`) and the `Add` /
+  (`inaccessible`, `orphan`, `unreadable`) and the `Add` /
   `G-Stack` labels collapse to icons — the words go `sr-only`, so accessible
   names and `title` tooltips carry the meaning, mirroring the list header's
-  tier contract. Collapse horizontally only: the card's height must never
+  tier contract. The `Protected` and `Needs repair` badges go away instead: as an
+  icon each would repeat the shield button of the same row, and at 232px that
+  second shield cut the name `rex` to `r…`. A badge may never cost the name what
+  another control in the row already says. Collapse horizontally only: the card's height must never
   depend on its width.
 - A skill name cut by a narrow card keeps the whole name in its `title`.
 
@@ -893,15 +896,33 @@ Use them on toolbar buttons where the shortcut is non-obvious:
 
 ### Toggleable Protection Controls
 
-Row-level toggleable controls (lock/protection, bookmark) that exist to guard or save state use a three-level opacity progression:
+Row-level controls (Protect, bookmark) that exist to guard or save state use a three-level opacity progression:
 
 - **Rest (off):** `opacity-40` always-visible — non-destructive value-add actions remain discoverable at rest per the visibility-asymmetry rule. Hover-only discovery is below the quality bar set by top-tier apps.
 - **Hover (off):** `opacity-70` — mid-state gives the interaction hint before commit.
-- **Active (on):** `opacity-100` + semantic color (`text-foreground` for protection, `text-amber-500` for bookmark) — the engaged state must be unambiguous. Protection also adds a compact, always-visible `Protected` badge beside the item name; a closed lock alone is too easy to misread as a passive icon.
+- **Active (on):** `opacity-100` + semantic color (`text-foreground` for Protected, `text-amber-500` for bookmark) — the engaged state must be unambiguous. Protected also adds a compact `Protected` badge beside the item name wherever its word fits; a shield alone is too easy to misread as a passive icon.
+- **Broken (on, but not working):** `opacity-100` + `text-amber-400`, with an amber badge that names the problem (`Needs repair`).
 
-Always pair with a tooltip: `"Protected — cannot be deleted or removed"` (on) / `"Click to protect"` (off). Lock semantics are not self-evident in operational UI.
+One name per state, everywhere: `Protect` / `Unprotect` / `Protected`. Never `Lock`: the skill lock is another thing.
 
-In the global Skills view, a protected row keeps its destructive action slot visible as a muted, focusable `aria-disabled` control with the accessible label `Delete ${skill.name} unavailable while protected` and the tooltip `Unlock to delete`. Its styled tooltip must open on pointer hover and keyboard focus. Do not remove the control from the layout: disappearance makes users diagnose a missing action, while a stable disabled slot plus the `Protected` badge makes the cause and recovery path explicit. The active protection still blocks the handler and bulk-delete path; this treatment changes explanation, not safety.
+A control whose effect the user cannot see or guess opens an explanation first. The shield never changes anything by itself: it opens the Protect dialog, in every state. The dialog says what is blocked, what is not, and what still works, in that order, and names the folders. Show the control only where it can do something: a downloaded skill has no shield, and the corner closes the gap.
+
+| State        | Icon          | Tooltip                                      |
+| ------------ | ------------- | -------------------------------------------- |
+| Not on       | `Shield`      | `Protect from deletion…`                     |
+| Protected    | `ShieldCheck` | `Protected — open for backups and Unprotect` |
+| Needs repair | `ShieldAlert` | `Needs repair — open to protect it again`    |
+
+In the global Skills view, a protected row keeps its destructive action slot visible as a muted, focusable `aria-disabled` control with the accessible label `Delete ${skill.name} unavailable while protected` and the tooltip `Unprotect to delete`. Its styled tooltip must open on pointer hover and keyboard focus. Do not remove the control from the layout: disappearance makes users diagnose a missing action, while a stable disabled slot plus the `Protected` badge makes the cause and recovery path explicit. The active protection still blocks the handler and bulk-delete path; this treatment changes explanation, not safety.
+
+### Notices Above the List
+
+A strip above the list says something that no row can say, because the thing has no row: a protected skill whose folder is missing, or a backup record that cannot be read. It sits below the filter strips and shares their shape: `px-4 py-2`, one short sentence, its actions at the trailing edge.
+
+- Amber (`bg-amber-500/10`, icon `text-amber-400`) for something that needs a decision. It stays until the cause is gone, so it has no close button.
+- `bg-primary/5` for something to read once, such as the result of an upgrade. It has a close button.
+- Several strips stack and scroll inside 40% of the window height, so the list stays usable. One accident can take ten skills, so keep a strip to two lines: in a pane under 24rem only the main action stays, and the dialog behind it holds the others.
+- A strip never deletes anything by itself. An action that cannot be undone opens a question first.
 
 ### Dialogs, Popovers, and Toasts
 
@@ -944,7 +965,7 @@ The list never opens on its own.
 When a bulk destructive action will silently skip a subset of selected items (protected, ineligible, stale), surface the skip count as secondary muted copy _before_ the action description:
 
 - Append as a separate sentence in `text-muted-foreground` style: _"N protected skills will be skipped."_ Singular/plural both required.
-- If **all** selected items are skipped (e.g. all locked), disable the primary CTA and replace the description with an inline message: _"All selected skills are protected and cannot be deleted."_ Do not open a confirm dialog when the guaranteed outcome is no-op — that is noise (see Linear pattern: inline state, no modal).
+- If **all** selected items are skipped (e.g. all protected), disable the primary CTA and replace the description with an inline message: _"All selected skills are protected and cannot be deleted."_ Do not open a confirm dialog when the guaranteed outcome is no-op — that is noise (see Linear pattern: inline state, no modal).
 - Never silently skip without surfacing a count. Silent skips erode user trust in bulk operations.
 
 ### Badges and Status Chips

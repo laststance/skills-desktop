@@ -17,16 +17,42 @@ import { TooltipProvider } from './components/ui/tooltip'
 import { UpdateToast } from './components/UpdateToast'
 import { SkillFilesProvider } from './hooks/SkillFilesProvider'
 import { useActivitySync } from './hooks/useActivitySync'
+import { useCycleEffect } from './hooks/useCycleEffect'
 import { useReleaseNotesToast } from './hooks/useReleaseNotesToast'
 import { useSettingsSync } from './hooks/useSettingsSync'
 import { useUpdateNotification } from './hooks/useUpdateNotification'
-import { useAppSelector } from './redux/hooks'
+import { useAppDispatch, useAppSelector } from './redux/hooks'
 import { selectIsSkillDetailDialogOpen } from './redux/slices/skillsSlice'
 import { selectDeletedItems } from './redux/slices/uiSlice'
+import { checkProtectionAfterFocus, startProtection } from './redux/thunks'
 import { getWindowSurfaceStyle } from './utils/getWindowSurfaceStyle'
 
 const separatorClass =
   'bg-border hover:bg-primary/50 active:bg-primary transition-colors cursor-col-resize'
+
+/**
+ * Keep the protection state in line with the disk: check at launch and whenever
+ * the user comes back to the window. An edit or a delete from another program is
+ * seen then, and a new version is saved. Only the main window mounts it.
+ * @returns Nothing; unmount removes the focus listener.
+ * @example
+ * function App() {
+ *   useProtectionSync()
+ *   return <Layout />
+ * }
+ */
+function useProtectionSync(): void {
+  const dispatch = useAppDispatch()
+
+  useCycleEffect(() => {
+    void dispatch(startProtection())
+    const handleFocus = (): void => {
+      void dispatch(checkProtectionAfterFocus())
+    }
+    window.addEventListener('focus', handleFocus)
+    return (): void => window.removeEventListener('focus', handleFocus)
+  }, [dispatch])
+}
 
 /**
  * Skills Desktop main application component
@@ -45,6 +71,10 @@ const App = function App(): React.ReactElement {
   // Hydrate + live-update the Activity Timeline from the main-process event
   // log. No-op while the experimental dashboard flag is off (fully dark).
   useActivitySync()
+
+  // Check protected skills at launch and when the window gets focus, and hand
+  // over the names that older versions saved.
+  useProtectionSync()
 
   // After auto-update + restart, fire a one-shot "What's new" toast on the
   // first launch of the new version with a link to the GitHub release notes.

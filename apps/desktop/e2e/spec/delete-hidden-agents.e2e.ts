@@ -14,7 +14,7 @@ import type { Page } from '@playwright/test'
 
 import { test, expect } from '../fixtures/electron-app'
 import {
-  dispatchAction,
+  protectSkills,
   refreshSkillsState,
   waitForInitialScan,
 } from '../helpers/redux'
@@ -152,10 +152,7 @@ test('hidden folder deletion keeps protected slots, visible agents, and shared s
     'Isolated HOME must share the OS Trash volume',
   )
   const folders = await stageHiddenFolders(isolatedHome, appWindow)
-  await dispatchAction(appWindow, {
-    type: 'protect/addProtection',
-    payload: { name: folders.protectedName },
-  })
+  await protectSkills(appWindow, [folders.protectedSourcePath])
   await appWindow.getByRole('button', { name: 'Hidden agent actions' }).click()
   await appWindow
     .getByRole('menuitem', { name: 'Delete skills folders...' })

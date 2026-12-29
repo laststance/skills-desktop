@@ -241,6 +241,27 @@ Skills fall into two categories based on their installation path. Both in-app de
 
 The app detects CLI-managed skills by the `source` field on the Skill record (populated during scan from the lock file). The in-app delete button and bulk-delete flow route both CLI-managed and plain skills through reviewed app-trash deletion.
 
+### Protect
+
+Protect blocks deletion of a Local skill inside and outside the app and keeps backups of it. It works on the disk, in the main process ([ADR 0005](docs/adr/0005-protect-removes-folder-write-permission.md)).
+
+**Which skills** — a row offers Protect when the scan sets `Skill.protectableFolders`: no recorded repository, `isSourceUnreadable` not set, a real folder, and a real `SKILL.md`. The main process scans again before it changes anything, and refuses a folder that holds a `.git` or is over 10 MB. A skill that is already protected keeps its control, also when it gets a repository later.
+
+**States** — read from the disk at launch, after every refresh and when the window gets focus:
+
+| State          | Condition                                                                        | Shown as                                                |
+| -------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Not protected  | No record                                                                        | `Shield` icon                                           |
+| `Protected`    | No folder of the skill has a write bit, and a complete backup exists             | `ShieldCheck` icon and a `Protected` badge              |
+| `Needs repair` | The folder is there, but one of the two is not true, or a Restore did not finish | Amber `ShieldAlert` icon and badge                      |
+| `Missing`      | The folder is not in its skills folder                                           | A notice above the list with `Restore…` and `Unprotect` |
+
+A skill with a folder in two places has a record for each. While only some are protected, the badge says `Protected 1 of 2`. A protected folder whose `SKILL.md` is gone has no card, so it gets a notice too.
+
+**Backups** — `<userData>/protected-skills/<skill name>-<short id>/` holds `record.json` and `versions/`. The app keeps the first version and the 5 newest different ones, and applies the limit only when a check finds the skill `Protected`. After Unprotect they stay for 30 days. Restore saves the current files as a version first. The record names the restored version until the end, so Repair, Unprotect and a second Protect finish a Restore that was stopped.
+
+**In the app** — Delete, Unlink, the bulk actions, the agent folder delete, both symlink cleanups and the lock prune keep protected skills, links to them, and links that wait for a missing one. A refused delete has the code `EPROTECTED`.
+
 ### Orphan Skill Cleanup
 
 When a skill source directory is deleted (e.g. `rm -rf ~/.agents/skills/foo`) but agent-side symlinks remain, those symlinks dangle as **orphans**. The scanner surfaces this state via `scanOrphanSymlinks` and flags the skill record with `isOrphan: true`.
@@ -250,6 +271,8 @@ When a skill source directory is deleted (e.g. `rm -rf ~/.agents/skills/foo`) bu
 1. The source directory under `~/.agents/skills/` is missing
 2. No real local folder exists for the skill in any agent dir
 3. At least one agent has a dangling symlink pointing to it
+
+The scan drops the record when every one of those symlinks waits for a [protected](#protect) skill that is missing. A notice stands for that skill, and no cleanup may take the links Restore needs.
 
 **Visual treatment:**
 
@@ -523,6 +546,15 @@ listenerMiddleware.startListening({
 'sync:preview'        → (options: { agentId: AgentId }) => Promise<SyncPreviewResult>
 'sync:execute'        → (options: { agentId: AgentId }) => Promise<SyncExecuteResult>
 
+// Protect (permissions, records and backups are Main-owned)
+'protection:check'         → Promise<ProtectionCheckResult>
+'protection:protect'       → (options: { paths: string[] }) => Promise<ProtectFoldersResult>
+'protection:repair'        → (options: { id }) => Promise<ProtectionActionResult>
+'protection:restore'       → (options: { id, versionId }) => Promise<ProtectionActionResult>
+'protection:unprotect'     → (options: { id }) => Promise<ProtectionActionResult>
+'protection:deleteBackups' → (options: { id }) => Promise<ProtectionActionResult>
+'protection:adoptSaved'    → (options: { skills: { name, folder? }[] }) => Promise<AdoptSavedProtectionResult>
+
 // Settings (atomic-write JSON at userData/settings.json)
 'settings:open'       → void
 'settings:get'        → Promise<Settings>
@@ -548,6 +580,8 @@ interface Skill {
   source?: string
   /** Full URL to the source repository. */
   sourceUrl?: string
+  /** Real folders Protect can cover. Only for a skill with no recorded repository. */
+  protectableFolders?: string[]
 }
 
 interface Agent {
@@ -664,6 +698,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │   │   ├── files.ts
 │   │   │   │   │   ├── sync.ts           # Sync handlers (agent-scoped via `agentId`)
 │   │   │   │   │   ├── settings.ts       # settings:get / set / open IPC
+│   │   │   │   │   ├── protection.ts     # Protect: check, protect, repair, restore, unprotect
 │   │   │   │   │   └── skillLock.ts      # Stale lock entry scan / prune
 │   │   │   │   ├── updater.ts
 │   │   │   │   ├── constants.ts
@@ -676,6 +711,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │       ├── settings.ts          # Atomic-write settings.json + load/parse
 │   │   │   │       ├── settingsWindow.ts    # Settings BrowserWindow lifecycle
 │   │   │   │       ├── syncService.ts       # Preview/execute per-agent missing-link recovery
+│   │   │   │       ├── protection/          # Protect: folder permissions, records, backups
 │   │   │   │       ├── skillLockService.ts  # Reads ~/.agents/.skill-lock.json, finds stale entries
 │   │   │   │       └── skillManager/        # Skill removal, lock writes and lock recovery
 │   │   │   ├── preload/

@@ -1932,7 +1932,7 @@ describe('skillsSlice named selectors', () => {
     await store.dispatch(fetchSkills())
 
     // Act
-    const items = selectSkillsItems(store.getState() as RootState)
+    const items = selectSkillsItems(store.getState())
     const loading = selectSkillsLoading(store.getState() as RootState)
     const error = selectSkillsError(store.getState() as RootState)
 

@@ -37,6 +37,15 @@ export const IPC_CHANNELS = {
   SKILLS_LOCK_SCAN_STALE: 'skills:lock:scanStale',
   SKILLS_LOCK_PRUNE: 'skills:lock:prune',
 
+  // Protect: write bits and backups of Local skills, owned by the main process
+  PROTECTION_CHECK: 'protection:check',
+  PROTECTION_PROTECT: 'protection:protect',
+  PROTECTION_REPAIR: 'protection:repair',
+  PROTECTION_RESTORE: 'protection:restore',
+  PROTECTION_UNPROTECT: 'protection:unprotect',
+  PROTECTION_DELETE_BACKUPS: 'protection:deleteBackups',
+  PROTECTION_ADOPT_SAVED: 'protection:adoptSaved',
+
   // Sync
   SYNC_PREVIEW: 'sync:preview',
   SYNC_EXECUTE: 'sync:execute',

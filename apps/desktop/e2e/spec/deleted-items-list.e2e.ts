@@ -16,6 +16,7 @@ import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../fixtures/electron-app'
 import {
   dispatchAction,
+  protectSkills,
   refreshAgentsState,
   refreshSkillsState,
   waitForInitialScan,
@@ -136,10 +137,7 @@ test('View after deleting hidden agents’ folders lists exactly the paths that 
   await appWindow.evaluate(async () => {
     await window.electron.settings.set({ hiddenAgentIds: ['cline', 'warp'] })
   })
-  await dispatchAction(appWindow, {
-    type: 'protect/addProtection',
-    payload: { name: keptName },
-  })
+  await protectSkills(appWindow, [keptSource])
   const pathsBefore = [...childPaths(clinePath), ...childPaths(warpPath)]
   expect(pathsBefore).toHaveLength(7)
   const trashBefore = snapshotUserTrash()

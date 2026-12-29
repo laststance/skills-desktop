@@ -16,7 +16,9 @@ import { render } from 'vitest-browser-react'
 import { SkillFilesProvider } from '@/renderer/src/hooks/SkillFilesProvider'
 import agents from '@/renderer/src/redux/slices/agentsSlice'
 import bookmarks from '@/renderer/src/redux/slices/bookmarkSlice'
-import protect from '@/renderer/src/redux/slices/protectSlice'
+import protection, {
+  closeProtectDialog,
+} from '@/renderer/src/redux/slices/protectionSlice'
 import skills, {
   fetchSkills,
   inspectSkillFile,
@@ -26,6 +28,7 @@ import ui, {
   toggleSortOrder,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { paintPage, readContrast } from '@/renderer/src/test-utils/contrast'
+import { protectSkills } from '@/renderer/src/test-utils/protection'
 import type { SkillFilesListing } from '@/shared/skillFiles'
 import {
   toAbsolutePath,
@@ -87,7 +90,7 @@ afterEach(() => vi.unstubAllGlobals())
  */
 async function fixture(selected = false, items = [alpha, beta]) {
   const store = configureStore({
-    reducer: { skills, ui, agents, bookmarks, protect },
+    reducer: { skills, ui, agents, bookmarks, protection },
   })
   store.dispatch(fetchSkills.fulfilled(items, 'seed', undefined))
   if (selected)
@@ -319,23 +322,32 @@ test('Collapse all wins over a delayed first-entry file reveal', async () => {
   expect(listDetailed).toHaveBeenCalledTimes(1)
 })
 
-test('root keyboard menus allow locking and adding a skill without assigning child mutation actions', async () => {
+test('root keyboard menus open Protect and add a skill without assigning child mutation actions', async () => {
   // Arrange
-  const { screen, store } = await fixture()
+  const { screen, store } = await fixture(false, [
+    { ...alpha, protectableFolders: [alpha.path] },
+    beta,
+  ])
   screen.getByRole('tree').element().focus()
   // Act
   await userEvent.keyboard('{Home}{Shift>}{F10}{/Shift}')
-  await screen.getByRole('menuitem', { name: 'Lock', exact: true }).click()
+  await screen.getByRole('menuitem', { name: 'Protect…', exact: true }).click()
   // Assert
-  expect(store.getState().protect.items.map((entry) => entry.name)).toEqual([
-    'alpha',
-  ])
+  expect(store.getState().protection.dialogTarget).toEqual({
+    kind: 'skill',
+    name: 'alpha',
+  })
+  // The main process protected it, and the next check reports so.
+  store.dispatch(closeProtectDialog())
+  protectSkills(store, alpha)
+  await expect.element(screen.getByLabelText('Protected')).toBeVisible()
   await userEvent.keyboard('{Shift>}{F10}{/Shift}')
   await expect
     .element(screen.getByRole('menuitem', { name: 'Delete…', exact: true }))
     .toHaveAttribute('data-disabled', '')
-  await screen.getByRole('menuitem', { name: 'Unlock', exact: true }).click()
-  await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+  await expect
+    .element(screen.getByRole('menuitem', { name: 'Protected…', exact: true }))
+    .toBeVisible()
   await screen
     .getByRole('menuitem', { name: 'Add to agents…', exact: true })
     .click()
@@ -690,7 +702,7 @@ describe('Tree columns', () => {
   /** The Tree in a pane of the given width; `resize` stands for a window or Inspector change. */
   async function renderTree(items: Skill[], widthPx: number, heightPx = 440) {
     const store = configureStore({
-      reducer: { skills, ui, agents, bookmarks, protect },
+      reducer: { skills, ui, agents, bookmarks, protection },
     })
     store.dispatch(fetchSkills.fulfilled(items, 'seed', undefined))
     const screen = await render(

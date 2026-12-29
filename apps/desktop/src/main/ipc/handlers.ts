@@ -4,6 +4,7 @@ import { registerBackgroundHandlers } from './backgrounds'
 import { registerCliCommandHandlers } from './cliCommand'
 import { registerFilesHandlers } from './files'
 import { registerFolderHandlers } from './folder'
+import { registerProtectionHandlers } from './protection'
 import { registerSettingsHandlers } from './settings'
 import { registerShellHandlers } from './shell'
 import { registerSkillLockHandlers } from './skillLock'
@@ -21,6 +22,7 @@ import { registerWindowHandlers } from './window'
 export function registerAllHandlers(): void {
   registerSkillsHandlers()
   registerSkillLockHandlers()
+  registerProtectionHandlers()
   registerCliCommandHandlers()
   registerAgentsHandlers()
   registerSourceHandlers()

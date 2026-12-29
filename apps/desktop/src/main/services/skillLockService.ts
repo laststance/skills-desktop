@@ -24,6 +24,10 @@ import type {
 import { toAbsolutePath, toSkillName } from '@/shared/types'
 
 import {
+  findProtectedPaths,
+  runInProtectionQueue,
+} from './protection/protectionService'
+import {
   decodeUtf8Lossless,
   isSkillLockEnvelopeBytes,
 } from './skillLockEnvelope'
@@ -667,6 +671,37 @@ async function holdsRealAgentDirectory(dirName: string): Promise<boolean> {
 }
 
 /**
+ * Tell whether Protect guards anything with this name: the missing shared folder
+ * itself, or an agent link that Restore still needs. The scan and the prune both
+ * ask, so the dashboard never offers a record that the prune would refuse.
+ * @param dirName - Sanitized directory name, matching what the CLI resolves.
+ * @returns true when at least one place under this name must stay, or cannot be read.
+ * @example await isKeptByProtect('rex') // => false
+ */
+async function isKeptByProtect(dirName: string): Promise<boolean> {
+  const folders = new Set([
+    SOURCE_DIR,
+    ...AGENT_DEFINITIONS.flatMap(({ installDir, scanDir }) =>
+      [installDir, scanDir].map(resolveAgentSkillsPath),
+    ),
+  ])
+  try {
+    const guarded = await findProtectedPaths(
+      [...folders].map((folder) => join(folder, dirName)),
+    )
+    return guarded.size > 0
+  } catch (error) {
+    // As in {@link holdsRealAgentDirectory}: doubt keeps this one name, and the
+    // others go on.
+    console.warn('skillLockService: could not ask Protect about a name', {
+      name: dirName,
+      message: extractErrorMessage(error),
+    })
+    return true
+  }
+}
+
+/**
  * Probe the source root so a missing or unreadable root is never mistaken for
  * "every skill was deleted". Shared by {@link scanStaleLockEntries} and
  * {@link pruneLockEntries} deliberately: when only the scan checked it, the two
@@ -755,6 +790,9 @@ export async function scanStaleLockEntries(): Promise<StaleLockScanResult> {
   for (const [dirName, key] of byDirName) {
     // Still restorable from the trash: the record is not stale yet.
     if (!absentDirNames.has(dirName) || trashed.dirNames.has(dirName)) continue
+    // Restorable from a backup of Protect. Offering it would only be skipped.
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- runs only for names already proven absent, which are normally none.
+    if (await isKeptByProtect(dirName)) continue
     stale.push(key)
   }
 
@@ -802,6 +840,16 @@ export async function scanStaleLockEntries(): Promise<StaleLockScanResult> {
  * @example await pruneLockEntries(['old-skill']) // => { pruned: ['old-skill'], skipped: [], failed: [] }
  */
 export async function pruneLockEntries(
+  requested: readonly SkillName[],
+): Promise<PruneLockEntriesResult> {
+  return runInProtectionQueue(async () => pruneInsideQueue(requested))
+}
+
+/**
+ * The prune itself. {@link pruneLockEntries} calls it from inside the protection
+ * queue, which always comes before the lock queue, so the two never wait for each other.
+ */
+async function pruneInsideQueue(
   requested: readonly SkillName[],
 ): Promise<PruneLockEntriesResult> {
   return runLockWrite(async (advanceSnapshot) => {
@@ -894,8 +942,16 @@ export async function pruneLockEntries(
     for (const name of targets) {
       // Still restorable: a newer delete of this name is inside its undo
       // window, so pruning now would strand the skill it brings back.
-      if (trashed.dirNames.has(sanitizeName(name))) skipped.push(name)
-      else removable.push(name)
+      // The same goes for a protected skill that Restore can bring back: a prune
+      // would delete the agent links that Restore needs.
+      const dirName = sanitizeName(name)
+      if (
+        trashed.dirNames.has(dirName) ||
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- like the checks above, this must stay inside the lock-write mutex.
+        (await isKeptByProtect(dirName))
+      ) {
+        skipped.push(name)
+      } else removable.push(name)
     }
 
     if (removable.length === 0)

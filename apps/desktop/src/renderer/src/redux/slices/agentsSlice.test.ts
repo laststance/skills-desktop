@@ -30,7 +30,7 @@ async function createTestStore() {
   const { default: agentsReducer } = await import('./agentsSlice')
   const { default: bookmarkReducer } = await import('./bookmarkSlice')
   const { default: dashboardReducer } = await import('./dashboardSlice')
-  const { default: protectReducer } = await import('./protectSlice')
+  const { default: protectionReducer } = await import('./protectionSlice')
   const { default: settingsReducer } = await import('./settingsSlice')
   const { default: skillLockReducer } = await import('./skillLockSlice')
   const { default: skillsReducer } = await import('./skillsSlice')
@@ -45,7 +45,7 @@ async function createTestStore() {
       skillLock: skillLockReducer,
       agents: agentsReducer,
       bookmarks: bookmarkReducer,
-      protect: protectReducer,
+      protection: protectionReducer,
       ui: uiReducer,
       update: updateReducer,
       dashboard: dashboardReducer,
@@ -191,7 +191,6 @@ describe('agentsSlice', () => {
       agentId: 'claude-code',
       agentPath: '/home/user/.claude/skills',
       filesystemIdentity: directoryIdentity,
-      protectedSkillPaths: [],
     })
   })
 

@@ -1178,6 +1178,21 @@ export const BUILTIN_BACKGROUND_IDS = [
 export const BULK_PROGRESS_THRESHOLD = 10
 
 /**
+ * Largest skill folder that Protect accepts, because every version is a full
+ * copy. The largest Local skill measured for the design was 267 KB.
+ */
+export const PROTECT_MAX_FOLDER_BYTES = 10 * 1024 * 1024
+
+/** Different versions kept next to the first one. */
+export const PROTECT_NEWER_VERSION_LIMIT = 5
+
+/** Days that backups stay after Unprotect. */
+export const PROTECT_BACKUP_RETENTION_DAYS = 30
+
+/** Tries to copy a folder that changes during the copy, before an action gives up. */
+export const PROTECT_COPY_ATTEMPTS = 3
+
+/**
  * Hard cap on persisted activity-log entries. The main-process store keeps a
  * newest-first ring buffer trimmed to this length so `activity-log.json` cannot
  * grow unbounded; older events fall off the tail. 200 covers weeks of typical

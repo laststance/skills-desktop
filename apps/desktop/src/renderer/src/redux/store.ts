@@ -16,6 +16,7 @@ import activityReducer from './slices/activitySlice'
 import agentsReducer from './slices/agentsSlice'
 import bookmarkReducer from './slices/bookmarkSlice'
 import dashboardReducer from './slices/dashboardSlice'
+import protectionReducer from './slices/protectionSlice'
 import protectReducer from './slices/protectSlice'
 import rendererPreferencesReducer from './slices/rendererPreferencesSlice'
 import settingsReducer from './slices/settingsSlice'
@@ -32,6 +33,8 @@ const rootReducer = combineReducers({
   agents: agentsReducer,
   bookmarks: bookmarkReducer,
   protect: protectReducer,
+  // Mirrors `protection:check`. Not persisted: only the disk knows the state.
+  protection: protectionReducer,
   rendererPreferences: rendererPreferencesReducer,
   ui: uiReducer,
   update: updateReducer,
@@ -61,7 +64,7 @@ type RootReducerState = ReturnType<typeof rootReducer>
  * Fires from {@link createReportingLocalStorage} when a save is rejected —
  * private mode, a disabled storage partition, or a full quota — because until
  * then the failure is a console line nobody reads. The copy names every
- * persisted slice, not just locks: `slices` below covers theme, bookmarks and
+ * persisted slice, not just one: `slices` below covers theme, bookmarks and
  * dashboard too, and an unsaved edit to any of them can be lost.
  * @returns `true` once the toast has been published, so the adapter can latch; `false` while hydration is still running and nothing would be shown
  * @example warnPersistedStateNotSaved() // => true, and a non-expiring error toast
@@ -104,7 +107,7 @@ const appStateStorage = createReportingLocalStorage(
   },
 )
 // Settings hydrates the shared theme and receives live broadcasts. Only the primary
-// window owns this record, which also contains the user's bookmarks, locks and dashboard.
+// window owns this record, which also contains the user's bookmarks and dashboard.
 const isSettingsWindow = globalThis.location?.pathname.endsWith(
   '/settings/index.html',
 )

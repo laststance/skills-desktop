@@ -12,10 +12,8 @@ import {
   useAppSelector,
   useAppStore,
 } from '@/renderer/src/redux/hooks'
-import {
-  collectProtectedAgentSlotPaths,
-  removeAllSymlinksFromAgent,
-} from '@/renderer/src/redux/slices/agentsSlice'
+import { removeAllSymlinksFromAgent } from '@/renderer/src/redux/slices/agentsSlice'
+import { collectProtectedAgentSlotPaths } from '@/renderer/src/redux/slices/protectionSlice'
 import { selectHiddenAgentIds } from '@/renderer/src/redux/slices/settingsSlice'
 import {
   clearAgentFoldersDeleteReview,

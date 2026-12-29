@@ -14,7 +14,13 @@ import { render } from 'vitest-browser-react'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import '@/renderer/src/styles/globals.css'
+import { fetchSkills } from '@/renderer/src/redux/slices/skillsSlice'
 import { paintPage, readContrast } from '@/renderer/src/test-utils/contrast'
+import {
+  createProtectionStatus,
+  protectSkills,
+  setProtectionRecords,
+} from '@/renderer/src/test-utils/protection'
 import { GSTACK_REPOSITORY_URL } from '@/shared/constants'
 import type { FilesystemEntryIdentity, Skill } from '@/shared/types'
 import {
@@ -88,15 +94,15 @@ async function createStore() {
     await import('@/renderer/src/redux/slices/agentsSlice')
   const { default: bookmarkReducer } =
     await import('@/renderer/src/redux/slices/bookmarkSlice')
-  const { default: protectReducer } =
-    await import('@/renderer/src/redux/slices/protectSlice')
+  const { default: protectionReducer } =
+    await import('@/renderer/src/redux/slices/protectionSlice')
   return configureStore({
     reducer: {
       ui: uiReducer,
       skills: skillsReducer,
       agents: agentsReducer,
       bookmarks: bookmarkReducer,
-      protect: protectReducer,
+      protection: protectionReducer,
     },
   })
 }
@@ -428,8 +434,8 @@ describe('SkillItem symlink status badges', () => {
       .toBeVisible()
   })
 
-  test('names protection as the reason on a protected valid-linked row so the lock is explained end to end', async () => {
-    // Arrange — valid Cursor link, then protected via protectSlice. The
+  test('names protection as the reason on a protected valid-linked row so it is explained end to end', async () => {
+    // Arrange — valid Cursor link, then protected. The
     // protected flag comes from a different slice than the symlink visibility
     // flags, so this wires the full path (getBulkIneligibilityReason input
     // could silently drop it and fall through to the 'valid' → null branch).
@@ -449,18 +455,16 @@ describe('SkillItem symlink status badges', () => {
     const { fetchSkills } =
       await import('@/renderer/src/redux/slices/skillsSlice')
     const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     store.dispatch(fetchSkills.fulfilled([validSkill], 'skills-req'))
     store.dispatch(selectAgent('cursor'))
 
     // Act
-    store.dispatch(addProtection({ name: toSkillName('task') }))
+    protectSkills(store, validSkill)
 
-    // Assert — the box is disabled and names the lock, both in its accessible
+    // Assert — the box is disabled and names the protection, both in its accessible
     // name and in the hover tooltip on the label hit area.
     const ineligibleCheckbox = screen.getByRole('checkbox', {
-      name: 'task is not eligible for bulk selection — Protected — unlock to include in bulk actions',
+      name: 'task is not eligible for bulk selection — Protected — unprotect to include in bulk actions',
     })
     await expect.element(ineligibleCheckbox).toBeVisible()
     await expect.element(ineligibleCheckbox).toBeDisabled()
@@ -470,7 +474,7 @@ describe('SkillItem symlink status badges', () => {
     await expect
       .element(
         screen.getByRole('tooltip', {
-          name: 'Protected — unlock to include in bulk actions',
+          name: 'Protected — unprotect to include in bulk actions',
         }),
       )
       .toBeVisible()
@@ -1987,67 +1991,156 @@ describe('SkillItem partial-failure flash', () => {
 })
 
 describe('SkillItem protection', () => {
-  test('shows a "Lock {name}" button when the skill is not protected', async () => {
-    // Arrange — default store has protect.items=[], so the skill is unlocked.
-    const { screen } = await renderSkillItem(
-      makeSkill({ name: toSkillName('task') }),
-    )
+  /** A Local skill with its own folder, as the scan reports it. */
+  const localSkill = makeSkill({
+    protectableFolders: [toAbsolutePath('/home/user/.agents/skills/task')],
+  })
+
+  test('explains Protect on a click on the shield, instead of changing anything at once', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(localSkill)
+    store.dispatch(fetchSkills.fulfilled([localSkill], 'skills-request'))
 
     // Act
-    // (no interaction — assert the lock affordance label matches the unlocked state)
+    await screen.getByRole('button', { name: 'Protect task' }).click()
 
-    // Assert — LockOpen icon with "Lock task" label indicates protection is off.
+    // Assert
+    expect(store.getState().protection.dialogTarget).toEqual({
+      kind: 'skill',
+      name: 'task',
+    })
+    expect(store.getState().skills.selectedSkill).toBeNull()
+  })
+
+  test.each(['{Enter}', ' '])(
+    'opens the Protect dialog and not the skill details on the key "%s"',
+    async (key) => {
+      // Arrange — an agent view, where the card itself opens details on Enter
+      const { screen, store } = await renderSkillItem(localSkill)
+      store.dispatch(fetchSkills.fulfilled([localSkill], 'skills-request'))
+      const shield = screen.getByRole('button', { name: 'Protect task' })
+      await expect.element(shield).toBeInTheDocument()
+      shield.element().focus()
+
+      // Act
+      await userEvent.keyboard(key)
+
+      // Assert
+      expect(store.getState().protection.dialogTarget).toEqual({
+        kind: 'skill',
+        name: 'task',
+      })
+      expect(store.getState().skills.selectedSkill).toBeNull()
+    },
+  )
+
+  test('keeps the skill name readable when a closed dialog gives the focus back', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(localSkill)
+    store.dispatch(fetchSkills.fulfilled([localSkill], 'skills-request'))
+    const shield = screen.getByRole('button', { name: 'Protect task' })
+    await shield.click()
+    await userEvent.unhover(shield)
+    shield.element().blur()
+
+    // Act — what the dialog does when it closes after a mouse click
+    shield.element().focus({ focusVisible: false })
+
+    // Assert
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(screen.getByRole('tooltip').query()).toBeNull()
+  })
+
+  test('offers no Protect for a downloaded skill and closes the gap in the corner', async () => {
+    // Arrange — the scan lists protectable folders for Local skills only
+    const downloaded = makeSkill({ source: repositoryId('owner/repo') })
+    const { screen, store } = await renderSkillItem(downloaded)
+
+    // Act
+    store.dispatch(fetchSkills.fulfilled([downloaded], 'skills-request'))
+
+    // Assert
     await expect
-      .element(screen.getByRole('button', { name: /^Lock task$/i }))
+      .element(screen.getByRole('button', { name: /^Delete task$/ }))
       .toBeInTheDocument()
+    expect(screen.getByTestId('skill-protect-task').query()).toBeNull()
   })
 
-  test('records the skill directory behind the lock so a later rename keeps it locked', async () => {
-    // Arrange — the row carries the identity `scanSourceSkills` captured.
-    const { screen, store } = await renderSkillItem(
-      makeSkill({ name: toSkillName('task') }),
-    )
+  test('keeps the shield on a protected skill that got a repository later', async () => {
+    // Arrange
+    const downloaded = makeSkill({ source: repositoryId('owner/repo') })
+    const { screen, store } = await renderSkillItem(downloaded)
 
     // Act
-    await screen.getByRole('button', { name: /^Lock task$/i }).click()
+    protectSkills(store, downloaded)
 
-    // Assert — locking by name alone is what stranded the lock on rename;
-    // the inode is captured now, not left to the next scan.
-    expect(store.getState().protect.items).toEqual([
-      { name: 'task', identity: { dev: 1, ino: 2 } },
-    ])
-  })
-
-  test('locks a row the scan captured no identity for without inventing one', async () => {
-    // Arrange — agent-linked symlinks and orphans reach the list with no
-    // `filesystemIdentity`; only `scanSourceSkills` records one.
-    const { screen, store } = await renderSkillItem(
-      makeSkill({ name: toSkillName('task'), filesystemIdentity: undefined }),
-    )
-
-    // Act
-    await screen.getByRole('button', { name: /^Lock task$/i }).click()
-
-    // Assert — a name-only lock, exactly as before v5. Writing a placeholder
-    // inode here would bind the lock to a directory that was never scanned.
-    expect(store.getState().protect.items).toEqual([{ name: 'task' }])
-  })
-
-  test('labels a protected skill and offers an Unlock action', async () => {
-    // Arrange — dispatch addProtection before rendering so ProtectButton
-    // receives isProtected=true and renders the Lock icon.
-    const { screen, store } = await renderSkillItem(
-      makeSkill({ name: toSkillName('task') }),
-    )
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
-
-    // Act
-    store.dispatch(addProtection({ name: toSkillName('task') }))
-
-    // Assert — text makes protection scannable while the lock remains actionable.
+    // Assert
     await expect
-      .element(screen.getByRole('button', { name: /^Unlock task$/i }))
+      .element(screen.getByRole('button', { name: 'Protected: task' }))
+      .toBeVisible()
+  })
+
+  test('shows Needs repair in place of Protected, and still blocks Delete', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(localSkill)
+    store.dispatch(fetchSkills.fulfilled([localSkill], 'skills-request'))
+
+    // Act
+    setProtectionRecords(store, [
+      createProtectionStatus(localSkill, { state: 'needs-repair' }),
+    ])
+
+    // Assert
+    await expect
+      .element(screen.getByTestId('skill-protection-badge-task'))
+      .toHaveTextContent('Needs repair')
+    await expect
+      .element(screen.getByRole('button', { name: 'Needs repair: task' }))
+      .toBeVisible()
+    await expect
+      .element(
+        screen.getByRole('button', {
+          name: 'Delete task unavailable while protected',
+        }),
+      )
+      .toBeVisible()
+  })
+
+  test('says how many of the folders are protected', async () => {
+    // Arrange
+    const twoFolders = makeSkill({
+      protectableFolders: [
+        toAbsolutePath('/home/user/.agents/skills/task'),
+        toAbsolutePath('/home/user/.claude/skills/task'),
+      ],
+    })
+    const { screen, store } = await renderSkillItem(twoFolders)
+
+    // Act
+    protectSkills(store, twoFolders)
+
+    // Assert
+    await expect
+      .element(
+        screen.getByRole('img', {
+          name: 'Protected 1 of 2 folders — the others can still be deleted outside this app',
+        }),
+      )
+      .toBeVisible()
+  })
+
+  test('labels a protected skill and keeps its shield clickable', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(
+      makeSkill({ name: toSkillName('task') }),
+    )
+
+    // Act
+    protectSkills(store, makeSkill())
+
+    // Assert — text makes protection scannable while the shield remains actionable.
+    await expect
+      .element(screen.getByRole('button', { name: 'Protected: task' }))
       .toBeInTheDocument()
     await expect
       .element(screen.getByText('Protected', { exact: true }))
@@ -2059,11 +2152,9 @@ describe('SkillItem protection', () => {
     const { screen, store } = await renderSkillItem(
       makeSkill({ name: toSkillName('task') }),
     )
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
 
     // Act — protect the skill so the destructive action becomes unavailable.
-    store.dispatch(addProtection({ name: toSkillName('task') }))
+    protectSkills(store, makeSkill())
 
     // Assert — keep the stable action slot visible, expose its ARIA state, and name why.
     const deleteButton = screen.getByRole('button', {
@@ -2073,17 +2164,15 @@ describe('SkillItem protection', () => {
     await expect.element(deleteButton).toHaveAttribute('aria-disabled', 'true')
   })
 
-  test('removes the Protected label and enables delete after unlocking', async () => {
-    // Arrange — start locked, then unlock.
+  test('removes the Protected label and enables delete after Unprotect', async () => {
+    // Arrange — start protected.
     const { screen, store } = await renderSkillItem(
       makeSkill({ name: toSkillName('task') }),
     )
-    const { addProtection, removeProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
-    store.dispatch(addProtection({ name: toSkillName('task') }))
+    protectSkills(store, makeSkill())
 
     // Act
-    store.dispatch(removeProtection(toSkillName('task')))
+    setProtectionRecords(store, [])
 
     // Assert — the visible status clears and the same destructive slot is usable.
     const deleteButton = screen.getByRole('button', { name: /^Delete task$/i })
@@ -2094,7 +2183,7 @@ describe('SkillItem protection', () => {
       .not.toBeInTheDocument()
   })
 
-  test('hides the agent-view unlink button when the skill is locked', async () => {
+  test('hides the agent-view unlink button when the skill is protected', async () => {
     // Arrange
     const linkedSkill = makeSkill({
       name: toSkillName('task'),
@@ -2111,16 +2200,14 @@ describe('SkillItem protection', () => {
     })
     const { screen, store } = await renderSkillItem(linkedSkill)
     const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
 
     // Act
     store.dispatch(selectAgent('cursor'))
-    store.dispatch(addProtection({ name: toSkillName('task') }))
+    protectSkills(store, linkedSkill)
 
     // Assert
     await expect
-      .element(screen.getByRole('button', { name: /^Unlock task$/i }))
+      .element(screen.getByRole('button', { name: 'Protected: task' }))
       .toBeInTheDocument()
     await expect
       .poll(() =>
@@ -2131,7 +2218,7 @@ describe('SkillItem protection', () => {
       .toBeNull()
   })
 
-  test('hides the agent-view local delete button when the skill is locked', async () => {
+  test('hides the agent-view local delete button when the skill is protected', async () => {
     // Arrange
     const localSkill = makeSkill({
       name: toSkillName('task'),
@@ -2147,16 +2234,14 @@ describe('SkillItem protection', () => {
     })
     const { screen, store } = await renderSkillItem(localSkill)
     const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
 
     // Act
     store.dispatch(selectAgent('cursor'))
-    store.dispatch(addProtection({ name: toSkillName('task') }))
+    protectSkills(store, localSkill)
 
     // Assert
     await expect
-      .element(screen.getByRole('button', { name: /^Unlock task$/i }))
+      .element(screen.getByRole('button', { name: 'Protected: task' }))
       .toBeInTheDocument()
     await expect
       .poll(() =>
@@ -2167,7 +2252,7 @@ describe('SkillItem protection', () => {
       .toBeNull()
   })
 
-  test('restores the agent-view unlink button when the skill is unlocked', async () => {
+  test('restores the agent-view unlink button after Unprotect', async () => {
     // Arrange
     const linkedSkill = makeSkill({
       name: toSkillName('task'),
@@ -2184,13 +2269,11 @@ describe('SkillItem protection', () => {
     })
     const { screen, store } = await renderSkillItem(linkedSkill)
     const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
-    const { addProtection, removeProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     store.dispatch(selectAgent('cursor'))
-    store.dispatch(addProtection({ name: toSkillName('task') }))
+    protectSkills(store, linkedSkill)
 
     // Act
-    store.dispatch(removeProtection(toSkillName('task')))
+    setProtectionRecords(store, [])
 
     // Assert
     await expect
@@ -2246,8 +2329,6 @@ describe('SkillItem icon tier (card under 24rem)', () => {
     // Arrange — protected + unreadable + the always-on Add button is the
     // busiest realistic title row; 232px is the card width at the 264px
     // panel floor ({@link PANEL_MIN_WIDTH_PX} in App.tsx).
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     const busySkill = makeSkill({ isUnreadable: true })
     const store = await createStore()
     const { SkillItem } = await import('./SkillItem')
@@ -2260,17 +2341,15 @@ describe('SkillItem icon tier (card under 24rem)', () => {
         </TooltipProvider>
       </Provider>,
     )
-    store.dispatch(addProtection({ name: toSkillName('task') }))
-    const card = screen.getByTestId('skill-protected-badge-task')
-    await expect.element(card).toBeInTheDocument()
+    protectSkills(store, busySkill)
+    const unreadableBadge = screen.getByTestId('skill-unreadable-badge-task')
+    await expect.element(unreadableBadge).toBeInTheDocument()
 
     // Assert — accessible names survive the collapse (role="img" pills and
     // the labelled Add button).
     await expect
       .element(
-        screen.getByLabelText(
-          'Protected — bulk delete and unlink skip this skill',
-        ),
+        screen.getByLabelText('Unreadable skill — SKILL.md could not be read'),
       )
       .toBeInTheDocument()
     await expect
@@ -2287,11 +2366,11 @@ describe('SkillItem icon tier (card under 24rem)', () => {
       .poll(
         () =>
           screen
-            .getByTestId('skill-protected-badge-task')
+            .getByTestId('skill-protection-badge-task')
             .element()
             .getBoundingClientRect().width,
       )
-      .toBeLessThan(30)
+      .toBe(0)
     await expect
       .poll(
         () =>
@@ -2302,14 +2381,13 @@ describe('SkillItem icon tier (card under 24rem)', () => {
       )
       .toBeLessThan(30)
     // Nothing in the card escapes its box horizontally.
-    const cardElement = screen
-      .getByTestId('skill-protected-badge-task')
-      .element()
-      .closest('[data-skill-name]')
+    const cardElement = unreadableBadge.element().closest('[data-skill-name]')
     if (!cardElement) throw new Error('SkillItem card not found')
     const cardRect = cardElement.getBoundingClientRect()
     for (const el of cardElement.querySelectorAll('*')) {
       const rect = el.getBoundingClientRect()
+      // The hidden Protected badge has no box.
+      if (rect.width === 0) continue
       // Both edges — a collapse that clips left is as broken as one that
       // overflows right.
       expect(rect.right).toBeLessThanOrEqual(cardRect.right + 0.5)
@@ -2317,13 +2395,39 @@ describe('SkillItem icon tier (card under 24rem)', () => {
     }
   })
 
+  test('shows a short name in full on the narrowest card of a protected skill, where the shield button already says it', async () => {
+    // Arrange
+    const store = await createStore()
+    const { SkillItem } = await import('./SkillItem')
+    const rex = makeSkill({ name: toSkillName('rex') })
+    const screen = await render(
+      <Provider store={store}>
+        <TooltipProvider>
+          <div style={{ width: FLOOR_CARD_WIDTH_PX }}>
+            <SkillItem skill={rex} />
+          </div>
+        </TooltipProvider>
+      </Provider>,
+    )
+
+    // Act
+    protectSkills(store, rex)
+
+    // Assert
+    await expect
+      .element(screen.getByRole('button', { name: 'Protected: rex' }))
+      .toBeVisible()
+    const name = screen.getByTitle('rex', { exact: true }).element()
+    await expect
+      .poll(() => name.scrollWidth - name.clientWidth)
+      .toBeLessThanOrEqual(0)
+  })
+
   test('collapses at a 384px card because the 24rem query measures the content box inside the border', async () => {
     // Arrange — `@max-[24rem]` compiles to `width < 24rem` on the container's
     // CONTENT box, so a 384px card (382px inside its 1px border) must already
     // be icon-only. Pins the boundary so a future breakpoint change or a
     // border/padding tweak can't silently shift the tier.
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     const store = await createStore()
     const { SkillItem } = await import('./SkillItem')
     const screen = await render(
@@ -2335,8 +2439,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
         </TooltipProvider>
       </Provider>,
     )
-    store.dispatch(addProtection({ name: toSkillName('task') }))
-    const badge = screen.getByTestId('skill-protected-badge-task')
+    const badge = screen.getByTestId('skill-unreadable-badge-task')
     await expect.element(badge).toBeInTheDocument()
 
     // Assert — poll because the global stylesheet lands a tick after mount.
@@ -2351,8 +2454,6 @@ describe('SkillItem icon tier (card under 24rem)', () => {
     // leaked into the wide tier — unconditional class, flipped breakpoint —
     // the aria-label assertions above would still pass because sr-only text
     // stays in the DOM; only a width check catches the words going missing.
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     const busySkill = makeSkill({ isUnreadable: true })
     const store = await createStore()
     const { SkillItem } = await import('./SkillItem')
@@ -2365,16 +2466,16 @@ describe('SkillItem icon tier (card under 24rem)', () => {
         </TooltipProvider>
       </Provider>,
     )
-    store.dispatch(addProtection({ name: toSkillName('task') }))
+    protectSkills(store, busySkill)
     await expect
-      .element(screen.getByTestId('skill-protected-badge-task'))
+      .element(screen.getByTestId('skill-protection-badge-task'))
       .toBeInTheDocument()
 
     // Assert — each pill keeps its word, so it lands well past the <30px
     // icon-only box the icon tier shrinks to. Poll because the global
     // stylesheet lands a tick after mount in the browser lane.
     const protectedBadge = screen
-      .getByTestId('skill-protected-badge-task')
+      .getByTestId('skill-protection-badge-task')
       .element()
     await expect
       .poll(() => protectedBadge.getBoundingClientRect().width)
@@ -2397,7 +2498,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
     await expect
       .element(
         screen.getByRole('img', {
-          name: 'Protected — bulk delete and unlink skip this skill',
+          name: 'Protected — deletion is blocked, also outside this app',
         }),
       )
       .toBeInTheDocument()
@@ -2416,19 +2517,22 @@ describe('SkillItem icon tier (card under 24rem)', () => {
 
   test('gives the description the full card width while the title line stays clear of the corner buttons', async () => {
     // Arrange — 347px is the card of four columns in a 1728px window; global
-    // view, so lock, bookmark and X fill the corner
+    // view, so shield, bookmark and X fill the corner
     const store = await createStore()
     const { SkillItem } = await import('./SkillItem')
+    const path = toAbsolutePath('/home/user/.agents/skills/long-name')
+    const longSkill = makeSkill({
+      name: toSkillName('setup-claude-md-with-agents-md-symlink'),
+      description: 'word '.repeat(60),
+      path,
+      protectableFolders: [path],
+    })
+    store.dispatch(fetchSkills.fulfilled([longSkill], 'skills-request'))
     const screen = await render(
       <Provider store={store}>
         <TooltipProvider>
           <div style={{ width: 347 }}>
-            <SkillItem
-              skill={makeSkill({
-                name: toSkillName('setup-claude-md-with-agents-md-symlink'),
-                description: 'word '.repeat(60),
-              })}
-            />
+            <SkillItem skill={longSkill} />
           </div>
         </TooltipProvider>
       </Provider>,
@@ -2451,11 +2555,11 @@ describe('SkillItem icon tier (card under 24rem)', () => {
       .getByRole('button', { name: `Add ${name} to an agent` })
       .element()
       .getBoundingClientRect()
-    const lock = screen
-      .getByRole('button', { name: `Lock ${name}` })
+    const shield = screen
+      .getByRole('button', { name: `Protect ${name}` })
       .element()
       .getBoundingClientRect()
-    expect(add.right).toBeLessThanOrEqual(lock.left)
+    expect(add.right).toBeLessThanOrEqual(shield.left)
     // The name is cut, so hovering has to show it
     await expect.element(screen.getByTitle(name, { exact: true })).toBeVisible()
   })
@@ -2582,8 +2686,6 @@ describe('SkillItem icon tier (card under 24rem)', () => {
     // collapse is horizontal-only on purpose: SkillsList's getRowHeight
     // reserves one slot height, so a card that grew a line while collapsing
     // would misalign every virtualized row below it.
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     const narrowSkill = makeSkill({ isUnreadable: true })
     const wideSkill = makeSkill({
       name: toSkillName('task-wide'),
@@ -2606,8 +2708,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
         </TooltipProvider>
       </Provider>,
     )
-    store.dispatch(addProtection({ name: toSkillName('task') }))
-    store.dispatch(addProtection({ name: toSkillName('task-wide') }))
+    protectSkills(store, narrowSkill, wideSkill)
 
     // Assert — same content in both tiers: identical height. The diff is
     // measured inside ONE poll so a late-loading stylesheet or badge can't

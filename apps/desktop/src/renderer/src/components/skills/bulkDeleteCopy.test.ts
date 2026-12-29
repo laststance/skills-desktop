@@ -416,7 +416,7 @@ describe('renderBulkDeleteDescription', () => {
     )
   })
 
-  test('appends a singular "protected skill will be skipped" sentence when one skill is locked', () => {
+  test('appends a singular "protected skill will be skipped" sentence when one skill is protected', () => {
     // Arrange / Act
     const description = renderBulkDeleteDescription({
       totalCount: 3,
@@ -430,7 +430,7 @@ describe('renderBulkDeleteDescription', () => {
     )
   })
 
-  test('appends a plural "protected skills will be skipped" sentence when multiple skills are locked', () => {
+  test('appends a plural "protected skills will be skipped" sentence when multiple skills are protected', () => {
     // Arrange / Act
     const description = renderBulkDeleteDescription({
       totalCount: 5,
@@ -456,7 +456,7 @@ describe('renderBulkDeleteDescription', () => {
     expect(description).toBe(BASE_PLURAL)
   })
 
-  test('returns the all-protected message when every selected skill is locked and nothing will be deleted', () => {
+  test('returns the all-protected message when every selected skill is protected and nothing will be deleted', () => {
     // Arrange — trashCount=0 and all other counts=0 means the confirm button is
     // disabled, but the dialog description must still explain why.
     const description = renderBulkDeleteDescription({

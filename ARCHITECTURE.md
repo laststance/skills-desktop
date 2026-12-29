@@ -25,6 +25,7 @@ Renderer (React, Redux Toolkit)  ──window.electron──▶  Preload (contex
 
 - **Main process** (`apps/desktop/src/main`):
   - `services/` scans `~/.agents/skills` and each agent's skills directory, and classifies every symlink as `valid`, `broken`, `inaccessible` or `missing`. It also moves deleted skills to a trash with undo, writes the [activity log](docs/activity-log.md), and persists settings.
+  - `services/protection/` owns Protect. It takes the write bits from the folders of a Local skill, keeps versioned backups in `<userData>/protected-skills/`, and reads the state from the disk on every check. `assertNotProtected` and `findProtectedPaths` guard every channel that deletes or unlinks, and one queue keeps checks, actions and those deletes apart. The renderer mirrors the last check in `protectionSlice` and never stores it. See [ADR 0005](docs/adr/0005-protect-removes-folder-write-permission.md).
   - `ipc/` registers handlers with `typedHandle`. It validates each argument against a Zod schema in `ipc/ipc-schemas.ts`, then checks filesystem paths against the allowed skills locations before doing any work.
   - The app never downloads skills. Only `updater.ts` and `services/backgroundsRemote.ts` make outbound requests, and only `ipc/folder.ts` starts a child process. In development, `utils/installDevelopmentDevToolsExtensions.ts` also downloads the DevTools extensions. ESLint rejects both anywhere else in main, preload and shared code. See [ADR 0004](docs/adr/0004-the-app-does-not-download-skills.md).
   - `updater.ts` checks GitHub releases through electron-updater. Downloads and installation require explicit renderer actions; startup and legacy settings changes keep automatic download and install-on-quit disabled.
@@ -35,7 +36,8 @@ Renderer (React, Redux Toolkit)  ──window.electron──▶  Preload (contex
 
   Both are React apps. State lives in Redux Toolkit slices, and some of it is persisted.
   `@laststance/redux-storage-middleware` owns renderer persistence. Theme,
-  bookmarks, their category registry, protection and dashboard state use `skills-desktop-state`.
+  bookmarks, their category registry and dashboard state use `skills-desktop-state`. Its `protect`
+  slice only holds names an older version saved, until the main process has taken them over.
   The main window owns writes to this key. Settings reads it on startup and follows theme broadcasts.
   Installed List/Tree mode, Markdown preview mode, the last-seen release version and the Inspector's
   open state and width use the dedicated

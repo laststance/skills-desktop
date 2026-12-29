@@ -31,6 +31,8 @@ import type {
 import { listSourceSkillDirs } from './dirScanner'
 import { filesystemIdentityFromStats } from './filesystemIdentity'
 import { parseSkillMetadata } from './metadataParser'
+import { collectSkillFolders } from './protection/protectableFolders'
+import { findProtectedPaths } from './protection/protectionService'
 import { buildUniqueDirNameIndex } from './skillLockService'
 import { readRecordedSkills } from './skillManager/lockFile'
 import { sanitizeName } from './skillManager/skillLayout'
@@ -334,11 +336,54 @@ export async function scanSkills(): Promise<Skill[]> {
     /* v8 ignore next -- on a name collision the surviving `existing` record is always a non-orphan (orphans merge last & are name-deduped), so existing.isOrphan is always false and skill.isOrphan is never evaluated */
     existing.isOrphan = existing.isOrphan && skill.isOrphan
   }
+  await dropRowsOfMissingProtectedSkills(bySlot)
   applyInstalledNamesAndSources(bySlot, skillLock.entries)
   if (skillLock.isUnreadable) {
     for (const skill of bySlot.values()) skill.isSourceUnreadable = true
   }
+  await markProtectableFolders([...bySlot.values()])
   return [...bySlot.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/**
+ * Take out orphan rows whose links all wait for a protected skill that Restore can
+ * bring back. The notice above the list stands for them, and no cleanup may offer
+ * the links. A row with any other broken link stays. {@link scanSkills} calls it.
+ * @example await dropRowsOfMissingProtectedSkills(bySlot)
+ */
+async function dropRowsOfMissingProtectedSkills(
+  bySlot: Map<SkillName, Skill>,
+): Promise<void> {
+  for (const [slot, skill] of bySlot) {
+    if (!skill.isOrphan) continue
+    const links = skill.symlinks
+      .filter(({ status }) => status === 'broken')
+      .map(({ linkPath }) => linkPath)
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- orphan rows are normally none; parallel lookups would read the records once per row at the same time.
+    // Unreadable records must not empty the whole list. The row stays then, and
+    // the main process still refuses to clean up its links.
+    const guarded = await findProtectedPaths(links).catch(() => null)
+    if (guarded?.size === links.length) bySlot.delete(slot)
+  }
+}
+
+/**
+ * Note which folders Protect can cover. Only for skills that surely came from no
+ * repository: a downloaded one can be downloaded again. {@link scanSkills} calls
+ * it last, because the sources must be known.
+ * @example await markProtectableFolders(skills)
+ */
+async function markProtectableFolders(skills: Skill[]): Promise<void> {
+  await Promise.all(
+    skills
+      .filter(
+        ({ source, isSourceUnreadable }) => !source && !isSourceUnreadable,
+      )
+      .map(async (skill) => {
+        const folders = await collectSkillFolders(skill)
+        if (folders.length > 0) skill.protectableFolders = folders
+      }),
+  )
 }
 
 /**

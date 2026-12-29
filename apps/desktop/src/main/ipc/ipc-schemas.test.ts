@@ -402,21 +402,45 @@ describe('destructive reviewed-path IPC schemas', () => {
           agentId: 'cursor',
           agentPath: '/tmp/.cursor/skills',
           filesystemIdentity: directoryIdentity,
-          protectedSkillPaths: ['/tmp/.cursor/skills/locked'],
         },
       ]).success,
     ).toBe(true)
-    // Act / Assert — protected paths still must be absolute.
+  })
+})
+
+describe('protection:* channels', () => {
+  test('accept only record and version names that stay inside the backup folder', () => {
+    // Arrange
+    const restore = IPC_ARG_SCHEMAS['protection:restore']!
+    const unprotect = IPC_ARG_SCHEMAS['protection:unprotect']!
+    const deleteBackups = IPC_ARG_SCHEMAS['protection:deleteBackups']!
+    const id = 'rex-1f2e3d4c'
+    const versionId = '1798545898000-1f2e3d4c'
+
+    // Act / Assert
+    expect(restore.safeParse([{ id, versionId }]).success).toBe(true)
     expect(
-      removeAllSchema.safeParse([
-        {
-          agentId: 'cursor',
-          agentPath: '/tmp/.cursor/skills',
-          filesystemIdentity: directoryIdentity,
-          protectedSkillPaths: ['relative/locked'],
-        },
-      ]).success,
+      restore.safeParse([{ id, versionId: '../../elsewhere' }]).success,
     ).toBe(false)
+    expect(restore.safeParse([{ id: '../rex', versionId }]).success).toBe(false)
+    expect(unprotect.safeParse([{ id }]).success).toBe(true)
+    expect(unprotect.safeParse([{ id: '/etc' }]).success).toBe(false)
+    expect(deleteBackups.safeParse([{ id: 'renamed by hand' }]).success).toBe(
+      true,
+    )
+    expect(deleteBackups.safeParse([{ id: '../userData' }]).success).toBe(false)
+  })
+
+  test('accept only absolute folders to protect, and at least one', () => {
+    // Arrange
+    const protect = IPC_ARG_SCHEMAS['protection:protect']!
+
+    // Act / Assert
+    expect(
+      protect.safeParse([{ paths: ['/tmp/.agents/skills/rex'] }]).success,
+    ).toBe(true)
+    expect(protect.safeParse([{ paths: ['rex'] }]).success).toBe(false)
+    expect(protect.safeParse([{ paths: [] }]).success).toBe(false)
   })
 })
 

@@ -8,7 +8,10 @@ import type {
   ActivityEvent,
   ActivityListOptions,
 } from '../../../shared/activityLog'
-import type { BackgroundsApi } from '../../../shared/ipc-contract'
+import type {
+  BackgroundsApi,
+  ProtectionApi,
+} from '../../../shared/ipc-contract'
 import type { Settings, SettingsPatch } from '../../../shared/settings'
 import type { ThemeState } from '../../../shared/theme'
 import type {
@@ -111,6 +114,7 @@ declare global {
           options: PruneLockEntriesOptions,
         ) => Promise<PruneLockEntriesResult>
       }
+      protection: ProtectionApi
       agents: {
         getAll: () => Promise<Agent[]>
         removeEmptyFolder: (

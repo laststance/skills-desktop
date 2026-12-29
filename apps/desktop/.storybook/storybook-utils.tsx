@@ -10,6 +10,7 @@ import agentsReducer from '@/renderer/src/redux/slices/agentsSlice'
 import bookmarkReducer from '@/renderer/src/redux/slices/bookmarkSlice'
 import dashboardReducer from '@/renderer/src/redux/slices/dashboardSlice'
 import rendererPreferencesReducer from '@/renderer/src/redux/slices/rendererPreferencesSlice'
+import protectionReducer from '@/renderer/src/redux/slices/protectionSlice'
 import protectReducer from '@/renderer/src/redux/slices/protectSlice'
 import settingsReducer from '@/renderer/src/redux/slices/settingsSlice'
 import skillLockReducer from '@/renderer/src/redux/slices/skillLockSlice'
@@ -36,6 +37,7 @@ import {
   storySkills,
   storySourceStats,
   storySyncPreview,
+  storyProtection,
   storySyncResult,
   storyTombstoneIds,
 } from './fixtures'
@@ -60,6 +62,7 @@ const rootReducer = combineReducers({
   agents: agentsReducer,
   bookmarks: bookmarkReducer,
   protect: protectReducer,
+  protection: protectionReducer,
   rendererPreferences: rendererPreferencesReducer,
   ui: uiReducer,
   update: updateReducer,
@@ -496,6 +499,20 @@ export function installStorybookElectronMock(): void {
         },
         message: 'Command removed.',
       }),
+    },
+    protection: {
+      check: async () => ({
+        records: [storyProtection],
+        unreadableRecords: [],
+      }),
+      protect: async ({ paths }) => ({
+        items: paths.map((path) => ({ path })),
+      }),
+      repair: async () => ({ ok: true }),
+      restore: async () => ({ ok: true }),
+      unprotect: async () => ({ ok: true }),
+      deleteBackups: async () => ({ ok: true }),
+      adoptSaved: async () => ({ items: [] }),
     },
     skills: {
       getAll: async () => storySkills,

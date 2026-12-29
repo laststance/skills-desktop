@@ -17,6 +17,7 @@ import { render } from 'vitest-browser-react'
 import { partitionGlobalDeleteTargets } from '@/renderer/src/components/skills/reviewedDestructiveTargets'
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import rendererPreferencesReducer from '@/renderer/src/redux/slices/rendererPreferencesSlice'
+import { protectSkills } from '@/renderer/src/test-utils/protection'
 import { BULK_ITEM_FAILED_EVENT } from '@/renderer/src/utils/bulkOpVisuals'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type {
@@ -239,8 +240,8 @@ async function createStore() {
     await import('@/renderer/src/redux/slices/bookmarkSlice')
   const { default: settingsReducer } =
     await import('@/renderer/src/redux/slices/settingsSlice')
-  const { default: protectReducer } =
-    await import('@/renderer/src/redux/slices/protectSlice')
+  const { default: protectionReducer } =
+    await import('@/renderer/src/redux/slices/protectionSlice')
   return configureStore({
     reducer: {
       rendererPreferences: rendererPreferencesReducer,
@@ -250,7 +251,7 @@ async function createStore() {
       agents: agentsReducer,
       bookmarks: bookmarksReducer,
       settings: settingsReducer,
-      protect: protectReducer,
+      protection: protectionReducer,
     },
     preloadedState: {
       settings: { ...DEFAULT_SETTINGS },
@@ -3199,8 +3200,6 @@ describe('MainContent list header primary action guards', () => {
     const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
     const { fetchSkills, toggleSelection } =
       await import('@/renderer/src/redux/slices/skillsSlice')
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     const skillName = toSkillName('protected-link')
     const protectedSkill: Skill = {
       name: skillName,
@@ -3241,7 +3240,7 @@ describe('MainContent list header primary action guards', () => {
     store.dispatch(selectAgent('cursor'))
     store.dispatch(fetchSkills.fulfilled([protectedSkill], 'req-protected'))
     store.dispatch(toggleSelection(skillName))
-    store.dispatch(addProtection({ name: skillName }))
+    protectSkills(store, protectedSkill)
 
     // Act
     await screen.getByRole('button', { name: 'Open bulk confirm' }).click()
@@ -3572,8 +3571,6 @@ describe('MainContent selection hand-off after a bulk op settles', () => {
     const { screen, store } = await renderMainContent()
     const { fetchSkills, toggleSelection } =
       await import('@/renderer/src/redux/slices/skillsSlice')
-    const { addProtection } =
-      await import('@/renderer/src/redux/slices/protectSlice')
     store.dispatch(
       fetchSkills.fulfilled(
         [makeGlobalSkill('guarded'), makeGlobalSkill('task')],
@@ -3582,7 +3579,7 @@ describe('MainContent selection hand-off after a bulk op settles', () => {
     )
     store.dispatch(toggleSelection(toSkillName('guarded')))
     store.dispatch(toggleSelection(toSkillName('task')))
-    store.dispatch(addProtection({ name: toSkillName('guarded') }))
+    protectSkills(store, makeGlobalSkill('guarded'))
     mockSkillsDeleteSkills.mockResolvedValue({
       items: [
         {

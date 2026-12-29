@@ -72,6 +72,8 @@ export function createIsolatedHome(): string {
  */
 export function destroyIsolatedHome(home: string): void {
   try {
+    // Protected skills have no write bits, and nothing can delete them then.
+    execFileSync('chmod', ['-R', 'u+w', home])
     rmSync(home, { recursive: true, force: true })
   } catch (err) {
     console.warn(`[e2e] Failed to remove isolated home ${home}:`, err)

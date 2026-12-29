@@ -48,6 +48,8 @@ Error without staging or installing an update. The flow records video in the tes
 
 `spec/skill-columns.e2e.ts` sets the window size and counts the card columns on screen with the Inspector open and hidden. It opens a skill and a Tree file in the details dialog, hides the Inspector from the View menu, and restarts Electron to check that the hidden Inspector and its width come back.
 
+`spec/protect.e2e.ts` protects a skill in the dialog, quits the app and runs `rm -rf` on the whole skills folder. The protected skill must keep all its files. It also deletes one by force and restores it, restores an overwritten file, deletes right after Unprotect, and opens the names an older version saved. Other specs that need a protected skill call `protectSkills` from `helpers/redux.ts`, which protects it on the disk.
+
 ## Real-filesystem lane
 
 `spec-real/real-filesystem.e2e.ts` runs one skill through its whole deletion on
