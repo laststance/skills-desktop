@@ -841,6 +841,31 @@ describe.skipIf(isRoot)(
         ])
       })
 
+      test('keeps a file that another program adds while the old files are being kept', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        await deleteByForce(rexPath)
+        const mixed = join(testHome.sourceDir, `.restore-${id}`, 'mixed')
+        await fs.mkdir(mixed)
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rename' && String(path).includes('/rescued/.'),
+          run: async (): Promise<void> =>
+            fs.writeFile(join(mixed, 'SKILL.md'), 'came late'),
+        }
+
+        // Act
+        await service.restoreVersion(id, first)
+
+        // Assert
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'came late',
+          'last edit',
+          'second',
+        ])
+      })
+
       test('deletes nothing while an editor does not stop saving', async () => {
         // Arrange
         await stopWithEditMovedOut()

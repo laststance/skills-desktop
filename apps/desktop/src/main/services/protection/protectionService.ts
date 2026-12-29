@@ -1368,17 +1368,13 @@ async function rescueFiles(
   { recordFolder }: ProtectionRecord,
   candidates: readonly string[],
 ): Promise<void> {
-  const folders: string[] = []
-  for (const candidate of candidates) {
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- four names at most.
-    if (!(await isRealFolder(candidate))) continue
-    if ((await fs.readdir(candidate)).length > 0) folders.push(candidate)
-  }
-  // Nothing was left behind, which is the normal case.
-  if (folders.length === 0) return
   const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
   for (let attempt = 0; attempt <= PROTECT_COPY_ATTEMPTS; attempt++) {
+    // Listed in every round, because a file can also come into an empty folder.
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the second round only looks, unless someone saved.
+    const folders = await listFilledFolders(candidates)
+    // Nothing was left behind, which is the normal case.
+    if (folders.length === 0) return
     const rescued = (await listRescued(rescuedFolder)).map((name) =>
       join(rescuedFolder, name),
     )
@@ -1393,6 +1389,19 @@ async function rescueFiles(
     for (const folder of unsaved) await copyToRescued(rescuedFolder, folder)
   }
   throw new Error(CHANGED_DURING_COPY)
+}
+
+/** The real folders of a list that hold something. */
+async function listFilledFolders(
+  candidates: readonly string[],
+): Promise<string[]> {
+  const folders: string[] = []
+  for (const candidate of candidates) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- four names at most.
+    if (!(await isRealFolder(candidate))) continue
+    if ((await fs.readdir(candidate)).length > 0) folders.push(candidate)
+  }
+  return folders
 }
 
 /** Copy one folder of old content to the rescued files, under a name of its own. */
