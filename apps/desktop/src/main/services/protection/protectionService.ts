@@ -966,13 +966,18 @@ export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
         await rescueWorkFolder(record, workFolder)
       }
     })
-    // Asked again: a file can come in until the folder is gone.
-    await refuseWhenFilesWereRescued(record, async () => {
-      for (const workFolder of workFolders) {
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
-        await discardWorkFolder(record, workFolder, null)
+    // From here on nothing new is kept, because the user would not see it. Whatever came
+    // in since stops this, and the next try starts with it.
+    const kept = await collectKept(record)
+    for (const workFolder of workFolders) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
+      if (!(await isRealFolder(workFolder))) continue
+      await removeUnusedCopy(record, workFolder)
+      if (!(await deleteKeptFolders(listWorkContent(workFolder), kept))) {
+        throw new Error(CHANGED_DURING_COPY)
       }
-    })
+      await removeWorkFolder(workFolder)
+    }
     return deleteRecord(record.recordFolder)
   })
 }
@@ -1309,14 +1314,29 @@ async function discardWorkFolder(
       return
     }
   }
-  if (!(await hasStartedToMoveIn(record, workFolder))) {
-    // Only a copy of a backup, which can be half finished.
-    const unusedCopy = join(workFolder, NEW_CONTENT)
+  await removeUnusedCopy(record, workFolder)
+  await deleteOldContent(record, listWorkContent(workFolder))
+  await removeWorkFolder(workFolder)
+}
+
+/**
+ * Remove new content that never moved in. It is only a copy of a backup, and it can be
+ * half finished, so it is not compared.
+ */
+async function removeUnusedCopy(
+  record: ProtectionRecord,
+  workFolder: string,
+): Promise<void> {
+  if (await hasStartedToMoveIn(record, workFolder)) return
+  const unusedCopy = join(workFolder, NEW_CONTENT)
+  if (await isRealFolder(unusedCopy)) {
     await fs.rm(unusedCopy, { recursive: true, force: true })
   }
-  await deleteOldContent(record, listWorkContent(workFolder))
+}
+
+/** Remove an emptied work folder. What Restore did not put there stays with it. */
+async function removeWorkFolder(workFolder: string): Promise<void> {
   await fs.rm(join(workFolder, FINDER_METADATA_FILE), { force: true })
-  // What is still in it is not from a Restore, so it stays with its folder.
   await removeEmptyFolder(workFolder)
 }
 
@@ -1388,31 +1408,50 @@ async function putBack(
  * @throws When someone does not stop saving, so that the caller deletes nothing.
  */
 async function rescueFiles(
-  { recordFolder }: ProtectionRecord,
+  record: ProtectionRecord,
   candidates: readonly string[],
 ): Promise<ReadonlySet<string>> {
-  const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
   for (let attempt = 0; attempt <= PROTECT_COPY_ATTEMPTS; attempt++) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the second round only looks, unless someone saved.
-    const rescued = (await listRescued(rescuedFolder)).map((name) =>
-      join(rescuedFolder, name),
-    )
-    // They count from here on, so they have to survive a power cut.
-    if (rescued.length > 0) {
-      await fsyncPathOrThrow(rescuedFolder)
-      await fsyncPathOrThrow(recordFolder)
-    }
-    const kept = await collectKeptDigests(recordFolder, rescued)
+    const folders = await listTaken(candidates)
+    // Nothing to compare, so a backup that cannot be read is no reason to stop.
+    if (folders.length === 0) return new Set()
+    const kept = await collectKept(record)
     const unsaved: string[] = []
-    for (const candidate of candidates) {
-      if (await isFree(candidate)) continue
-      if (!(await holdsOnly(candidate, kept))) unsaved.push(candidate)
+    for (const folder of folders) {
+      if (!(await holdsOnly(folder, kept))) unsaved.push(folder)
     }
     if (unsaved.length === 0) return kept
     if (attempt === PROTECT_COPY_ATTEMPTS) break
-    for (const folder of unsaved) await copyToRescued(rescuedFolder, folder)
+    for (const folder of unsaved) await copyToRescued(record, folder)
   }
   throw new Error(CHANGED_DURING_COPY)
+}
+
+/** Digests of everything that the backups and the rescued copies hold. */
+async function collectKept({
+  recordFolder,
+}: ProtectionRecord): Promise<ReadonlySet<string>> {
+  const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
+  const rescued = (await listRescued(rescuedFolder)).map((name) =>
+    join(rescuedFolder, name),
+  )
+  // They count from here on, so they have to survive a power cut.
+  if (rescued.length > 0) {
+    await fsyncPathOrThrow(rescuedFolder)
+    await fsyncPathOrThrow(recordFolder)
+  }
+  return collectKeptDigests(recordFolder, rescued)
+}
+
+/** The paths of a list at which something is. */
+async function listTaken(paths: readonly string[]): Promise<string[]> {
+  const taken: string[] = []
+  for (const path of paths) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- four names at most.
+    if (!(await isFree(path))) taken.push(path)
+  }
+  return taken
 }
 
 /** true when every file of a folder is in a copy. */
@@ -1425,9 +1464,10 @@ async function holdsOnly(
 
 /** Copy one folder of old content to the rescued files, under a name of its own. */
 async function copyToRescued(
-  rescuedFolder: string,
+  { recordFolder }: ProtectionRecord,
   folder: string,
 ): Promise<void> {
+  const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
   const name = `${Date.now()}-${randomUUID().slice(0, 8)}`
   // The name starts with a dot until the copy is proven, so no part of one counts.
   const unproven = join(rescuedFolder, `.${name}`)
@@ -1449,6 +1489,22 @@ async function copyToRescued(
 }
 
 /**
+ * Delete folders one after the other. The order counts, so it stops at the first one
+ * that holds a file which is in no copy.
+ * @returns false when it stopped.
+ */
+async function deleteKeptFolders(
+  folders: readonly string[],
+  kept: ReadonlySet<string>,
+): Promise<boolean> {
+  for (const folder of await listTaken(folders)) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- in this order only.
+    if (!(await deleteKeptTree(folder, kept))) return false
+  }
+  return true
+}
+
+/**
  * Delete folders of old content, after a copy of what is kept nowhere else. It deletes
  * only files that it compared right before, so whatever comes in meanwhile stays, and
  * the next round keeps it.
@@ -1461,14 +1517,7 @@ async function deleteOldContent(
   for (let attempt = 0; attempt < PROTECT_COPY_ATTEMPTS; attempt++) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one round, unless something came in.
     const kept = await rescueFiles(record, folders)
-    let isGone = true
-    for (const folder of folders) {
-      if (await isFree(folder)) continue
-      isGone = await deleteKeptTree(folder, kept)
-      // The order counts, so the ones behind it wait for the next round.
-      if (!isGone) break
-    }
-    if (isGone) return
+    if (await deleteKeptFolders(folders, kept)) return
   }
   throw new Error(CHANGED_DURING_COPY)
 }
@@ -1550,9 +1599,8 @@ async function restoreMissing(
   await fs.rename(newContent, path)
   await recreateAgentLinks(restored.agentLinks, path)
   await removeWriteBits(path)
-  await fs
-    .rm(workFolder, { recursive: true, force: true })
-    .catch(() => undefined)
+  // The skill is whole by now, and the next launch deletes what is left here.
+  await removeWorkFolder(workFolder).catch(() => undefined)
 }
 
 /**

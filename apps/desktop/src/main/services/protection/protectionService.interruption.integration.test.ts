@@ -930,6 +930,66 @@ describe.skipIf(isRoot)(
         expect(await readSkill(workFolder)).toEqual({ 'mine.txt': 'mine' })
       })
 
+      test('Restore of a missing skill leaves alone what it did not put into its work folder', async () => {
+        // Arrange
+        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        await fs.mkdir(workFolder)
+        await fs.writeFile(join(workFolder, 'mine.txt'), 'mine')
+        await deleteByForce(rexPath)
+
+        // Act
+        await service.restoreVersion(id, first)
+
+        // Assert
+        expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
+        expect(await readSkill(workFolder)).toEqual({ 'mine.txt': 'mine' })
+      })
+
+      test('Delete backups stops at a file that comes in while it deletes, and shows it at the next try', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        await deleteByForce(rexPath)
+        await expect(service.deleteBackups(id)).rejects.toThrow(
+          'Files that are in no backup were kept',
+        )
+        const oldFolder = join(testHome.sourceDir, `.restore-${id}`, 'old')
+        killSwitch.interlude = {
+          isBefore: (name, path) => name === 'rmdir' && path === oldFolder,
+          run: async (): Promise<void> =>
+            fs.writeFile(join(oldFolder, 'late.md'), 'late'),
+        }
+
+        // Act
+        const deletion = service.deleteBackups(id)
+
+        // Assert
+        await expect(deletion).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        expect(await readSkill(oldFolder)).toEqual({ 'late.md': 'late' })
+        await expect(service.deleteBackups(id)).rejects.toThrow(
+          'Files that are in no backup were kept',
+        )
+        await service.deleteBackups(id)
+        expect(await readStatus()).toBeUndefined()
+      })
+
+      test('Unprotect needs no backup when the work folder is empty', async () => {
+        // Arrange
+        await fs.mkdir(join(testHome.sourceDir, `.restore-${id}`))
+        await fs.chmod(
+          join(testHome.storeDir, id, 'versions', first, 'version.json'),
+          0o000,
+        )
+
+        // Act
+        await service.unprotectFolder(id)
+
+        // Assert
+        expect(readMode(rexPath)).toBe('755')
+        expect(await fs.readdir(testHome.sourceDir)).toEqual(['rex'])
+      })
+
       test('deletes no file that has the name of a folder with old content', async () => {
         // Arrange
         const workFolder = join(testHome.sourceDir, `.restore-${id}`)
