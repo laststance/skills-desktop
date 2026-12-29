@@ -910,6 +910,8 @@ In the global Skills view, a protected row keeps its destructive action slot vis
 - An open dialog blocks toasts. Only above the details modal do toasts take
   clicks, because a delete can still be undone there and nothing else is asked.
 - Popovers should be visually above panels through shadow and border.
+- Tooltips keep 8px from the window edge, so one on a control in the corner does
+  not look cut.
 - Toasts should stay compact, readable, and not shift as timers update.
 - Use motion only for entrance/exit and progress continuity.
 
@@ -977,7 +979,7 @@ default control size and 20x20pt as the minimum. Our floor is WCAG 2.5.8 AA:
   for it (e.g. the 28px row checkbox gutter). Width is scarce in the center list.
 - A hidden control follows the scale too. `opacity-0` does not set
   `pointer-events: none`, so a gutter that keeps a neighbouring control
-  clickable must clear the hidden box (see `getCardContentPaddingClass`).
+  clickable must clear the hidden box (see `getCardCornerSpaceClass`).
 - Dense row controls may show a smaller glyph inside a 24px-or-larger target. An
   invisible `after:-inset-*` halo can extend the comfortable click area, but
   never over a row that is itself clickable: `opacity-0` controls stay
