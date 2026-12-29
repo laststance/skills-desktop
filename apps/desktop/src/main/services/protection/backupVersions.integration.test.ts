@@ -253,14 +253,118 @@ describe('backups of a protected skill', () => {
     },
   )
 
-  test('ignores an unfinished copy and a cut-off delete, and removes both at launch', async () => {
+  test('keeps the saved files while they cannot be read, because that can pass', async () => {
+    // Arrange
+    await saveText('first')
+    const [version] = await listVersions(recordFolder)
+    const savedFile = join(
+      getVersionFilesPath(recordFolder, version.id),
+      'SKILL.md',
+    )
+    await fs.chmod(savedFile, 0o000)
+
+    // Act
+    const save = saveVersion(recordFolder, skill)
+
+    // Assert
+    await expect(save).rejects.toThrow('EACCES')
+    await fs.chmod(savedFile, 0o600)
+    expect(await readSavedTexts()).toEqual(['first'])
+  })
+
+  test('keeps a damaged first version until its new copy is complete', async () => {
+    // Arrange
+    await saveText('first')
+    const [damaged] = await listVersions(recordFolder)
+    await fs.writeFile(
+      join(getVersionFilesPath(recordFolder, damaged.id), 'SKILL.md'),
+      'damaged',
+    )
+    vi.mocked(fs.copyFile).mockRejectedValueOnce(new Error('ENOSPC'))
+
+    // Act
+    const save = saveVersion(recordFolder, skill)
+
+    // Assert
+    await expect(save).rejects.toThrow('ENOSPC')
+    expect((await listVersions(recordFolder)).map(({ id }) => id)).toEqual([
+      damaged.id,
+    ])
+  })
+
+  test('drops damaged versions before any version that Restore can use', async () => {
+    // Arrange
+    for (const text of ['first', 'b', 'c', 'd', 'e', 'f', 'g']) {
+      await saveText(text)
+    }
+    const [newest] = await listVersions(recordFolder)
+    await fs.rm(getVersionFilesPath(recordFolder, newest.id), {
+      recursive: true,
+    })
+
+    // Act
+    await applyVersionLimit(recordFolder)
+
+    // Assert
+    expect(await readSavedTexts()).toEqual(['f', 'e', 'd', 'c', 'b', 'first'])
+  })
+
+  test('saves no second copy when the content goes back to a saved one during the copy', async () => {
+    // Arrange
+    await saveText('first')
+    await writeSkill(skill, { 'SKILL.md': 'edit' })
+    vi.mocked(fs.copyFile).mockImplementationOnce(async () => {
+      await writeSkill(skill, { 'SKILL.md': 'first' })
+      const files = await fs.readdir(join(recordFolder, 'versions'))
+      const unfinished = files.sort().at(-1) ?? ''
+      await writeSkill(join(recordFolder, 'versions', unfinished, 'files'), {
+        'SKILL.md': 'first',
+      })
+    })
+
+    // Act
+    const isSaved = await saveVersion(recordFolder, skill)
+
+    // Assert
+    expect(isSaved).toBe(true)
+    expect(await readSavedTexts()).toEqual(['first'])
+  })
+
+  test('deletes nothing through a versions folder that became a link', async () => {
+    // Arrange
+    const elsewhere = join(testHome.home, 'elsewhere')
+    await writeSkill(join(elsewhere, 'photos'), { 'a.txt': 'mine' })
+    await fs.symlink(elsewhere, join(recordFolder, 'versions'))
+
+    // Act
+    const cleanup = removeUnfinishedVersions(recordFolder)
+
+    // Assert
+    await expect(cleanup).rejects.toThrow('is not a real folder.')
+    expect(await readSkill(join(elsewhere, 'photos'))).toEqual({
+      'a.txt': 'mine',
+    })
+  })
+
+  test('ignores an unfinished copy and a cut-off delete, and removes both at launch, but no version that lost its version.json', async () => {
     // Arrange
     await saveText('first')
     const versions = join(recordFolder, 'versions')
-    await writeSkill(join(versions, '1-unfinished'), { 'files/SKILL.md': 'x' })
-    await writeSkill(join(versions, '2-damaged'), {
+    const [{ id: complete, savedAt, fingerprint }] =
+      await listVersions(recordFolder)
+    await writeSkill(join(versions, '.unfinished-1'), {
+      'files/SKILL.md': 'x',
+    })
+    // Complete until a moment ago, so its version.json is still there.
+    await writeSkill(join(versions, '.unfinished-2'), {
+      'version.json': JSON.stringify({ savedAt, fingerprint, isFirst: false }),
+    })
+    await writeSkill(join(versions, '3-damaged'), {
       'files/SKILL.md': 'x',
       'version.json': '{',
+    })
+    await writeSkill(join(versions, '4-without-version-file'), {
+      'files/SKILL.md': 'x',
     })
 
     // Act
@@ -270,7 +374,7 @@ describe('backups of a protected skill', () => {
     // Assert
     expect(listedBefore).toEqual(['first'])
     expect((await fs.readdir(versions)).sort()).toEqual(
-      [(await listVersions(recordFolder))[0].id, '2-damaged'].sort(),
+      [complete, '3-damaged', '4-without-version-file'].sort(),
     )
   })
 
@@ -290,6 +394,7 @@ describe('backups of a protected skill', () => {
 
   test('reports a versions folder that cannot be read instead of an empty list', async () => {
     // Arrange
+    await saveText('first')
     vi.mocked(fs.readdir).mockRejectedValueOnce(
       Object.assign(new Error('EACCES: no access'), { code: 'EACCES' }),
     )

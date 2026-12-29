@@ -140,7 +140,8 @@ function describeRecord({
     <span title={path}>{name} is missing.</span>
   ) : (
     <span title={path}>
-      {name} has no card, because its SKILL.md is gone or cannot be read.
+      {name} has no card: its SKILL.md is gone or cannot be read, or its folder
+      is no longer in a skills folder.
     </span>
   )
 }
@@ -234,9 +235,10 @@ function UpgradeNotice({
   )
 }
 
-/** Name of a skill, with the reason when it could not be protected. */
+/** Name of a skill, with its earlier name, and the reason when it could not be protected. */
 function describeUpgradeItem(item: AdoptSavedProtectionItem): string {
-  return item.outcome === 'not-protectable'
-    ? `${item.name} (${item.reason})`
+  const name = item.currentName
+    ? `${item.currentName} (was ${item.name})`
     : item.name
+  return item.outcome === 'not-protectable' ? `${name} (${item.reason})` : name
 }

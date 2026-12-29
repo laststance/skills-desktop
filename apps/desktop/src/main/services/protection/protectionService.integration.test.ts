@@ -1138,6 +1138,76 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(rexPath)).toBe(true)
     })
 
+    test('another skill that happens to be read-only at the place of a missing one stays another skill', async () => {
+      // Arrange: a copy from a read-only store has no write bits either.
+      await protectRex()
+      await deleteByForce(rexPath)
+      await writeSkill(rexPath, { 'SKILL.md': '# Another skill' })
+      await fs.chmod(rexPath, 0o555)
+
+      // Act & Assert
+      expect((await checkOne()).state).toBe('missing')
+      expect((await checkOne()).versions).toHaveLength(1)
+    })
+
+    test('a link that was made after the last check waits for the missing skill too', async () => {
+      // Arrange
+      await protectRex()
+      const linkPath = join(testHome.cursorDir, 'rex')
+      const otherLink = join(testHome.cursorDir, 'other')
+      await fs.symlink(rexPath, linkPath)
+      await fs.symlink(join(testHome.sourceDir, 'other'), otherLink)
+      await deleteByForce(rexPath)
+
+      // Act & Assert
+      expect(await isGuarded(linkPath)).toBe(true)
+      expect(await isGuarded(otherLink)).toBe(false)
+    })
+
+    test('Restore never links an agent to the skill that took the old name', async () => {
+      // Arrange
+      const linkPath = join(testHome.cursorDir, 'rex')
+      await writeSkill(rexPath, REX_FILES)
+      await fs.symlink(rexPath, linkPath)
+      await service.protectFolder({
+        path: toAbsolutePath(rexPath),
+        skillName: toSkillName('rex'),
+      })
+      const renamed = join(testHome.sourceDir, 'rex-two')
+      await fs.rm(linkPath)
+      await fs.rename(rexPath, renamed)
+      await writeSkill(rexPath, { 'SKILL.md': '# Another skill' })
+      const { id, versions } = await checkOne()
+
+      // Act
+      await service.restoreVersion(id, versions[0].id)
+
+      // Assert
+      expect(await fs.realpath(linkPath)).toBe(renamed)
+    })
+
+    test('names the real place when the skills folder leads to another one now, so no other card looks protected', async () => {
+      // Arrange
+      const oldFolder = join(testHome.home, 'dotfiles-old')
+      const newFolder = join(testHome.home, 'dotfiles-new')
+      await fs.rename(testHome.sourceDir, oldFolder)
+      await fs.symlink(oldFolder, testHome.sourceDir)
+      await protectRex()
+      await writeSkill(join(newFolder, 'rex'), {
+        'SKILL.md': '# Another skill',
+      })
+      await fs.rm(testHome.sourceDir)
+      await fs.symlink(newFolder, testHome.sourceDir)
+
+      // Act
+      const status = await checkOne()
+
+      // Assert
+      expect(status.state).toBe('protected')
+      expect(status.scanPaths).toEqual([join(oldFolder, 'rex')])
+      expect(await isGuarded(rexPath)).toBe(false)
+    })
+
     test('a copy that can be changed again needs repair, and Protect goes on with its backups', async () => {
       // Arrange
       await protectRex()

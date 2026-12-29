@@ -366,7 +366,7 @@ function ProtectExplanation(): React.ReactElement {
     <ul className="list-disc space-y-1.5 pl-4 text-sm text-muted-foreground marker:text-muted-foreground/60">
       <li>
         <strong className="font-medium text-foreground">Blocks deletion</strong>
-        , also from Terminal and AI agents.
+        , also from Terminal and AI agents. Finder asks for your password first.
       </li>
       <li>
         <strong className="font-medium text-foreground">

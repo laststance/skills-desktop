@@ -3,6 +3,7 @@ import { extractErrorMessage } from '@/main/utils/errors'
 import type {
   AdoptSavedProtectionItem,
   AdoptSavedProtectionResult,
+  SavedProtectedSkill,
   ProtectFoldersResult,
 } from '@/shared/protection'
 import type { AbsolutePath, Skill, SkillName } from '@/shared/types'
@@ -69,22 +70,30 @@ async function tryToProtect(
  * Take over the names that older versions kept as protected. Those versions only
  * blocked buttons, so nothing on the disk was protected yet. Can run again after a
  * crash: a folder that is protected already stays protected.
- * @param names - Saved skill names.
- * @returns What became of each name. The renderer forgets every name but `waiting`.
- * @example await adoptSavedProtection(['rex', 'yomiyasu'])
+ * @param saved - Saved skills.
+ * @returns What became of each one. The renderer forgets every name but `waiting`.
+ * @example await adoptSavedProtection([{ name: 'rex', inode: 12345 }, { name: 'yomiyasu' }])
  * // => { items: [{ name: 'rex', outcome: 'protected' }, { name: 'yomiyasu', outcome: 'downloaded' }] }
  */
 export async function adoptSavedProtection(
-  names: readonly SkillName[],
+  saved: readonly SavedProtectedSkill[],
 ): Promise<AdoptSavedProtectionResult> {
   const skills = await scanSkills()
   const { unreadable } = await readSkillsFolders()
   const items: AdoptSavedProtectionItem[] = []
-  for (const name of names) {
-    const skill = skills.find((candidate) => candidate.name === name)
+  for (const { name, inode } of saved) {
+    // The folder first: a renamed skill can have left its name to another one.
+    const skill =
+      skills.find(
+        ({ filesystemIdentity }) =>
+          inode !== undefined && filesystemIdentity?.ino === inode,
+      ) ?? skills.find((candidate) => candidate.name === name)
     if (skill) {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
-      items.push(await adoptSkill(skill))
+      const item = await adoptSkill(skill)
+      items.push(
+        skill.name === name ? item : { ...item, name, currentName: skill.name },
+      )
     } else {
       // A folder that cannot be read may hold this very skill.
       items.push({
@@ -107,10 +116,11 @@ async function adoptSkill(skill: Skill): Promise<AdoptSavedProtectionItem> {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the protection queue runs them one by one anyway.
     outcomes.push(await tryToProtect(folder, name))
   }
-  if (outcomes.includes(null)) return { name, outcome: 'protected' }
+  // Also when another folder is protected already: the name must stay until both are.
   if (outcomes.some((failure) => failure?.canPass)) {
     return { name, outcome: 'waiting' }
   }
+  if (outcomes.includes(null)) return { name, outcome: 'protected' }
   return {
     name,
     outcome: 'not-protectable',

@@ -34,6 +34,7 @@ import {
   applyVersionLimit,
   getVersionFilesPath,
   inspectVersion,
+  keepVersion,
   listVersions,
   removeUnfinishedVersions,
   saveVersion,
@@ -48,6 +49,7 @@ import {
   removeWriteBits,
   replaceTreeContent,
   restoreFolderModes,
+  sharesFile,
   type FolderModes,
   type TreeEntry,
 } from './folderTree'
@@ -156,7 +158,7 @@ async function followPath(
 
 /**
  * Find the record that covers one path: a protected folder, a link that leads to
- * one, a recorded link whose folder is missing, or the place of a missing folder.
+ * one, a link that waits for a missing folder, or the place of a missing folder.
  */
 async function matchRecord(
   requestedPath: string,
@@ -176,13 +178,18 @@ async function matchRecord(
       ) ?? null
     )
   }
-  // The link cannot be followed. It is guarded only when it is a recorded one.
+  // The link cannot be followed. It is guarded when it is a recorded one, or when
+  // it was made after the last check and waits for the place of a missing folder.
   const target = await fs.readlink(path)
+  const targetPlace = await resolveParent(
+    resolve(dirname(place ?? path), target),
+  ).catch(() => null)
   return (
-    records.find(({ agentLinks }) =>
-      agentLinks.some(
-        (link) => link.linkPath === place && link.target === target,
-      ),
+    records.find(
+      ({ agentLinks, realParent, folderName }) =>
+        agentLinks.some(
+          (link) => link.linkPath === place && link.target === target,
+        ) || join(realParent, folderName) === targetPlace,
     ) ?? null
   )
 }
@@ -305,17 +312,17 @@ async function findInParent(
  * skills folder and left a link behind, or brought it back as a copy.
  */
 async function locateFolder(record: ProtectionRecord): Promise<FolderPlace> {
-  const place = await findInParent(record.realParent, record)
-  if (place.kind === 'found') return place
   const currentParent = await readCurrentParent(record)
-  const movedPlace =
+  const place = await findInParent(currentParent, record)
+  if (place.kind === 'found') return place
+  const earlierPlace =
     currentParent === record.realParent
       ? place
-      : await findInParent(currentParent, record)
-  if (movedPlace.kind === 'found') return movedPlace
+      : await findInParent(record.realParent, record)
+  if (earlierPlace.kind === 'found') return earlierPlace
   // Not being able to look in one of the two is no proof that the folder is gone.
   if (place.kind === 'unreadable') return place
-  if (movedPlace.kind === 'unreadable') return movedPlace
+  if (earlierPlace.kind === 'unreadable') return earlierPlace
   return findCopy(join(currentParent, record.folderName), record)
 }
 
@@ -327,8 +334,9 @@ async function readCurrentParent(record: ProtectionRecord): Promise<string> {
 /**
  * Recognize a copy of the protected folder at its own place. A new Mac, Time
  * Machine or `ditto` gives every folder another inode, and the user must not have
- * to restore what is there. It is a copy when it lost its write bits as Protect
- * left it, or when it holds a saved version. Anything else is another folder.
+ * to restore what is there. It is a copy when it holds a saved version, or when it
+ * has no write bits, as Protect left it, and shares a file with the newest version.
+ * Anything else is another folder.
  */
 async function findCopy(
   path: string,
@@ -343,13 +351,19 @@ async function findCopy(
       (other) => other.id !== record.id && isRecordedFolder(other, identity),
     )
     if (isTaken) return { kind: 'missing' }
-    const isClosed = !hasWritableFolder(await readTree(path))
-    const isSavedVersion = async (): Promise<boolean> => {
-      const fingerprint = await fingerprintTree(path)
-      const versions = await listVersions(record.recordFolder)
-      return versions.some((version) => version.fingerprint === fingerprint)
-    }
-    return isClosed || (await isSavedVersion())
+    const fingerprint = await fingerprintTree(path)
+    const versions = await listVersions(record.recordFolder)
+    const isSavedVersion = versions.some(
+      (version) => version.fingerprint === fingerprint,
+    )
+    const isEditedCopy = async (): Promise<boolean> =>
+      versions.length > 0 &&
+      !hasWritableFolder(await readTree(path)) &&
+      (await sharesFile(
+        path,
+        getVersionFilesPath(record.recordFolder, versions[0].id),
+      ))
+    return isSavedVersion || (await isEditedCopy())
       ? { kind: 'found', path: toAbsolutePath(path), identity }
       : { kind: 'missing' }
   } catch {
@@ -377,8 +391,13 @@ async function toStatus(
   folders: SkillsFolders,
   saveError?: string,
 ): Promise<ProtectionStatus> {
+  // The skills folder can lead elsewhere by now, while the skill is where it was.
+  // Then the scanned path would name another skill.
+  const isLeftBehind =
+    state !== 'missing' &&
+    (await readCurrentParent(record)) !== record.realParent
   const parents = folders.scannedByReal.get(record.realParent) ?? [
-    toAbsolutePath(record.scannedParent),
+    toAbsolutePath(isLeftBehind ? record.realParent : record.scannedParent),
   ]
   const scanPaths = parents.map((parent) =>
     toAbsolutePath(join(parent, record.folderName)),
@@ -793,6 +812,7 @@ export async function restoreVersion(
     const files = getVersionFilesPath(record.recordFolder, versionId)
     const place = await locateFolder(record)
     if (place.kind === 'unreadable') throw unreadableParentError(record)
+    await keepVersion(record.recordFolder, versionId)
     if (place.kind === 'found') {
       await restoreInPlace(withPlace(record, place), place.path, files)
     } else {
@@ -829,8 +849,14 @@ async function restoreInPlace(
     throw new Error(CHANGED_DURING_COPY)
   }
   await restoreFolderModes(path, current.folderModes)
+  // An edit made since the save is in no version yet, so it must not be replaced.
+  const [saved] = await listVersions(record.recordFolder)
+  if ((await fingerprintTree(path)) !== saved.fingerprint) {
+    await removeWriteBits(path)
+    throw new Error(CHANGED_DURING_COPY)
+  }
   await replaceTreeContent(path, files, restoredMode(current.folderModes))
-  await recreateAgentLinks(current.agentLinks)
+  await recreateAgentLinks(current.agentLinks, path)
   await removeWriteBits(path)
 }
 
@@ -868,7 +894,7 @@ async function restoreMissing(
   const { stats, ...identity } = await readFolderIdentity(restoreFolder)
   await writeRecord({ ...record, ...identity })
   await fs.rename(restoreFolder, path)
-  await recreateAgentLinks(record.agentLinks)
+  await recreateAgentLinks(record.agentLinks, path)
   await removeWriteBits(path)
 }
 

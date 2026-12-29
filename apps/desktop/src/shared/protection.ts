@@ -109,9 +109,16 @@ export interface RestoreVersionOptions extends ProtectionRecordOptions {
 export type ProtectionActionResult =
   { ok: true } | { ok: false; message: string }
 
-/** Skill names that an older app version kept as protected. */
+/** A skill that an older app version kept as protected. */
+export interface SavedProtectedSkill {
+  name: SkillName
+  /** Inode of its folder. It finds a skill that was renamed since. */
+  inode?: number
+}
+
+/** Skills that an older app version kept as protected. */
 export interface AdoptSavedProtectionOptions {
-  names: SkillName[]
+  skills: SavedProtectedSkill[]
 }
 
 /**
@@ -119,15 +126,18 @@ export interface AdoptSavedProtectionOptions {
  * - `protected`: every folder it could protect is protected now.
  * - `downloaded`: it has a repository, so it can be downloaded again.
  * - `not-protectable`: it cannot be protected; `reason` says why.
- * - `not-found`: no skill has this name any more.
+ * - `not-found`: no skill has this name or this folder any more.
  * - `waiting`: a folder could not be read or copied, so ask again at the next launch.
  */
-export type AdoptSavedProtectionItem =
-  | {
-      name: SkillName
-      outcome: 'protected' | 'downloaded' | 'not-found' | 'waiting'
-    }
-  | { name: SkillName; outcome: 'not-protectable'; reason: string }
+export type AdoptSavedProtectionItem = {
+  /** The saved name. */
+  name: SkillName
+  /** Name on the card now, when the skill was renamed since. */
+  currentName?: SkillName
+} & (
+  | { outcome: 'protected' | 'downloaded' | 'not-found' | 'waiting' }
+  | { outcome: 'not-protectable'; reason: string }
+)
 
 /** One outcome per saved name, in request order. */
 export interface AdoptSavedProtectionResult {

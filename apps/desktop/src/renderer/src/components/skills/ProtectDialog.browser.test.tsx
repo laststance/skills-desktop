@@ -170,7 +170,9 @@ describe('a skill that is not protected', () => {
     await expect.element(dialog).toBeVisible()
     await expect
       .element(dialog)
-      .toMatchTextContent('Blocks deletion, also from Terminal and AI agents.')
+      .toMatchTextContent(
+        'Blocks deletion, also from Terminal and AI agents. Finder asks for your password first.',
+      )
     await expect
       .element(dialog)
       .toMatchTextContent(
@@ -595,7 +597,7 @@ describe('notices above the list', () => {
     await expect
       .element(
         screen.getByText(
-          'rex has no card, because its SKILL.md is gone or cannot be read.',
+          'rex has no card: its SKILL.md is gone or cannot be read, or its folder is no longer in a skills folder.',
         ),
       )
       .toBeVisible()
@@ -649,7 +651,11 @@ describe('notices above the list', () => {
       adoptSavedProtection.fulfilled(
         [
           { name: toSkillName('rex'), outcome: 'protected' },
-          { name: toSkillName('zod'), outcome: 'protected' },
+          {
+            name: toSkillName('zod'),
+            currentName: toSkillName('zod-two'),
+            outcome: 'protected',
+          },
           { name: toSkillName('yomiyasu'), outcome: 'downloaded' },
           {
             name: toSkillName('with-git'),
@@ -664,7 +670,9 @@ describe('notices above the list', () => {
 
     // Assert
     const notices = screen.getByRole('region', { name: 'Protect notices' })
-    await expect.element(notices.getByText('rex, zod')).toBeVisible()
+    await expect
+      .element(notices.getByText('rex, zod-two (was zod)'))
+      .toBeVisible()
     await expect
       .element(notices)
       .toMatchTextContent(

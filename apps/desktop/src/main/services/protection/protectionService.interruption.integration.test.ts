@@ -14,6 +14,8 @@ import { toAbsolutePath, toSkillName } from '@/shared/types'
 const killSwitch = vi.hoisted(() => ({
   changesLeft: Number.POSITIVE_INFINITY,
   isKilled: false,
+  /** Runs once, right before the first change of a kind. Acts as another program. */
+  interlude: null as null | { before: string; run: () => Promise<void> },
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -38,6 +40,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
           else killSwitch.changesLeft -= 1
         }
         if (killSwitch.isKilled) throw new Error('killed')
+        if (killSwitch.interlude?.before === name) {
+          const { run } = killSwitch.interlude
+          killSwitch.interlude = null
+          await run()
+        }
         return Reflect.apply(value, actual, args)
       }
       return [name, call]
@@ -76,6 +83,8 @@ const linkPath = join(testHome.cursorDir, 'rex')
 const FIRST_FILES = { 'SKILL.md': '# First', 'docs/notes.md': 'first notes' }
 /** Far above the longest action, so a loop that never ends fails the test. */
 const MAX_CHANGES = 200
+/** Write the new time to a temporary file, then rename it. */
+const CHANGES_TO_NOTE_THE_PICK = 2
 
 /** Protect `rex` with one agent link. */
 async function protectRex(): Promise<void> {
@@ -95,7 +104,8 @@ async function readStatus(): Promise<ProtectionStatus | undefined> {
 async function killAtEveryStep(options: {
   arrange: () => Promise<void>
   act: () => Promise<unknown>
-  assertAfterKill: () => Promise<void>
+  /** @param finishedChanges - Disk changes the action made before it was killed. */
+  assertAfterKill: (finishedChanges: number) => Promise<void>
 }): Promise<number> {
   for (let changes = 0; changes < MAX_CHANGES; changes++) {
     await resetTestHome(testHome)
@@ -116,7 +126,7 @@ async function killAtEveryStep(options: {
     }
     // The next launch.
     await service.finishInterruptedWork()
-    await options.assertAfterKill()
+    await options.assertAfterKill(changes)
   }
   throw new Error('The action never finished.')
 }
@@ -200,7 +210,7 @@ describe.skipIf(isRoot)(
           await fs.writeFile(join(rexPath, 'SKILL.md'), 'newest')
         },
         act: async () => service.restoreVersion(id, chosen),
-        assertAfterKill: async () => {
+        assertAfterKill: async (finishedChanges) => {
           // Assert: a finished-looking folder is either untouched or restored.
           const status = await readStatus()
           if (status?.state === 'protected') {
@@ -208,7 +218,12 @@ describe.skipIf(isRoot)(
               (await readSkill(rexPath))['SKILL.md'],
             )
           }
-          if (status?.versions.some((version) => version.id === chosen)) {
+          // The picked version was the next one to be dropped. Restore notes the
+          // pick first, with two changes. From then on it stays.
+          if (finishedChanges >= CHANGES_TO_NOTE_THE_PICK) {
+            expect(status?.versions.map((version) => version.id)).toContain(
+              chosen,
+            )
             await service.restoreVersion(id, chosen)
             await expectProtectedWith({ ...FIRST_CONTENT, 'SKILL.md': 'c' })
           }
@@ -237,6 +252,30 @@ describe.skipIf(isRoot)(
 
       // Assert
       expect(killPoints).toBeGreaterThan(15)
+    })
+
+    test('Restore replaces nothing when an editor saves a file after the backup was made', async () => {
+      // Arrange
+      await resetTestHome(testHome)
+      await writeSkill(rexPath, FIRST_FILES)
+      await protectRex()
+      await fs.writeFile(join(rexPath, 'SKILL.md'), 'second')
+      const status = await readStatus()
+      if (!status) throw new Error('rex is not protected')
+      killSwitch.interlude = {
+        before: 'chmod',
+        run: async (): Promise<void> => fs.writeFile(join(rexPath, 'SKILL.md'), 'last edit'),
+      }
+
+      // Act
+      const restore = service.restoreVersion(status.id, status.versions[1].id)
+
+      // Assert
+      await expect(restore).rejects.toThrow(
+        'The files changed while they were copied.',
+      )
+      expect((await readSkill(rexPath))['SKILL.md']).toBe('last edit')
+      expect((await readStatus())?.state).toBe('protected')
     })
 
     test('Restore of a missing skill can be pressed again after a stop at any step', async () => {

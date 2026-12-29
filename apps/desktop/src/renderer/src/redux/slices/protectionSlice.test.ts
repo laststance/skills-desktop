@@ -289,7 +289,11 @@ describe('the upgrade from an older version', () => {
 
     // Assert
     expect(adoptSaved).toHaveBeenCalledExactlyOnceWith({
-      names: ['rex', 'yomiyasu', 'on-another-disk'],
+      skills: [
+        { name: 'rex' },
+        { name: 'yomiyasu' },
+        { name: 'on-another-disk' },
+      ],
     })
     expect(store.getState().protect.items).toEqual([
       { name: 'on-another-disk' },
@@ -297,6 +301,27 @@ describe('the upgrade from an older version', () => {
     expect(store.getState().protection.upgradeItems).toEqual(items)
     store.dispatch(dismissUpgradeNotice())
     expect(store.getState().protection.upgradeItems).toEqual([])
+  })
+
+  test('hands over the folder of a saved skill, which finds it after a rename', async () => {
+    // Arrange
+    const store = configureStore({
+      reducer: { protect: protectReducer, protection: protectionReducer },
+      preloadedState: {
+        protect: {
+          items: [{ name: toSkillName('rex'), identity: { dev: 1, ino: 42 } }],
+        },
+      },
+    })
+    adoptSaved.mockResolvedValue({ items: [] })
+
+    // Act
+    await store.dispatch(adoptSavedProtection())
+
+    // Assert
+    expect(adoptSaved).toHaveBeenCalledExactlyOnceWith({
+      skills: [{ name: 'rex', inode: 42 }],
+    })
   })
 
   test('keeps every name when the main process does not answer', async () => {

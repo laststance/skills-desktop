@@ -291,59 +291,62 @@ describe('skills:removeAllFromAgent handler', () => {
     )
   })
 
-  test('keeps only protected skill entries when deleting an agent folder with protected skills', async () => {
-    // Arrange
-    trashItemMock.mockImplementation(async (path: string) => {
-      await rm(path, { recursive: true, force: true })
-    })
-    const cursorDir = join(tempHome, '.cursor', 'skills')
-    const sourceDir = join(tempHome, '.agents', 'skills')
-    const protectedSource = join(sourceDir, 'protected-source')
-    const unprotectedSource = join(sourceDir, 'unprotected-source')
-    const protectedLink = join(cursorDir, 'protected-link')
-    const protectedLocal = join(cursorDir, 'protected-local')
-    await mkdir(protectedSource, { recursive: true })
-    await mkdir(unprotectedSource, { recursive: true })
-    await mkdir(protectedLocal, { recursive: true })
-    await mkdir(join(cursorDir, 'unprotected-local'), { recursive: true })
-    await symlink(protectedSource, protectedLink)
-    await symlink(unprotectedSource, join(cursorDir, 'unprotected-link'))
-    await protectInModule(tempHome, protectedSource)
-    await protectInModule(tempHome, protectedLocal)
+  test.skipIf(isRoot)(
+    'keeps only protected skill entries when deleting an agent folder with protected skills',
+    async () => {
+      // Arrange
+      trashItemMock.mockImplementation(async (path: string) => {
+        await rm(path, { recursive: true, force: true })
+      })
+      const cursorDir = join(tempHome, '.cursor', 'skills')
+      const sourceDir = join(tempHome, '.agents', 'skills')
+      const protectedSource = join(sourceDir, 'protected-source')
+      const unprotectedSource = join(sourceDir, 'unprotected-source')
+      const protectedLink = join(cursorDir, 'protected-link')
+      const protectedLocal = join(cursorDir, 'protected-local')
+      await mkdir(protectedSource, { recursive: true })
+      await mkdir(unprotectedSource, { recursive: true })
+      await mkdir(protectedLocal, { recursive: true })
+      await mkdir(join(cursorDir, 'unprotected-local'), { recursive: true })
+      await symlink(protectedSource, protectedLink)
+      await symlink(unprotectedSource, join(cursorDir, 'unprotected-link'))
+      await protectInModule(tempHome, protectedSource)
+      await protectInModule(tempHome, protectedLocal)
 
-    const { registerSkillsHandlers } = await import('./skills')
-    registerSkillsHandlers()
+      const { registerSkillsHandlers } = await import('./skills')
+      registerSkillsHandlers()
 
-    // Act
-    const handler = getRegisteredHandler('skills:removeAllFromAgent')
-    const result = await handler(
-      {},
-      {
-        agentId: 'cursor',
-        agentPath: cursorDir,
-        filesystemIdentity: await reviewedIdentity(cursorDir),
-      },
-    )
+      // Act
+      const handler = getRegisteredHandler('skills:removeAllFromAgent')
+      const result = await handler(
+        {},
+        {
+          agentId: 'cursor',
+          agentPath: cursorDir,
+          filesystemIdentity: await reviewedIdentity(cursorDir),
+        },
+      )
 
-    // Assert
-    expect(result).toEqual({
-      success: true,
-      removedCount: 2,
-      preservedCount: 2,
-    })
-    await expect(
-      readdir(cursorDir).then((entries) => entries.sort()),
-    ).resolves.toEqual(['protected-link', 'protected-local'])
-    await expect(lstat(protectedLink)).resolves.toBeDefined()
-    await expect(lstat(protectedLocal)).resolves.toBeDefined()
-    await expect(lstat(join(cursorDir, 'unprotected-link'))).rejects.toThrow(
-      /ENOENT/,
-    )
-    await expect(lstat(join(cursorDir, 'unprotected-local'))).rejects.toThrow(
-      /ENOENT/,
-    )
-    expect(trashItemMock).toHaveBeenCalledTimes(2)
-  })
+      // Assert
+      expect(result).toEqual({
+        success: true,
+        removedCount: 2,
+        preservedCount: 2,
+      })
+      await expect(
+        readdir(cursorDir).then((entries) => entries.sort()),
+      ).resolves.toEqual(['protected-link', 'protected-local'])
+      await expect(lstat(protectedLink)).resolves.toBeDefined()
+      await expect(lstat(protectedLocal)).resolves.toBeDefined()
+      await expect(lstat(join(cursorDir, 'unprotected-link'))).rejects.toThrow(
+        /ENOENT/,
+      )
+      await expect(lstat(join(cursorDir, 'unprotected-local'))).rejects.toThrow(
+        /ENOENT/,
+      )
+      expect(trashItemMock).toHaveBeenCalledTimes(2)
+    },
+  )
 
   test.skipIf(isRoot)(
     'leaves an agent folder alone when it cannot be listed, because it can hold a protected skill',
@@ -371,46 +374,49 @@ describe('skills:removeAllFromAgent handler', () => {
     },
   )
 
-  test('stops protected-folder deletion before a swapped parent symlink can redirect the next child delete', async () => {
-    // Arrange
-    const cursorDir = join(tempHome, '.cursor', 'skills')
-    const evilDir = join(tempHome, 'evil-target')
-    const protectedLocal = join(cursorDir, 'z-protected-local')
-    trashItemMock.mockImplementationOnce(async (path: string) => {
-      await rm(path, { recursive: true, force: true })
-      // Moved, not deleted: a protected skill in it refuses the delete.
-      await rename(cursorDir, join(tempHome, 'swapped-away'))
-      await symlink(evilDir, cursorDir, 'dir')
-    })
-    await mkdir(join(cursorDir, 'a-unprotected-local'), { recursive: true })
-    await mkdir(join(cursorDir, 'b-unprotected-local'), { recursive: true })
-    await mkdir(protectedLocal, { recursive: true })
-    await mkdir(join(evilDir, 'b-unprotected-local'), { recursive: true })
-    await protectInModule(tempHome, protectedLocal)
-    const cursorIdentity = await reviewedIdentity(cursorDir)
+  test.skipIf(isRoot)(
+    'stops protected-folder deletion before a swapped parent symlink can redirect the next child delete',
+    async () => {
+      // Arrange
+      const cursorDir = join(tempHome, '.cursor', 'skills')
+      const evilDir = join(tempHome, 'evil-target')
+      const protectedLocal = join(cursorDir, 'z-protected-local')
+      trashItemMock.mockImplementationOnce(async (path: string) => {
+        await rm(path, { recursive: true, force: true })
+        // Moved, not deleted: a protected skill in it refuses the delete.
+        await rename(cursorDir, join(tempHome, 'swapped-away'))
+        await symlink(evilDir, cursorDir, 'dir')
+      })
+      await mkdir(join(cursorDir, 'a-unprotected-local'), { recursive: true })
+      await mkdir(join(cursorDir, 'b-unprotected-local'), { recursive: true })
+      await mkdir(protectedLocal, { recursive: true })
+      await mkdir(join(evilDir, 'b-unprotected-local'), { recursive: true })
+      await protectInModule(tempHome, protectedLocal)
+      const cursorIdentity = await reviewedIdentity(cursorDir)
 
-    const { registerSkillsHandlers } = await import('./skills')
-    registerSkillsHandlers()
+      const { registerSkillsHandlers } = await import('./skills')
+      registerSkillsHandlers()
 
-    // Act
-    const handler = getRegisteredHandler('skills:removeAllFromAgent')
-    const result = await handler(
-      {},
-      {
-        agentId: 'cursor',
-        agentPath: cursorDir,
-        filesystemIdentity: cursorIdentity,
-      },
-    )
+      // Act
+      const handler = getRegisteredHandler('skills:removeAllFromAgent')
+      const result = await handler(
+        {},
+        {
+          agentId: 'cursor',
+          agentPath: cursorDir,
+          filesystemIdentity: cursorIdentity,
+        },
+      )
 
-    // Assert
-    expect(result.success).toBe(false)
-    expect(result.error).toMatch(/changed since review/i)
-    await expect(
-      lstat(join(evilDir, 'b-unprotected-local')),
-    ).resolves.toBeDefined()
-    expect(trashItemMock).toHaveBeenCalledTimes(1)
-  })
+      // Assert
+      expect(result.success).toBe(false)
+      expect(result.error).toMatch(/changed since review/i)
+      await expect(
+        lstat(join(evilDir, 'b-unprotected-local')),
+      ).resolves.toBeDefined()
+      expect(trashItemMock).toHaveBeenCalledTimes(1)
+    },
+  )
 
   test('rejects a same-path replacement before moving the agent dir to OS Trash', async () => {
     // Arrange

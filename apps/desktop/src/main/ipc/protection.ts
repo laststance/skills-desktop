@@ -54,7 +54,7 @@ export function registerProtectionHandlers(): void {
   typedHandle(IPC_CHANNELS.PROTECTION_DELETE_BACKUPS, async (_, { id }) =>
     toActionResult(deleteBackups(id)),
   )
-  typedHandle(IPC_CHANNELS.PROTECTION_ADOPT_SAVED, async (_, { names }) =>
-    adoptSavedProtection(names),
+  typedHandle(IPC_CHANNELS.PROTECTION_ADOPT_SAVED, async (_, { skills }) =>
+    adoptSavedProtection(skills),
   )
 }

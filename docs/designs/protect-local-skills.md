@@ -89,7 +89,7 @@ These rules only decide who may start. A protected skill that later gets a recor
 
 - `record.json`: skill name, path, inode, birth time, original mode of the skill folder and each subfolder, the agent links seen at the last check, the time of the last check, and `unprotectedAt` (empty while protected)
 - `versions/<version id>/files/`: the backup files
-- `versions/<version id>/version.json`: time, content fingerprint, and whether it is the first version. It is written last, so a version folder without it is an unfinished copy
+- `versions/<version id>/version.json`: time, content fingerprint, and whether it is the first version. An unfinished copy has a folder name that starts with `.unfinished-`
 
 A record is written to a temporary file, flushed, renamed, and its directory is flushed. If a record cannot be read, the app deletes nothing. It shows one notice with `Show in Finder` and `Delete backups`, which asks first.
 
@@ -142,7 +142,7 @@ A kill before step 3 leaves `Missing`, and launch deletes the copy. A kill after
 - The folders of a copy get the recorded modes with the owner's write bit. A copy of a protected folder has no write bits, and the app could not delete it.
 - The app keeps the first version and the 5 newest different ones. Content equal to an older version moves that version to the top. Many bad saves in a row can push out the good ones, but never the first.
 - The fingerprint covers relative paths, file bytes, link targets and the executable bit of files. It leaves out folder modes and `.DS_Store`. It is a new small function. `computeCanonicalCopyHash` has a frozen format that includes folder modes.
-- Deleting a version removes `version.json` first. Deleting a record renames its directory to `.deleted-<id>` first. Launch finishes both.
+- Deleting a version renames its folder to `.unfinished-<id>` first. Deleting a record renames its directory to `.deleted-<id>` first. Launch finishes both.
 
 ### Other actions in the app
 
@@ -178,13 +178,13 @@ The icon always opens the dialog, so the explanation is one click away. The Tree
 
 > **Protect rex?**
 >
-> - **Blocks deletion**, also from Terminal and AI agents.
+> - **Blocks deletion**, also from Terminal and AI agents. Finder asks for your password first.
 > - **Keeps backups on this Mac**, saved when you open or return to Skills Desktop. Restore one if the skill is deleted or overwritten. Changes made after the last save are not in it.
 > - **You can still edit its files.** To add, rename or remove a file, unprotect the skill first.
 >
 > Protect prevents accidents. It does not stop `sudo`, a program that changes the folder permissions first, or moving the whole skills folder away.
 
-If Finder refuses the deletion too, the first point becomes "also from Terminal, Finder and AI agents". If Finder deletes after a password, the limit names that.
+The Finder sentence comes from a test in a macOS 26.5.2 VM on 2026-12-30. `Move to Trash` on a protected folder opened "Enter your password to allow this." After `Cancel` every file was still there. The deletion after the password was not tried.
 
 ### Upgrade
 
@@ -268,7 +268,7 @@ Kept as regression tests: every existing guard test above, with the new labels. 
 
 None that stop the build. VS Code and Cursor can both save a file in a protected skill.
 
-The Finder test is open. It needs a macOS VM. It only chooses between two texts that are already written.
+The Finder test is done; see [What the user sees](#what-the-user-sees) for the result.
 
 ## Success Criteria
 
@@ -326,9 +326,13 @@ Codex reviewed the first summary and then the plan after its engineering review.
 - **The Tree view menu says `Protect…` or `Protected…`,** as the badge does.
 - **`findProtection` became `assertNotProtected` and `findProtectedPaths`.** Both also guard a folder without write bits while a record is damaged.
 - **A recorded link that vanished stays in the record.** `npx skills remove` deletes the agent links before it fails on the folder.
-- **A copy at the recorded place counts as the protected skill,** when it has no write bits or holds a saved version. A new Mac and Time Machine give every folder a new inode.
+- **A copy at the recorded place counts as the protected skill,** when it holds a saved version, or when it has no write bits and shares a file with the newest version. A new Mac and Time Machine give every folder a new inode.
 - **Protecting again after Unprotect makes the current content the first version.** The earlier one can then be dropped by the limit.
-- **The newest version is checked against its files before it counts as saved,** and a damaged one is copied again.
+- **A version is checked against its files before it counts as saved,** and a damaged one is copied again. The limit counts only versions that Restore can use.
+- **Restore moves the picked version to the top first,** because it can be the next one the limit drops. It compares the skill with the saved copy once more before it replaces anything.
+- **A link that waits for the place of a missing skill is guarded** even when no check has seen it before.
+- **Restore points a link at the restored folder** when its recorded target leads to another skill by now.
+- **The upgrade finds a renamed skill by its saved inode,** and asks again when only some of its folders could be protected.
 - **The upgrade keeps a name for the next launch after an error that can pass,** such as a full disk.
 - **The upgrade result is a notice with a close button,** not a toast. It lists names, and a toast is gone before they are read.
 
@@ -341,7 +345,7 @@ Codex reviewed the first summary and then the plan after its engineering review.
 ## Implementation Tasks
 
 - [x] **Save test in VS Code and Cursor** (P1). Both can save.
-- [ ] **Deletion test in Finder** (P1). In a macOS VM, on a protected folder. Before the dialog text is final.
+- [x] **Deletion test in Finder** (P1). In a macOS VM, on a protected folder. Before the dialog text is final.
 - [x] **Backups and protection service** (P1). `services/protection/`, tests first on real folders: stop every action after each step, full version list, hard link, `0700`, aliased agent folder.
 - [x] **IPC and guards** (P1). `ipc/protection.ts`, `findProtection` in the 8 channels and `pruneLockEntries`, queue before `runLockWrite`, modes in Copy to Agents.
 - [x] **Slice, dialog, badges, notices, labels** (P1). Keep `selectIsProtected` and `selectProtectedNamesSet`. Wait for the refresh before the dialog closes. Stop Enter and Space from reaching the card in an agent view.

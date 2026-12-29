@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { constants, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 
@@ -166,6 +166,35 @@ export async function flushTree(root: string): Promise<void> {
 }
 
 /**
+ * Tell whether two trees have a file with the same path and the same bytes. It
+ * tells a copy of a skill that was edited since from another skill of that name.
+ * @param first - One tree.
+ * @param second - The other tree.
+ * @returns true at the first file they share.
+ * @example await sharesFile('/Users/me/.agents/skills/rex', versionFilesPath)
+ */
+export async function sharesFile(
+  first: string,
+  second: string,
+): Promise<boolean> {
+  const others = new Set(
+    (await readTree(second))
+      .filter(({ kind }) => kind === 'file')
+      .map(({ relativePath }) => relativePath),
+  )
+  for (const { relativePath, kind } of await readTree(first)) {
+    if (kind !== 'file' || !others.has(relativePath)) continue
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- stops at the first match.
+    const [one, other] = await Promise.all([
+      digestEntry(join(first, relativePath), kind),
+      digestEntry(join(second, relativePath), kind),
+    ])
+    if (one === other) return true
+  }
+  return false
+}
+
+/**
  * Tell whether a folder can still be deleted, because it or a folder inside it
  * has a write bit. The check calls it to choose between Protected and Needs repair.
  * @param entries - Result of {@link readTree}.
@@ -292,10 +321,16 @@ export async function replaceTreeContent(
       .filter(({ kind }) => kind === 'folder')
       .map(({ relativePath }) => relativePath),
   )
+  const realRoot = await fs.realpath(root)
   // Content before its folder, so every folder is empty when its turn comes.
   for (const { relativePath, kind } of (await readTree(root)).reverse()) {
-    const path = join(root, relativePath)
+    if (relativePath === '') continue
+    const path = join(realRoot, relativePath)
+    // A folder that became a link since the walk would lead the delete out of the skill.
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a folder can only go after its content, so the order matters.
+    if ((await fs.realpath(dirname(path))) !== dirname(path)) {
+      throw new Error(`${dirname(relativePath)} changed during the restore.`)
+    }
     if (kind !== 'folder') await fs.unlink(path)
     else if (!versionFolders.has(relativePath)) await fs.rmdir(path)
   }

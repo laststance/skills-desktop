@@ -91,7 +91,7 @@ Use **List / Tree** above the skill list to choose cards or an expandable hierar
 
 A skill you wrote yourself cannot be downloaded again. Click the shield on its card, or **Protect…** in the Tree view menu, to protect it:
 
-- **Deletion is blocked**, also outside this app: `rm -rf`, an AI agent and `npx skills remove` all fail, and every file stays. The app takes the write permission from the skill's folders for this, so it also works while the app is closed.
+- **Deletion is blocked**, also outside this app: `rm -rf`, an AI agent and `npx skills remove` all fail, and every file stays. Finder asks for your password before it moves the skill to the Trash. The app takes the write permission from the skill's folders for this, so it also works while the app is closed.
 - **Backups are kept on this Mac**: the first version and the 5 newest different ones. The app saves a new version when you open it or return to its window. Open the shield again to restore one. If the skill is gone, a notice above the list offers **Restore…**, which also brings back its agent links.
 - **You can still edit its files** in Claude Code, VS Code, Cursor or Vim. Tools that replace a file instead of writing into it, such as `sed -i`, fail and leave the file as it was. To add, rename or remove a file, click **Unprotect** first.
 

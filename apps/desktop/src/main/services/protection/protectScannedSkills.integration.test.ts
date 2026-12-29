@@ -169,10 +169,11 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     )
 
     // Act
-    const names = ['mine', 'yomiyasu', 'with-git', 'linked', 'docs'].map(
-      toSkillName,
+    const { items } = await adoptSavedProtection(
+      ['mine', 'yomiyasu', 'with-git', 'linked', 'docs'].map((name) => ({
+        name: toSkillName(name),
+      })),
     )
-    const { items } = await adoptSavedProtection(names)
 
     // Assert
     expect(items).toEqual([
@@ -197,10 +198,12 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
   test('the upgrade can run again after a crash and adds nothing twice', async () => {
     // Arrange
     const mine = await installSkill(testHome.sourceDir, 'mine')
-    await adoptSavedProtection([toSkillName('mine')])
+    await adoptSavedProtection([{ name: toSkillName('mine') }])
 
     // Act
-    const { items } = await adoptSavedProtection([toSkillName('mine')])
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine') },
+    ])
 
     // Assert
     expect(items).toEqual([{ name: 'mine', outcome: 'protected' }])
@@ -215,7 +218,9 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     await fs.writeFile(lockFile, '{ "version": 3, "skills": {')
 
     // Act
-    const { items } = await adoptSavedProtection([toSkillName('mine')])
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine') },
+    ])
 
     // Assert
     expect(items).toEqual([{ name: 'mine', outcome: 'protected' }])
@@ -229,11 +234,52 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     await fs.chmod(join(mine, 'notes.md'), 0o000)
 
     // Act
-    const { items } = await adoptSavedProtection([toSkillName('mine')])
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine') },
+    ])
 
     // Assert
     expect(items).toEqual([{ name: 'mine', outcome: 'waiting' }])
     expect(await readProtectedPaths()).toEqual([])
+  })
+
+  test('the upgrade asks again when only one of two folders could be protected', async () => {
+    // Arrange
+    await installSkill(testHome.sourceDir, 'mine')
+    const copy = await installSkill(testHome.claudeDir, 'mine')
+    await writeSkill(copy, { 'notes.md': 'notes' })
+    await fs.chmod(join(copy, 'notes.md'), 0o000)
+
+    // Act
+    const first = await adoptSavedProtection([{ name: toSkillName('mine') }])
+    await fs.chmod(join(copy, 'notes.md'), 0o644)
+    const second = await adoptSavedProtection([{ name: toSkillName('mine') }])
+
+    // Assert
+    expect(first.items).toEqual([{ name: 'mine', outcome: 'waiting' }])
+    expect(second.items).toEqual([{ name: 'mine', outcome: 'protected' }])
+    expect(await readProtectedPaths()).toHaveLength(2)
+  })
+
+  test('the upgrade follows a skill that was renamed while the app was closed', async () => {
+    // Arrange
+    const old = await installSkill(testHome.sourceDir, 'mine')
+    const { ino } = await fs.stat(old)
+    const renamed = join(testHome.sourceDir, 'renamed')
+    await fs.rename(old, renamed)
+    await writeSkill(renamed, { 'SKILL.md': '---\nname: renamed\n---\n' })
+    await installSkill(testHome.sourceDir, 'mine')
+
+    // Act
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine'), inode: ino },
+    ])
+
+    // Assert
+    expect(items).toEqual([
+      { name: 'mine', currentName: 'renamed', outcome: 'protected' },
+    ])
+    expect(await readProtectedPaths()).toEqual([renamed])
   })
 
   test('the list still loads when the backup records cannot be read', async () => {
@@ -260,7 +306,9 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
       await fs.chmod(join(testHome.home, folder), 0o000)
 
       // Act
-      const { items } = await adoptSavedProtection([toSkillName('mine')])
+      const { items } = await adoptSavedProtection([
+        { name: toSkillName('mine') },
+      ])
 
       // Assert
       expect(items).toEqual([{ name: 'mine', outcome: 'waiting' }])

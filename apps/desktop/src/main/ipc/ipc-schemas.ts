@@ -359,7 +359,16 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
     z.strictObject({ id: skillNameString }),
   ]),
   'protection:adoptSaved': z.tuple([
-    z.strictObject({ names: z.array(nonEmptyString).min(1) }),
+    z.strictObject({
+      skills: z
+        .array(
+          z.strictObject({
+            name: nonEmptyString,
+            inode: z.number().int().nonnegative().optional(),
+          }),
+        )
+        .min(1),
+    }),
   ]),
 
   // Missing-link recovery always targets one known agent; legacy replacement is rejected.

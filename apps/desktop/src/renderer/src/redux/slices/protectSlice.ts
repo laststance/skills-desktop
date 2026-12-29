@@ -10,7 +10,7 @@ import type { FilesystemEntryIdentity, SkillName } from '@/shared/types'
 export interface ProtectedSkill {
   /** Name the skill had on its card. */
   name: SkillName
-  /** Saved by those versions and no longer read. */
+  /** Folder behind the name. The upgrade uses it to find a skill that was renamed since. */
   identity?: Pick<FilesystemEntryIdentity, 'dev' | 'ino'>
 }
 

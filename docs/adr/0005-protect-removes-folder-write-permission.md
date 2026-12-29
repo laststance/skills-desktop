@@ -53,7 +53,8 @@ not delete.
   a rename or a reboot does not lose it. The device number is left out, because macOS
   can give a volume another one after a reboot. A new Mac or Time Machine gives every
   folder a new inode. So a folder at the recorded place is taken for the same one when
-  it has no write bits, or when it holds a saved version.
+  it holds a saved version, or when it has no write bits and shares a file with the
+  newest version.
 - **Agent links.** A recorded link that is gone stays in the record, and Restore brings
   it back. This app refuses to unlink a protected skill, so another program took it.
   `npx skills remove` deletes the links first and fails on the folder afterwards.
@@ -75,5 +76,8 @@ not delete.
 A user who removes the app keeps folders without write bits. The README says how to get
 them back. A copy that another program makes of a protected skill has no write bits
 either; Copy to Agents in this app gives the copy its normal modes.
+
+Finder does not refuse. It asks for the user's password before `Move to Trash` (tested on
+macOS 26.5.2), so a protected skill cannot go there by a slip of the keys.
 
 Backups live on the same Mac. They cover deletion and overwriting, not a lost Mac.

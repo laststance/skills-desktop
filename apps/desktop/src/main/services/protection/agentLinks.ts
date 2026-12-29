@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 import { getAllowedBases } from '@/main/services/pathValidation'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
@@ -112,14 +112,17 @@ export async function pickLinksTo(
 /**
  * Put recorded agent links back whose places are empty. Restore calls it.
  * Anything that is at the place now stays, and an agent whose own folder is gone
- * was removed by the user, so its folder is not created again.
+ * was removed by the user, so its folder is not created again. A recorded target can
+ * lead to another skill by now, after a rename. Then the link gets the path of this one.
  * @param links - Links of the record.
+ * @param skillPath - Real path of the restored folder.
  * @returns Promise that resolves once every link was tried.
  * @throws When a place is empty but the link cannot be created.
- * @example await recreateAgentLinks(record.agentLinks)
+ * @example await recreateAgentLinks(record.agentLinks, '/Users/me/.agents/skills/rex')
  */
 export async function recreateAgentLinks(
   links: readonly AgentLink[],
+  skillPath: string,
 ): Promise<void> {
   for (const { linkPath, target } of links) {
     try {
@@ -129,8 +132,11 @@ export async function recreateAgentLinks(
       if (isMissingPathError(error)) continue
       if (errorCode(error) !== 'EEXIST') throw error
     }
+    const reached = await fs
+      .realpath(resolve(dirname(linkPath), target))
+      .catch(() => null)
     try {
-      await fs.symlink(target, linkPath)
+      await fs.symlink(reached === skillPath ? target : skillPath, linkPath)
     } catch (error) {
       if (errorCode(error) !== 'EEXIST') throw error
     }

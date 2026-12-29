@@ -70,8 +70,11 @@ export const adoptSavedProtection = createAsyncThunk<
 >(
   'protection/adoptSaved',
   async (_, { dispatch, getState }) => {
-    const names = getState().protect.items.map(({ name }) => name)
-    const { items } = await window.electron.protection.adoptSaved({ names })
+    const skills = getState().protect.items.map(({ name, identity }) => ({
+      name,
+      ...(identity ? { inode: identity.ino } : {}),
+    }))
+    const { items } = await window.electron.protection.adoptSaved({ skills })
     dispatch(
       forgetSavedProtection(
         items

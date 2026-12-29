@@ -22,6 +22,7 @@ import { useOpenFolder } from '@/renderer/src/hooks/useOpenFolder'
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { fetchAgents } from '@/renderer/src/redux/slices/agentsSlice'
+import { checkProtection } from '@/renderer/src/redux/slices/protectionSlice'
 import { fetchStaleLockEntries } from '@/renderer/src/redux/slices/skillLockSlice'
 import { fetchSkills } from '@/renderer/src/redux/slices/skillsSlice'
 import {
@@ -54,8 +55,10 @@ export const SourceCard = function SourceCard(): React.ReactElement {
 
   const handleRefresh = async (): Promise<void> => {
     // Not awaited: as in `refreshAllData`, a failed lock scan only hides the
-    // stale count. The skill data did refresh, so no failure toast.
+    // stale count, and a failed protection check keeps the last state. The skill
+    // data did refresh, so no failure toast.
     void dispatch(fetchStaleLockEntries())
+    void dispatch(checkProtection())
     try {
       await Promise.all([
         dispatch(fetchSourceStats()).unwrap(),
