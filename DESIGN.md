@@ -488,6 +488,10 @@ Rules:
   drop shadow (see Depth and Elevation). "Chunky" = tall + heavily padded +
   raised; the refined scale removes all three. Shadow is reserved for floating UI
   (popovers, dialogs, toasts).
+- An `outline` button takes the fill of the pane it sits on, so only its border
+  sets it apart at 100% opacity. The variant's `bg-background` fits the Installed
+  pane; on the sidebar and Inspector (`--card`) add `bg-card`. A `--background`
+  fill there reads as a near-black box in dark mode.
 - `default` (32px) is the baseline for text buttons. Reach for `lg` (36px) only
   for an isolated hero CTA; use `sm` (28px) in dense toolbars and row tools.
 - Icon-only buttons are `icon` (28px) by default; drop to `size-6` (24px, the

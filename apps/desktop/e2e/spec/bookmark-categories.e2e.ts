@@ -181,3 +181,42 @@ test('a classified bookmark reopens its original source after the skill is unins
     await restart.close()
   }
 })
+
+test('both category filters blend into the pane they sit on instead of showing a darker box', async ({
+  appWindow,
+}) => {
+  // Arrange — the sidebar filter appears once a bookmark exists.
+  await waitForInitialScan(appWindow)
+  await dispatchAction(appWindow, {
+    type: 'bookmarks/addBookmark',
+    payload: {
+      name: 'dependency-audit',
+      repo: 'owner/stored-origin',
+      url: 'https://github.com/owner/stored-origin',
+    },
+  })
+
+  // Act
+  const sidebarFilter = appWindow.getByRole('button', {
+    name: 'Bookmarks category filter: All categories',
+  })
+  const installedFilter = appWindow.getByRole('button', {
+    name: 'Installed category filter: All categories',
+  })
+  await expect(sidebarFilter).toBeVisible()
+  await expect(installedFilter).toBeVisible()
+
+  // Assert — each pane paints its own surface token, so compare each filter with its own pane.
+  for (const [filter, pane] of [
+    [
+      sidebarFilter,
+      appWindow.getByRole('complementary', { name: 'Agent sidebar' }),
+    ],
+    [installedFilter, appWindow.locator('[data-window-section="center"]')],
+  ] as const) {
+    const paneFill = await pane.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    )
+    await expect(filter).toHaveCSS('background-color', paneFill)
+  }
+})
