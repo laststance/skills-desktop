@@ -961,8 +961,8 @@ Rules:
   `md:` rule reads a number the widget never sees.
 - A button in a narrow widget drops its icon first, then its second word, which
   stays for screen readers (`Scan issues` → `Scan`). It never becomes an icon
-  alone when it can delete something. The widget body has an 8px scrollbar, so
-  leave room for it (see `HealthWidget`).
+  alone when it can delete something. Below 6rem a headline number is `text-base`.
+  The widget body has an 8px scrollbar, so leave room for it (see `HealthWidget`).
 
 ## Do and Don't
 
