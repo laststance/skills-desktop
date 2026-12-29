@@ -677,7 +677,8 @@
   grid-row: 4;
   grid-column: 1 / -1;
 }
-@container (width < 24rem) {
+/* The title line has no room for a name, a full category and `Add` until 30rem. */
+@container (width < 30rem) {
   .bookmark-card-layout:has(.bookmark-card-category) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
