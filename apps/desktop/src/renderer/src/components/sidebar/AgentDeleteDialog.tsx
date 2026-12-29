@@ -58,7 +58,8 @@ export const AgentDeleteDialog =
         toast.error('Failed to delete skills folder', {
           description:
             removed.length > 0
-              ? `${failed[0].message}. ${removedText} before that.`
+              ? // Some reasons are whole sentences and end with a period already.
+                `${failed[0].message.replace(/\.$/, '')}. ${removedText} before that.`
               : failed[0].message,
           ...view,
         })

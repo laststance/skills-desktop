@@ -294,7 +294,7 @@ describe('deleted skills', () => {
         },
       ],
       reviewedPaths: new Map([
-        ['beta', toAbsolutePath('/Users/me/.agents/skills/beta')],
+        ['beta', [toAbsolutePath('/Users/me/.agents/skills/beta')]],
       ]),
       kept: [toAbsolutePath('/Users/me/.agents/skills/locked')],
       undo: {
@@ -328,6 +328,44 @@ describe('deleted skills', () => {
       ],
       undo: { toastId: 'bulk-delete-1' },
     })
+  })
+
+  test('names each orphan link that is still there after a cleanup that stopped halfway', () => {
+    // Act: three links were reviewed, one went, the next one failed.
+    const deletedItems = buildDeletedSkills({
+      items: [
+        {
+          skillName: toSkillName('abandoned'),
+          outcome: 'error',
+          removed: [link('/Users/me/.codex/skills/abandoned')],
+          error: { message: 'Permission denied', code: 'EACCES' },
+        },
+      ],
+      reviewedPaths: new Map([
+        [
+          'abandoned',
+          [
+            toAbsolutePath('/Users/me/.codex/skills/abandoned'),
+            toAbsolutePath('/Users/me/.cursor/skills/abandoned'),
+            toAbsolutePath('/Users/me/.warp/skills/abandoned'),
+          ],
+        ],
+      ]),
+      kept: [],
+      undo: null,
+    })
+
+    // Assert
+    expect(deletedItems?.notDeleted).toEqual([
+      {
+        label: '/Users/me/.cursor/skills/abandoned',
+        message: 'Permission denied',
+      },
+      {
+        label: '/Users/me/.warp/skills/abandoned',
+        message: 'Permission denied',
+      },
+    ])
   })
 
   test('offers no Undo when only orphan symlinks were cleaned up', () => {

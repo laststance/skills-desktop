@@ -354,7 +354,7 @@ describe('trashService orphan cleanup guarded commit', () => {
     // Assert
     expect(result.outcome).toBe('error')
     if (result.outcome === 'error') {
-      expect(result.error.code).toBe('ERR_FS_CP_EEXIST')
+      expect(result.error.code).toBe('EEXIST')
     }
     expect(await readdir(sourcePath)).toEqual([])
     await expect(stat(join(entrySourceDir, 'SKILL.md'))).resolves.toBeTruthy()

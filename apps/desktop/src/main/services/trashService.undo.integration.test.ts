@@ -1,4 +1,5 @@
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -422,6 +423,126 @@ describe('undo of a bulk delete', () => {
       await expect(lstat(join(sourceDir, 'linked'))).resolves.toBeDefined()
     })
 
+    test('a skill with a read-only folder inside comes back whole, with its link', async () => {
+      // Arrange: the staged files of such a skill cannot be deleted one by one.
+      await createSkill('vendored')
+      const vendorPath = join(sourceDir, 'vendored', 'vendor')
+      await mkdir(vendorPath)
+      await writeFile(join(vendorPath, 'x.txt'), 'x\n')
+      await chmod(vendorPath, 0o555)
+      const { restoreDeletedSkills, startUndoWindow } =
+        await import('./trashService')
+      const id = await deleteSkill('vendored')
+      startUndoWindow([id])
+
+      // Act
+      const answer = await restoreDeletedSkills([id])
+
+      // Assert
+      expect(answer.items[0].result).toEqual({
+        outcome: 'restored',
+        notRestored: [],
+      })
+      await expect(readFile(join(vendorPath, 'x.txt'), 'utf8')).resolves.toBe(
+        'x\n',
+      )
+      await expect(readlink(join(cursorDir, 'vendored'))).resolves.toBe(
+        join(sourceDir, 'vendored'),
+      )
+      await chmod(vendorPath, 0o755)
+    })
+
+    test.each([
+      { scenario: 'the copy works', isCopyBroken: false },
+      { scenario: 'the copy stops halfway', isCopyBroken: true },
+    ])(
+      'never leaves half a skill behind when the trash is on another volume and $scenario',
+      async ({ isCopyBroken }) => {
+        // Arrange: a rename out of the trash folder reports another volume.
+        mockFs((actual) => ({
+          rename: async (from, to): Promise<void> => {
+            const isLeavingTrash =
+              String(from).startsWith(join(trashDir, '')) &&
+              !String(to).startsWith(trashDir)
+            if (isLeavingTrash) {
+              throw Object.assign(new Error('other volume'), { code: 'EXDEV' })
+            }
+            return actual.rename(from, to)
+          },
+          cp: async (from, to, options): Promise<void> => {
+            if (!isCopyBroken) return actual.cp(from, to, options)
+            await actual.mkdir(to)
+            await actual.writeFile(join(String(to), 'SKILL.md'), '# half\n')
+            throw Object.assign(new Error('No space left on device'), {
+              code: 'ENOSPC',
+            })
+          },
+        }))
+        await createSkill('moved')
+        const { restoreDeletedSkills, startUndoWindow } =
+          await import('./trashService')
+        const id = await deleteSkill('moved')
+        startUndoWindow([id])
+
+        // Act
+        const answer = await restoreDeletedSkills([id])
+
+        // Assert: all of it, or nothing plus the place of the files.
+        if (isCopyBroken) {
+          expect(answer.items[0].result).toEqual({
+            outcome: 'error',
+            error: {
+              message: `No space left on device. The files are in ${join(trashDir, id)}`,
+              code: 'ENOSPC',
+            },
+          })
+          await expect(readdir(sourceDir)).resolves.toEqual([])
+          await expect(
+            readFile(join(trashDir, id, 'source', 'SKILL.md'), 'utf8'),
+          ).resolves.toBe('# moved\n')
+        } else {
+          expect(answer.items[0].result).toEqual({
+            outcome: 'restored',
+            notRestored: [],
+          })
+          await expect(readdir(sourceDir)).resolves.toEqual(['moved'])
+          await expect(readdir(trashDir)).resolves.toEqual([])
+        }
+      },
+    )
+
+    test('a link that is already back counts as restored, and a link to another skill is named', async () => {
+      // Arrange: during the countdown one tool recreates the right link, and
+      // another one puts a different skill into the slot.
+      await createSkill('relinked')
+      await createSkill('replaced')
+      await createSkill('other')
+      const { restoreDeletedSkills, startUndoWindow } =
+        await import('./trashService')
+      const relinkedId = await deleteSkill('relinked')
+      const replacedId = await deleteSkill('replaced')
+      startUndoWindow([relinkedId, replacedId])
+      await symlink(join(sourceDir, 'relinked'), join(cursorDir, 'relinked'))
+      await symlink(join(sourceDir, 'other'), join(cursorDir, 'replaced'))
+
+      // Act
+      const answer = await restoreDeletedSkills([relinkedId, replacedId])
+
+      // Assert
+      expect(answer.items.map(({ result }) => result)).toEqual([
+        { outcome: 'restored', notRestored: [] },
+        {
+          outcome: 'restored',
+          notRestored: [
+            {
+              path: join(cursorDir, 'replaced'),
+              message: 'Something else is at this path now',
+            },
+          ],
+        },
+      ])
+    })
+
     test('says that the files are kept when the undo record is damaged, and that they are gone when the entry is', async () => {
       // Arrange
       await createSkill('damaged')
@@ -449,9 +570,7 @@ describe('undo of a bulk delete', () => {
         {
           outcome: 'error',
           error: {
-            message: expect.stringMatching(
-              /^Trash entry missing\. The files are gone/,
-            ),
+            message: 'Trash entry missing. The files are gone',
             code: 'ENOENT',
           },
         },

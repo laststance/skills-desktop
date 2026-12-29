@@ -141,10 +141,12 @@ import {
   SOURCE_FILTER_MAX_VISIBLE_REPOS,
 } from '@/shared/constants'
 import type {
+  AbsolutePath,
   Agent,
   BulkDeleteItemResult,
   IsoTimestamp,
   Skill,
+  SkillName,
   ToastId,
 } from '@/shared/types'
 
@@ -702,20 +704,33 @@ function useConfirmBulkDelete({
     const toastId: ToastId = `bulk-delete-${Date.now()}`
     const deletedItems = buildDeletedSkills({
       items: deleteItems,
-      reviewedPaths: new Map(
-        deleteTargets.map((target) => [target.skillName, target.skillPath]),
-      ),
+      reviewedPaths: new Map<SkillName, readonly AbsolutePath[]>([
+        ...deleteTargets.map(
+          (target) => [target.skillName, [target.skillPath]] as const,
+        ),
+        ...orphanRecords.map(
+          (record) =>
+            [
+              record.skillName,
+              record.agents.map((agent) => agent.linkPath),
+            ] as const,
+        ),
+      ]),
       kept: confirm.protectedPaths,
       undo: undoExpiresAt ? { toastId, expiresAt: undoExpiresAt } : null,
     })
 
     if (!deletedItems?.undo) {
       // Nothing to undo: orphan links are gone for good, or nothing was removed.
-      const hasFailure = deleteItems.some((item) => item.outcome === 'error')
-      if (deletedItems) {
-        toast.success(summary, viewDeletedItems(dispatch, deletedItems))
-      } else if (hasFailure) {
-        toast.error('Bulk delete failed', { description: summary })
+      const view = viewDeletedItems(dispatch, deletedItems)
+      const isEveryItemFailed = deleteItems.every(
+        (item) => item.outcome === 'error',
+      )
+      if (isEveryItemFailed) {
+        // Also when a link went before the failure, so the list still opens.
+        toast.error('Bulk delete failed', { description: summary, ...view })
+      } else if (deletedItems) {
+        toast.success(summary, view)
       } else {
         toast.info('The orphan symlinks were already gone')
       }

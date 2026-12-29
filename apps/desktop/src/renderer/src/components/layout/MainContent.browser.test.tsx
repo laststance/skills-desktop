@@ -1440,6 +1440,75 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
       .toEqual([['The orphan symlinks were already gone']])
   })
 
+  test('reports a failure, and still lists the link that went, when an orphan cleanup stops halfway', async () => {
+    // Arrange: the link of one agent goes, then the next one fails.
+    vi.mocked(toast.error).mockClear()
+    vi.mocked(toast.success).mockClear()
+    const { screen, store } = await renderMainContent()
+    const { setBulkConfirm } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    const { fetchSkills } =
+      await import('@/renderer/src/redux/slices/skillsSlice')
+    const orphanSkill: Skill = {
+      name: toSkillName('halfway'),
+      description: '',
+      path: toAbsolutePath('/Users/me/.agents/skills/halfway'),
+      symlinkCount: toSymlinkCount(0),
+      symlinks: [
+        {
+          agentId: 'cursor',
+          agentName: 'Cursor',
+          linkPath: toAbsolutePath('/Users/me/.cursor/skills/halfway'),
+          targetPath: toAbsolutePath('/Users/me/.agents/skills/halfway'),
+          status: 'broken',
+          isLocal: false,
+        },
+      ],
+      isSource: false,
+      isOrphan: true,
+    }
+    mockClearOrphanSymlinks.mockResolvedValue({
+      items: [
+        {
+          skillName: toSkillName('halfway'),
+          outcome: 'error',
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/halfway'),
+              kind: 'symlink',
+            },
+          ],
+          error: { message: 'Permission denied', code: 'EACCES' },
+        },
+      ],
+    })
+    store.dispatch(fetchSkills.fulfilled([orphanSkill], 'req-id'))
+    store.dispatch(
+      setBulkConfirm({
+        kind: 'delete',
+        origin: 'selection',
+        skillNames: [orphanSkill.name],
+        agentId: null,
+        agentName: null,
+        sourceSummary: null,
+        ...partitionGlobalDeleteTargets([orphanSkill], [orphanSkill.name]),
+      }),
+    )
+
+    // Act
+    await screen.getByRole('button', { name: /^Delete$/ }).click()
+
+    // Assert
+    await expect.poll(() => vi.mocked(toast.error).mock.calls.length).toBe(1)
+    expect(vi.mocked(toast.error).mock.lastCall?.[0]).toBe('Bulk delete failed')
+    expect(vi.mocked(toast.success)).not.toHaveBeenCalled()
+    pressView(vi.mocked(toast.error).mock.lastCall?.[1])
+    expect(store.getState().ui.deletedItems).toMatchObject({
+      title: 'Cleaned up 1 orphan symlink',
+      notDeleted: [{ message: 'Permission denied' }],
+    })
+  })
+
   test('keeps failed source rows selected after mixed source and orphan delete', async () => {
     const { screen, store } = await renderMainContent()
     const { setBulkConfirm } =

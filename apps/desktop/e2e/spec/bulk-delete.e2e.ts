@@ -385,11 +385,12 @@ test('bulk delete removes the reviewed folder, not the decoy that shares the ski
       tombstoneId: expect.stringMatching(
         /^\d+-metadata-title-e2e-[0-9a-f]{8}$/,
       ),
-      removed: expect.arrayContaining([
+      // Exact, so a decoy folder in the list fails here.
+      removed: [
         { path: sourcePath, kind: 'folder' },
         { path: folderLinkPath, kind: 'symlink' },
         { path: metadataLinkPath, kind: 'symlink' },
-      ]),
+      ],
     },
   ])
   expect(existsSync(sourcePath)).toBe(false)

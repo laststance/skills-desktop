@@ -11,6 +11,7 @@ import type { AppDispatch } from '@/renderer/src/redux/store'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
 import { errorToastDescription } from '@/renderer/src/utils/errorToastDescription'
 import { UNDO_WINDOW_MS } from '@/shared/constants'
+import type { ToastId } from '@/shared/types'
 
 import { describeDeletedItems, getTombstoneIds } from './buildDeletedItems'
 
@@ -39,6 +40,17 @@ export function viewDeletedItems(
       },
     },
   }
+}
+
+/**
+ * Id of the `Restore failed` toast of one delete, so a later Undo that works
+ * can take it away.
+ * @param toastId - Id of the undo toast of that delete.
+ * @returns A second id that belongs to the same delete.
+ * @example getFailureToastId('bulk-delete-1') // 'bulk-delete-1-failed'
+ */
+function getFailureToastId(toastId: ToastId): ToastId {
+  return `${toastId}-failed`
 }
 
 /** What an Undo came to: the list with its answers, or why it never started. */
@@ -72,8 +84,11 @@ export function useUndoDelete(): {
       return { isDone: false, message: errorToastDescription(action) }
     }
     if (deletedItems.undo) {
-      toast.dismiss(deletedItems.undo.toastId)
-      dispatch(clearUndoToastIfCurrent(deletedItems.undo.toastId))
+      const { toastId } = deletedItems.undo
+      toast.dismiss(toastId)
+      // Its View would open the list from before this restore.
+      toast.dismiss(getFailureToastId(toastId))
+      dispatch(clearUndoToastIfCurrent(toastId))
     }
     return {
       isDone: true,
@@ -88,6 +103,9 @@ export function useUndoDelete(): {
     if (!outcome.isDone) {
       // The skills are still in the trash folder; View offers Undo again.
       toast.error('Restore failed', {
+        ...(deletedItems.undo && {
+          id: getFailureToastId(deletedItems.undo.toastId),
+        }),
         description: outcome.message,
         ...viewDeletedItems(dispatch, deletedItems),
       })

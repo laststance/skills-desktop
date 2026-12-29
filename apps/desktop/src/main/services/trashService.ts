@@ -543,6 +543,22 @@ async function hasManualRecoveryMarker(
 }
 
 /**
+ * Throw when something is at a path, also a dangling symlink.
+ * @param path - Destination of a restore.
+ * @throws TrashError `EEXIST` when the path is taken.
+ * @example await assertPathIsFree('/Users/me/.agents/skills/task')
+ */
+async function assertPathIsFree(path: AbsolutePath): Promise<void> {
+  try {
+    await fs.lstat(path)
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return
+    throw error
+  }
+  throw new TrashError(`${path} already exists`, 'EEXIST')
+}
+
+/**
  * Restore a staged directory without letting same-device rename replace a recreated empty destination.
  * @param source - Staged directory that should be returned to the user-visible slot.
  * @param destination - Destination path that must still be absent when copied.
@@ -555,6 +571,63 @@ async function moveDirectoryNoOverwrite(
 ): Promise<void> {
   await copyDirectoryNoOverwrite(source, destination)
   await fs.rm(source, { recursive: true, force: true })
+}
+
+/**
+ * Put a deleted directory back for Undo, whole or not at all.
+ * A rename does that in one step. Copying first and deleting the staged files
+ * afterwards does not: a copy that stops leaves half a skill in the live folder,
+ * and a delete that fails makes a finished restore look failed. An empty folder
+ * that appears between the check and the rename gets replaced; it holds nothing.
+ * @param source - Staged directory that should be returned to the user-visible slot.
+ * @param destination - Path that must be free.
+ * @returns Promise that resolves once the directory is at `destination`.
+ * @throws When the path is taken or the move fails. `source` is then complete.
+ * @example await undoDirectoryMove('/Users/me/.agents/.trash/1729-task/source', '/Users/me/.agents/skills/task')
+ */
+async function undoDirectoryMove(
+  source: AbsolutePath,
+  destination: AbsolutePath,
+): Promise<void> {
+  await assertPathIsFree(destination)
+  // The skills folder itself can be gone when this was its last skill.
+  await fs.mkdir(dirname(destination), { recursive: true })
+  try {
+    await fs.rename(source, destination)
+    return
+  } catch (error) {
+    if (errorCode(error) !== 'EXDEV') throw error
+  }
+
+  // Another volume: copy under a hidden name first, so an unfinished copy never
+  // looks like a skill, then rename it into place.
+  const partialPath = buildSiblingStagePath(destination, 'undo')
+  try {
+    await copyDirectoryNoOverwrite(source, partialPath)
+    await assertPathIsFree(destination)
+    await fs.rename(partialPath, destination)
+  } catch (error) {
+    await removeLeftover(partialPath)
+    throw error
+  }
+  await removeLeftover(source)
+}
+
+/**
+ * Delete files that a finished or stopped move no longer needs. The outcome of
+ * the move is known by then, so a failure is logged and does not change it.
+ * @param path - Copy that is not in use.
+ * @example await removeLeftover('/Volumes/data/skills/.task.undo-1a2b3c4d')
+ */
+async function removeLeftover(path: AbsolutePath): Promise<void> {
+  try {
+    await fs.rm(path, { recursive: true, force: true })
+  } catch (error) {
+    console.warn('trashService: could not remove leftover files', {
+      path,
+      message: extractErrorMessage(error),
+    })
+  }
 }
 
 /**
@@ -1150,10 +1223,14 @@ export async function unlinkReviewedDanglingSymlink(options: {
  *
  * - **source-backed** (`kind: 'tombstoned'`): `~/.agents/skills/<name>` exists;
  *   agent entries are symlinks pointing at it. Move source + unlink every
- *   symlink. Writes a v2 manifest, schedules TTL evict, supports undo.
+ *   symlink. Writes a v2 manifest, supports undo.
  * - **local-only** (`kind: 'tombstoned'`): no source dir; one or more agents
  *   hold the skill as a real folder. Move every real folder into
  *   `<entryDir>/local-copies/<agentId>/`. Writes a v2 manifest, supports undo.
+ *
+ * It starts no timer. The caller passes every tombstone of its batch to
+ * {@link startUndoWindow}; without that the entry stays until the next launch.
+ *
  * Orphan symlink cleanup is intentionally outside this function and uses exact
  * reviewed link+target records, not a source/local delete path.
  *
@@ -1925,12 +2002,31 @@ async function restoreClaimedSkills(
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial restores keep results attributable to one skill and avoid racing two restores on one agent folder.
     const result = await restoreOrDescribe(id)
     // Without its marker the next launch sweeps the entry, so say so now.
-    if (result.outcome === 'error' && unmarkedIds.has(id)) {
+    if (
+      result.outcome === 'error' &&
+      unmarkedIds.has(id) &&
+      (await hasTrashEntry(id))
+    ) {
       result.error.message += '. Copy the files before you quit the app'
     }
     items.push({ tombstoneId: id, result })
   }
   return items
+}
+
+/**
+ * Check that a trash entry is still on disk.
+ * @param id - Tombstone id.
+ * @returns false when it is gone, so nobody is told to copy files out of it.
+ * @example await hasTrashEntry(tombstoneId('1729180800000-task-a1b2c3d4'))
+ */
+async function hasTrashEntry(id: TombstoneId): Promise<boolean> {
+  try {
+    await fs.lstat(join(TRASH_DIR, id))
+    return true
+  } catch (error) {
+    return errorCode(error) !== 'ENOENT'
+  }
 }
 
 /**
@@ -2095,12 +2191,8 @@ async function restoreSourceBacked(
     // ENOENT = free, proceed.
   }
 
-  // Restore source back through the same no-overwrite helper as local-only.
   try {
-    await moveDirectoryNoOverwrite(
-      entrySourceDir,
-      toAbsolutePath(manifest.sourcePath),
-    )
+    await undoDirectoryMove(entrySourceDir, toAbsolutePath(manifest.sourcePath))
   } catch (error) {
     return restoreFailure(
       entryDir,
@@ -2128,6 +2220,45 @@ async function restoreSourceBacked(
 }
 
 /**
+ * Check that a recorded entry belongs in an agent folder, against a manifest
+ * that was tampered with. Only the folder around it is resolved: following the
+ * entry would answer for the target of a link that is there now.
+ * @param entryPath - `linkPath` from the manifest.
+ * @param agentPath - Skills folder of the recorded agent.
+ * @returns true when the entry sits inside the agent folder.
+ * @example isInAgentFolder('/Users/me/.cursor/skills/task', '/Users/me/.cursor/skills') // true
+ */
+function isInAgentFolder(entryPath: string, agentPath: AbsolutePath): boolean {
+  try {
+    validatePath(dirname(resolve(entryPath)), [agentPath])
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Check for a symlink that already leads to the restored skill, for example one
+ * that another tool recreated during the countdown.
+ * @param linkPath - Recorded path of the link.
+ * @param target - Absolute path the recorded link pointed to.
+ * @returns true when nothing has to be recreated.
+ * @example await isLinkTo('/Users/me/.cursor/skills/task', '/Users/me/.agents/skills/task')
+ */
+async function isLinkTo(
+  linkPath: AbsolutePath,
+  target: AbsolutePath,
+): Promise<boolean> {
+  try {
+    const currentTarget = await fs.readlink(linkPath)
+    return (await resolveRawSymlinkTarget(linkPath, currentTarget)) === target
+  } catch {
+    // Not a symlink, or not readable: something else is there.
+    return false
+  }
+}
+
+/**
  * Recreate one recorded agent symlink after its skill folder is back.
  * @param link - Record from the manifest, which can be tampered with.
  * @returns null when the link is back, otherwise the reason for the user.
@@ -2142,9 +2273,7 @@ async function restoreSymlink(
   const agent = AGENTS.find((a) => a.id === link.agentId)
   if (!agent) return 'This agent is no longer supported'
   // Re-validate linkPath against agent base (defense against tampered manifest).
-  try {
-    validatePath(link.linkPath, [agent.path])
-  } catch {
+  if (!isInAgentFolder(link.linkPath, agent.path)) {
     return 'The recorded path is outside the agent folder'
   }
   // Ensure the parent exists before resolving relative targets. Devin-style
@@ -2178,7 +2307,9 @@ async function restoreSymlink(
   // linkPath free?
   try {
     await fs.lstat(link.linkPath)
-    return 'Something else is at this path now'
+    return (await isLinkTo(toAbsolutePath(link.linkPath), resolvedTarget))
+      ? null
+      : 'Something else is at this path now'
   } catch (error) {
     if (errorCode(error) !== 'ENOENT') return extractErrorMessage(error)
   }
@@ -2258,9 +2389,7 @@ async function restoreLocalCopy(
   if (!agent) return 'This agent is no longer supported'
   // Re-validate linkPath stays inside this agent's base. Tampered manifest
   // could otherwise plant the folder somewhere outside the agent dir.
-  try {
-    validatePath(copy.linkPath, [agent.path])
-  } catch {
+  if (!isInAgentFolder(copy.linkPath, agent.path)) {
     return 'The recorded path is outside the agent folder'
   }
   // linkPath free?
@@ -2274,7 +2403,7 @@ async function restoreLocalCopy(
   }
   try {
     await fs.mkdir(agent.path, { recursive: true })
-    await moveDirectoryNoOverwrite(
+    await undoDirectoryMove(
       toAbsolutePath(join(localCopiesRoot, copy.agentId)),
       toAbsolutePath(copy.linkPath),
     )

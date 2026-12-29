@@ -174,8 +174,8 @@ export function buildUnlinkedSkills(
 interface DeletedSkillsInput {
   /** Outcomes of the skill delete and the orphan cleanup together. */
   items: readonly BulkDeleteItemResult[]
-  /** Reviewed folder per skill name, to name a failure by its path. */
-  reviewedPaths: ReadonlyMap<string, AbsolutePath>
+  /** Reviewed folder or orphan links per skill name, to name a failure by its paths. */
+  reviewedPaths: ReadonlyMap<string, readonly AbsolutePath[]>
   /** Paths of protected skills that the delete skipped. */
   kept: readonly AbsolutePath[]
   undo: DeletedItems['undo']
@@ -210,17 +210,15 @@ export function buildDeletedSkills({
   )
   if (skillGroups.length === 0 && orphanEntries.length === 0) return null
 
-  const failedItems = items.flatMap((item) =>
-    item.outcome === 'error'
-      ? [
-          {
-            path: reviewedPaths.get(item.skillName),
-            skillName: item.skillName,
-            error: item.error,
-          },
-        ]
-      : [],
-  )
+  const failedItems = items.flatMap((item) => {
+    if (item.outcome !== 'error') return []
+    // An orphan can lose one link before the next one fails.
+    const removedPaths = new Set(item.removed?.map((entry) => entry.path))
+    const paths = (reviewedPaths.get(item.skillName) ?? []).filter(
+      (path) => !removedPaths.has(path),
+    )
+    return [{ paths, skillName: item.skillName, error: item.error }]
+  })
   const orphanGroup = {
     label: 'Orphan symlinks',
     note: 'Cannot be undone',
@@ -240,16 +238,18 @@ export function buildDeletedSkills({
       orphanEntries.length > 0 ? [...skillGroups, orphanGroup] : skillGroups,
     kept: [
       ...kept,
-      ...failedItems.flatMap(({ path, error }) =>
-        path && error.code === 'EPROTECTED' ? [path] : [],
+      ...failedItems.flatMap(({ paths, error }) =>
+        error.code === 'EPROTECTED' ? paths : [],
       ),
     ],
     notDeleted: failedItems
       .filter(({ error }) => error.code !== 'EPROTECTED')
-      .map(({ path, skillName, error }) => ({
-        label: path ?? skillName,
-        message: error.message,
-      })),
+      .flatMap(({ paths, skillName, error }) =>
+        (paths.length > 0 ? paths : [skillName]).map((label) => ({
+          label,
+          message: error.message,
+        })),
+      ),
     undo: skillGroups.length > 0 ? undo : null,
     restored: null,
   }

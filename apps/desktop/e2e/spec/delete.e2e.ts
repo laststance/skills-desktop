@@ -149,7 +149,7 @@ const azureSnapshotSelector = (state: unknown): AzureSnapshot => {
 }
 
 /**
- * Spec covering `SKILLS_DELETE` + `SKILLS_RESTORE_DELETED` end-to-end.
+ * Spec covering `skills:deleteSkills` and `skills:restoreDeletedSkills`.
  *
  * Two tests, both using the source-backed flow (azure-ai is installed by
  * global-setup with a real source dir under `~/.agents/skills/` and at least
@@ -160,12 +160,6 @@ const azureSnapshotSelector = (state: unknown): AzureSnapshot => {
  *   1. IPC return value
  *   2. Filesystem (source dir state, agent symlinks, trash entry + manifest)
  *   3. Renderer state (post-refresh `state.skills.items`)
- *
- * NOTE: `SKILLS_DELETE` deliberately drops the `tombstoneId` from
- * `moveToTrash`'s return — only `SKILLS_DELETE_BATCH` carries it back to the
- * renderer, because the UndoToast UX is wired to bulk-delete results. The
- * restore test below recovers the id by reading the on-disk trash dir, which
- * is a legitimate test-only seam (the renderer does not perform this lookup).
  *
  * Local-only branch coverage (`moveLocalOnlyToTrash`) and the 15s undo-window
  * eviction live in dedicated tests below the source-backed pair.

@@ -27,7 +27,7 @@ import {
 import type { RestoreDeletedSkillsResult } from '@/shared/types'
 
 import { DeletedItemsDialog } from './DeletedItemsDialog'
-import { viewDeletedItems } from './useUndoDelete'
+import { useUndoDelete, viewDeletedItems } from './useUndoDelete'
 
 const mockRestoreDeletedSkills =
   vi.fn<() => Promise<RestoreDeletedSkillsResult>>()
@@ -511,6 +511,48 @@ describe('dialog and toast together', () => {
 
     // Assert
     await expect.poll(() => document.activeElement?.id).toBe('main-content')
+  })
+
+  test('an Undo that works in the list takes the older failure toast away, because its list is outdated', async () => {
+    // Arrange: Undo in the toast could not start.
+    mockRestoreDeletedSkills.mockRejectedValueOnce(
+      new Error('The skill lock is damaged'),
+    )
+    const { screen, store } = await renderApp()
+    function UndoFromToast(): React.ReactElement {
+      const { undoDeleteFromToast } = useUndoDelete()
+      return (
+        <button onClick={async () => undoDeleteFromToast(deletedAlpha(12))}>
+          Undo from toast
+        </button>
+      )
+    }
+    const toastScreen = await render(
+      <Provider store={store}>
+        <UndoFromToast />
+      </Provider>,
+    )
+    await toastScreen.getByRole('button', { name: 'Undo from toast' }).click()
+    const failureToast = screen.getByText('Restore failed')
+    await expect.element(failureToast).toBeVisible()
+    mockRestoreDeletedSkills.mockResolvedValueOnce({
+      items: [
+        {
+          tombstoneId: ALPHA_ID,
+          result: { outcome: 'restored', notRestored: [] },
+        },
+      ],
+    })
+
+    // Act
+    await screen.getByRole('button', { name: 'View' }).click()
+    await screen.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect
+      .element(screen.getByRole('dialog', { name: 'Restored 1 skill' }))
+      .toBeVisible()
+
+    // Assert
+    await expect.element(failureToast).not.toBeInTheDocument()
   })
 
   test('a toast without a list keeps its normal time and has no View', async () => {

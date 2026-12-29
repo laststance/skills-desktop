@@ -270,7 +270,7 @@ describe('AgentDeleteDialog confirm action', () => {
       removed: [{ path: '/Users/test/.claude/skills/a', kind: 'folder' }],
       kept: ['/Users/test/.claude/skills/locked'],
       failed: [
-        { path: '/Users/test/.claude/skills/b', message: 'Trash is full' },
+        { path: '/Users/test/.claude/skills/b', message: 'Trash is full.' },
       ],
     })
     const agent = makeAgent({ name: 'Claude Code' as Agent['name'] })
