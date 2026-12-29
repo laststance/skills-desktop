@@ -161,10 +161,11 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
     // icon first (9rem), then the second word (6rem). A bare icon would hide
     // what "Prune lock" deletes. The widest action needs 101px with its icon,
     // 79px without it and 54px as one word, plus the padding of its step and the
-    // 8px scrollbar of the widget body.
+    // 8px scrollbar of the widget body. Below 6rem the percentage gets smaller
+    // too: "99.5%" is 73px wide at its full size.
     <div className="@container h-full w-full">
       <div className="h-full w-full flex flex-col gap-2 px-1 py-3 @min-[6rem]:px-2 @min-[9rem]:px-4">
-        <span className="text-2xl font-semibold tabular-nums text-foreground">
+        <span className="text-base font-semibold tabular-nums text-foreground @min-[6rem]:text-2xl">
           {percentLabel === null ? '—' : percentLabel}
         </span>
         <HealthBar

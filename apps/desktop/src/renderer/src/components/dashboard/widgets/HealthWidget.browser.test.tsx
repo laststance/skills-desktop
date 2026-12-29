@@ -405,10 +405,10 @@ describe('HealthWidget stale skill-lock records', () => {
 })
 
 describe('HealthWidget in a narrow dashboard', () => {
-  /** Everything the widget can ask for at once, so the action row is fullest. */
+  /** Everything the widget can ask for at once, under its longest percentage. */
   const busySkills = [
     makeSkill([
-      makeSymlink('valid'),
+      ...Array.from({ length: 998 }, () => makeSymlink('valid')),
       makeSymlink('broken'),
       makeSymlink('inaccessible'),
     ]),
