@@ -364,7 +364,7 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
         .array(
           z.strictObject({
             name: nonEmptyString,
-            inode: z.number().int().nonnegative().optional(),
+            folder: z.strictObject({ dev: z.int(), ino: z.int() }).optional(),
           }),
         )
         .min(1),

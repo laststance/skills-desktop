@@ -261,7 +261,8 @@ describe.skipIf(isRoot)(
     test.each([
       {
         action: 'Repair',
-        finish: async (id: ProtectionStatus['id']): Promise<void> => service.repairFolder(id),
+        finish: async (id: ProtectionStatus['id']): Promise<void> =>
+          service.repairFolder(id),
         folderMode: '555',
       },
       {
@@ -290,13 +291,15 @@ describe.skipIf(isRoot)(
           assertAfterKill: async () => {
             const after = await readStatus()
             if (!after) throw new Error('The record is gone')
-            const wasOpened = after.state === 'needs-repair'
+            const { 'SKILL.md': found } = await readSkill(rexPath)
+            const isWhole = after.state === 'protected'
+            if (isWhole) expect(['second', '# First']).toContain(found)
             await finish(after.id)
 
             // Assert: all files of one version, and no version of its own for the mix.
             expect(await readSkill(rexPath)).toEqual({
               ...FIRST_CONTENT,
-              'SKILL.md': wasOpened ? '# First' : 'second',
+              'SKILL.md': isWhole ? found : '# First',
             })
             expect(readMode(join(rexPath, 'docs'))).toBe(folderMode)
             expect(
@@ -310,44 +313,43 @@ describe.skipIf(isRoot)(
       },
     )
 
-    test('Repair keeps an edit that was made after a Restore was stopped', async () => {
+    test('Repair keeps an edit that was made after a Restore was stopped at any step', async () => {
       // Arrange
-      await resetTestHome(testHome)
-      await writeSkill(rexPath, FIRST_FILES)
-      await protectRex()
-      await fs.writeFile(join(rexPath, 'SKILL.md'), 'second')
-      const status = await readStatus()
-      if (!status) throw new Error('rex is not protected')
-      killSwitch.interlude = {
-        before: 'unlink',
-        run: async (): Promise<void> => {
-          killSwitch.isKilled = true
-        },
-      }
-      await service
-        .restoreVersion(status.id, status.versions[1].id)
-        .catch(() => undefined)
-      killSwitch.isKilled = false
-      await fs.writeFile(join(rexPath, 'SKILL.md'), 'written after the stop')
+      let status: ProtectionStatus | undefined
+      let stops = 0
 
       // Act
-      await service.repairFolder(status.id)
+      await killAtEveryStep({
+        arrange: async () => {
+          await protectRex()
+          await fs.writeFile(join(rexPath, 'SKILL.md'), 'second')
+          status = await readStatus()
+        },
+        act: async () => {
+          if (!status) throw new Error('rex is not protected')
+          await service.restoreVersion(status.id, status.versions[1].id)
+        },
+        assertAfterKill: async () => {
+          const after = await readStatus()
+          if (after?.state !== 'needs-repair') return
+          stops += 1
+          await fs.writeFile(join(rexPath, 'SKILL.md'), 'written later')
+          await service.repairFolder(after.id)
+
+          // Assert
+          expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
+          const saved = join(testHome.storeDir, after.id, 'versions')
+          const texts = await Promise.all(
+            (await fs.readdir(saved)).map(async (id) =>
+              fs.readFile(join(saved, id, 'files/SKILL.md'), 'utf8'),
+            ),
+          )
+          expect(texts.sort()).toEqual(['# First', 'second', 'written later'])
+        },
+      })
 
       // Assert
-      expect(await readSkill(rexPath)).toEqual(FIRST_CONTENT)
-      const versions = (await readStatus())?.versions ?? []
-      expect(versions).toHaveLength(3)
-      const saved = join(testHome.storeDir, status.id, 'versions')
-      const texts = await Promise.all(
-        versions.map(async ({ id }) =>
-          fs.readFile(join(saved, id, 'files/SKILL.md'), 'utf8'),
-        ),
-      )
-      expect(texts.sort()).toEqual([
-        '# First',
-        'second',
-        'written after the stop',
-      ])
+      expect(stops).toBeGreaterThan(3)
     })
 
     test('Restore replaces nothing when an editor saves a file after the backup was made', async () => {

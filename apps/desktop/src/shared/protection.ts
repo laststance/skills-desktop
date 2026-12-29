@@ -1,4 +1,10 @@
-import type { AbsolutePath, Brand, IsoTimestamp, SkillName } from './types'
+import type {
+  AbsolutePath,
+  Brand,
+  FilesystemEntryIdentity,
+  IsoTimestamp,
+  SkillName,
+} from './types'
 
 /**
  * Directory name of one protected folder's record inside
@@ -117,8 +123,8 @@ export type ProtectionActionResult =
 /** A skill that an older app version kept as protected. */
 export interface SavedProtectedSkill {
   name: SkillName
-  /** Inode of its folder. It finds a skill that was renamed since. */
-  inode?: number
+  /** Its folder. It finds a skill that was renamed since. */
+  folder?: Pick<FilesystemEntryIdentity, 'dev' | 'ino'>
 }
 
 /** Skills that an older app version kept as protected. */

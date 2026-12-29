@@ -553,7 +553,7 @@ listenerMiddleware.startListening({
 'protection:restore'       → (options: { id, versionId }) => Promise<ProtectionActionResult>
 'protection:unprotect'     → (options: { id }) => Promise<ProtectionActionResult>
 'protection:deleteBackups' → (options: { id }) => Promise<ProtectionActionResult>
-'protection:adoptSaved'    → (options: { skills: { name, inode? }[] }) => Promise<AdoptSavedProtectionResult>
+'protection:adoptSaved'    → (options: { skills: { name, folder? }[] }) => Promise<AdoptSavedProtectionResult>
 
 // Settings (atomic-write JSON at userData/settings.json)
 'settings:open'       → void

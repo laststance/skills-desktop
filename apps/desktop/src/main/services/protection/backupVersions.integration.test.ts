@@ -6,6 +6,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
   createProtectionTestHome,
+  isRoot,
   readSkill,
   removeTestHome,
   resetTestHome,
@@ -253,24 +254,27 @@ describe('backups of a protected skill', () => {
     },
   )
 
-  test('keeps the saved files while they cannot be read, because that can pass', async () => {
-    // Arrange
-    await saveText('first')
-    const [version] = await listVersions(recordFolder)
-    const savedFile = join(
-      getVersionFilesPath(recordFolder, version.id),
-      'SKILL.md',
-    )
-    await fs.chmod(savedFile, 0o000)
+  test.skipIf(isRoot)(
+    'keeps the saved files while they cannot be read, because that can pass',
+    async () => {
+      // Arrange
+      await saveText('first')
+      const [version] = await listVersions(recordFolder)
+      const savedFile = join(
+        getVersionFilesPath(recordFolder, version.id),
+        'SKILL.md',
+      )
+      await fs.chmod(savedFile, 0o000)
 
-    // Act
-    const save = saveVersion(recordFolder, skill)
+      // Act
+      const save = saveVersion(recordFolder, skill)
 
-    // Assert
-    await expect(save).rejects.toThrow('EACCES')
-    await fs.chmod(savedFile, 0o600)
-    expect(await readSavedTexts()).toEqual(['first'])
-  })
+      // Assert
+      await expect(save).rejects.toThrow('EACCES')
+      await fs.chmod(savedFile, 0o600)
+      expect(await readSavedTexts()).toEqual(['first'])
+    },
+  )
 
   test('keeps a damaged first version until its new copy is complete', async () => {
     // Arrange
@@ -292,21 +296,29 @@ describe('backups of a protected skill', () => {
     ])
   })
 
-  test('drops damaged versions before any version that Restore can use', async () => {
+  test('keeps 5 versions that Restore can use, and deletes no damaged one', async () => {
     // Arrange
     for (const text of ['first', 'b', 'c', 'd', 'e', 'f', 'g']) {
       await saveText(text)
     }
     const [newest] = await listVersions(recordFolder)
-    await fs.rm(getVersionFilesPath(recordFolder, newest.id), {
-      recursive: true,
+    await writeSkill(getVersionFilesPath(recordFolder, newest.id), {
+      'SKILL.md': 'damaged',
     })
 
     // Act
     await applyVersionLimit(recordFolder)
 
     // Assert
-    expect(await readSavedTexts()).toEqual(['f', 'e', 'd', 'c', 'b', 'first'])
+    expect(await readSavedTexts()).toEqual([
+      'damaged',
+      'f',
+      'e',
+      'd',
+      'c',
+      'b',
+      'first',
+    ])
   })
 
   test('saves no second copy when the content goes back to a saved one during the copy', async () => {
@@ -316,7 +328,8 @@ describe('backups of a protected skill', () => {
     vi.mocked(fs.copyFile).mockImplementationOnce(async () => {
       await writeSkill(skill, { 'SKILL.md': 'first' })
       const files = await fs.readdir(join(recordFolder, 'versions'))
-      const unfinished = files.sort().at(-1) ?? ''
+      const unfinished =
+        files.find((name) => name.startsWith('.unfinished-')) ?? ''
       await writeSkill(join(recordFolder, 'versions', unfinished, 'files'), {
         'SKILL.md': 'first',
       })

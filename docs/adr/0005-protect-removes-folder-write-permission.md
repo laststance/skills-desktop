@@ -53,8 +53,7 @@ not delete.
   a rename or a reboot does not lose it. The device number is left out, because macOS
   can give a volume another one after a reboot. A new Mac or Time Machine gives every
   folder a new inode. So a folder at the recorded place is taken for the same one when
-  it holds a saved version, or when it has no write bits and shares a file with the
-  newest version.
+  it holds a saved version.
 - **Agent links.** A recorded link that is gone stays in the record, and Restore brings
   it back. This app refuses to unlink a protected skill, so another program took it.
   `npx skills remove` deletes the links first and fails on the folder afterwards.

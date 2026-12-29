@@ -10,7 +10,7 @@ import type { AbsolutePath, Skill, SkillName } from '@/shared/types'
 
 import { readSkillsFolders } from './agentLinks'
 import { collectSkillFolders } from './protectableFolders'
-import { protectFolder } from './protectionService'
+import { protectFolder, wasUnprotected } from './protectionService'
 import { ProtectRefusal } from './protectRefusal'
 
 /**
@@ -72,7 +72,7 @@ async function tryToProtect(
  * crash: a folder that is protected already stays protected.
  * @param saved - Saved skills.
  * @returns What became of each one. The renderer forgets every name but `waiting`.
- * @example await adoptSavedProtection([{ name: 'rex', inode: 12345 }, { name: 'yomiyasu' }])
+ * @example await adoptSavedProtection([{ name: 'rex', folder: { dev: 1, ino: 12345 } }, { name: 'yomiyasu' }])
  * // => { items: [{ name: 'rex', outcome: 'protected' }, { name: 'yomiyasu', outcome: 'downloaded' }] }
  */
 export async function adoptSavedProtection(
@@ -81,16 +81,18 @@ export async function adoptSavedProtection(
   const skills = await scanSkills()
   const { unreadable } = await readSkillsFolders()
   const items: AdoptSavedProtectionItem[] = []
-  for (const { name, inode } of saved) {
+  for (const { name, folder } of saved) {
     // The folder first: a renamed skill can have left its name to another one.
     const skill =
       skills.find(
         ({ filesystemIdentity }) =>
-          inode !== undefined && filesystemIdentity?.ino === inode,
+          folder !== undefined &&
+          filesystemIdentity?.dev === folder.dev &&
+          filesystemIdentity.ino === folder.ino,
       ) ?? skills.find((candidate) => candidate.name === name)
     if (skill) {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
-      const item = await adoptSkill(skill)
+      const item = await adoptSkill(skill, unreadable.size > 0)
       items.push(
         skill.name === name ? item : { ...item, name, currentName: skill.name },
       )
@@ -105,19 +107,29 @@ export async function adoptSavedProtection(
   return { items }
 }
 
-/** Protect every folder of a saved skill, unless it can be downloaded again. */
-async function adoptSkill(skill: Skill): Promise<AdoptSavedProtectionItem> {
+/**
+ * Protect every folder of a saved skill, unless it can be downloaded again.
+ * @param skill - Scanned row of the skill.
+ * @param isListIncomplete - A skills folder could not be read, so the skill can have
+ *   one more folder than the row says.
+ */
+async function adoptSkill(
+  skill: Skill,
+  isListIncomplete: boolean,
+): Promise<AdoptSavedProtectionItem> {
   const { name } = skill
   if (skill.source) return { name, outcome: 'downloaded' }
   // Not `protectableFolders`: a skill whose source cannot be read has none, and
   // losing its protection would be the worse mistake.
   const outcomes: Array<ProtectFailure | null> = []
   for (const folder of await collectSkillFolders(skill)) {
+    // A second try must not take back what the user decided since the first one.
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the protection queue runs them one by one anyway.
-    outcomes.push(await tryToProtect(folder, name))
+    const isUserChoice = await wasUnprotected(folder)
+    outcomes.push(isUserChoice ? null : await tryToProtect(folder, name))
   }
-  // Also when another folder is protected already: the name must stay until both are.
-  if (outcomes.some((failure) => failure?.canPass)) {
+  // Also when another folder is protected already: the name must stay until all are.
+  if (isListIncomplete || outcomes.some((failure) => failure?.canPass)) {
     return { name, outcome: 'waiting' }
   }
   if (outcomes.includes(null)) return { name, outcome: 'protected' }

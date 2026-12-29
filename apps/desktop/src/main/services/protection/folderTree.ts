@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { constants, createReadStream, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 
@@ -319,37 +319,17 @@ export async function restoreFolderModes(
 }
 
 /**
- * Make an existing folder equal to a saved version without replacing the folder
- * itself, so agent links to it keep working. Restore calls it after it saved the
- * current content and gave the folders their write bits.
- * @param root - Skill folder to change.
- * @param version - Folder that holds the saved files.
- * @param folderMode - Mode for each folder of the version.
- * @returns Promise that resolves once the content is the same.
- * @example await replaceTreeContent(skillPath, versionFilesPath, () => 0o755)
+ * Move everything in one folder into another one on the same volume. Restore swaps
+ * the content of a skill with it. A move takes a file or link as it is and never
+ * follows a link, and a stop leaves only whole files.
+ * @param from - Folder to empty.
+ * @param to - Folder that has none of these names.
+ * @returns Promise that resolves once `from` is empty.
+ * @example await moveContent(skillPath, join(workFolder, 'old'))
  */
-export async function replaceTreeContent(
-  root: string,
-  version: string,
-  folderMode: (relativePath: string) => number,
-): Promise<void> {
-  const versionFolders = new Set(
-    (await readTree(version))
-      .filter(({ kind }) => kind === 'folder')
-      .map(({ relativePath }) => relativePath),
-  )
-  const realRoot = await fs.realpath(root)
-  // Content before its folder, so every folder is empty when its turn comes.
-  for (const { relativePath, kind } of (await readTree(root)).reverse()) {
-    if (relativePath === '') continue
-    const path = join(realRoot, relativePath)
-    // A folder that became a link since the walk would lead the delete out of the skill.
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a folder can only go after its content, so the order matters.
-    if ((await fs.realpath(dirname(path))) !== dirname(path)) {
-      throw new Error(`${dirname(relativePath)} changed during the restore.`)
-    }
-    if (kind !== 'folder') await fs.unlink(path)
-    else if (!versionFolders.has(relativePath)) await fs.rmdir(path)
+export async function moveContent(from: string, to: string): Promise<void> {
+  for (const name of await fs.readdir(from)) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names; one at a time, so an error leaves a known state.
+    await fs.rename(join(from, name), join(to, name))
   }
-  await copyTree(version, root, folderMode)
 }

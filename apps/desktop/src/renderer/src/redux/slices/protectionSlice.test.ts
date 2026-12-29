@@ -303,7 +303,10 @@ describe('the upgrade from an older version', () => {
       reducer: { protect: protectReducer, protection: protectionReducer },
       preloadedState: {
         protect: {
-          items: [{ name: toSkillName('rex'), identity: { dev: 1, ino: 42 } }],
+          items: [
+            { name: toSkillName('rex'), identity: { dev: 1, ino: 42 } },
+            { name: toSkillName('odd'), identity: { dev: 1, ino: 2 ** 60 } },
+          ],
         },
       },
     })
@@ -314,7 +317,7 @@ describe('the upgrade from an older version', () => {
 
     // Assert
     expect(adoptSaved).toHaveBeenCalledExactlyOnceWith({
-      skills: [{ name: 'rex', inode: 42 }],
+      skills: [{ name: 'rex', folder: { dev: 1, ino: 42 } }, { name: 'odd' }],
     })
   })
 

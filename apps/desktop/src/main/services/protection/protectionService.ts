@@ -47,11 +47,10 @@ import {
   findChangeableFolder,
   fingerprintTree,
   hasWritableFolder,
-  listFileDigests,
   makeReadable,
+  moveContent,
   readTree,
   removeWriteBits,
-  replaceTreeContent,
   restoreFolderModes,
   type FolderModes,
   type TreeEntry,
@@ -184,15 +183,17 @@ async function matchRecord(
   // The link cannot be followed. It is guarded when it is a recorded one, or when
   // it was made after the last check and waits for the place of a missing folder.
   const target = await fs.readlink(path)
-  const targetPlace = await resolveParent(
-    resolve(dirname(place ?? path), target),
-  ).catch(() => null)
+  const targetPath = resolve(dirname(place ?? path), target)
+  // The whole skills folder can be gone. Then the path itself has to do.
+  const targetPlace = await resolveParent(targetPath).catch(() => targetPath)
   return (
     records.find(
-      ({ agentLinks, realParent, folderName }) =>
+      ({ agentLinks, realParent, scannedParent, folderName }) =>
         agentLinks.some(
           (link) => link.linkPath === place && link.target === target,
-        ) || join(realParent, folderName) === targetPlace,
+        ) ||
+        join(realParent, folderName) === targetPlace ||
+        join(scannedParent, folderName) === targetPlace,
     ) ?? null
   )
 }
@@ -339,9 +340,9 @@ async function readCurrentParent(record: ProtectionRecord): Promise<string> {
 /**
  * Recognize a copy of the protected folder at its own place. A new Mac, Time
  * Machine or `ditto` gives every folder another inode, and the user must not have
- * to restore what is there. It is a copy when it holds a saved version, or when it
- * has no write bits, as Protect left it, and shares a file with the newest version.
- * Anything else is another folder.
+ * to restore what is there. It is a copy when it holds a saved version. Anything
+ * else could be another skill, and its edits would push the real backups out. The
+ * user can press Protect on it to go on with them.
  */
 async function findCopy(
   path: string,
@@ -358,21 +359,7 @@ async function findCopy(
     if (isTaken) return { kind: 'missing' }
     const fingerprint = await fingerprintTree(path)
     const versions = await listVersions(record.recordFolder)
-    const isSavedVersion = versions.some(
-      (version) => version.fingerprint === fingerprint,
-    )
-    const isEditedCopy = async (): Promise<boolean> => {
-      if (versions.length === 0 || hasWritableFolder(await readTree(path))) {
-        return false
-      }
-      const saved = new Set(
-        await listFileDigests(
-          getVersionFilesPath(record.recordFolder, versions[0].id),
-        ),
-      )
-      return (await listFileDigests(path)).some((digest) => saved.has(digest))
-    }
-    return isSavedVersion || (await isEditedCopy())
+    return versions.some((version) => version.fingerprint === fingerprint)
       ? { kind: 'found', path: toAbsolutePath(path), identity }
       : { kind: 'missing' }
   } catch {
@@ -393,13 +380,12 @@ function withPlace(
   }
 }
 
-/** Build the answer for the renderer from a record and what is saved for it. */
-async function toStatus(
+/** Say where a folder is in the words of the scan, so that its card finds it. */
+async function describePlace(
   record: ProtectionRecord,
   state: ProtectionState,
   folders: SkillsFolders,
-  saveError?: string,
-): Promise<ProtectionStatus> {
+): Promise<Pick<ProtectionStatus, 'path' | 'scanPaths'>> {
   // The skills folder can lead elsewhere by now, while the skill is where it was.
   // Then the scanned path would name another skill.
   const isLeftBehind =
@@ -411,11 +397,28 @@ async function toStatus(
   const scanPaths = parents.map((parent) =>
     toAbsolutePath(join(parent, record.folderName)),
   )
+  return { path: scanPaths[0], scanPaths }
+}
+
+/** Build the answer for the renderer from a record and what is saved for it. */
+async function toStatus(
+  record: ProtectionRecord,
+  state: ProtectionState,
+  folders: SkillsFolders,
+  saveError?: string,
+): Promise<ProtectionStatus> {
+  // A link that leads somewhere again belongs to another skill now.
+  const waitingLinks = folders.links.filter(
+    ({ linkPath, target, realTarget }) =>
+      realTarget === null &&
+      record.agentLinks.some(
+        (link) => link.linkPath === linkPath && link.target === target,
+      ),
+  )
   return {
     id: record.id,
     skillName: toSkillName(record.skillName),
-    path: scanPaths[0],
-    scanPaths,
+    ...(await describePlace(record, state, folders)),
     state,
     checkedAt: toIsoTimestamp(record.checkedAt),
     versions: (await listVersions(record.recordFolder)).map(
@@ -423,11 +426,7 @@ async function toStatus(
     ),
     waitingLinks:
       state === 'missing'
-        ? folders.links
-            .filter(({ linkPath }) =>
-              record.agentLinks.some((link) => link.linkPath === linkPath),
-            )
-            .map(({ linkPath }) => toAbsolutePath(linkPath))
+        ? waitingLinks.map(({ linkPath }) => toAbsolutePath(linkPath))
         : [],
     ...(saveError === undefined ? {} : { saveError }),
   }
@@ -536,14 +535,11 @@ async function checkRecordSafely(
   try {
     return await checkRecord(record, folders)
   } catch (error) {
-    const { id, skillName, lastState, scannedParent, folderName } = record
-    const path = toAbsolutePath(join(scannedParent, folderName))
     return {
-      id,
-      skillName: toSkillName(skillName),
-      path,
-      scanPaths: [path],
-      state: lastState,
+      id: record.id,
+      skillName: toSkillName(record.skillName),
+      ...(await describePlace(record, record.lastState, folders)),
+      state: record.lastState,
       checkedAt: toIsoTimestamp(record.checkedAt),
       waitingLinks: [],
       versions: [],
@@ -791,9 +787,11 @@ export async function repairFolder(id: ProtectionRecordId): Promise<void> {
  */
 export async function unprotectFolder(id: ProtectionRecordId): Promise<void> {
   return runInProtectionQueue(async () => {
-    const { record, path } = await readRecordWithFolder(id)
+    const before = await readRecordWithFolder(id)
     // Unprotect hides the backups, so it must not leave half of the files behind.
-    await finishRestore(record, path)
+    await finishRestore(before.record, before.path)
+    // Read again: finishing a Restore notes the folder modes of today.
+    const { record, path } = await readRecordWithFolder(id)
     await restoreFolderModes(path, record.folderModes)
     await writeRecord({
       ...record,
@@ -801,6 +799,21 @@ export async function unprotectFolder(id: ProtectionRecordId): Promise<void> {
       unprotectedAt: new Date().toISOString(),
     })
   })
+}
+
+/**
+ * Tell whether the user ended the protection of a folder. The upgrade asks before it
+ * tries a saved name again.
+ * @param path - Skill folder.
+ * @returns true while the backups of the ended protection are kept.
+ * @example await wasUnprotected('/Users/me/.agents/skills/rex')
+ */
+export async function wasUnprotected(path: AbsolutePath): Promise<boolean> {
+  const identity = await readFolderIdentity(path)
+  return (await readRecords()).records.some(
+    (record) =>
+      record.unprotectedAt !== null && isRecordedFolder(record, identity),
+  )
 }
 
 /**
@@ -897,28 +910,45 @@ async function restoreInPlace(
   if (!isHalfRestored && !(await saveVersion(record.recordFolder, path))) {
     throw new Error(CHANGED_DURING_COPY)
   }
+  // Built next to the skill first, so a full disk stops Restore before it changes
+  // anything, and what follows only moves whole files.
+  const workFolder = getRestoreFolder(dirname(path), record.id)
+  const newContent = join(workFolder, 'new')
+  const oldContent = join(workFolder, 'old')
+  await fs.rm(workFolder, { recursive: true, force: true })
+  await fs.mkdir(oldContent, { recursive: true })
+  await copyTree(
+    getVersionFilesPath(record.recordFolder, versionId),
+    newContent,
+    restoredMode(current.folderModes),
+  )
+
   await writeRecord({ ...current, unfinishedRestore: versionId })
   await restoreFolderModes(path, current.folderModes)
-  // An edit made since the save is in no version yet, so it must not be replaced.
-  if (!(await holdsOnlySavedFiles(record.recordFolder, path))) {
+  await moveContent(path, oldContent)
+  // Out of the way of every editor now. What was edited since the save is in no
+  // version yet, so it goes back.
+  if (!(await holdsOnlySavedFiles(record.recordFolder, oldContent))) {
+    await moveContent(oldContent, path)
     await removeWriteBits(path)
     await writeRecord(current)
     throw new Error(CHANGED_DURING_COPY)
   }
-  await replaceTreeContent(
-    path,
-    getVersionFilesPath(record.recordFolder, versionId),
-    restoredMode(current.folderModes),
-  )
+  await moveContent(newContent, path)
   await recreateAgentLinks(current.agentLinks, path)
   await removeWriteBits(path)
   await writeRecord({ ...current, unfinishedRestore: null })
+  // The skill is whole by now, and the next launch deletes what is left here.
+  await fs
+    .rm(workFolder, { recursive: true, force: true })
+    .catch(() => undefined)
 }
 
 /**
  * Go on with a Restore that was stopped halfway. Repair, Unprotect and a second
  * Protect call it, so none of them takes half of the files for the skill.
- * @returns false when there is nothing to finish, or the version is no longer usable.
+ * @returns false when there is nothing to finish, or no version is usable any more.
+ * @throws When only the picked version is damaged, so the user can pick another one.
  */
 async function finishRestore(
   record: ProtectionRecord,
@@ -927,13 +957,21 @@ async function finishRestore(
   if (record.unfinishedRestore === null) return false
   const versionId = toBackupVersionId(record.unfinishedRestore)
   if ((await inspectVersion(record.recordFolder, versionId)) !== 'ok') {
+    for (const { id } of await listVersions(record.recordFolder)) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- stops at the first version that works.
+      if ((await inspectVersion(record.recordFolder, id)) === 'ok') {
+        throw new Error(
+          'The restore did not finish, and its version was damaged since. Pick another version and restore it first.',
+        )
+      }
+    }
     return false
   }
   await restoreInPlace(record, path, versionId)
   return true
 }
 
-/** Hidden sibling in which a missing skill is built before it gets its name. */
+/** Hidden sibling in which Restore builds the content. The scan skips the name. */
 function getRestoreFolder(parent: string, id: ProtectionRecordId): string {
   return join(parent, `.restore-${id}`)
 }

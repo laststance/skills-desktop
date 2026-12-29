@@ -72,7 +72,12 @@ export const adoptSavedProtection = createAsyncThunk<
   async (_, { dispatch, getState }) => {
     const skills = getState().protect.items.map(({ name, identity }) => ({
       name,
-      ...(identity ? { inode: identity.ino } : {}),
+      // `localStorage` can hold anything, and one bad number would refuse them all.
+      ...(identity &&
+      Number.isSafeInteger(identity.dev) &&
+      Number.isSafeInteger(identity.ino)
+        ? { folder: { dev: identity.dev, ino: identity.ino } }
+        : {}),
     }))
     const { items } = await window.electron.protection.adoptSaved({ skills })
     dispatch(

@@ -132,10 +132,12 @@ export async function recreateAgentLinks(
       if (isMissingPathError(error)) continue
       if (errorCode(error) !== 'EEXIST') throw error
     }
-    const reached = await fs
-      .realpath(resolve(dirname(linkPath), target))
-      .catch(() => null)
     try {
+      // A relative target starts at the real folder of the link.
+      const realFolder = await fs.realpath(dirname(linkPath))
+      const reached = await fs
+        .realpath(resolve(realFolder, target))
+        .catch(() => null)
       await fs.symlink(reached === skillPath ? target : skillPath, linkPath)
     } catch (error) {
       if (errorCode(error) !== 'EEXIST') throw error

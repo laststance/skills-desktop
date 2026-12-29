@@ -350,18 +350,19 @@ export async function applyVersionLimit(
   const versions = await listVersions(recordFolder)
   const newer = versions.filter(({ isFirst }) => !isFirst)
   if (newer.length <= PROTECT_NEWER_VERSION_LIMIT) return versions
-  // A version that Restore would refuse must not push out one that works.
-  const kept = new Set<BackupVersionId>()
+  // A version that Restore refuses must not push out one that works. It stays too,
+  // because the user can still take single files from it.
+  const usable: BackupVersionId[] = []
   for (const { id } of newer) {
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- stops once enough good versions are found, newest first.
-    if ((await inspectVersion(recordFolder, id)) === 'ok') kept.add(id)
-    if (kept.size === PROTECT_NEWER_VERSION_LIMIT) break
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one small version at a time, and only while there are too many.
+    if ((await inspectVersion(recordFolder, id)) === 'ok') usable.push(id)
   }
-  for (const { id } of newer) {
+  const dropped = new Set(usable.slice(PROTECT_NEWER_VERSION_LIMIT))
+  for (const id of dropped) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- normally one version at a time.
-    if (!kept.has(id)) await removeVersion(recordFolder, id)
+    await removeVersion(recordFolder, id)
   }
-  return versions.filter(({ id, isFirst }) => isFirst || kept.has(id))
+  return versions.filter(({ id }) => !dropped.has(id))
 }
 
 /**
@@ -394,9 +395,9 @@ export async function inspectVersion(
 }
 
 /**
- * Tell whether every file of a skill is in a backup, in any version. Restore asks it
- * right before it replaces files. After a stopped Restore the folder can hold files
- * of two versions, and that mix must not become a version of its own.
+ * Tell whether every file of a skill is in a backup that the limit will not drop
+ * next. Restore asks it before files are gone for good. After a stopped Restore the
+ * folder can hold files of two versions, and that mix must not become a version.
  * @param recordFolder - Folder of the record.
  * @param skillFolder - Folder whose files are about to be replaced.
  * @returns true when replacing them loses nothing.
@@ -407,16 +408,16 @@ export async function holdsOnlySavedFiles(
   skillFolder: string,
 ): Promise<boolean> {
   const saved = new Set<string>()
-  for (const { id } of await listVersions(recordFolder)) {
+  const versions = await listVersions(recordFolder)
+  for (const { id } of versions.slice(0, PROTECT_NEWER_VERSION_LIMIT)) {
     try {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- six small versions, and only around a Restore.
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a few small versions, and only around a Restore.
       const digests = await listFileDigests(
         getVersionFilesPath(recordFolder, id),
       )
       for (const digest of digests) saved.add(digest)
-    } catch (error) {
-      // A version that lost files saves nothing for the user.
-      if (!isMissingPathError(error)) throw error
+    } catch {
+      // A version that cannot be read proves nothing, and the others still can.
     }
   }
   return (await listFileDigests(skillFolder)).every((digest) =>

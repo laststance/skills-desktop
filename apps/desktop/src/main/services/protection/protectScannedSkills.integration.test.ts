@@ -29,7 +29,7 @@ vi.mock('os', async (importOriginal) => ({
 const { adoptSavedProtection, protectScannedFolders } =
   await import('./protectScannedSkills')
 const { openRecordStore } = await import('./protectionRecords')
-const { checkProtection } = await import('./protectionService')
+const { checkProtection, unprotectFolder } = await import('./protectionService')
 const { scanSkills } = await import('@/main/services/skillScanner')
 
 const lockFile = join(testHome.home, '.agents', '.skill-lock.json')
@@ -261,10 +261,47 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
     expect(await readProtectedPaths()).toHaveLength(2)
   })
 
+  test('a second try of the upgrade leaves a folder alone that the user unprotected meanwhile', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    const copy = await installSkill(testHome.claudeDir, 'mine')
+    await writeSkill(copy, { 'notes.md': 'notes' })
+    await fs.chmod(join(copy, 'notes.md'), 0o000)
+    await adoptSavedProtection([{ name: toSkillName('mine') }])
+    const { records } = await checkProtection()
+    await unprotectFolder(records[0].id)
+    await fs.chmod(join(copy, 'notes.md'), 0o644)
+
+    // Act
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine') },
+    ])
+
+    // Assert
+    expect(items).toEqual([{ name: 'mine', outcome: 'protected' }])
+    expect(await readProtectedPaths()).toEqual([copy])
+    expect(readMode(mine)).toBe('755')
+  })
+
+  test('the upgrade asks again while a skills folder cannot be read, because it can hold one more copy', async () => {
+    // Arrange
+    const mine = await installSkill(testHome.sourceDir, 'mine')
+    await fs.chmod(testHome.cursorDir, 0o000)
+
+    // Act
+    const { items } = await adoptSavedProtection([
+      { name: toSkillName('mine') },
+    ])
+
+    // Assert
+    expect(items).toEqual([{ name: 'mine', outcome: 'waiting' }])
+    expect(await readProtectedPaths()).toEqual([mine])
+  })
+
   test('the upgrade follows a skill that was renamed while the app was closed', async () => {
     // Arrange
     const old = await installSkill(testHome.sourceDir, 'mine')
-    const { ino } = await fs.stat(old)
+    const { dev, ino } = await fs.stat(old)
     const renamed = join(testHome.sourceDir, 'renamed')
     await fs.rename(old, renamed)
     await writeSkill(renamed, { 'SKILL.md': '---\nname: renamed\n---\n' })
@@ -272,7 +309,7 @@ describe.skipIf(isRoot)('which skills can be protected', () => {
 
     // Act
     const { items } = await adoptSavedProtection([
-      { name: toSkillName('mine'), inode: ino },
+      { name: toSkillName('mine'), folder: { dev, ino } },
     ])
 
     // Assert

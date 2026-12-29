@@ -326,16 +326,18 @@ Codex reviewed the first summary and then the plan after its engineering review.
 - **The Tree view menu says `Protect…` or `Protected…`,** as the badge does.
 - **`findProtection` became `assertNotProtected` and `findProtectedPaths`.** Both also guard a folder without write bits while a record is damaged.
 - **A recorded link that vanished stays in the record.** `npx skills remove` deletes the agent links before it fails on the folder.
-- **A copy at the recorded place counts as the protected skill,** when it holds a saved version, or when it has no write bits and shares a file with the newest version. A new Mac and Time Machine give every folder a new inode.
+- **A copy at the recorded place counts as the protected skill** when it holds a saved version. A new Mac and Time Machine give every folder a new inode. A copy that was edited since the last check shows as `Missing`, and Protect on its card goes on with the backups.
 - **Protecting again after Unprotect makes the current content the first version.** The earlier one can then be dropped by the limit.
-- **A version is checked against its files before it counts as saved,** and a damaged one is copied again. The limit counts only versions that Restore can use.
-- **Restore moves the picked version to the top first,** because it can be the next one the limit drops. It compares the skill with the saved copy once more before it replaces anything.
+- **A version is checked against its files before it counts as saved,** and a damaged one is copied again. The limit counts only versions that Restore can use, and never deletes a damaged one.
+- **Restore swaps the content.** It builds the version in a hidden folder next to the skill, moves the old content out, compares that with the backups once more, and moves the new content in. So a stop leaves only whole files, and a full disk stops it before it changes anything.
+- **Restore moves the picked version to the top first,** because it can be the next one the limit drops.
+- **Folder permissions are not part of a version.** They belong to the folder, and the user set them last. Files come back with the mode they had.
 - **The record names the version while Restore runs.** After a stop, Repair, Unprotect and a second Protect finish that Restore. A mix of two versions never becomes a version of its own, and an edit made after the stop is saved first.
 - **A skill that grew past 10 MB is not saved by the check any more.** The dialog says so, and Restore still works.
 - **Repair, Restore and Unprotect give the owner the read right back first,** so `chmod 000` on a folder does not lock the user out.
 - **A link that waits for the place of a missing skill is guarded** even when no check has seen it before.
 - **Restore points a link at the restored folder** when its recorded target leads to another skill by now.
-- **The upgrade finds a renamed skill by its saved inode,** and asks again when only some of its folders could be protected.
+- **The upgrade finds a renamed skill by its saved device and inode number.** It asks again while a folder cannot be read or copied, and leaves a folder alone that the user unprotected meanwhile.
 - **The upgrade keeps a name for the next launch after an error that can pass,** such as a full disk.
 - **The upgrade result is a notice with a close button,** not a toast. It lists names, and a toast is gone before they are read.
 
