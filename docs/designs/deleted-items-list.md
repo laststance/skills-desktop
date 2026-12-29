@@ -189,7 +189,7 @@ Three problems exist today, and this dialog would show them more clearly, so the
 | `components/deletedItems/DeletedItemsDialog.tsx` (new)                                                                                  | The dialog and its rows                                                                                         |
 | `components/deletedItems/buildDeletedItems.ts` (new)                                                                                    | Results to `DeletedItems`, and the texts of each `Undo` state                                                   |
 | `components/deletedItems/useUndoDelete.ts` (new)                                                                                        | Restore, refresh and result toast. Moved out of `MainContent.tsx`, because the toast and the dialog both use it |
-| `hooks/useRemainingSeconds.ts` (new)                                                                                                    | The countdown of `UndoToast`, now also used by the dialog                                                       |
+| `hooks/useRemainingMs.ts` (new)                                                                                                         | The countdown of `UndoToast`, now also used by the dialog                                                       |
 | `skills.ts`, `trashService.ts`, `types.ts`, `ipc-contract.ts`, `ipc-channels.ts`, `ipc-schemas.ts`, `preload/index.ts`, `electron.d.ts` | The results above                                                                                               |
 | `agentsSlice.ts`, `skillsSlice.ts`, `uiSlice.ts`, `bulkDeleteHelpers.ts`, `reviewedDestructiveTargets.ts`                               | Lists instead of counts                                                                                         |
 | `useDeleteAgentFolders.ts`, `AgentDeleteDialog.tsx`, `MainContent.tsx`, `UndoToast.tsx`, `AppToaster.tsx`, `App.tsx`                    | `View`, toast order, dialog                                                                                     |
@@ -275,10 +275,10 @@ Codex read the code cold before the design, and read this plan after the enginee
 
 Order matters: each step uses the one before. Tests first where the test uses real folders.
 
-- [ ] **Undo in the main process** (P1). `trashService.ts`, `skills.ts`: one deadline, timers taken before the first `await`, `runLockWrite`, marker first, reasons. Test with a real concurrent prune.
-- [ ] **Removed paths in the main process** (P1). `skills.ts`, `trashService.ts`, `types.ts`, the IPC contract: `removed`, `kept`, `failed`, `already-missing`, list after the rename, protected check, two rollback exits, one restore in the `catch` block. Remove `skills:deleteSkill`.
-- [ ] **Slices and texts** (P1). `agentsSlice.ts`, `skillsSlice.ts`, `bulkDeleteHelpers.ts`, `reviewedDestructiveTargets.ts`, `buildDeletedItems.ts`.
-- [ ] **`DeletedItemsDialog`** (P1). With `useUndoDelete.ts`, `useRemainingSeconds.ts` and stories: 239 rows, one group, kept, not deleted, each `Undo` state.
-- [ ] **`View` and toast order** (P1). The five toasts, the toast after `Undo`, `AppToaster.tsx`, `AgentDeleteDialog.tsx` texts.
-- [ ] **e2e** (P1). Three tests in the existing spec files. Never `~/.claude/skills` or `~/.cursor/skills`.
-- [ ] **Documents** (P2). `DESIGN.md`: red row, result dialog, toast order. `CHANGELOG.md`: one line under Added, one under Fixed.
+- [x] **Undo in the main process** (P1). `trashService.ts`, `skills.ts`: one deadline, timers taken before the first `await`, `runLockWrite`, marker first, reasons. Test with a real concurrent prune.
+- [x] **Removed paths in the main process** (P1). `skills.ts`, `trashService.ts`, `types.ts`, the IPC contract: `removed`, `kept`, `failed`, `already-missing`, list after the rename, protected check, two rollback exits, one restore in the `catch` block. Remove `skills:deleteSkill`.
+- [x] **Slices and texts** (P1). `agentsSlice.ts`, `skillsSlice.ts`, `bulkDeleteHelpers.ts`, `reviewedDestructiveTargets.ts`, `buildDeletedItems.ts`.
+- [x] **`DeletedItemsDialog`** (P1). With `useUndoDelete.ts`, `useRemainingMs.ts` and stories: 239 rows, one group, kept, not deleted, each `Undo` state.
+- [x] **`View` and toast order** (P1). The five toasts, the toast after `Undo`, `AppToaster.tsx`, `AgentDeleteDialog.tsx` texts.
+- [x] **e2e** (P1). Three tests in `deleted-items-list.e2e.ts`. Never `~/.claude/skills` or `~/.cursor/skills`.
+- [x] **Documents** (P2). `DESIGN.md`: red row, result dialog, toast order. `CHANGELOG.md`: one line under Added, one under Fixed.

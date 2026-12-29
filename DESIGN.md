@@ -863,10 +863,11 @@ In the global Skills view, a protected row keeps its destructive action slot vis
   page, so a toast over it hides a button and takes no click.
 
 **Result dialogs.** When an action removes several things, its toast says how
-many and has a quiet `View` button that opens the list (`DeletedItemsDialog`).
+many and has a `View` button that opens the list (`DeletedItemsDialog`). Beside
+`Undo` it uses the outline style, so `Undo` stays the first choice.
 The list never opens on its own.
 
-- One row per path, in monospace, at full length. A path wraps and is never cut;
+- One row per path, in monospace, at full length. A path wraps after a slash and is never cut;
   its last part uses `--foreground`, the folders before it `--muted-foreground`.
 - A deleted row has a `bg-destructive/13` surface and a `Minus` icon, like a
   removed line in a diff. No strikethrough: it makes paths hard to read.

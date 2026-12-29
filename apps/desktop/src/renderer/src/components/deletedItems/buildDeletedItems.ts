@@ -278,10 +278,11 @@ export function describeDeletedItems(
   const { restored, title, summary, undo } = deletedItems
   if (restored) return describeRestore(deletedItems, restored)
   if (!undo) return { title, summary, tone: 'deleted' }
+  const isSingleSkill = getTombstoneIds(deletedItems).length === 1
   return {
     title,
     summary: isTimeOver
-      ? 'Undo expired. This app can no longer restore these skills, and they are not in the macOS Trash.'
+      ? `Undo expired. This app can no longer restore ${isSingleSkill ? 'this skill, and it is' : 'these skills, and they are'} not in the macOS Trash.`
       : `${summary} You can undo this until the countdown ends.`,
     tone: 'deleted',
   }

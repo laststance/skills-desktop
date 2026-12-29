@@ -10,7 +10,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import type React from 'react'
-import { useRef, useState, useTransition } from 'react'
+import { Fragment, useRef, useState, useTransition } from 'react'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -185,7 +185,7 @@ function OpenDialog({
           {normalizedQuery !== '' && (
             <span
               role="status"
-              className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-xs tabular-nums text-muted-foreground"
+              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs tabular-nums text-muted-foreground"
             >
               {visiblePaths.length} of {totalCount}
             </span>
@@ -204,7 +204,7 @@ function OpenDialog({
             {visibleGroups.length > 0 && (
               <div
                 data-testid="deleted-items-list"
-                className="min-h-35 overflow-y-auto rounded-md border"
+                className="overflow-y-auto rounded-md border"
               >
                 {visibleGroups.map(({ group, entries }) => (
                   <DeletedGroup
@@ -404,18 +404,25 @@ function DeletedRow({
 }
 
 /**
- * A full path whose last part stands out. It wraps and is never cut, because
- * the exact path is what the user opened the list for.
+ * A full path whose last part stands out. It wraps after a slash and is never
+ * cut, because the exact path is what the user opened the list for.
  * @param props - Absolute path, or a skill name when no path is known.
  * @returns Monospaced text.
  * @example <PathText path="/Users/me/.cursor/skills/task" />
  */
 function PathText({ path }: { path: string }): React.ReactElement {
-  const nameStart = path.lastIndexOf('/') + 1
+  const folders = path.split('/')
+  const name = folders.pop()
   return (
-    <span className="break-all font-mono text-xs text-muted-foreground">
-      {path.slice(0, nameStart)}
-      <span className="text-foreground">{path.slice(nameStart)}</span>
+    <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+      {folders.map((folder, depth) => (
+        // Two folders of a path can share a name, but never a depth.
+        // react-doctor-disable-next-line react-doctor/no-array-index-as-key -- a path never reorders its folders.
+        <Fragment key={depth}>
+          {folder}/<wbr />
+        </Fragment>
+      ))}
+      <span className="text-foreground">{name}</span>
     </span>
   )
 }

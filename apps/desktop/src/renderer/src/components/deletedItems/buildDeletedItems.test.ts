@@ -365,6 +365,24 @@ describe('title and summary of a skill delete', () => {
     )
   })
 
+  test('speaks of one skill when only one was deleted', () => {
+    // Arrange
+    const both = deletedAlphaAndBeta()
+    const deletedItems: DeletedItems = {
+      ...both,
+      title: 'Deleted 1 skill',
+      groups: both.groups.slice(0, 1),
+    }
+
+    // Act
+    const { summary } = describeDeletedItems(deletedItems, true)
+
+    // Assert
+    expect(summary).toBe(
+      'Undo expired. This app can no longer restore this skill, and it is not in the macOS Trash.',
+    )
+  })
+
   test.each<{
     scenario: string
     alpha: NonNullable<DeletedItems['restored']>[number]['result']
