@@ -859,6 +859,7 @@ describe('ticked skills behind the repository filter during a refresh', () => {
           staleDeleteErrors: [],
           orphanErrors: [],
           protectedErrors: [],
+          protectedPaths: [],
         }),
       )
 

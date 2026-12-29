@@ -495,8 +495,16 @@ describe('MainContent list header integration', () => {
           skillName: toSkillName('task-one'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1729180800000-task-one-a1b2c3d4'),
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['cursor'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task-one'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/task-one'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: toSkillName('task-two'),

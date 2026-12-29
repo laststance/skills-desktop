@@ -40,8 +40,6 @@ import type {
   RemoveAllFromAgentResult,
   RemoveEmptyAgentFolderOptions,
   RemoveEmptyAgentFolderResult,
-  DeleteSkillOptions,
-  DeleteSkillResult,
   DeleteSkillsOptions,
   BulkDeleteResult,
   ClearOrphanSymlinksOptions,
@@ -50,8 +48,8 @@ import type {
   ClearBrokenSymlinkSlotsResult,
   UnlinkManyFromAgentOptions,
   BulkUnlinkResult,
-  RestoreDeletedSkillOptions,
-  RestoreDeletedSkillResult,
+  RestoreDeletedSkillsOptions,
+  RestoreDeletedSkillsResult,
   CopyToAgentsOptions,
   CopyToAgentsResult,
   CreateSymlinksOptions,
@@ -82,7 +80,6 @@ declare global {
         removeAllFromAgent: (
           options: RemoveAllFromAgentOptions,
         ) => Promise<RemoveAllFromAgentResult>
-        deleteSkill: (options: DeleteSkillOptions) => Promise<DeleteSkillResult>
         createSymlinks: (
           options: CreateSymlinksOptions,
         ) => Promise<CreateSymlinksResult>
@@ -102,9 +99,9 @@ declare global {
         unlinkManyFromAgent: (
           options: UnlinkManyFromAgentOptions,
         ) => Promise<BulkUnlinkResult>
-        restoreDeletedSkill: (
-          options: RestoreDeletedSkillOptions,
-        ) => Promise<RestoreDeletedSkillResult>
+        restoreDeletedSkills: (
+          options: RestoreDeletedSkillsOptions,
+        ) => Promise<RestoreDeletedSkillsResult>
         // One-way push — fires after each item of a batch delete with at
         // least {@link BULK_PROGRESS_THRESHOLD} items, so the list header can
         // render a live counter.

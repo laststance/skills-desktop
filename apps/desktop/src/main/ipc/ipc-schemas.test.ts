@@ -49,15 +49,6 @@ describe('path-traversal skill names blocked on every skill-name-accepting chann
       ]).success,
     ).toBe(false)
     expect(
-      IPC_ARG_SCHEMAS['skills:deleteSkill']!.safeParse([
-        {
-          skillName: malicious,
-          skillPath: '/tmp/x',
-          filesystemIdentity: directoryIdentity,
-        },
-      ]).success,
-    ).toBe(false)
-    expect(
       IPC_ARG_SCHEMAS['skills:deleteSkills']!.safeParse([
         {
           items: [
@@ -216,7 +207,6 @@ describe('cleanup IPC target path schemas', () => {
 
 describe('reviewed destructive path schemas', () => {
   const unlinkSchema = IPC_ARG_SCHEMAS['skills:unlinkFromAgent']!
-  const deleteSchema = IPC_ARG_SCHEMAS['skills:deleteSkill']!
   const deleteBatchSchema = IPC_ARG_SCHEMAS['skills:deleteSkills']!
 
   test('requires an absolute linkPath for single-agent unlink', () => {
@@ -282,20 +272,6 @@ describe('reviewed destructive path schemas', () => {
     expect(unlinkSchema.safeParse([validLocalDelete]).success).toBe(true)
   })
 
-  test('requires a reviewed filesystem identity for single delete', () => {
-    // Arrange
-    const payload = {
-      skillName: 'task',
-      skillPath: '/tmp/task',
-    }
-
-    // Act
-    const result = deleteSchema.safeParse([payload])
-
-    // Assert
-    expect(result.success).toBe(false)
-  })
-
   test('requires a reviewed filesystem identity for batch delete items', () => {
     // Arrange
     const payload = {
@@ -311,35 +287,10 @@ describe('reviewed destructive path schemas', () => {
 })
 
 describe('destructive reviewed-path IPC schemas', () => {
-  const singleDeleteSchema = IPC_ARG_SCHEMAS['skills:deleteSkill']!
   const batchDeleteSchema = IPC_ARG_SCHEMAS['skills:deleteSkills']!
   const batchUnlinkSchema = IPC_ARG_SCHEMAS['skills:unlinkManyFromAgent']!
 
-  test('accepts an absolute skillPath for delete but rejects a missing or relative one (single and batch)', () => {
-    // Act / Assert — single delete without a skillPath is rejected.
-    expect(singleDeleteSchema.safeParse([{ skillName: 'task' }]).success).toBe(
-      false,
-    )
-    // Act / Assert — single delete with a relative skillPath is rejected.
-    expect(
-      singleDeleteSchema.safeParse([
-        {
-          skillName: 'task',
-          skillPath: 'relative/path',
-          filesystemIdentity: directoryIdentity,
-        },
-      ]).success,
-    ).toBe(false)
-    // Act / Assert — single delete with an absolute skillPath is accepted.
-    expect(
-      singleDeleteSchema.safeParse([
-        {
-          skillName: 'task',
-          skillPath: '/tmp/task',
-          filesystemIdentity: directoryIdentity,
-        },
-      ]).success,
-    ).toBe(true)
+  test('accepts an absolute skillPath for delete but rejects a missing or relative one', () => {
     // Act / Assert — batch delete without a skillPath is rejected.
     expect(
       batchDeleteSchema.safeParse([{ items: [{ skillName: 'task' }] }]).success,

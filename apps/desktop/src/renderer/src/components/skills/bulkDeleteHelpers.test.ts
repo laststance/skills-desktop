@@ -6,9 +6,9 @@ import type {
   SkillName,
 } from '@/shared/types'
 import {
+  toAbsolutePath,
   toSkillCount,
   toSkillName,
-  toSymlinkCount,
   tombstoneId,
 } from '@/shared/types'
 
@@ -220,20 +220,32 @@ describe('getPrimaryActionState', () => {
 describe('countOrphanSymlinksRemoved', () => {
   test('adds mid-loop partial-error commits to the orphan-cleared total', () => {
     // Arrange — one fully orphan-cleared row plus one cleanup that threw
-    // mid-loop after committing unlinks (error row still carrying cascadeAgents).
+    // mid-loop after committing unlinks (error row still carrying removed links).
     const result: BulkDeleteResult = {
       items: [
         {
           skillName: toSkillName('abandoned'),
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(2),
-          cascadeAgents: ['cursor'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/abandoned'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/abandoned'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: toSkillName('half-cleared'),
           outcome: 'error',
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['claude-code'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/half-cleared'),
+              kind: 'symlink',
+            },
+          ],
           error: { message: 'EACCES', code: 'EACCES' },
         },
       ],
@@ -248,15 +260,39 @@ describe('countOrphanSymlinksRemoved', () => {
 
   test('ignores deleted rows and clean errors that committed nothing', () => {
     // Arrange — a tombstoned delete (its symlinks belong to the Undo cascade,
-    // not orphan cleanup) and an error row with no cascadeAgents (committed 0).
+    // not orphan cleanup) and an error row with no removed links (committed 0).
     const result: BulkDeleteResult = {
       items: [
         {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-task-aaaa'),
-          symlinksRemoved: toSymlinkCount(5),
-          cascadeAgents: ['cursor'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/task'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/task'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.codex/skills/task'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.codeium/windsurf/skills/task'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.agent-0/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: toSkillName('locked'),
@@ -283,15 +319,35 @@ describe('formatCascadeSummary', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-task-aaaa'),
-          symlinksRemoved: toSymlinkCount(2),
-          cascadeAgents: ['cursor', 'claude-code'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/task'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: toSkillName('theme-generator'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-theme-generator-bbbb'),
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['cursor'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/theme-generator'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/theme-generator'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     }
@@ -311,8 +367,16 @@ describe('formatCascadeSummary', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-task-aaaa'),
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: toSkillName('locked'),
@@ -337,8 +401,12 @@ describe('formatCascadeSummary', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-task-aaaa'),
-          symlinksRemoved: toSymlinkCount(0),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+          ],
         },
       ],
     }
@@ -358,8 +426,16 @@ describe('formatCascadeSummary', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-task-aaaa'),
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: [],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     }
@@ -382,14 +458,30 @@ describe('formatCascadeSummary', () => {
           skillName: toSkillName('task'),
           outcome: 'deleted',
           tombstoneId: tombstoneId('1-task-aaaa'),
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['cursor'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.agents/skills/task'),
+              kind: 'folder',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/task'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: toSkillName('abandoned'),
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(2),
-          cascadeAgents: ['cursor', 'codex'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/abandoned'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.codex/skills/abandoned'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     }
@@ -415,14 +507,30 @@ describe('formatCascadeSummary', () => {
         {
           skillName: toSkillName('abandoned-a'),
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(1),
-          cascadeAgents: ['cursor'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/abandoned-a'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: toSkillName('abandoned-b'),
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(3),
-          cascadeAgents: ['cursor', 'codex', 'claude-code'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/abandoned-b'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.codex/skills/abandoned-b'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/abandoned-b'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     }
@@ -443,8 +551,16 @@ describe('formatCascadeSummary', () => {
         {
           skillName: toSkillName('abandoned'),
           outcome: 'orphan-cleared',
-          symlinksRemoved: toSymlinkCount(2),
-          cascadeAgents: ['cursor', 'codex'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/abandoned'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.codex/skills/abandoned'),
+              kind: 'symlink',
+            },
+          ],
         },
         {
           skillName: toSkillName('locked'),
@@ -471,8 +587,16 @@ describe('formatCascadeSummary', () => {
           skillName: toSkillName('abandoned'),
           outcome: 'error',
           error: { message: 'Source skill exists', code: 'ESTALE' },
-          symlinksRemoved: toSymlinkCount(2),
-          cascadeAgents: ['codex', 'cursor'],
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.codex/skills/abandoned'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/abandoned'),
+              kind: 'symlink',
+            },
+          ],
         },
       ],
     }
@@ -482,6 +606,61 @@ describe('formatCascadeSummary', () => {
 
     // Assert — the 2 committed unlinks surface instead of an undercount of 0.
     expect(summary).toBe('Cleaned up 2 orphan symlinks. 1 deletion failed.')
+  })
+
+  test('says how many orphan symlinks were already gone instead of counting them as cleaned up', () => {
+    // Arrange: three links were reviewed, and one was removed outside the app.
+    const result: BulkDeleteResult = {
+      items: [
+        {
+          skillName: toSkillName('abandoned'),
+          outcome: 'orphan-cleared',
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.cursor/skills/abandoned'),
+              kind: 'symlink',
+            },
+            {
+              path: toAbsolutePath('/Users/me/.codex/skills/abandoned'),
+              kind: 'symlink',
+            },
+          ],
+        },
+      ],
+    }
+
+    // Act
+    const summary = formatCascadeSummary(result, 1)
+
+    // Assert
+    expect(summary).toBe(
+      'Cleaned up 2 orphan symlinks. 1 orphan symlink was already gone.',
+    )
+  })
+
+  test('does not call the folder of an agent-only skill a symlink', () => {
+    // Arrange
+    const result: BulkDeleteResult = {
+      items: [
+        {
+          skillName: toSkillName('my-draft'),
+          outcome: 'deleted',
+          tombstoneId: tombstoneId('1729180800000-my-draft-a1b2c3d4'),
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.claude/skills/my-draft'),
+              kind: 'folder',
+            },
+          ],
+        },
+      ],
+    }
+
+    // Act
+    const summary = formatCascadeSummary(result)
+
+    // Assert
+    expect(summary).toBe('Deleted 1 skill.')
   })
 })
 
@@ -502,25 +681,56 @@ describe('formatUnlinkSummary', () => {
     expect(summary).toBe('Unlinked 2 skills from Cursor.')
   })
 
-  test('reports a partial unlink failure as "Unlinked K of N skills"', () => {
-    // Arrange
-    const result: BulkUnlinkResult = {
-      items: [
-        { skillName: toSkillName('task'), outcome: 'unlinked' },
-        {
-          skillName: toSkillName('locked'),
-          outcome: 'error',
-          error: { message: 'EACCES' },
-        },
-      ],
-    }
+  test.each<{
+    scenario: string
+    outcomes: Array<BulkUnlinkResult['items'][number]['outcome']>
+    expected: string
+  }>([
+    {
+      scenario: 'one of two links cannot be removed',
+      outcomes: ['unlinked', 'error'],
+      expected: 'Unlinked 1 skill from Cursor. 1 failed.',
+    },
+    {
+      scenario: 'one link was already gone',
+      outcomes: ['unlinked', 'unlinked', 'already-missing'],
+      expected: 'Unlinked 2 skills from Cursor. 1 was already gone.',
+    },
+    {
+      scenario: 'some are gone and some fail',
+      outcomes: ['unlinked', 'already-missing', 'already-missing', 'error'],
+      expected: 'Unlinked 1 skill from Cursor. 2 were already gone. 1 failed.',
+    },
+    {
+      scenario: 'every link was already gone',
+      outcomes: ['already-missing', 'already-missing'],
+      expected: 'Already unlinked from Cursor',
+    },
+    {
+      scenario: 'nothing was removed and one link fails',
+      outcomes: ['already-missing', 'error'],
+      expected: 'Unlinked 0 skills from Cursor. 1 was already gone. 1 failed.',
+    },
+  ])(
+    'never counts a link it did not remove when $scenario',
+    ({ outcomes, expected }) => {
+      // Arrange
+      const result: BulkUnlinkResult = {
+        items: outcomes.map((outcome, index) => {
+          const skillName = toSkillName(`skill-${index}`)
+          return outcome === 'error'
+            ? { skillName, outcome, error: { message: 'EACCES' } }
+            : { skillName, outcome }
+        }),
+      }
 
-    // Act
-    const summary = formatUnlinkSummary(result, 'Cursor')
+      // Act
+      const summary = formatUnlinkSummary(result, 'Cursor')
 
-    // Assert
-    expect(summary).toBe('Unlinked 1 of 2 skills from Cursor.')
-  })
+      // Assert
+      expect(summary).toBe(expected)
+    },
+  )
 
   test('uses singular "skill" wording when only one skill is unlinked', () => {
     // Arrange

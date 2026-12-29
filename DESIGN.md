@@ -935,6 +935,28 @@ A strip above the list says something that no row can say, because the thing has
   not look cut.
 - Toasts should stay compact, readable, and not shift as timers update.
 - Use motion only for entrance/exit and progress continuity.
+- A toast stays below an open result dialog. Sonner draws toasts above
+  everything, but a modal dialog turns pointer events off for the rest of the
+  page, so a toast over it hides a button and takes no click.
+
+**Result dialogs.** When an action removes several things, its toast says how
+many and has a `View` button that opens the list (`DeletedItemsDialog`). Beside
+`Undo` it uses the outline style, so `Undo` stays the first choice.
+The list never opens on its own.
+
+- One row per path, in monospace, at full length. A path wraps after a slash and is never cut;
+  its last part uses `--foreground`, the folders before it `--muted-foreground`.
+- A deleted row has a `bg-destructive/13` surface and a `Minus` icon, like a
+  removed line in a diff. No strikethrough: it makes paths hard to read.
+- Color never stands alone. The icon changes with the state, and screen readers
+  hear `Deleted` or `Restored` before the path.
+- List only what the main process says it removed. Kept and failed paths follow
+  below the red rows in neutral boxes, and a failure has its reason. A reason
+  that holds for a whole group goes into the group header once.
+- Say where the things are now, such as the macOS Trash, or that they are gone.
+- After `Undo`, a row changes in place to `Check` and `Restored` and loses its
+  red surface. Rows do not move or disappear.
+- Focus starts on the title, so Return cannot undo by accident.
 
 **Tooltips — styled vs native.** Use the shadcn `Tooltip` component (themed, fast, the app standard) for hints on standalone trigger elements: icon buttons, agent/skill rows, toggles. **Inside an open Radix menu** (`DropdownMenuItem` / `DropdownMenuRadioItem`), use the native `title` attribute instead — a Radix `Tooltip` nested inside a Radix menu fights the menu's focus/pointer trapping, and the app's `Tooltip` is only ever composed on triggers, never on items within open menu content. The skill-type filter's "Unique" radio item uses `title="Available to only one agent"` for this reason. Reserve hints for labels that aren't self-evident; never tooltip self-explanatory items (see Core Principle: "no obvious tooltips").
 

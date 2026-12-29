@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { match } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
-import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
+import { useRemainingMs } from '@/renderer/src/hooks/useRemainingMs'
 import { cn } from '@/renderer/src/lib/utils'
 import { pluralize } from '@/renderer/src/utils/pluralize'
 import type {
@@ -15,8 +15,6 @@ import type {
   TombstoneId,
 } from '@/shared/types'
 
-/** Tick interval for the countdown (ms). 250 gives smooth updates without thrashing. */
-const COUNTDOWN_TICK_MS = 250
 /** Seconds remaining at which the text transitions from muted to foreground. */
 const URGENT_SECONDS_THRESHOLD = 5
 
@@ -30,6 +28,8 @@ interface UndoToastProps {
   summary: string
   /** Callback when the user presses Undo. MainContent owns the dispatch. */
   onUndo: (tombstoneIds: TombstoneId[]) => Promise<void> | void
+  /** Opens the deleted items list. The toast stays for when the list closes. */
+  onView: () => void
   /** Explicit Sonner id assigned by MainContent so Undo can dismiss itself. */
   toastId: ToastId
 }
@@ -38,7 +38,7 @@ interface UndoToastProps {
  * Body rendered as the JSX content of `sonner.toast(<UndoToast ... />)`. Two
  * lines:
  *   1. Summary (e.g. "Deleted 3 skills. 7 symlinks removed.")
- *   2. Countdown + Undo button (e.g. "12s [Undo]")
+ *   2. Countdown + buttons (e.g. "12s [View] [Undo]")
  *
  * The toast must be rendered via sonner's default-styled wrapper (NOT
  * `toast.custom`) because sonner only injects its built-in close button on
@@ -73,25 +73,13 @@ export const UndoToast = function UndoToast({
   expiresAt,
   summary,
   onUndo,
+  onView,
   toastId,
 }: UndoToastProps): React.ReactElement {
-  const expiresAtMs = new Date(expiresAt).getTime()
-  const [remainingMs, setRemainingMs] = useState(() =>
-    Math.max(0, expiresAtMs - Date.now()),
-  )
   const [isRestoring, setIsRestoring] = useState(false)
-
-  useCycleEffect(() => {
-    // Freeze the countdown once the user commits to Undo so the displayed
-    // "12s" doesn't keep ticking down behind a "Restoring..." spinner. The
-    // parent dismisses the toast as soon as restore resolves, so the frozen
-    // value is only ever briefly visible.
-    if (isRestoring) return
-    const timer = setInterval(() => {
-      setRemainingMs(Math.max(0, expiresAtMs - Date.now()))
-    }, COUNTDOWN_TICK_MS)
-    return (): void => clearInterval(timer)
-  }, [expiresAtMs, isRestoring])
+  // Paused once the user commits to Undo: the parent dismisses the toast as
+  // soon as restore resolves, so the frozen value is only briefly visible.
+  const remainingMs = useRemainingMs(expiresAt, isRestoring)
 
   const remainingSeconds = Math.ceil(remainingMs / 1_000)
   const isUrgent = remainingSeconds <= URGENT_SECONDS_THRESHOLD
@@ -138,35 +126,46 @@ export const UndoToast = function UndoToast({
         >
           {remainingSeconds}s
         </span>
-        {match({ isUndoableOperation, isRestoring })
-          .with({ isUndoableOperation: false }, () => null)
-          .with({ isUndoableOperation: true, isRestoring: true }, () => (
-            <Button
-              size="sm"
-              type="button"
-              disabled
-              className="shrink-0"
-              aria-label={`Restoring ${skillNames.length} ${pluralize(skillNames.length, 'skill')}`}
-            >
-              <Loader2 className="animate-spin motion-reduce:animate-none" />
-              Restoring {skillNames.length}{' '}
-              {pluralize(skillNames.length, 'skill')}...
-            </Button>
-          ))
-          .with({ isUndoableOperation: true, isRestoring: false }, () => (
-            <Button
-              size="sm"
-              type="button"
-              onClick={handleUndoClick}
-              disabled={!canUndo}
-              className="shrink-0"
-              aria-label={`Undo delete of ${skillNames.length} ${pluralize(skillNames.length, 'skill')}`}
-            >
-              <Undo2 />
-              Undo
-            </Button>
-          ))
-          .exhaustive()}
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={onView}
+            disabled={isRestoring}
+          >
+            View
+          </Button>
+          {match({ isUndoableOperation, isRestoring })
+            .with({ isUndoableOperation: false }, () => null)
+            .with({ isUndoableOperation: true, isRestoring: true }, () => (
+              <Button
+                size="sm"
+                type="button"
+                disabled
+                className="shrink-0"
+                aria-label={`Restoring ${skillNames.length} ${pluralize(skillNames.length, 'skill')}`}
+              >
+                <Loader2 className="animate-spin motion-reduce:animate-none" />
+                Restoring {skillNames.length}{' '}
+                {pluralize(skillNames.length, 'skill')}...
+              </Button>
+            ))
+            .with({ isUndoableOperation: true, isRestoring: false }, () => (
+              <Button
+                size="sm"
+                type="button"
+                onClick={handleUndoClick}
+                disabled={!canUndo}
+                className="shrink-0"
+                aria-label={`Undo delete of ${skillNames.length} ${pluralize(skillNames.length, 'skill')}`}
+              >
+                <Undo2 />
+                Undo
+              </Button>
+            ))
+            .exhaustive()}
+        </div>
       </div>
     </div>
   )

@@ -2,6 +2,12 @@ import React from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import type { PreviewContent } from '@/renderer/src/hooks/useCodePreview'
+import {
+  buildDeletedAgentFolders,
+  buildDeletedSkills,
+} from '@/renderer/src/components/deletedItems/buildDeletedItems'
+import { DeletedItemsDialog } from '@/renderer/src/components/deletedItems/DeletedItemsDialog'
+import type { DeletedItems } from '@/renderer/src/redux/slices/uiSlice'
 import { AddSymlinkModal } from '@/renderer/src/components/skills/AddSymlinkModal'
 import { CodePreview } from '@/renderer/src/components/skills/CodePreview'
 import { CopyToAgentsModal } from '@/renderer/src/components/skills/CopyToAgentsModal'
@@ -35,6 +41,7 @@ import {
   toSearchQuery,
   toSkillName,
 } from '@/shared/types'
+import type { RemovedEntry } from '@/shared/types'
 
 const meta = {
   title: 'Skills/Components',
@@ -318,6 +325,7 @@ export const FilePreviewStates: Story = {
           )}
           summary="Deleted 2 skills. 5 symlinks removed."
           onUndo={() => undefined}
+          onView={() => undefined}
           toastId="storybook-undo-toast"
         />
       </StoryCard>
@@ -525,3 +533,173 @@ export const ProtectCardsNeedRepair: Story = {
     },
   },
 }
+
+/** Real skill names, so long paths wrap in the stories as they do in the app. */
+const deletedSkillNames = [
+  'agent-desktop',
+  'better-auth-security-best-practices',
+  'design-review',
+  'next-cache-components-adoption',
+  'office-hours',
+  'remotion-best-practices',
+]
+
+/**
+ * Make symlink rows of one agent for the deleted items stories.
+ * @param agentFolder - Folder below the story home.
+ * @param count - Number of rows.
+ * @returns Entries as the main process reports them.
+ * @example storyLinks('.codex/skills', 2)
+ */
+function storyLinks(agentFolder: string, count: number): RemovedEntry[] {
+  return Array.from({ length: count }, (_, index) => {
+    const name = deletedSkillNames[index % deletedSkillNames.length]!
+    const suffix =
+      index < deletedSkillNames.length
+        ? ''
+        : `-${Math.floor(index / deletedSkillNames.length)}`
+    return {
+      path: toAbsolutePath(`/Users/story/${agentFolder}/${name}${suffix}`),
+      kind: 'symlink',
+    }
+  })
+}
+
+/** 239 items of six hidden agents, as in the toast that started this list. */
+const deletedHiddenAgents = buildDeletedAgentFolders(
+  [
+    { agentName: 'Codex' as const, folder: '.codex/skills', links: 60 },
+    { agentName: 'Cline' as const, folder: '.cline/skills', links: 45 },
+    { agentName: 'Warp' as const, folder: '.warp/skills', links: 40 },
+    { agentName: 'Goose' as const, folder: '.config/goose/skills', links: 38 },
+    { agentName: 'Trae' as const, folder: '.trae/skills', links: 31 },
+    { agentName: 'Roo Code' as const, folder: '.roo/skills', links: 24 },
+  ].map(({ agentName, folder, links }, index) => ({
+    agentName,
+    agentPath: toAbsolutePath(`/Users/story/${folder}`),
+    result: {
+      removed:
+        index === 0
+          ? [
+              ...storyLinks(folder, links),
+              {
+                path: toAbsolutePath(`/Users/story/${folder}/my-draft`),
+                kind: 'folder' as const,
+              },
+            ]
+          : storyLinks(folder, links),
+      kept:
+        index === 0
+          ? [
+              toAbsolutePath(`/Users/story/${folder}/release-checklist`),
+              toAbsolutePath(`/Users/story/${folder}/tone-of-voice`),
+            ]
+          : [],
+      failed:
+        index === 1
+          ? [
+              {
+                path: toAbsolutePath(`/Users/story/${folder}/locked-notes`),
+                message: "EACCES: permission denied, rename 'locked-notes'",
+              },
+            ]
+          : [],
+      ...(index > 1 ? { trashName: 'skills.trash-3f2a91c4' } : {}),
+    },
+  })),
+  [],
+  true,
+)!
+
+const deletedSkills = buildDeletedSkills({
+  items: [
+    ...storySkills.slice(0, 2).map(({ name }, index) => ({
+      skillName: name,
+      outcome: 'deleted' as const,
+      tombstoneId: storyTombstoneIds[index]!,
+      removed: [
+        {
+          path: toAbsolutePath(`/Users/story/.agents/skills/${name}`),
+          kind: 'folder' as const,
+        },
+        ...['.claude', '.cursor', '.codex'].map((agentFolder) => ({
+          path: toAbsolutePath(`/Users/story/${agentFolder}/skills/${name}`),
+          kind: 'symlink' as const,
+        })),
+      ],
+    })),
+    {
+      skillName: storySkills[2]!.name,
+      outcome: 'orphan-cleared',
+      removed: storyLinks('.windsurf/skills', 1),
+    },
+  ],
+  reviewedPaths: new Map(),
+  kept: [],
+  undo: {
+    toastId: 'storybook-undo-toast',
+    // An hour, so the story can be read without the countdown running out.
+    expiresAt: toIsoTimestamp(new Date(Date.now() + 3_600_000).toISOString()),
+  },
+})!
+
+/**
+ * One story per state of the dialog, opened through the store like in the app.
+ * @param deletedItems - The list to show.
+ * @returns A story.
+ * @example deletedItemsStory(deletedSkills)
+ */
+function deletedItemsStory(deletedItems: DeletedItems): Story {
+  return {
+    render: () => <DeletedItemsDialog />,
+    parameters: { skillsDesktop: { state: { ui: { deletedItems } } } },
+  }
+}
+
+export const DeletedItemsOfHiddenAgents = deletedItemsStory(deletedHiddenAgents)
+
+export const DeletedItemsWithUndo = deletedItemsStory(deletedSkills)
+
+export const DeletedItemsUndoExpired = deletedItemsStory({
+  ...deletedSkills,
+  undo: {
+    toastId: 'storybook-undo-toast',
+    expiresAt: toIsoTimestamp('2020-01-01T00:00:00.000Z'),
+  },
+})
+
+export const DeletedItemsRestored = deletedItemsStory({
+  ...deletedSkills,
+  restored: storyTombstoneIds.slice(0, 2).map((tombstoneId) => ({
+    tombstoneId,
+    result: { outcome: 'restored', notRestored: [] },
+  })),
+})
+
+export const DeletedItemsPartlyRestored = deletedItemsStory({
+  ...deletedSkills,
+  restored: [
+    {
+      tombstoneId: storyTombstoneIds[0]!,
+      result: {
+        outcome: 'restored',
+        notRestored: [
+          {
+            path: toAbsolutePath('/Users/story/.cursor/skills/design-review'),
+            message: 'Something else is at this path now',
+          },
+        ],
+      },
+    },
+    {
+      tombstoneId: storyTombstoneIds[1]!,
+      result: {
+        outcome: 'error',
+        error: {
+          message:
+            'A skill already exists at the original path. The files are in /Users/story/.agents/.trash/1778371200000-qa-electron-b5c6d7e8',
+        },
+      },
+    },
+  ],
+})

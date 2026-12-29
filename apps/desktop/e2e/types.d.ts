@@ -30,6 +30,18 @@ interface ExposedReduxStore {
   subscribe: (listener: () => void) => () => void
 }
 
+/** One path a delete took away, as it crosses the context bridge. */
+interface E2ERemovedEntry {
+  path: string
+  kind: 'symlink' | 'folder' | 'file'
+}
+
+/** One path a delete or a restore could not handle, with the reason. */
+interface E2EFailedEntry {
+  path: string
+  message: string
+}
+
 declare global {
   interface FilesystemEntryIdentity {
     kind: 'directory' | 'symlink' | 'file' | 'other'
@@ -75,24 +87,14 @@ declare global {
           copied: number
           failures: Array<{ agentId: string; error: string }>
         }>
-        deleteSkill: (options: {
-          skillName: string
-          skillPath: string
-          filesystemIdentity: FilesystemEntryIdentity
-        }) => Promise<{
-          success: boolean
-          symlinksRemoved: number
-          cascadeAgents: string[]
-          error?: string
+        restoreDeletedSkills: (options: { tombstoneIds: string[] }) => Promise<{
+          items: Array<{
+            tombstoneId: string
+            result:
+              | { outcome: 'restored'; notRestored: E2EFailedEntry[] }
+              | { outcome: 'error'; error: { message: string; code?: string } }
+          }>
         }>
-        restoreDeletedSkill: (options: { tombstoneId: string }) => Promise<
-          | {
-              outcome: 'restored'
-              symlinksRestored: number
-              symlinksSkipped: number
-            }
-          | { outcome: 'error'; error: { message: string; code?: string } }
-        >
         deleteSkills: (options: {
           items: Array<{
             skillName: string
@@ -105,14 +107,12 @@ declare global {
                 skillName: string
                 outcome: 'deleted'
                 tombstoneId: string
-                symlinksRemoved: number
-                cascadeAgents: string[]
+                removed: E2ERemovedEntry[]
               }
             | {
                 skillName: string
                 outcome: 'orphan-cleared'
-                symlinksRemoved: number
-                cascadeAgents: string[]
+                removed: E2ERemovedEntry[]
               }
             | {
                 skillName: string
@@ -120,6 +120,7 @@ declare global {
                 error: { message: string; code?: string }
               }
           >
+          undoExpiresAt?: string
         }>
         clearOrphanSymlinks: (options: {
           items: Array<{
@@ -135,8 +136,7 @@ declare global {
             | {
                 skillName: string
                 outcome: 'orphan-cleared'
-                symlinksRemoved: number
-                cascadeAgents: string[]
+                removed: E2ERemovedEntry[]
               }
             | {
                 skillName: string
@@ -197,7 +197,7 @@ declare global {
           }>
         }) => Promise<{
           items: Array<
-            | { skillName: string; outcome: 'unlinked' }
+            | { skillName: string; outcome: 'unlinked' | 'already-missing' }
             | {
                 skillName: string
                 outcome: 'error'
@@ -210,9 +210,10 @@ declare global {
           agentPath: string
           filesystemIdentity: FilesystemEntryIdentity
         }) => Promise<{
-          success: boolean
-          removedCount: number
-          error?: string
+          removed: E2ERemovedEntry[]
+          kept: string[]
+          failed: E2EFailedEntry[]
+          trashName?: string
         }>
         /**
          * `unavailable` is a distinct outcome from `{ names: [] }`: it means

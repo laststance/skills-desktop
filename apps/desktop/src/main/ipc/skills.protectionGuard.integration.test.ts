@@ -90,19 +90,6 @@ const DESTRUCTIVE_CALLS: Array<{
   whileMissing: () => Promise<unknown>
 }> = [
   {
-    channel: 'skills:deleteSkill',
-    whileThere: async () => ({
-      skillName: 'rex',
-      skillPath: rexPath,
-      filesystemIdentity: await review(rexPath),
-    }),
-    whileMissing: async () => ({
-      skillName: 'rex',
-      skillPath: rexPath,
-      filesystemIdentity: await review(rexLink),
-    }),
-  },
-  {
     channel: 'skills:deleteSkills',
     whileThere: async () => ({
       items: [
@@ -228,7 +215,7 @@ const HARMLESS_CHANNELS = [
   'skills:deleteProgress',
   'skills:getAll',
   'skills:lock:scanStale',
-  'skills:restoreDeletedSkill',
+  'skills:restoreDeletedSkills',
 ]
 
 describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
@@ -323,12 +310,7 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
 
   test('answers a refused delete with the reason and a code', async () => {
     // Act
-    const single = await invoke('skills:deleteSkill', {
-      skillName: 'rex',
-      skillPath: rexPath,
-      filesystemIdentity: await review(rexPath),
-    })
-    const bulk = await invoke('skills:deleteSkills', {
+    const result = await invoke('skills:deleteSkills', {
       items: [
         {
           skillName: 'loco',
@@ -339,11 +321,7 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
     })
 
     // Assert
-    expect(single).toMatchObject({
-      success: false,
-      error: 'rex is protected. Unprotect it first.',
-    })
-    expect(bulk).toEqual({
+    expect(result).toEqual({
       items: [
         {
           skillName: 'loco',
@@ -365,14 +343,28 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
     await protection.unprotectFolder(rex.id)
 
     // Act
-    const result = await invoke('skills:deleteSkill', {
-      skillName: 'rex',
-      skillPath: rexPath,
-      filesystemIdentity: await review(rexPath),
+    const result = await invoke('skills:deleteSkills', {
+      items: [
+        {
+          skillName: 'rex',
+          skillPath: rexPath,
+          filesystemIdentity: await review(rexPath),
+        },
+      ],
     })
 
     // Assert
-    expect(result).toMatchObject({ success: true, symlinksRemoved: 1 })
+    expect(result).toMatchObject({
+      items: [
+        {
+          outcome: 'deleted',
+          removed: [
+            { path: rexPath, kind: 'folder' },
+            { path: rexLink, kind: 'symlink' },
+          ],
+        },
+      ],
+    })
     await expect(fs.lstat(rexPath)).rejects.toThrow('ENOENT')
   })
 

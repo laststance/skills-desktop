@@ -23,7 +23,6 @@ export const IPC_CHANNELS = {
   // Skills management
   SKILLS_UNLINK_FROM_AGENT: 'skills:unlinkFromAgent',
   SKILLS_REMOVE_ALL_FROM_AGENT: 'skills:removeAllFromAgent',
-  SKILLS_DELETE: 'skills:deleteSkill',
   SKILLS_CREATE_SYMLINKS: 'skills:createSymlinks',
   SKILLS_COPY_TO_AGENTS: 'skills:copyToAgents',
   // Skills bulk delete + undo
@@ -31,7 +30,7 @@ export const IPC_CHANNELS = {
   SKILLS_CLEAR_ORPHAN_SYMLINKS: 'skills:clearOrphanSymlinks',
   SKILLS_CLEAR_BROKEN_SYMLINK_SLOTS: 'skills:clearBrokenSymlinkSlots',
   SKILLS_UNLINK_MANY_FROM_AGENT: 'skills:unlinkManyFromAgent',
-  SKILLS_RESTORE_DELETED: 'skills:restoreDeletedSkill',
+  SKILLS_RESTORE_DELETED: 'skills:restoreDeletedSkills',
   SKILLS_DELETE_PROGRESS: 'skills:deleteProgress',
 
   // Skill lock (skills CLI .skill-lock.json) — stale-record detection + prune

@@ -9,6 +9,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
+import type * as NodeFsPromises from 'node:fs/promises'
 import type * as NodeOs from 'node:os'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,7 +21,10 @@ import {
   isRoot,
   removeTestHome,
 } from '@/main/services/protection/protectionTestHome'
-import type { FilesystemEntryIdentity } from '@/shared/types'
+import type {
+  FilesystemEntryIdentity,
+  RemoveAllFromAgentResult,
+} from '@/shared/types'
 import { toAbsolutePath, toSkillName } from '@/shared/types'
 
 const handleMock = vi.fn()
@@ -49,12 +53,7 @@ function getRegisteredHandler(channel: string): (
     agentPath: string
     filesystemIdentity?: FilesystemEntryIdentity
   },
-) => Promise<{
-  success: boolean
-  removedCount: number
-  preservedCount?: number
-  error?: string
-}> {
+) => Promise<RemoveAllFromAgentResult> {
   const registration = handleMock.mock.calls.find(([name]) => name === channel)
   if (!registration) {
     throw new Error(`No handler registered for ${channel}`)
@@ -66,12 +65,7 @@ function getRegisteredHandler(channel: string): (
       agentPath: string
       filesystemIdentity?: FilesystemEntryIdentity
     },
-  ) => Promise<{
-    success: boolean
-    removedCount: number
-    preservedCount?: number
-    error?: string
-  }>
+  ) => Promise<RemoveAllFromAgentResult>
 }
 
 /**
@@ -134,6 +128,7 @@ describe('skills:removeAllFromAgent handler', () => {
   afterEach(async () => {
     vi.doUnmock('os')
     vi.doUnmock('node:os')
+    vi.doUnmock('node:fs/promises')
     // Protected folders refuse a plain delete, also here.
     await removeTestHome({ home: tempHome })
   })
@@ -146,8 +141,8 @@ describe('skills:removeAllFromAgent handler', () => {
   // is no longer any agent's base path → caught here as path-traversal) or
   // `isSharedAgentPath` (the original shared-folder guard, still relevant
   // for paths like `~/.config/agents/skills` that DO match an agent base).
-  // Either rejection satisfies the contract — what matters is `success:
-  // false` and trashItem never firing.
+  // Either rejection satisfies the contract — what matters is a refusal and
+  // trashItem never firing.
   test('refuses to trash the shared SOURCE_DIR so it cannot cascade into every universal agent (v0.13.0 regression)', async () => {
     // Arrange
     const sourceDir = join(tempHome, '.agents', 'skills')
@@ -168,8 +163,8 @@ describe('skills:removeAllFromAgent handler', () => {
     )
 
     // Assert
-    expect(result.success).toBe(false)
-    expect(result.error).toMatch(
+    expect(result.removed).toEqual([])
+    expect(result.failed[0].message).toMatch(
       /shared skills folder|path traversal|does not match the selected agent slot/i,
     )
     expect(trashItemMock).not.toHaveBeenCalled()
@@ -200,8 +195,8 @@ describe('skills:removeAllFromAgent handler', () => {
     )
 
     // Assert
-    expect(result.success).toBe(false)
-    expect(result.error).toMatch(
+    expect(result.removed).toEqual([])
+    expect(result.failed[0].message).toMatch(
       /shared skills folder|path traversal|does not match the selected agent slot/i,
     )
     expect(trashItemMock).not.toHaveBeenCalled()
@@ -232,7 +227,7 @@ describe('skills:removeAllFromAgent handler', () => {
     )
 
     // Assert
-    expect(result).toEqual({ success: true, removedCount: 0 })
+    expect(result).toEqual({ removed: [], kept: [], failed: [] })
     expect(trashItemMock).not.toHaveBeenCalled()
   })
 
@@ -258,12 +253,14 @@ describe('skills:removeAllFromAgent handler', () => {
     )
 
     // Assert
-    expect(result.success).toBe(false)
-    expect(result.error).toMatch(/does not match the selected agent slot/i)
+    expect(result.removed).toEqual([])
+    expect(result.failed[0].message).toMatch(
+      /does not match the selected agent slot/i,
+    )
     expect(trashItemMock).not.toHaveBeenCalled()
   })
 
-  test('moves a real agent dir to the Trash and reports how many skills it held', async () => {
+  test('moves a real agent dir to the Trash and lists what it held', async () => {
     // Arrange
     const cursorDir = join(tempHome, '.cursor', 'skills')
     await mkdir(join(cursorDir, 'skill-a'), { recursive: true })
@@ -284,10 +281,17 @@ describe('skills:removeAllFromAgent handler', () => {
     )
 
     // Assert
-    expect(result).toEqual({ success: true, removedCount: 2 })
-    expect(trashItemMock).toHaveBeenCalledTimes(1)
-    expect(String(trashItemMock.mock.calls[0][0])).toContain(
-      join(tempHome, '.cursor', 'skills.trash-'),
+    expect(result).toEqual({
+      removed: [
+        { path: join(cursorDir, 'skill-a'), kind: 'folder' },
+        { path: join(cursorDir, 'skill-b'), kind: 'folder' },
+      ],
+      kept: [],
+      failed: [],
+      trashName: expect.stringMatching(/^skills\.trash-/),
+    })
+    expect(trashItemMock).toHaveBeenCalledExactlyOnceWith(
+      join(tempHome, '.cursor', String(result.trashName)),
     )
   })
 
@@ -329,9 +333,12 @@ describe('skills:removeAllFromAgent handler', () => {
 
       // Assert
       expect(result).toEqual({
-        success: true,
-        removedCount: 2,
-        preservedCount: 2,
+        removed: [
+          { path: join(cursorDir, 'unprotected-link'), kind: 'symlink' },
+          { path: join(cursorDir, 'unprotected-local'), kind: 'folder' },
+        ],
+        kept: [protectedLink, protectedLocal],
+        failed: [],
       })
       await expect(
         readdir(cursorDir).then((entries) => entries.sort()),
@@ -345,32 +352,6 @@ describe('skills:removeAllFromAgent handler', () => {
         /ENOENT/,
       )
       expect(trashItemMock).toHaveBeenCalledTimes(2)
-    },
-  )
-
-  test.skipIf(isRoot)(
-    'leaves an agent folder alone when it cannot be listed, because it can hold a protected skill',
-    async () => {
-      // Arrange
-      const cursorDir = join(tempHome, '.cursor', 'skills')
-      await mkdir(join(cursorDir, 'task'), { recursive: true })
-      await chmod(cursorDir, 0o300)
-      const { registerSkillsHandlers } = await import('./skills')
-      registerSkillsHandlers()
-
-      // Act
-      const result = await getRegisteredHandler('skills:removeAllFromAgent')(
-        {},
-        {
-          agentId: 'cursor',
-          agentPath: cursorDir,
-          filesystemIdentity: await reviewedIdentity(cursorDir),
-        },
-      )
-
-      // Assert
-      expect(result.success).toBe(false)
-      expect(trashItemMock).not.toHaveBeenCalled()
     },
   )
 
@@ -409,8 +390,11 @@ describe('skills:removeAllFromAgent handler', () => {
       )
 
       // Assert
-      expect(result.success).toBe(false)
-      expect(result.error).toMatch(/changed since review/i)
+      // The first entry did reach the Trash, so the list must still name it.
+      expect(result.removed).toEqual([
+        { path: join(cursorDir, 'a-unprotected-local'), kind: 'folder' },
+      ])
+      expect(result.failed[0].message).toMatch(/changed since review/i)
       await expect(
         lstat(join(evilDir, 'b-unprotected-local')),
       ).resolves.toBeDefined()
@@ -450,8 +434,8 @@ describe('skills:removeAllFromAgent handler', () => {
     )
 
     // Assert
-    expect(result.success).toBe(false)
-    expect(result.error).toMatch(/changed since review/i)
+    expect(result.removed).toEqual([])
+    expect(result.failed[0].message).toMatch(/changed since review/i)
     await expect(
       lstat(join(cursorDir, 'replacement-skill')),
     ).resolves.toBeDefined()
@@ -463,6 +447,253 @@ describe('skills:removeAllFromAgent handler', () => {
   // the realpath stage follows the symlink to ~/.agents/skills and catches
   // it. Without the fallback, a user who manually symlinked their agent
   // dir to the universal source could still trip the v0.13.0 cascade.
+  /**
+   * Run the handler on the cursor folder with a fresh review of it.
+   * @param cursorDir - Agent skills folder under the temporary home.
+   * @returns The handler answer.
+   * @example await deleteCursorFolder(cursorDir)
+   */
+  async function deleteCursorFolder(
+    cursorDir: string,
+  ): Promise<RemoveAllFromAgentResult> {
+    const filesystemIdentity = await reviewedIdentity(cursorDir)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    return getRegisteredHandler('skills:removeAllFromAgent')(
+      {},
+      {
+        agentId: 'cursor',
+        agentPath: cursorDir,
+        filesystemIdentity,
+      },
+    )
+  }
+
+  /**
+   * Run `change` right before the app renames the cursor folder, as another
+   * program could after the review.
+   * @param cursorDir - Folder whose rename is intercepted.
+   * @param change - What the other program does.
+   * @returns Nothing; the next dynamic import of the handler sees it.
+   * @example changeBeforeRename(cursorDir, async () => { await mkdir(join(cursorDir, 'late')) })
+   */
+  function changeBeforeRename(
+    cursorDir: string,
+    change: () => Promise<void>,
+  ): void {
+    vi.doMock('node:fs/promises', async () => {
+      const actual =
+        await vi.importActual<typeof NodeFsPromises>('node:fs/promises')
+      return {
+        ...actual,
+        rename: async (oldPath: string, newPath: string): Promise<void> => {
+          if (oldPath === cursorDir) await change()
+          return actual.rename(oldPath, newPath)
+        },
+      }
+    })
+  }
+
+  test('lists exactly the entries that left the disk, links, folders and files alike', async () => {
+    // Arrange
+    trashItemMock.mockImplementation(async (path: string) => {
+      await rm(path, { recursive: true, force: true })
+    })
+    const cursorDir = join(tempHome, '.cursor', 'skills')
+    const sourceSkill = join(tempHome, '.agents', 'skills', 'shared-skill')
+    await mkdir(sourceSkill, { recursive: true })
+    await mkdir(join(cursorDir, 'my-draft'), { recursive: true })
+    await writeFile(join(cursorDir, '.DS_Store'), '')
+    await symlink(sourceSkill, join(cursorDir, 'shared-skill'))
+    const namesBefore = await readdir(cursorDir)
+
+    // Act
+    const result = await deleteCursorFolder(cursorDir)
+
+    // Assert
+    await expect(lstat(cursorDir)).rejects.toThrow(/ENOENT/)
+    expect(result.removed.map((entry) => entry.path).sort()).toEqual(
+      namesBefore.map((name) => join(cursorDir, name)).sort(),
+    )
+    expect(result.removed).toEqual(
+      expect.arrayContaining([
+        { path: join(cursorDir, '.DS_Store'), kind: 'file' },
+        { path: join(cursorDir, 'my-draft'), kind: 'folder' },
+        { path: join(cursorDir, 'shared-skill'), kind: 'symlink' },
+      ]),
+    )
+    // The shared skill behind the link is not part of the delete.
+    await expect(lstat(sourceSkill)).resolves.toBeDefined()
+  })
+
+  test('lists a skill that another program added after the review, because it went to the Trash too', async () => {
+    // Arrange
+    const cursorDir = join(tempHome, '.cursor', 'skills')
+    await mkdir(join(cursorDir, 'reviewed'), { recursive: true })
+    changeBeforeRename(cursorDir, async () => {
+      await mkdir(join(cursorDir, 'late'))
+    })
+
+    // Act
+    const result = await deleteCursorFolder(cursorDir)
+
+    // Assert
+    expect(result.removed).toEqual([
+      { path: join(cursorDir, 'late'), kind: 'folder' },
+      { path: join(cursorDir, 'reviewed'), kind: 'folder' },
+    ])
+  })
+
+  test.skipIf(isRoot)(
+    'deletes nothing when a link to a protected skill appears after the review',
+    async () => {
+      // Arrange
+      const cursorDir = join(tempHome, '.cursor', 'skills')
+      const lateProtected = join(cursorDir, 'late-protected')
+      await mkdir(join(cursorDir, 'reviewed'), { recursive: true })
+      const protectedSource = join(tempHome, '.agents', 'skills', 'mine')
+      await mkdir(protectedSource, { recursive: true })
+      await protectInModule(tempHome, protectedSource)
+      vi.resetModules()
+      changeBeforeRename(cursorDir, async () => {
+        await symlink(protectedSource, lateProtected)
+      })
+      const { openRecordStore } =
+        await import('@/main/services/protection/protectionRecords')
+      openRecordStore(toAbsolutePath(join(tempHome, 'userData')))
+
+      // Act
+      const result = await deleteCursorFolder(cursorDir)
+
+      // Assert
+      expect(result).toEqual({
+        removed: [],
+        kept: [],
+        failed: [
+          {
+            path: cursorDir,
+            message:
+              'late-protected is protected and appeared since review. Rescan before deleting.',
+          },
+        ],
+      })
+      expect(trashItemMock).not.toHaveBeenCalled()
+      expect((await readdir(cursorDir)).sort()).toEqual([
+        'late-protected',
+        'reviewed',
+      ])
+    },
+  )
+
+  test('lists the folder itself when it was empty', async () => {
+    // Arrange
+    const cursorDir = join(tempHome, '.cursor', 'skills')
+    await mkdir(cursorDir, { recursive: true })
+
+    // Act
+    const result = await deleteCursorFolder(cursorDir)
+
+    // Assert
+    expect(result.removed).toEqual([{ path: cursorDir, kind: 'folder' }])
+  })
+
+  // root can list every folder, so the permission below would not apply.
+  test.skipIf(isRoot)(
+    'keeps a folder whose contents cannot be listed and says why',
+    async () => {
+      // Arrange
+      const cursorDir = join(tempHome, '.cursor', 'skills')
+      await mkdir(join(cursorDir, 'unseen'), { recursive: true })
+      await chmod(cursorDir, 0o300)
+
+      try {
+        // Act
+        const result = await deleteCursorFolder(cursorDir)
+
+        // Assert
+        expect(result.removed).toEqual([])
+        expect(result.failed).toEqual([
+          { path: cursorDir, message: expect.stringContaining('EACCES') },
+        ])
+        expect(trashItemMock).not.toHaveBeenCalled()
+        await expect(lstat(cursorDir)).resolves.toBeDefined()
+      } finally {
+        await chmod(cursorDir, 0o700)
+      }
+    },
+  )
+
+  test.skipIf(isRoot)(
+    'names the removed, the failed and the untried entries when the third of five cannot reach the Trash',
+    async () => {
+      // Arrange
+      const cursorDir = join(tempHome, '.cursor', 'skills')
+      const lockedPath = join(cursorDir, 'z-locked')
+      for (const name of ['a', 'b', 'c', 'd', 'e', 'z-locked']) {
+        await mkdir(join(cursorDir, name), { recursive: true })
+      }
+      await protectInModule(tempHome, lockedPath)
+      trashItemMock.mockImplementation(async (path: string) => {
+        if (path.includes('/c.trash-')) throw new Error('Trash is full')
+        await rm(path, { recursive: true, force: true })
+      })
+
+      // Act
+      const result = await deleteCursorFolder(cursorDir)
+
+      // Assert
+      expect(result).toEqual({
+        removed: [
+          { path: join(cursorDir, 'a'), kind: 'folder' },
+          { path: join(cursorDir, 'b'), kind: 'folder' },
+        ],
+        kept: [lockedPath],
+        failed: [
+          { path: join(cursorDir, 'c'), message: 'Trash is full' },
+          {
+            path: join(cursorDir, 'd'),
+            message: 'Not tried, because an earlier item failed',
+          },
+          {
+            path: join(cursorDir, 'e'),
+            message: 'Not tried, because an earlier item failed',
+          },
+        ],
+      })
+      // Whatever the answer calls failed or kept is still on disk.
+      expect((await readdir(cursorDir)).sort()).toEqual([
+        'c',
+        'd',
+        'e',
+        'z-locked',
+      ])
+    },
+  )
+
+  test('puts a folder that was replaced after the review back, without calling it lost', async () => {
+    // Arrange
+    const cursorDir = join(tempHome, '.cursor', 'skills')
+    await mkdir(join(cursorDir, 'reviewed'), { recursive: true })
+    changeBeforeRename(cursorDir, async () => {
+      await rm(cursorDir, { recursive: true, force: true })
+      await mkdir(join(tempHome, 'takes-the-freed-inode'))
+      await mkdir(join(cursorDir, 'replacement'), { recursive: true })
+    })
+
+    // Act
+    const result = await deleteCursorFolder(cursorDir)
+
+    // Assert
+    expect(result.failed).toEqual([
+      {
+        path: cursorDir,
+        message: 'Reviewed agent skills folder changed since review.',
+      },
+    ])
+    expect(trashItemMock).not.toHaveBeenCalled()
+    expect(await readdir(cursorDir)).toEqual(['replacement'])
+  })
+
   test('refuses to trash an agent dir that is a symlink resolving to the shared SOURCE_DIR', async () => {
     // Arrange
     const sourceDir = join(tempHome, '.agents', 'skills')
@@ -486,8 +717,8 @@ describe('skills:removeAllFromAgent handler', () => {
     )
 
     // Assert
-    expect(result.success).toBe(false)
-    expect(result.error).toMatch(/shared skills folder/)
+    expect(result.removed).toEqual([])
+    expect(result.failed[0].message).toMatch(/shared skills folder/)
     expect(trashItemMock).not.toHaveBeenCalled()
   })
 })

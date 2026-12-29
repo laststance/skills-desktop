@@ -42,8 +42,6 @@ import type {
   CreateSymlinksOptions,
   CreateSymlinksResult,
   DeleteProgressPayload,
-  DeleteSkillOptions,
-  DeleteSkillResult,
   DeleteSkillsOptions,
   DownloadProgress,
   FolderActionResult,
@@ -56,8 +54,8 @@ import type {
   RemoveAllFromAgentResult,
   RemoveEmptyAgentFolderOptions,
   RemoveEmptyAgentFolderResult,
-  RestoreDeletedSkillOptions,
-  RestoreDeletedSkillResult,
+  RestoreDeletedSkillsOptions,
+  RestoreDeletedSkillsResult,
   Skill,
   SkillBinaryContent,
   SkillFile,
@@ -100,10 +98,6 @@ export interface IpcInvokeContract {
     args: [RemoveAllFromAgentOptions]
     result: RemoveAllFromAgentResult
   }
-  'skills:deleteSkill': {
-    args: [DeleteSkillOptions]
-    result: DeleteSkillResult
-  }
   'skills:createSymlinks': {
     args: [CreateSymlinksOptions]
     result: CreateSymlinksResult
@@ -128,9 +122,9 @@ export interface IpcInvokeContract {
     args: [UnlinkManyFromAgentOptions]
     result: BulkUnlinkResult
   }
-  'skills:restoreDeletedSkill': {
-    args: [RestoreDeletedSkillOptions]
-    result: RestoreDeletedSkillResult
+  'skills:restoreDeletedSkills': {
+    args: [RestoreDeletedSkillsOptions]
+    result: RestoreDeletedSkillsResult
   }
   'protection:check': { args: []; result: ProtectionCheckResult }
   'protection:protect': {

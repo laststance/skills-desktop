@@ -15,6 +15,7 @@
 - Protect now blocks deletion outside this app too. It takes the write permission from the folders of a skill you wrote yourself, so `rm -rf`, an AI agent or `npx skills remove` cannot delete it, also while the app is closed. You can still edit its files. The app keeps backups, the first version and the 5 newest ones, and restores them after a deletion or a bad edit. The shield on the card opens a dialog that explains all of this.
 - Skills now fill the width of the window in up to four columns, in List and in Tree. The app picks the number by itself. In Tree, opening a skill makes only its own column longer.
 - Hide the panel on the right to give its space to the skills: with the button next to List and Tree, with View > Toggle Inspector (⌃⌘I), or by dragging its edge to the side. While it is hidden, a skill or file opens in a window of its own above the list. The app remembers whether the panel was open and how wide it was.
+- See exactly what a delete removed. The message after a delete or a bulk unlink has a `View` button that opens a list with the full path of every item, what was kept, and what could not be deleted. You can filter and copy the paths, and undo a skill delete from the list.
 - Exclude repositories from the Installed list and search. The repository menu now has Include and Exclude modes and a `Local` row for skills with no recorded repository, and Option-click on a repository name excludes it. When the filter hides what you search for, the empty list says so and offers "Show it".
 - Hover an agent in the sidebar to see how many skills are left in a folder that agent used before.
 - Optional Installed Tree view with lazy skill folders, nested file previews, keyboard navigation, shared file discovery and persistent List/Tree preference.
@@ -52,6 +53,7 @@
 
 ### Fixed
 
+- Undo for a bulk delete now brings back every skill, also in the last second. Before, a skill late in a large delete could be removed for good while an earlier one was being restored, and a cleanup of lock records could delete a skill that had just come back. When something does not come back, the app says what and why.
 - Status text is readable in the light theme: the `orphan`, `inaccessible` and `unreadable` badges, link counts, `Manual review` and the G-Stack label. Before, their contrast was between 1.2:1 and 4.2:1; now it is at least 4.5:1.
 - In a narrow dashboard, the buttons, counts and percentage of Symlink Health stay inside the widget. Before, `Scan issues` ran past its left edge in the smallest window.
 - In the smallest window, the strip above the list keeps the name of the agent or repository readable.

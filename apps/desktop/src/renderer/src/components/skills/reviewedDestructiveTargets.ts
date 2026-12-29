@@ -23,6 +23,8 @@ export interface PartitionedGlobalDeleteTargets {
   orphanErrors: BulkDeleteItemResult[]
   /** Skills skipped because they are protected — excluded from delete/orphan paths. */
   protectedErrors: BulkDeleteItemResult[]
+  /** Where those skipped skills are, for the kept section of the deleted items list. */
+  protectedPaths: AbsolutePath[]
 }
 
 export interface AgentUnlinkTargets {
@@ -71,6 +73,7 @@ export function partitionGlobalDeleteTargets(
   const staleDeleteErrors: BulkDeleteItemResult[] = []
   const orphanErrors: BulkDeleteItemResult[] = []
   const protectedErrors: BulkDeleteItemResult[] = []
+  const protectedPaths: AbsolutePath[] = []
 
   for (const skillName of skillNames) {
     // Protected check runs first — a protected skill is never deleted regardless of orphan status.
@@ -83,6 +86,17 @@ export function partitionGlobalDeleteTargets(
           code: 'EPROTECTED',
         },
       })
+      const protectedSkill = skillsByName.get(skillName)
+      if (protectedSkill?.isOrphan) {
+        // An orphan's own path is only its first broken link; list them all.
+        protectedPaths.push(
+          ...protectedSkill.symlinks
+            .filter((symlink) => symlink.status === 'broken')
+            .map((symlink) => symlink.linkPath),
+        )
+      } else if (protectedSkill) {
+        protectedPaths.push(protectedSkill.path)
+      }
       continue
     }
 
@@ -137,6 +151,7 @@ export function partitionGlobalDeleteTargets(
     staleDeleteErrors,
     orphanErrors,
     protectedErrors,
+    protectedPaths,
   }
 }
 

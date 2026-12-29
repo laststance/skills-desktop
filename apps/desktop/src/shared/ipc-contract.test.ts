@@ -11,7 +11,6 @@ describe('IPC contract alignment', () => {
       [IPC_CHANNELS.SKILLS_GET_ALL]: true,
       [IPC_CHANNELS.SKILLS_UNLINK_FROM_AGENT]: true,
       [IPC_CHANNELS.SKILLS_REMOVE_ALL_FROM_AGENT]: true,
-      [IPC_CHANNELS.SKILLS_DELETE]: true,
       [IPC_CHANNELS.SKILLS_CREATE_SYMLINKS]: true,
       [IPC_CHANNELS.SKILLS_COPY_TO_AGENTS]: true,
       [IPC_CHANNELS.SKILLS_DELETE_BATCH]: true,
@@ -77,7 +76,7 @@ describe('IPC contract alignment', () => {
     // Assert
     // Detailed listing/read are allowlist-validated; cancellation is sender/frame and generation scoped.
     // Protect takes no path except the ones a fresh scan lists as protectable; every other call names a record by id.
-    expect(invokeChannelKeys).toHaveLength(56)
+    expect(invokeChannelKeys).toHaveLength(55)
   })
 
   test('forces a review by tripping when a push-event channel is added or removed', () => {

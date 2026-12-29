@@ -86,18 +86,32 @@ const toasterStyle: React.CSSProperties & Record<`--${string}`, string> = {
 }
 
 /**
+ * Below the `z-50` of dialogs. Sonner's own value sits above everything, so its
+ * toasts would cover the footer of `DeletedItemsDialog` without taking clicks:
+ * a modal dialog turns pointer events off for the rest of the page.
+ */
+const toasterBelowDialogStyle: React.CSSProperties = {
+  ...toasterStyle,
+  zIndex: 40,
+}
+
+/**
  * Shares themed, opaque notifications between the main and Settings window roots.
  * @param isAboveDialog - True while the details modal is open. An open modal
  * turns off pointer events for the whole page, and the Undo of a delete lasts
  * only a few seconds, so the toasts take them back. Other dialogs ask for a
  * decision and keep blocking toasts.
+ * @param isBelowDialog - True while `DeletedItemsDialog` is open. Its toast stays
+ * behind it, and takes clicks again once the list closes.
  * @returns The window-local Sonner host, including errors from settings persistence.
  * @example <AppToaster />
  */
 export function AppToaster({
   isAboveDialog = false,
+  isBelowDialog = false,
 }: {
   isAboveDialog?: boolean
+  isBelowDialog?: boolean
 }): React.ReactElement {
   const mode = useAppSelector((state) => state.theme.mode)
   return (
@@ -108,7 +122,7 @@ export function AppToaster({
         'toaster group opaque-surface',
         isAboveDialog && 'pointer-events-auto',
       )}
-      style={toasterStyle}
+      style={isBelowDialog ? toasterBelowDialogStyle : toasterStyle}
       toastOptions={toastOptions}
     />
   )
