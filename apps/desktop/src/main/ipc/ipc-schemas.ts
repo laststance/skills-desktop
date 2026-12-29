@@ -188,6 +188,13 @@ export const manifestSchema = z.union([
   manifestV1Schema,
 ])
 
+/**
+ * Names of one record and of one saved version. Both become folder names under
+ * `userData`, so nothing that could leave that folder is accepted.
+ */
+const protectionRecordIdArg = z.string().regex(/^[a-z0-9._-]+-[a-f0-9]{8}$/)
+const backupVersionIdArg = z.string().regex(/^\d+-[a-f0-9]{8}$/)
+
 const skillFilesRequestSchema = z.strictObject({
   root: absolutePathArg,
   requestId: z.string().min(1).max(100),
@@ -239,7 +246,6 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
       agentId: nonEmptyString,
       agentPath: absolutePathArg,
       filesystemIdentity: filesystemEntryIdentitySchema,
-      protectedSkillPaths: z.array(absolutePathArg).optional(),
     }),
   ]),
   'skills:deleteSkill': z.tuple([
@@ -330,6 +336,30 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
     z.object({
       tombstoneId: tombstoneIdSchema,
     }),
+  ]),
+
+  // Protect
+  'protection:check': z.tuple([]),
+  'protection:protect': z.tuple([
+    z.strictObject({ paths: z.array(absolutePathArg).min(1) }),
+  ]),
+  'protection:repair': z.tuple([z.strictObject({ id: protectionRecordIdArg })]),
+  'protection:restore': z.tuple([
+    z.strictObject({
+      id: protectionRecordIdArg,
+      versionId: backupVersionIdArg,
+    }),
+  ]),
+  'protection:unprotect': z.tuple([
+    z.strictObject({ id: protectionRecordIdArg }),
+  ]),
+  // A damaged record can sit in a folder that the user renamed, so any plain
+  // folder name is fine here; the service only deletes names it found itself.
+  'protection:deleteBackups': z.tuple([
+    z.strictObject({ id: skillNameString }),
+  ]),
+  'protection:adoptSaved': z.tuple([
+    z.strictObject({ names: z.array(nonEmptyString).min(1) }),
   ]),
 
   // Missing-link recovery always targets one known agent; legacy replacement is rejected.

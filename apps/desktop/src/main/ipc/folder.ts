@@ -4,6 +4,7 @@ import { realpath } from 'node:fs/promises'
 import { shell } from 'electron'
 
 import { getAllowedBases, validatePath } from '@/main/services/pathValidation'
+import { getRecordStoreFolder } from '@/main/services/protection/protectionRecords'
 import { getSettings } from '@/main/services/settings'
 import { errorCode } from '@/main/utils/errorCode'
 import { TERMINAL_APP_DISPLAY_NAMES } from '@/shared/constants'
@@ -83,6 +84,7 @@ export function buildOpenArgs(
  *
  * @param requestedPath - Absolute path supplied by the renderer (Zod-validated
  *   as starting with `/`, but NOT yet authorized).
+ * @param allowedBases - Folders the launcher may show.
  * @returns
  * - `{ ok: true, resolved }` on success
  * - `{ ok: false, reason: 'invalid-path' }` when outside every allowed base
@@ -96,6 +98,7 @@ export function buildOpenArgs(
  */
 async function resolveExistingPath(
   requestedPath: AbsolutePath,
+  allowedBases: AbsolutePath[] = getAllowedBases(),
 ): Promise<
   | { ok: true; resolved: AbsolutePath }
   | { ok: false; reason: 'not-found' | 'invalid-path' }
@@ -105,7 +108,7 @@ async function resolveExistingPath(
   // toast. Not load-bearing on its own: gate 3 is what actually protects the
   // launcher.
   try {
-    validatePath(requestedPath, getAllowedBases())
+    validatePath(requestedPath, allowedBases)
   } catch {
     return { ok: false, reason: 'invalid-path' }
   }
@@ -138,7 +141,7 @@ async function resolveExistingPath(
   // closable without holding an O_PATH descriptor across the launcher call,
   // which `shell.openPath` / `open(1)` take a path for, not an fd.
   try {
-    return { ok: true, resolved: validatePath(realPath, getAllowedBases()) }
+    return { ok: true, resolved: validatePath(realPath, allowedBases) }
   } catch {
     return { ok: false, reason: 'invalid-path' }
   }
@@ -179,7 +182,12 @@ function pathFailure(
 async function revealInFinder(
   folderPath: AbsolutePath,
 ): Promise<FolderActionResult> {
-  const existence = await resolveExistingPath(folderPath)
+  // Backups of a damaged record can only be looked at in Finder.
+  const recordStore = getRecordStoreFolder()
+  const existence = await resolveExistingPath(folderPath, [
+    ...getAllowedBases(),
+    ...(recordStore ? [recordStore] : []),
+  ])
   if (!existence.ok) return pathFailure(existence.reason, folderPath)
   const errMessage = await shell.openPath(existence.resolved)
   if (errMessage !== '') {

@@ -9,6 +9,16 @@ import type {
   BackgroundSnapshot,
   BackgroundUploadDraft,
 } from './backgrounds'
+import type {
+  AdoptSavedProtectionOptions,
+  AdoptSavedProtectionResult,
+  ProtectFoldersOptions,
+  ProtectFoldersResult,
+  ProtectionActionResult,
+  ProtectionCheckResult,
+  ProtectionRecordOptions,
+  RestoreVersionOptions,
+} from './protection'
 import type { Settings, SettingsPatch } from './settings'
 import type {
   SkillFileRead,
@@ -122,6 +132,31 @@ export interface IpcInvokeContract {
     args: [RestoreDeletedSkillOptions]
     result: RestoreDeletedSkillResult
   }
+  'protection:check': { args: []; result: ProtectionCheckResult }
+  'protection:protect': {
+    args: [ProtectFoldersOptions]
+    result: ProtectFoldersResult
+  }
+  'protection:repair': {
+    args: [ProtectionRecordOptions]
+    result: ProtectionActionResult
+  }
+  'protection:restore': {
+    args: [RestoreVersionOptions]
+    result: ProtectionActionResult
+  }
+  'protection:unprotect': {
+    args: [ProtectionRecordOptions]
+    result: ProtectionActionResult
+  }
+  'protection:deleteBackups': {
+    args: [ProtectionRecordOptions]
+    result: ProtectionActionResult
+  }
+  'protection:adoptSaved': {
+    args: [AdoptSavedProtectionOptions]
+    result: AdoptSavedProtectionResult
+  }
   'agents:getAll': { args: []; result: Agent[] }
   'agents:removeEmptyFolder': {
     args: [RemoveEmptyAgentFolderOptions]
@@ -223,16 +258,25 @@ export type IpcInvokeChannel = keyof IpcInvokeContract
 /** Union of every one-way (main → renderer) IPC event channel name in {@link IpcEventContract}. */
 export type IpcEventChannel = keyof IpcEventContract
 
-/** Preload, renderer and E2E derive the background bridge from the invoke/event contract together. */
-export type BackgroundsApi = {
+/**
+ * Bridge methods of one feature, taken from its `<feature>:<method>` channels.
+ * @example InvokeApi<'protection'>['check'] // () => Promise<ProtectionCheckResult>
+ */
+type InvokeApi<Feature extends string> = {
   [
     Channel in Extract<
       IpcInvokeChannel,
-      `backgrounds:${string}`
-    > as Channel extends `backgrounds:${infer Method}` ? Method : never
+      `${Feature}:${string}`
+    > as Channel extends `${Feature}:${infer Method}` ? Method : never
   ]: (
     ...args: IpcInvokeContract[Channel]['args']
   ) => Promise<IpcInvokeContract[Channel]['result']>
-} & {
+}
+
+/** Preload, renderer and E2E derive the Protect bridge from the contract together. */
+export type ProtectionApi = InvokeApi<'protection'>
+
+/** Preload, renderer and E2E derive the background bridge from the invoke/event contract together. */
+export type BackgroundsApi = InvokeApi<'backgrounds'> & {
   onChanged: (callback: (snapshot: BackgroundSnapshot) => void) => () => void
 }

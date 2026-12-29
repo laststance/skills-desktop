@@ -19,6 +19,12 @@ import {
   isSameFilesystemIdentity,
 } from '@/main/services/filesystemIdentity'
 import { getAllowedBases, validatePath } from '@/main/services/pathValidation'
+import {
+  assertNotProtected,
+  findProtectedPaths,
+  openCopiedFolder,
+  runInProtectionQueue,
+} from '@/main/services/protection/protectionService'
 import { runLockWrite } from '@/main/services/skillLockService'
 import { scanSkills } from '@/main/services/skillScanner'
 import { isValidSkillDir } from '@/main/services/skillValidation'
@@ -220,28 +226,10 @@ async function trashReviewedDirectory(
 }
 
 /**
- * Normalize renderer-provided protected slots to direct children of the selected agent directory so only reviewed protected entries can survive deletion.
- * @param agentPath - Selected agent skills directory from main-process constants.
- * @param protectedSkillPaths - Renderer-scanned protected slots for this agent.
- * @returns Resolved direct-child paths that should remain in place.
- * @example normalizeProtectedAgentSlotPaths('/Users/me/.cursor/skills', ['/Users/me/.cursor/skills/task'])
- */
-function normalizeProtectedAgentSlotPaths(
-  agentPath: AbsolutePath,
-  protectedSkillPaths: AbsolutePath[],
-): ReadonlySet<string> {
-  return new Set(
-    protectedSkillPaths.map((slotPath) =>
-      resolve(assertAgentSlotPath(slotPath, agentPath)),
-    ),
-  )
-}
-
-/**
  * Trash one unprotected direct child of an agent skills folder after capturing its current identity; this leaves protected siblings untouched.
  * @param entryPath - Direct child inside the reviewed agent skills folder.
  * @returns True when an entry was removed, false when it was already gone.
- * @example await trashUnprotectedAgentEntry('/Users/me/.cursor/skills/unlocked')
+ * @example await trashUnprotectedAgentEntry('/Users/me/.cursor/skills/task')
  */
 async function trashUnprotectedAgentEntry(
   entryPath: AbsolutePath,
@@ -398,10 +386,12 @@ async function removeReviewedPathFromAgent(
     // copy), both of which are valid bases. Restricting to [agentPath] alone
     // would false-positive every symlinked-skill unlink.
     validatePath(reviewedLinkPath, getAllowedBases())
+    await assertNotProtected(reviewedLinkPath)
   } catch (error) {
     return {
       success: false,
       error: extractErrorMessage(error, 'Invalid link path'),
+      code: errorCode(error),
     }
   }
   let stats: Stats
@@ -461,6 +451,7 @@ async function clearReviewedBrokenSymlinkSlot(item: {
     }
 
     assertAgentSlotPath(item.linkPath, agent.path)
+    await assertNotProtected(item.linkPath)
 
     let stats: Stats
     try {
@@ -581,6 +572,7 @@ async function clearReviewedOrphanLink(
   }
 
   assertAgentSlotPath(reviewedLink.linkPath, agent.path)
+  await assertNotProtected(reviewedLink.linkPath)
 
   let stats: Stats
   try {
@@ -671,6 +663,19 @@ async function clearReviewedOrphanRecord(item: {
 }
 
 /**
+ * Register a handler that deletes or unlinks something. It waits until no
+ * protection action runs, so its guard and its delete see the same disk.
+ * @param channel - Destructive channel. `skills.protectionGuard.integration.test.ts` lists all of them.
+ * @param handler - Handler that asks {@link assertNotProtected} or {@link findProtectedPaths} before it changes the disk.
+ * @example guardedHandle(IPC_CHANNELS.SKILLS_DELETE_BATCH, async (event, options) => deleteSkills(event, options))
+ */
+const guardedHandle: typeof typedHandle = (channel, handler) => {
+  typedHandle(channel, async (...args) =>
+    runInProtectionQueue(async () => handler(...args)),
+  )
+}
+
+/**
  * Register IPC handlers for skills operations
  */
 export function registerSkillsHandlers(): void {
@@ -683,7 +688,7 @@ export function registerSkillsHandlers(): void {
    * @param options - skillName, agentId, linkPath
    * @returns UnlinkResult with success status and optional error
    */
-  typedHandle(IPC_CHANNELS.SKILLS_UNLINK_FROM_AGENT, async (_, options) => {
+  guardedHandle(IPC_CHANNELS.SKILLS_UNLINK_FROM_AGENT, async (_, options) => {
     const { agentId, linkPath } = options
 
     try {
@@ -699,6 +704,7 @@ export function registerSkillsHandlers(): void {
       // in ~/.agents/skills/. Without SOURCE_DIR in the allowed bases, every
       // symlinked-skill unlink fails with "Path traversal attempt detected".
       validatePath(derivedLinkPath, getAllowedBases())
+      await assertNotProtected(derivedLinkPath)
       let stats: Stats
       try {
         stats = await fs.lstat(derivedLinkPath)
@@ -772,140 +778,129 @@ export function registerSkillsHandlers(): void {
    * @param options - agentId, agentPath, and reviewed directory identity.
    * @returns RemoveAllFromAgentResult with item count removed
    */
-  typedHandle(IPC_CHANNELS.SKILLS_REMOVE_ALL_FROM_AGENT, async (_, options) => {
-    const { agentId, agentPath } = options
+  guardedHandle(
+    IPC_CHANNELS.SKILLS_REMOVE_ALL_FROM_AGENT,
+    async (_, options) => {
+      const { agentId, agentPath } = options
 
-    try {
-      const agent = findAgentById(agentId)
-      if (!agent) {
-        return {
-          success: false,
-          removedCount: toSkillCount(0),
-          error: 'Agent not found',
-        }
-      }
-
-      const derivedAgentPath = assertDerivedPathMatch(
-        agentPath,
-        agent.path,
-        'agent path',
-      )
-
-      const agentBases = AGENTS.map((a) => a.path)
-      // validatePath throws on traversal attempts. We discard the return
-      // value intentionally: SHARED_AGENT_PATHS is keyed by the resolve()-
-      // normalized join() form, NOT by realpath, to avoid macOS firmlink
-      // (/var → /private/var) false negatives. isSharedAgentPath handles
-      // symlink aliases itself via its realpathSync fallback. Using the
-      // derived raw agent path for trashItem is also safer: trashItem on a
-      // symlink moves the symlink, not its target.
-      validatePath(derivedAgentPath, agentBases)
-
-      if (isSharedAgentPath(derivedAgentPath)) {
-        return {
-          success: false,
-          removedCount: toSkillCount(0),
-          error:
-            'Refusing to delete a shared skills folder. This directory is used by the Universal source and/or multiple agents — deleting it would cascade beyond the selected agent.',
-        }
-      }
-
-      // Idempotent missing-dir handling: lstat first because shell.trashItem
-      // throws ENOENT and follows no reviewed identity by itself.
-      let stats: Stats
       try {
-        stats = await fs.lstat(derivedAgentPath)
-      } catch (error) {
-        if (errorCode(error) === 'ENOENT') {
-          return { success: true, removedCount: toSkillCount(0) }
+        const agent = findAgentById(agentId)
+        if (!agent) {
+          return {
+            success: false,
+            removedCount: toSkillCount(0),
+            error: 'Agent not found',
+          }
         }
-        throw error
-      }
-      if (!stats.isDirectory() || stats.isSymbolicLink()) {
+
+        const derivedAgentPath = assertDerivedPathMatch(
+          agentPath,
+          agent.path,
+          'agent path',
+        )
+
+        const agentBases = AGENTS.map((a) => a.path)
+        // validatePath throws on traversal attempts. We discard the return
+        // value intentionally: SHARED_AGENT_PATHS is keyed by the resolve()-
+        // normalized join() form, NOT by realpath, to avoid macOS firmlink
+        // (/var → /private/var) false negatives. isSharedAgentPath handles
+        // symlink aliases itself via its realpathSync fallback. Using the
+        // derived raw agent path for trashItem is also safer: trashItem on a
+        // symlink moves the symlink, not its target.
+        validatePath(derivedAgentPath, agentBases)
+
+        if (isSharedAgentPath(derivedAgentPath)) {
+          return {
+            success: false,
+            removedCount: toSkillCount(0),
+            error:
+              'Refusing to delete a shared skills folder. This directory is used by the Universal source and/or multiple agents — deleting it would cascade beyond the selected agent.',
+          }
+        }
+
+        // Idempotent missing-dir handling: lstat first because shell.trashItem
+        // throws ENOENT and follows no reviewed identity by itself.
+        let stats: Stats
+        try {
+          stats = await fs.lstat(derivedAgentPath)
+        } catch (error) {
+          if (errorCode(error) === 'ENOENT') {
+            return { success: true, removedCount: toSkillCount(0) }
+          }
+          throw error
+        }
+        if (!stats.isDirectory() || stats.isSymbolicLink()) {
+          return {
+            success: false,
+            removedCount: toSkillCount(0),
+            error: 'Reviewed agent skills path is no longer a real directory.',
+          }
+        }
+        // Pre-rename gate: catch a same-path replacement before quarantining,
+        // including the reused-inode case dev+ino alone misses on ext4/CI.
+        if (!isReviewedEntryUnchanged(stats, options.filesystemIdentity)) {
+          return {
+            success: false,
+            removedCount: toSkillCount(0),
+            error: 'Reviewed agent skills folder changed since review.',
+          }
+        }
+
+        // A folder that cannot be listed can hold a protected skill, so it stays.
+        const entries = (await fs.readdir(derivedAgentPath)).sort()
+        const protectedExistingPaths = await findProtectedPaths(
+          entries.map((entryName) =>
+            resolve(join(derivedAgentPath, entryName)),
+          ),
+        )
+
+        if (protectedExistingPaths.size > 0) {
+          let removedCount = 0
+          for (const entryName of entries) {
+            // The parent folder can be replaced between readdir() and child
+            // deletion; re-check it before each mutation so the loop cannot
+            // follow a fresh symlink into an unrelated directory.
+            await assertReviewedAgentFolderStillCurrent(
+              derivedAgentPath,
+              options.filesystemIdentity,
+            )
+            const entryPath = toAbsolutePath(join(derivedAgentPath, entryName))
+            // Protected entries stay in place so the folder remains usable.
+            if (protectedExistingPaths.has(resolve(entryPath))) continue
+
+            // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial filesystem mutations preserve predictable Trash ordering and stop on the first protected-folder delete failure.
+            const removed = await trashUnprotectedAgentEntry(entryPath)
+            if (removed) removedCount++
+          }
+
+          return {
+            success: true,
+            removedCount: toSkillCount(removedCount),
+            preservedCount: toSkillCount(protectedExistingPaths.size),
+          }
+        }
+
+        // Move to OS trash instead of hard-rm, but only after quarantining the
+        // exact reviewed skills folder to close same-path replacement races.
+        await trashReviewedDirectory(
+          derivedAgentPath,
+          options.filesystemIdentity,
+          {
+            staleMessage: 'Reviewed agent skills folder changed since review.',
+            validateSkillDirectory: false,
+          },
+        )
+
+        return { success: true, removedCount: toSkillCount(entries.length) }
+      } catch (error) {
         return {
           success: false,
           removedCount: toSkillCount(0),
-          error: 'Reviewed agent skills path is no longer a real directory.',
+          error: extractErrorMessage(error),
         }
       }
-      // Pre-rename gate: catch a same-path replacement before quarantining,
-      // including the reused-inode case dev+ino alone misses on ext4/CI.
-      if (!isReviewedEntryUnchanged(stats, options.filesystemIdentity)) {
-        return {
-          success: false,
-          removedCount: toSkillCount(0),
-          error: 'Reviewed agent skills folder changed since review.',
-        }
-      }
-
-      const protectedSlotPaths = normalizeProtectedAgentSlotPaths(
-        derivedAgentPath,
-        options.protectedSkillPaths ?? [],
-      )
-      let entries: string[] = []
-      try {
-        entries = (await fs.readdir(derivedAgentPath)).sort()
-      } catch (error) {
-        if (protectedSlotPaths.size > 0) {
-          throw new Error(
-            `Cannot inspect protected skills before deleting folder: ${extractErrorMessage(error)}`,
-          )
-        }
-        // Directory may be unreadable (permissions) — proceed to trash anyway
-      }
-
-      const protectedExistingPaths = new Set(
-        entries
-          .map((entryName) => resolve(join(derivedAgentPath, entryName)))
-          .filter((entryPath) => protectedSlotPaths.has(entryPath)),
-      )
-
-      if (protectedExistingPaths.size > 0) {
-        let removedCount = 0
-        for (const entryName of entries) {
-          // The parent folder can be replaced between readdir() and child
-          // deletion; re-check it before each mutation so the loop cannot
-          // follow a fresh symlink into an unrelated directory.
-          await assertReviewedAgentFolderStillCurrent(
-            derivedAgentPath,
-            options.filesystemIdentity,
-          )
-          const entryPath = toAbsolutePath(join(derivedAgentPath, entryName))
-          // Protected entries stay in place so the folder remains usable.
-          if (protectedExistingPaths.has(resolve(entryPath))) continue
-
-          // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial filesystem mutations preserve predictable Trash ordering and stop on the first protected-folder delete failure.
-          const removed = await trashUnprotectedAgentEntry(entryPath)
-          if (removed) removedCount++
-        }
-
-        return {
-          success: true,
-          removedCount: toSkillCount(removedCount),
-          preservedCount: toSkillCount(protectedExistingPaths.size),
-        }
-      }
-
-      // Move to OS trash instead of hard-rm, but only after quarantining the
-      // exact reviewed skills folder to close same-path replacement races.
-      await trashReviewedDirectory(
-        derivedAgentPath,
-        options.filesystemIdentity,
-        {
-          staleMessage: 'Reviewed agent skills folder changed since review.',
-          validateSkillDirectory: false,
-        },
-      )
-
-      return { success: true, removedCount: toSkillCount(entries.length) }
-    } catch (error) {
-      return {
-        success: false,
-        removedCount: toSkillCount(0),
-        error: extractErrorMessage(error),
-      }
-    }
-  })
+    },
+  )
 
   /**
    * Delete a single skill by delegating to trashService so the single-delete
@@ -917,9 +912,10 @@ export function registerSkillsHandlers(): void {
    * @param options - Reviewed skill name, path, and filesystem identity.
    * @returns DeleteSkillResult with symlinksRemoved + cascadeAgents
    */
-  typedHandle(IPC_CHANNELS.SKILLS_DELETE, async (_, options) => {
+  guardedHandle(IPC_CHANNELS.SKILLS_DELETE, async (_, options) => {
     const { skillName, skillPath } = options
     try {
+      await assertNotProtected(skillPath)
       const { cascadeAgents, symlinksRemoved } = await moveToTrash(
         skillName,
         skillPath,
@@ -964,7 +960,7 @@ export function registerSkillsHandlers(): void {
    * @param options - items: Array<{ skillName, skillPath }>
    * @returns BulkDeleteResult with per-item discriminated outcome
    */
-  typedHandle(
+  guardedHandle(
     IPC_CHANNELS.SKILLS_DELETE_BATCH,
     async (event: IpcMainInvokeEvent, options) => {
       const { items } = options
@@ -978,6 +974,7 @@ export function registerSkillsHandlers(): void {
       ] of items.entries()) {
         try {
           // react-doctor-disable-next-line react-doctor/async-await-in-loop -- runs serially so per-item tombstone/symlink/manifest writes don't race; moveToTrash calls share mutable trash + manifest state.
+          await assertNotProtected(skillPath)
           const moveResult = await moveToTrash(
             skillName,
             skillPath,
@@ -1031,14 +1028,17 @@ export function registerSkillsHandlers(): void {
    * @returns Per-orphan cleanup outcomes with no tombstones
    * @example clearOrphanSymlinks({ items: [{ skillName: 'abandoned', agents: [...] }] })
    */
-  typedHandle(IPC_CHANNELS.SKILLS_CLEAR_ORPHAN_SYMLINKS, async (_, options) => {
-    const results: ClearOrphanSymlinkItemResult[] = []
-    for (const item of options.items) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each item revalidates and unlinks cascading symlinks on disk; parallelizing fans out lstat/unlink fds (EMFILE) and loses ordered reporting for no local-fs gain.
-      results.push(await clearReviewedOrphanRecord(item))
-    }
-    return { items: results }
-  })
+  guardedHandle(
+    IPC_CHANNELS.SKILLS_CLEAR_ORPHAN_SYMLINKS,
+    async (_, options) => {
+      const results: ClearOrphanSymlinkItemResult[] = []
+      for (const item of options.items) {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each item revalidates and unlinks cascading symlinks on disk; parallelizing fans out lstat/unlink fds (EMFILE) and loses ordered reporting for no local-fs gain.
+        results.push(await clearReviewedOrphanRecord(item))
+      }
+      return { items: results }
+    },
+  )
 
   /**
    * Clear reviewed broken symlink slots with exact main-process revalidation.
@@ -1048,7 +1048,7 @@ export function registerSkillsHandlers(): void {
    * @returns Per-slot unlink outcomes
    * @example clearBrokenSymlinkSlots({ items: [{ agentId: 'codex', linkName: 'task', linkPath, targetPath }] })
    */
-  typedHandle(
+  guardedHandle(
     IPC_CHANNELS.SKILLS_CLEAR_BROKEN_SYMLINK_SLOTS,
     async (_, options) => {
       const results: ClearBrokenSymlinkSlotItemResult[] = []
@@ -1067,7 +1067,7 @@ export function registerSkillsHandlers(): void {
    * @param options - agentId and reviewed linkPath+targetPath items.
    * @returns BulkUnlinkResult with per-item discriminated outcome
    */
-  typedHandle(
+  guardedHandle(
     IPC_CHANNELS.SKILLS_UNLINK_MANY_FROM_AGENT,
     async (_, options) => {
       const { agentId, items } = options
@@ -1321,6 +1321,7 @@ export function registerSkillsHandlers(): void {
               recursive: true,
               verbatimSymlinks: true,
             })
+            await openCopiedFolder(sourcePath, destPath)
           }
           copied++
           copiedAgentNames.push(agent.name)
