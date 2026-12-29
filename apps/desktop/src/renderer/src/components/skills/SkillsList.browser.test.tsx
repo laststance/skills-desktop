@@ -21,6 +21,9 @@ const mockGetAll = vi.fn()
 /** The list column in the 800px minimum window at the default split: (800 - 272px sidebar) / 2. */
 const MIN_WINDOW_LIST_COLUMN_WIDTH_PX = 264
 
+/** The list pane of a 1200px window at the default split: one column of cards. */
+const ONE_COLUMN_PANE_WIDTH_PX = 464
+
 beforeEach(() => {
   // Stub the IPC bridge so the SkillsList useEffect dispatch of fetchSkills
   // does not throw. The thunk fires on mount; tests assert the *render branch*
@@ -293,7 +296,10 @@ describe('SkillsList scrollbar gutter layout', () => {
     )
 
     // Act
-    const screen = await renderInstalledListShell({ items: visibleSkills })
+    const screen = await renderInstalledListShell(
+      { items: visibleSkills },
+      ONE_COLUMN_PANE_WIDTH_PX,
+    )
     await expect.element(screen.getByText('skill-0')).toBeVisible()
 
     // Assert
@@ -320,7 +326,10 @@ describe('SkillsList scrollbar gutter layout', () => {
     ]
 
     // Act
-    const screen = await renderInstalledListShell({ items: visibleSkills })
+    const screen = await renderInstalledListShell(
+      { items: visibleSkills },
+      ONE_COLUMN_PANE_WIDTH_PX,
+    )
     await expect.element(screen.getByText('single-skill')).toBeVisible()
 
     // Assert
@@ -607,7 +616,7 @@ describe('personal bookmark categories in Installed', () => {
       setBookmarkCategoryFilter({ surface: 'installed', id: 'uncategorized' }),
     )
     const list = screen.getByRole('list').element()
-    const firstRow = list.firstElementChild!
+    const firstRow = screen.getByRole('listitem').first().element()
     list.scrollTop =
       firstRow.getBoundingClientRect().height * 11 - list.clientHeight
     const remove = screen.getByRole('button', {
@@ -953,6 +962,215 @@ describe('SkillsList failed-row flash', () => {
 
     // Assert — the remounted row shows the rest of the flash
     await expect.poll(() => isRowFlashingRed('task')).toBe(true)
+  })
+})
+
+describe('SkillsList columns', () => {
+  /** Skills named skill-000, skill-001, … so the name tells the position. */
+  function makeNumberedSkills(count: number): Skill[] {
+    return Array.from({ length: count }, (_value, index) => {
+      const name = `skill-${String(index).padStart(3, '0')}`
+      return makeSkill({
+        name: toSkillName(name),
+        path: toAbsolutePath(`/home/user/.agents/skills/${name}`),
+      })
+    })
+  }
+
+  /** The list pane in a tall shell; `resize` stands for a window or Inspector change. */
+  async function renderPane(paneWidthPx: number, items: Skill[]) {
+    mockGetAll.mockReturnValue(new Promise(() => {}))
+    const store = await createStore({ items })
+    const { SkillsList } = await import('./SkillsList')
+    const screen = await render(
+      <Provider store={store}>
+        <TooltipProvider>
+          <div
+            data-testid="pane"
+            className="pl-4 pr-[5px]"
+            style={{ height: 900, width: paneWidthPx }}
+          >
+            <SkillsList />
+          </div>
+        </TooltipProvider>
+      </Provider>,
+    )
+    const pane = requireHTMLElement(
+      screen.getByTestId('pane').element(),
+      'pane',
+    )
+    const resize = (widthPx: number): void => {
+      pane.style.width = `${widthPx}px`
+    }
+    return { store, screen, pane, resize }
+  }
+
+  function getCard(name: string): HTMLElement {
+    return requireHTMLElement(
+      document.querySelector(`[data-skill-name="${name}"]`),
+      name,
+    )
+  }
+
+  /** Cards on the first line that starts inside the view, left to right. */
+  function getFirstVisibleLine(): string[] {
+    const listTop = requireHTMLElement(
+      document.querySelector('[role="list"]'),
+      'list',
+    ).getBoundingClientRect().top
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-skill-name]'),
+    ).filter((card) => card.getBoundingClientRect().top >= listTop - 1)
+    const lineTop = Math.min(
+      ...cards.map((card) => card.getBoundingClientRect().top),
+    )
+    return cards
+      .filter((card) => card.getBoundingClientRect().top - lineTop < 1)
+      .map((card) => card.dataset['skillName'] ?? '')
+  }
+
+  test.each([
+    { paneWidthPx: 264, columns: 1, cardWidthPx: 232 },
+    { paneWidthPx: 715, columns: 1, cardWidthPx: 683 },
+    { paneWidthPx: 716, columns: 2, cardWidthPx: 336 },
+    { paneWidthPx: 1192, columns: 3, cardWidthPx: 379 },
+    { paneWidthPx: 1456, columns: 4, cardWidthPx: 347 },
+    { paneWidthPx: 2288, columns: 4, cardWidthPx: 555 },
+  ])(
+    'shows $columns columns of $cardWidthPx px cards in a $paneWidthPx px pane',
+    async ({ paneWidthPx, columns, cardWidthPx }) => {
+      // Arrange + Act
+      const { pane } = await renderPane(paneWidthPx, makeNumberedSkills(12))
+      await expect.poll(() => getFirstVisibleLine()).toHaveLength(columns)
+
+      // Assert — reads left to right, and the last card ends where the header does
+      const line = getFirstVisibleLine()
+      expect(line).toEqual(
+        ['skill-000', 'skill-001', 'skill-002', 'skill-003'].slice(0, columns),
+      )
+      const rects = line.map((name) => getCard(name).getBoundingClientRect())
+      expect(Math.round(rects[0].width)).toBe(cardWidthPx)
+      expect(
+        Math.round(
+          pane.getBoundingClientRect().right - rects[columns - 1].right,
+        ),
+      ).toBe(16)
+    },
+  )
+
+  test('ends the cards of one line together when only one has a description', async () => {
+    // Arrange
+    const [first, second] = makeNumberedSkills(2)
+
+    // Act
+    await renderPane(728, [first, { ...second, description: '' }])
+    await expect.poll(() => getFirstVisibleLine()).toHaveLength(2)
+
+    // Assert
+    expect(getCard('skill-001').getBoundingClientRect().bottom).toBe(
+      getCard('skill-000').getBoundingClientRect().bottom,
+    )
+  })
+
+  test('keeps the focused control and its card in view while the columns go from 4 to 1 and back', async () => {
+    // Arrange — the card sits in the fourth line of a list that is at the top
+    const { resize, screen } = await renderPane(1456, makeNumberedSkills(137))
+    await expect.poll(() => getFirstVisibleLine()).toHaveLength(4)
+    const card = getCard('skill-015')
+    const checkbox = requireHTMLElement(
+      screen.getByRole('checkbox', { name: 'Select skill-015' }).element(),
+      'checkbox',
+    )
+    checkbox.focus()
+
+    // Act + Assert — one column
+    resize(464)
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-015'])
+    expect(document.activeElement).toBe(checkbox)
+    expect(getCard('skill-015')).toBe(card)
+
+    // Act + Assert — four columns again
+    resize(1456)
+    await expect
+      .poll(() => getFirstVisibleLine())
+      .toEqual(['skill-012', 'skill-013', 'skill-014', 'skill-015'])
+    expect(document.activeElement).toBe(checkbox)
+    expect(getCard('skill-015')).toBe(card)
+  })
+
+  test('stays at the top when the columns change and nothing is focused', async () => {
+    // Arrange
+    const { resize } = await renderPane(1456, makeNumberedSkills(137))
+    await expect.poll(() => getFirstVisibleLine()).toHaveLength(4)
+
+    // Act + Assert
+    resize(464)
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-000'])
+    resize(1192)
+    await expect
+      .poll(() => getFirstVisibleLine())
+      .toEqual(['skill-000', 'skill-001', 'skill-002'])
+  })
+
+  test('returns to the skill the user scrolled to after passing through every column count', async () => {
+    // Arrange — line 11 of a one-column list
+    const { resize } = await renderPane(464, makeNumberedSkills(137))
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-000'])
+    const list = requireHTMLElement(
+      document.querySelector('[role="list"]'),
+      'list',
+    )
+    const lineHeight =
+      getCard('skill-001').getBoundingClientRect().top -
+      getCard('skill-000').getBoundingClientRect().top
+    list.scrollTop = lineHeight * 11
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-011'])
+
+    // Act + Assert — the skill stays in the first line at every count
+    for (const [widthPx, columns] of [
+      [1456, 4],
+      [1192, 3],
+      [728, 2],
+    ]) {
+      resize(widthPx)
+      await expect.poll(() => getFirstVisibleLine()).toHaveLength(columns)
+      expect(getFirstVisibleLine()).toContain('skill-011')
+    }
+    resize(464)
+    await expect.poll(() => getFirstVisibleLine()).toEqual(['skill-011'])
+  })
+
+  test('keeps an open category menu when a refresh adds a skill before the card', async () => {
+    // Arrange
+    const skills = makeNumberedSkills(8)
+    const { store, screen } = await renderPane(1456, skills)
+    const { addBookmark } =
+      await import('@/renderer/src/redux/slices/bookmarkSlice')
+    const { fetchSkills } =
+      await import('@/renderer/src/redux/slices/skillsSlice')
+    store.dispatch(
+      addBookmark({
+        name: toSkillName('skill-003'),
+        repo: '',
+        url: toHttpUrl('https://example.test'),
+      }),
+    )
+    await screen.getByRole('button', { name: 'Set category' }).click()
+    const menu = screen.getByRole('menu', { name: 'Category for skill-003' })
+    await expect.element(menu).toBeVisible()
+
+    // Act — skill-003 moves from the end of line one to the start of line two
+    store.dispatch(
+      fetchSkills.fulfilled(
+        [makeSkill({ name: toSkillName('a-new-skill') }), ...skills],
+        'refresh-req',
+      ),
+    )
+    await expect.poll(() => getFirstVisibleLine()).toContain('a-new-skill')
+
+    // Assert
+    expect(getFirstVisibleLine()).not.toContain('skill-003')
+    await expect.element(menu).toBeVisible()
   })
 })
 

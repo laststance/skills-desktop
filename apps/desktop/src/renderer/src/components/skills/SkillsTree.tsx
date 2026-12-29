@@ -18,6 +18,7 @@ import {
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'
 import { useSkillFilesCache } from '@/renderer/src/hooks/SkillFilesProvider'
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
+import { useElementWidth } from '@/renderer/src/hooks/useElementWidth'
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
@@ -35,6 +36,10 @@ import {
   toggleSelection,
 } from '@/renderer/src/redux/slices/skillsSlice'
 import { pluralize } from '@/renderer/src/utils/pluralize'
+import {
+  SKILL_COLUMN_END_INSET_PX,
+  SKILL_COLUMN_GAP_PX,
+} from '@/shared/constants'
 import type { AbsolutePath, Skill } from '@/shared/types'
 
 import { selectCategoryForSkill } from '../../redux/slices/bookmarkSlice'
@@ -42,6 +47,13 @@ import { BookmarkCategoryLabel } from '../bookmarks/BookmarkCategoryLabel'
 import { categoryAppearance } from '../bookmarks/categoryAppearance'
 
 import { computeRangeSelection } from './bulkDeleteHelpers'
+import {
+  findFirstVisibleRow,
+  findTreeRow,
+  getRowTops,
+  getSkillColumnCount,
+  splitTreeColumns,
+} from './skillColumns'
 import {
   getBulkIneligibilityReason,
   getSkillItemVisibility,
@@ -53,6 +65,7 @@ import {
   skillTreeFileId,
   type SkillTreeNode,
 } from './skillTreeModel'
+import { useColumnAnchor } from './useColumnAnchor'
 
 type TreeModel = ReturnType<typeof useFileTree>['model']
 type TreeRow = ReturnType<TreeModel['getVisibleRows']>[number]
@@ -217,7 +230,10 @@ function SkillTreeRow({
   )
 }
 
-/** Virtualized Installed hierarchy. Pierre owns hierarchy/focus; Redux owns domain navigation and bulk selection.
+/**
+ * Virtualized Installed hierarchy. Pierre owns hierarchy/focus; Redux owns domain navigation and bulk selection.
+ * One model fills 1 to 4 columns, top to bottom: every column is its own list
+ * in one shared scroller, so opening a skill makes only its column longer.
  * @example <SkillsTree collapseToken={0} onExpandedChange={setExpanded} />
  */
 export function SkillsTree({
@@ -279,27 +295,26 @@ export function SkillsTree({
       return a.segments.length - b.segments.length
     },
   })
-  const rows = useFileTreeSelector(
-    model,
-    (tree) => tree.getVisibleRows(0, tree.getVisibleCount() - 1),
-    (previous, next) =>
-      previous.length === next.length &&
-      previous.every((row, index) => {
-        const other = next[index]
-        return (
-          row.path === other.path &&
-          row.isFocused === other.isFocused &&
-          row.isExpanded === other.isExpanded &&
-          row.hasChildren === other.hasChildren &&
-          row.level === other.level &&
-          row.posInSet === other.posInSet &&
-          row.setSize === other.setSize
-        )
-      }),
-  )
-  const focused = useFileTreeSelector(model, (tree) => tree.getFocusedPath())
-  const list = useRef<ListImperativeAPI | null>(null)
+  const rows = useFileTreeSelector(model, selectVisibleRows, areRowsEqual)
+  const focused = useFileTreeSelector(model, selectFocusedPath)
+  const { attach, element: scroller, width } = useElementWidth()
+  const columnCount = getSkillColumnCount(width)
+  const columns = splitTreeColumns(rows, columnCount)
+  const columnLists = useRef<(ListImperativeAPI | null)[]>([])
   const container = useRef<HTMLDivElement>(null)
+  /** Scrolls a row into view in whichever column it is drawn now. */
+  const scrollToRow = (path: string, align: 'auto' | 'start'): void => {
+    const position = findTreeRow(columns, path)
+    if (position === null) return
+    columnLists.current[position.column]?.scrollToRow({
+      index: position.index,
+      align,
+      behavior: 'instant',
+    })
+  }
+  // A delayed file listing scrolls after later renders, so it needs the newest columns.
+  const latestScrollToRow = useRef(scrollToRow)
+  latestScrollToRow.current = scrollToRow
   const idPrefix = useId()
   const [menu, setOpenMenu] = useState<string | null>(null)
   const setMenu = (path: string | null): void => {
@@ -407,22 +422,54 @@ export function SkillsTree({
         const item = model.getItem(parent)
         if (item && 'expand' in item) item.expand()
       }
-      const index = model
-        .getVisibleRows(0, model.getVisibleCount() - 1)
-        .findIndex((row) => row.path === target)
-      if (index >= 0)
-        requestAnimationFrame(() =>
-          list.current?.scrollToRow({ index, align: 'auto' }),
-        )
+      requestAnimationFrame(() => latestScrollToRow.current(target, 'auto'))
     })
     return (): void => {
       reveal.current += 1
     }
   }, [cache, model])
   useCycleEffect(() => {
-    const index = rows.findIndex((row) => row.path === focused)
-    if (index >= 0) list.current?.scrollToRow({ index, align: 'auto' })
+    if (focused) latestScrollToRow.current(focused, 'auto')
   }, [focused, rows])
+
+  const handleScroll = useColumnAnchor({
+    scroller,
+    columns: columnCount,
+    findFirstVisible: (scrollTop) => {
+      // The leftmost column can end above the view while an open skill beside it goes on.
+      for (const columnRows of columns) {
+        const index = findFirstVisibleRow(
+          getRowTops(columnRows.map(getRowHeight)),
+          scrollTop,
+        )
+        // Keep the skill, not one of its files: a file means little without its name.
+        if (index >= 0) return columnRows[index].path.split('/')[0] + '/'
+      }
+      return null
+    },
+    findVisibleFocus: (previousColumnCount, previousScrollTop) => {
+      if (
+        scroller === null ||
+        !focused ||
+        container.current !== document.activeElement
+      )
+        return null
+      const previousColumns = splitTreeColumns(rows, previousColumnCount)
+      const position = findTreeRow(previousColumns, focused)
+      if (position === null) return null
+      const tops = getRowTops(
+        previousColumns[position.column].map(getRowHeight),
+      )
+      const isVisible =
+        tops[position.index + 1] > previousScrollTop &&
+        tops[position.index] < previousScrollTop + scroller.clientHeight
+      return isVisible ? focused : null
+    },
+    scrollToItem: (path) => {
+      if (path === null) scroller?.scrollTo({ top: 0, behavior: 'instant' })
+      else scrollToRow(path, 'start')
+    },
+  })
 
   const check = (skill: Skill, shift: boolean): void => {
     if (busy || ambiguous.has(skill.name)) return
@@ -535,8 +582,7 @@ export function SkillsTree({
     },
     [cache, onExpandedChange],
   )
-  const props: TreeRowProps = {
-    rows,
+  const rowState: Omit<TreeRowProps, 'rows'> = {
     nodes: input.nodes,
     idPrefix,
     selectedKey,
@@ -578,27 +624,92 @@ export function SkillsTree({
           ? 'Loading skill files…'
           : ''}
       </div>
-      <List<TreeRowProps>
-        listRef={list}
-        rowComponent={SkillTreeRow}
-        rowCount={rows.length}
-        rowHeight={getTreeRowHeight}
-        rowKey={getTreeRowKey}
-        rowProps={props}
-        overscanCount={5}
+      <div
+        ref={attach}
         role="presentation"
-        className="skills-list-scrollbar overflow-x-hidden"
-        style={{ height: '100%' }}
-      />
+        className="skills-list-scrollbar flex h-full items-start overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]"
+        style={{
+          gap: SKILL_COLUMN_GAP_PX,
+          paddingRight: SKILL_COLUMN_END_INSET_PX,
+        }}
+        onScroll={handleScroll}
+      >
+        {columns.map((columnRows, column) => (
+          <List<TreeRowProps>
+            key={column}
+            listRef={(list) => {
+              columnLists.current[column] = list
+            }}
+            rowComponent={SkillTreeRow}
+            rowCount={columnRows.length}
+            rowHeight={getTreeRowHeight}
+            rowKey={getTreeRowKey}
+            rowProps={{ ...rowState, rows: columnRows }}
+            overscanCount={5}
+            role="presentation"
+            className="min-w-0 flex-1"
+            scrollElement={scroller}
+          />
+        ))}
+      </div>
     </div>
   )
+}
+
+/**
+ * Reads the rows the Tree can show now. These three live outside the component
+ * because a new function on each render makes `useFileTreeSelector` return new
+ * rows, and the effect that scrolls to the focused row then runs on every
+ * resize step and takes the user back to it.
+ * @example selectVisibleRows(model) // [{ path: 'r0/', level: 0 }, …]
+ */
+function selectVisibleRows(tree: TreeModel): readonly TreeRow[] {
+  return tree.getVisibleRows(0, tree.getVisibleCount() - 1)
+}
+
+/** Keeps the previous rows while nothing the Tree draws has changed.
+ * @example areRowsEqual(rows, sameRowsAgain) // true
+ */
+function areRowsEqual(
+  previous: readonly TreeRow[],
+  next: readonly TreeRow[],
+): boolean {
+  return (
+    previous.length === next.length &&
+    previous.every((row, index) => {
+      const other = next[index]
+      return (
+        row.path === other.path &&
+        row.isFocused === other.isFocused &&
+        row.isExpanded === other.isExpanded &&
+        row.hasChildren === other.hasChildren &&
+        row.level === other.level &&
+        row.posInSet === other.posInSet &&
+        row.setSize === other.setSize
+      )
+    })
+  )
+}
+
+/** Reads the row the keyboard is on.
+ * @example selectFocusedPath(model) // 'r0/'
+ */
+function selectFocusedPath(tree: TreeModel): string | null {
+  return tree.getFocusedPath()
 }
 
 /** Stable virtualizer callbacks keep layout bookkeeping independent of component renders.
  * @example getTreeRowHeight(0, { rows }) // 44
  */
 function getTreeRowHeight(index: number, { rows }: TreeRowProps): number {
-  return rows[index]?.level === 0 ? 44 : 36
+  return getRowHeight(rows[index])
+}
+
+/** Skills are taller than the files, folders and notices below them.
+ * @example getRowHeight({ level: 0 }) // 44
+ */
+function getRowHeight(row: Pick<TreeRow, 'level'> | undefined): number {
+  return row?.level === 0 ? 44 : 36
 }
 /** Keys virtual rows by the public model identity after filtering or expansion.
  * @example getTreeRowKey(0, { rows }) // 'r0/'

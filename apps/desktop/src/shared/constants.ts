@@ -1309,6 +1309,11 @@ export const KEYBINDINGS = [
   { id: 'app:quit', action: 'Quit Skills Desktop', display: '⌘Q' },
   { id: 'view:reload', action: 'Reload', display: '⌘R' },
   {
+    id: 'view:toggle-inspector',
+    action: 'Show or hide the Inspector',
+    display: '⌃⌘I',
+  },
+  {
     id: 'view:toggle-fullscreen',
     action: 'Toggle full screen',
     display: '⌃⌘F',
@@ -1336,3 +1341,22 @@ export const KEYBINDINGS = [
  * degrade proportionally under zoom — accepted for a desktop utility.
  */
 export const PANEL_MIN_WIDTH_PX = 264
+
+/**
+ * Width every skill card keeps before List and Tree add one more column. It
+ * decides only when to add a column: a single column still shrinks to the
+ * {@link PANEL_MIN_WIDTH_PX} pane.
+ */
+export const SKILL_COLUMN_MIN_WIDTH_PX = 336
+
+/** Space between two skill columns, the same as between two card rows. */
+export const SKILL_COLUMN_GAP_PX = 12
+
+/** Most skill columns on a wide display; past it the cards grow instead. */
+export const SKILL_COLUMN_MAX_COUNT = 4
+
+/**
+ * Space between the skill columns and the reserved scrollbar gutter, so the
+ * cards end where the list header ends.
+ */
+export const SKILL_COLUMN_END_INSET_PX = 5

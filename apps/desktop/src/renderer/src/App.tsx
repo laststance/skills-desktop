@@ -1,4 +1,5 @@
 import type React from 'react'
+import { Activity } from 'react'
 import { Panel, Group, Separator } from 'react-resizable-panels'
 
 import { PANEL_MIN_WIDTH_PX } from '@/shared/constants'
@@ -8,6 +9,11 @@ import { BackgroundCanvas } from './components/background/BackgroundCanvas'
 import { DetailPanel } from './components/layout/DetailPanel'
 import { MainContent } from './components/layout/MainContent'
 import { Sidebar } from './components/layout/Sidebar'
+import { SkillDetailDialog } from './components/layout/SkillDetailDialog'
+import {
+  INSPECTOR_PANEL_ID,
+  useInspectorPanel,
+} from './components/layout/useInspectorPanel'
 import { TooltipProvider } from './components/ui/tooltip'
 import { UpdateToast } from './components/UpdateToast'
 import { SkillFilesProvider } from './hooks/SkillFilesProvider'
@@ -16,6 +22,7 @@ import { useReleaseNotesToast } from './hooks/useReleaseNotesToast'
 import { useSettingsSync } from './hooks/useSettingsSync'
 import { useUpdateNotification } from './hooks/useUpdateNotification'
 import { useAppSelector } from './redux/hooks'
+import { selectIsSkillDetailDialogOpen } from './redux/slices/skillsSlice'
 import { getWindowSurfaceStyle } from './utils/getWindowSurfaceStyle'
 
 const separatorClass =
@@ -23,7 +30,8 @@ const separatorClass =
 
 /**
  * Skills Desktop main application component
- * Layout: Sidebar (272px) | Main | Detail, with independently controlled section opacity.
+ * Layout: Sidebar (272px) | Main | Inspector, with independently controlled section opacity.
+ * The Inspector can be hidden; a selected skill then opens in {@link SkillDetailDialog}.
  * Theme application is handled by Redux listener middleware
  */
 const App = function App(): React.ReactElement {
@@ -41,6 +49,9 @@ const App = function App(): React.ReactElement {
   // After auto-update + restart, fire a one-shot "What's new" toast on the
   // first launch of the new version with a link to the GitHub release notes.
   useReleaseNotesToast()
+
+  const inspector = useInspectorPanel()
+  const isSkillDetailDialogOpen = useAppSelector(selectIsSkillDetailDialogOpen)
 
   const entireOpacity = useAppSelector(
     (state) => state.settings.windowBackgroundOpacityPercent,
@@ -79,7 +90,12 @@ const App = function App(): React.ReactElement {
           >
             <Sidebar />
           </div>
-          <Group orientation="horizontal" className="flex-1 h-full">
+          <Group
+            orientation="horizontal"
+            className="flex-1 h-full"
+            elementRef={inspector.attachGroup}
+            onLayoutChanged={inspector.onLayoutChanged}
+          >
             <Panel defaultSize="50%" minSize={PANEL_MIN_WIDTH_PX}>
               <div
                 data-window-section="center"
@@ -93,26 +109,42 @@ const App = function App(): React.ReactElement {
                 <MainContent />
               </div>
             </Panel>
-            <Separator className={separatorClass} />
-            <Panel defaultSize="50%" minSize={PANEL_MIN_WIDTH_PX}>
-              <div
-                data-window-section="right"
-                className="window-surface h-full"
-                style={getWindowSurfaceStyle(
-                  opacityMode,
-                  rightOpacity,
-                  entireOpacity,
-                )}
-              >
-                <DetailPanel />
-              </div>
+            <Separator
+              className={separatorClass}
+              disabled={!inspector.isOpen}
+            />
+            {/* Both panels keep the 50% default: a double-click on the separator
+                goes back to it. The saved width is applied by the hook. */}
+            <Panel
+              id={INSPECTOR_PANEL_ID}
+              panelRef={inspector.panelRef}
+              defaultSize="50%"
+              minSize={PANEL_MIN_WIDTH_PX}
+              collapsible={inspector.isCollapsible}
+              groupResizeBehavior={inspector.groupResizeBehavior}
+            >
+              {/* Hidden, not unmounted: the Dashboard keeps its scroll position. */}
+              <Activity mode={inspector.isOpen ? 'visible' : 'hidden'}>
+                <div
+                  data-window-section="right"
+                  className="window-surface h-full"
+                  style={getWindowSurfaceStyle(
+                    opacityMode,
+                    rightOpacity,
+                    entireOpacity,
+                  )}
+                >
+                  <DetailPanel />
+                </div>
+              </Activity>
             </Panel>
           </Group>
         </div>
         {/* Auto-update toast notification */}
         <UpdateToast />
         {/* Sonner toast notifications */}
-        <AppToaster />
+        <AppToaster isAboveDialog={isSkillDetailDialogOpen} />
+        <SkillDetailDialog />
       </TooltipProvider>
     </SkillFilesProvider>
   )

@@ -2233,13 +2233,13 @@ describe('SkillItem unreadable badge', () => {
 
 /** Card width at the 264px panel floor: 264 − 32 padding/gutter = 232. */
 const FLOOR_CARD_WIDTH_PX = 232
-/** Outer card width whose content box is 318px < 20rem once the 1px border
+/** Outer card width whose content box is 382px < 24rem once the 1px border
  * is subtracted — the tightest wrapper that must already collapse. */
-const ICON_TIER_BOUNDARY_WIDTH_PX = 320
+const ICON_TIER_BOUNDARY_WIDTH_PX = 384
 /** Card width comfortably above the icon tier for the wide-tier spec. */
 const WIDE_CARD_WIDTH_PX = 480
 
-describe('SkillItem icon tier (card under 20rem)', () => {
+describe('SkillItem icon tier (card under 24rem)', () => {
   test('collapses word badges and action labels to icons so the title row never clips at the 232px floor card', async () => {
     // Arrange — protected + unreadable + the always-on Add button is the
     // busiest realistic title row; 232px is the card width at the 264px
@@ -2315,9 +2315,9 @@ describe('SkillItem icon tier (card under 20rem)', () => {
     }
   })
 
-  test('collapses at a 320px card because the 20rem query measures the content box inside the border', async () => {
-    // Arrange — `@max-[20rem]` compiles to `width < 20rem` on the container's
-    // CONTENT box, so a 320px card (318px inside its 1px border) must already
+  test('collapses at a 384px card because the 24rem query measures the content box inside the border', async () => {
+    // Arrange — `@max-[24rem]` compiles to `width < 24rem` on the container's
+    // CONTENT box, so a 384px card (382px inside its 1px border) must already
     // be icon-only. Pins the boundary so a future breakpoint change or a
     // border/padding tweak can't silently shift the tier.
     const { addProtection } =
@@ -2343,9 +2343,9 @@ describe('SkillItem icon tier (card under 20rem)', () => {
       .toBeLessThan(30)
   })
 
-  test('keeps the badge words and action labels rendered at the wide tier so the collapse stays bounded below 20rem', async () => {
+  test('keeps the badge words and action labels rendered at the wide tier so the collapse stays bounded below 24rem', async () => {
     // Arrange — the same busiest row as the icon-tier spec, but in a 480px
-    // card (above the 320px breakpoint). If `@max-[20rem]:sr-only` ever
+    // card (above the 384px breakpoint). If `@max-[24rem]:sr-only` ever
     // leaked into the wide tier — unconditional class, flipped breakpoint —
     // the aria-label assertions above would still pass because sr-only text
     // stays in the DOM; only a width check catches the words going missing.
@@ -2410,6 +2410,52 @@ describe('SkillItem icon tier (card under 20rem)', () => {
     const addWord = addButton.element().querySelector('span')
     if (!addWord) throw new Error('Add word span not found')
     expect(addWord.getBoundingClientRect().width).toBeGreaterThan(10)
+  })
+
+  test('gives the description the full card width while the title line stays clear of the corner buttons', async () => {
+    // Arrange — 347px is the card of four columns in a 1728px window; global
+    // view, so lock, bookmark and X fill the corner
+    const store = await createStore()
+    const { SkillItem } = await import('./SkillItem')
+    const screen = await render(
+      <Provider store={store}>
+        <TooltipProvider>
+          <div style={{ width: 347 }}>
+            <SkillItem
+              skill={makeSkill({
+                name: toSkillName('setup-claude-md-with-agents-md-symlink'),
+                description: 'word '.repeat(60),
+              })}
+            />
+          </div>
+        </TooltipProvider>
+      </Provider>,
+    )
+    const name = 'setup-claude-md-with-agents-md-symlink'
+    const card = document
+      .querySelector('[data-skill-name]')
+      ?.getBoundingClientRect()
+    const description = document.querySelector('.bookmark-card-description')
+    if (!card || !description) throw new Error('card did not render')
+
+    // Assert — 16px of card padding, not the 88px the buttons take
+    await expect
+      .poll(() =>
+        Math.round(card.right - description.getBoundingClientRect().right),
+      )
+      .toBe(17)
+    // The Add button ends left of the leftmost corner button
+    const add = screen
+      .getByRole('button', { name: `Add ${name} to an agent` })
+      .element()
+      .getBoundingClientRect()
+    const lock = screen
+      .getByRole('button', { name: `Lock ${name}` })
+      .element()
+      .getBoundingClientRect()
+    expect(add.right).toBeLessThanOrEqual(lock.left)
+    // The name is cut, so hovering has to show it
+    await expect.element(screen.getByTitle(name, { exact: true })).toBeVisible()
   })
 
   test('collapses the G-Stack link to an icon-only anchor in the icon tier while keeping its repository name', async () => {

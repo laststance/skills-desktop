@@ -1,6 +1,7 @@
 import type React from 'react'
 import { Toaster } from 'sonner'
 
+import { cn } from '@/renderer/src/lib/utils'
 import { useAppSelector } from '@/renderer/src/redux/hooks'
 
 /**
@@ -86,16 +87,27 @@ const toasterStyle: React.CSSProperties & Record<`--${string}`, string> = {
 
 /**
  * Shares themed, opaque notifications between the main and Settings window roots.
+ * @param isAboveDialog - True while the details modal is open. An open modal
+ * turns off pointer events for the whole page, and the Undo of a delete lasts
+ * only a few seconds, so the toasts take them back. Other dialogs ask for a
+ * decision and keep blocking toasts.
  * @returns The window-local Sonner host, including errors from settings persistence.
  * @example <AppToaster />
  */
-export function AppToaster(): React.ReactElement {
+export function AppToaster({
+  isAboveDialog = false,
+}: {
+  isAboveDialog?: boolean
+}): React.ReactElement {
   const mode = useAppSelector((state) => state.theme.mode)
   return (
     <Toaster
       position="bottom-right"
       theme={mode}
-      className="toaster group opaque-surface"
+      className={cn(
+        'toaster group opaque-surface',
+        isAboveDialog && 'pointer-events-auto',
+      )}
       style={toasterStyle}
       toastOptions={toastOptions}
     />

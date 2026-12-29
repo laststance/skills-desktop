@@ -5,6 +5,10 @@ export interface RendererPreferencesState {
   skillsViewMode: 'list' | 'tree'
   markdownPreviewMode: 'code' | 'reading'
   lastSeenVersion: string | null
+  /** False hides the right pane; a selected skill then shows in a modal. */
+  inspectorOpen: boolean
+  /** Width the user gave the Inspector; null keeps it at half of the space. */
+  inspectorWidthPx: number | null
   /** Runtime readiness, never trusted or written by the storage adapter. */
   hydrated: boolean
 }
@@ -13,6 +17,8 @@ const initialState: RendererPreferencesState = {
   skillsViewMode: 'list',
   markdownPreviewMode: 'code',
   lastSeenVersion: null,
+  inspectorOpen: true,
+  inspectorWidthPx: null,
   hydrated: false,
 }
 
@@ -44,8 +50,20 @@ const rendererPreferencesSlice = createSlice({
     markReleaseNotesSeen: (state, action: PayloadAction<string>) => {
       state.lastSeenVersion = action.payload
     },
+    /** Shows or hides the Inspector. Hiding also ends the inspection, in {@link skillsSlice}.
+     * @example dispatch(setInspectorOpen(false))
+     */
+    setInspectorOpen: (state, action: PayloadAction<boolean>) => {
+      state.inspectorOpen = action.payload
+    },
+    /** Remembers the width once the user lets go of the separator.
+     * @example dispatch(setInspectorWidthPx(400))
+     */
+    setInspectorWidthPx: (state, action: PayloadAction<number>) => {
+      state.inspectorWidthPx = action.payload
+    },
     /** Adopts validated storage events without marking remote preferences for another write.
-     * @example dispatch(syncRendererPreferences({ markdownPreviewMode: 'reading', lastSeenVersion: null }))
+     * @example dispatch(syncRendererPreferences(savedPreferences))
      */
     syncRendererPreferences: (
       state,
@@ -66,6 +84,8 @@ export const {
   setSkillsViewMode,
   setMarkdownPreviewMode,
   markReleaseNotesSeen,
+  setInspectorOpen,
+  setInspectorWidthPx,
   syncRendererPreferences,
   rendererPreferencesHydrated,
 } = rendererPreferencesSlice.actions
@@ -79,3 +99,10 @@ export const selectMarkdownPreviewMode = (state: {
   rendererPreferences: RendererPreferencesState
 }): RendererPreferencesState['markdownPreviewMode'] =>
   state.rendererPreferences.markdownPreviewMode
+
+/** Tells the layout whether the right pane is shown.
+ * @example const isInspectorOpen = useAppSelector(selectIsInspectorOpen)
+ */
+export const selectIsInspectorOpen = (state: {
+  rendererPreferences: RendererPreferencesState
+}): boolean => state.rendererPreferences.inspectorOpen

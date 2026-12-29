@@ -631,8 +631,15 @@
   grid-column: 1 / -1;
   min-width: 0;
 }
+/* The corner buttons float over the title line only, so only that line makes room for them. */
+.bookmark-card-title {
+  padding-inline-end: var(--card-corner-space, 0rem);
+}
+/* With a category the title's own box is gone (`display: contents`), so the room is a column. */
 .bookmark-card-layout:has(.bookmark-card-category) {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns:
+    minmax(0, 1fr) auto auto
+    var(--card-corner-space, 0rem);
 }
 .bookmark-card-layout:has(.bookmark-card-category) > .bookmark-card-title {
   display: contents;
@@ -670,27 +677,13 @@
   grid-row: 4;
   grid-column: 1 / -1;
 }
-@container (width < 20rem) {
+@container (width < 24rem) {
   .bookmark-card-layout:has(.bookmark-card-category) {
     grid-template-columns: minmax(0, 1fr) auto;
-  }
-  /* The corner actions share the first line only. Let the source and swatch use the full lower line. */
-  .bookmark-card-content:has(.bookmark-card-category) {
-    padding-inline-end: 1rem;
-  }
-  .bookmark-card-content.pr-22 {
-    --bookmark-corner-space: 4.5rem;
-  }
-  .bookmark-card-content.pr-15 {
-    --bookmark-corner-space: 2.75rem;
-  }
-  .bookmark-card-content.pr-8 {
-    --bookmark-corner-space: 1rem;
   }
   .bookmark-card-layout:has(.bookmark-card-category) > .bookmark-card-title {
     display: flex;
     grid-column: 1 / -1;
-    padding-inline-end: var(--bookmark-corner-space, 0rem);
   }
 
   .bookmark-card-category {

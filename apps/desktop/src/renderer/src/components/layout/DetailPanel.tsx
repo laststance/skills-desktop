@@ -4,6 +4,7 @@ import type React from 'react'
 import { BackgroundAttribution } from '@/renderer/src/components/background/BackgroundAttribution'
 import { resolveDetailPanelContent } from '@/renderer/src/components/layout/detailPanelHelpers'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
+import { selectIsInspectorOpen } from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 import { selectSkill } from '@/renderer/src/redux/slices/skillsSlice'
 
 /**
@@ -14,7 +15,10 @@ import { selectSkill } from '@/renderer/src/redux/slices/skillsSlice'
  */
 export const DetailPanel = function DetailPanel(): React.ReactElement {
   const dispatch = useAppDispatch()
-  const selectedSkill = useAppSelector((state) => state.skills.selectedSkill)
+  // While the pane is hidden the modal shows the skill, and one copy is enough.
+  const selectedSkill = useAppSelector((state) =>
+    selectIsInspectorOpen(state) ? state.skills.selectedSkill : null,
+  )
 
   return (
     // `data-inspector-pane` lets the Installed list's ⌘A leave this pane's text to

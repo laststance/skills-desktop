@@ -10,6 +10,8 @@ import {
 import { createRendererPreferencesPersistence } from './rendererPreferencesPersistence'
 import rendererPreferencesReducer, {
   markReleaseNotesSeen,
+  setInspectorOpen,
+  setInspectorWidthPx,
   setMarkdownPreviewMode,
   setSkillsViewMode,
 } from './slices/rendererPreferencesSlice'
@@ -140,6 +142,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: '0.31.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
     })
   })
 
@@ -181,6 +185,8 @@ describe('renderer preference persistence', () => {
         skillsViewMode: 'list',
         markdownPreviewMode: 'reading',
         lastSeenVersion: '0.31.0',
+        inspectorOpen: true,
+        inspectorWidthPx: null,
         hydrated: true,
       })
       expect(values.get(RENDERER_PREFERENCES_STORAGE_KEY)).toBe(malformed)
@@ -219,6 +225,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted().state.rendererPreferences).toEqual({
@@ -257,6 +265,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
 
@@ -268,6 +278,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
     })
   })
 
@@ -306,6 +318,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted().state.rendererPreferences).toEqual({
@@ -325,6 +339,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
     })
   })
 
@@ -346,6 +362,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: null,
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
   })
@@ -357,6 +375,8 @@ describe('renderer preference persistence', () => {
         skillsViewMode: 'list',
         markdownPreviewMode: 'reading',
         lastSeenVersion: null,
+        inspectorOpen: true,
+        inspectorWidthPx: null,
       },
     },
     {
@@ -365,6 +385,8 @@ describe('renderer preference persistence', () => {
         skillsViewMode: 'list',
         markdownPreviewMode: 'code',
         lastSeenVersion: '0.34.0',
+        inspectorOpen: true,
+        inspectorWidthPx: null,
       },
     },
   ])(
@@ -407,6 +429,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: null,
+      inspectorOpen: true,
+      inspectorWidthPx: null,
     })
   })
 
@@ -451,12 +475,16 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted().state.rendererPreferences).toEqual({
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
     })
   })
 
@@ -478,6 +506,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     }
     expect(second.store.getState().rendererPreferences).toEqual(expected)
@@ -486,6 +516,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
     })
   })
 
@@ -534,6 +566,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: null,
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
     expect(values.get(RENDERER_PREFERENCES_STORAGE_KEY)).toBe(
@@ -553,6 +587,8 @@ describe('renderer preference persistence', () => {
         skillsViewMode: 'list',
         markdownPreviewMode: 'reading',
         lastSeenVersion: null,
+        inspectorOpen: true,
+        inspectorWidthPx: null,
         hydrated: true,
       },
     },
@@ -566,6 +602,8 @@ describe('renderer preference persistence', () => {
         skillsViewMode: 'list',
         markdownPreviewMode: 'code',
         lastSeenVersion: '0.32.0',
+        inspectorOpen: true,
+        inspectorWidthPx: null,
         hydrated: true,
       },
     },
@@ -636,6 +674,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.32.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted()).toEqual({
@@ -645,6 +685,8 @@ describe('renderer preference persistence', () => {
           skillsViewMode: 'list',
           markdownPreviewMode: 'reading',
           lastSeenVersion: '0.32.0',
+          inspectorOpen: true,
+          inspectorWidthPx: null,
         },
       },
     })
@@ -669,6 +711,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
   })
@@ -692,6 +736,8 @@ describe('renderer preference persistence', () => {
         skillsViewMode: 'list',
         markdownPreviewMode: 'code',
         lastSeenVersion: null,
+        inspectorOpen: true,
+        inspectorWidthPx: null,
         hydrated: true,
       })
       expect(values.get(RENDERER_PREFERENCES_STORAGE_KEY)).toBe(raw)
@@ -747,6 +793,8 @@ describe('renderer preference persistence', () => {
           skillsViewMode: 'list',
           markdownPreviewMode: 'reading',
           lastSeenVersion: '0.33.0',
+          inspectorOpen: true,
+          inspectorWidthPx: null,
         },
       },
     })
@@ -754,6 +802,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
     expect(localStorageMock.setItem).toHaveBeenCalledTimes(2)
@@ -790,12 +840,16 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted().state.rendererPreferences).toEqual({
       skillsViewMode: 'list',
       markdownPreviewMode: 'reading',
       lastSeenVersion: '0.33.0',
+      inspectorOpen: true,
+      inspectorWidthPx: null,
     })
     expect(localStorageMock.setItem).toHaveBeenCalledTimes(1)
   })
@@ -865,6 +919,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: null,
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
     expect(values.size).toBe(0)
@@ -913,6 +969,8 @@ describe('renderer preference persistence', () => {
       skillsViewMode: 'list',
       markdownPreviewMode: 'code',
       lastSeenVersion: null,
+      inspectorOpen: true,
+      inspectorWidthPx: null,
       hydrated: true,
     })
   })
@@ -939,6 +997,8 @@ test('defaults older renderer envelopes to List while preserving their other cho
     skillsViewMode: 'list',
     markdownPreviewMode: 'reading',
     lastSeenVersion: '0.33.0',
+    inspectorOpen: true,
+    inspectorWidthPx: null,
     hydrated: true,
   })
 })
@@ -957,6 +1017,8 @@ test('persists Tree independently of a stale window changing Markdown mode', asy
     skillsViewMode: 'tree',
     markdownPreviewMode: 'reading',
     lastSeenVersion: null,
+    inspectorOpen: true,
+    inspectorWidthPx: null,
     hydrated: true,
   })
 })
@@ -1008,4 +1070,99 @@ test('keeps Tree active after a rejected write and retries on the next action', 
   fixture.store.dispatch({ type: 'retry-storage' })
   await vi.runAllTimersAsync()
   expect(readPersisted().state.rendererPreferences.skillsViewMode).toBe('tree')
+})
+
+describe('saved Inspector state', () => {
+  /** Saved data of the given fields, as another window or an older version left it. */
+  function makeEnvelope(rendererPreferences: object): string {
+    return JSON.stringify({ version: 1, state: { rendererPreferences } })
+  }
+
+  test('keeps the hidden Inspector and its width after a restart', async () => {
+    // Arrange
+    const first = await bootPreferences()
+
+    // Act
+    first.store.dispatch(setInspectorWidthPx(400))
+    first.store.dispatch(setInspectorOpen(false))
+    await vi.runAllTimersAsync()
+    const restarted = await bootPreferences()
+
+    // Assert
+    expect(restarted.store.getState().rendererPreferences).toEqual({
+      skillsViewMode: 'list',
+      markdownPreviewMode: 'code',
+      lastSeenVersion: null,
+      inspectorOpen: false,
+      inspectorWidthPx: 400,
+      hydrated: true,
+    })
+  })
+
+  test('accepts the narrowest width the pane can have, 264px', async () => {
+    // Arrange
+    values.set(
+      RENDERER_PREFERENCES_STORAGE_KEY,
+      makeEnvelope({ inspectorWidthPx: 264 }),
+    )
+
+    // Act
+    const { store } = await bootPreferences()
+
+    // Assert
+    expect(store.getState().rendererPreferences.inspectorWidthPx).toBe(264)
+  })
+
+  test.each([
+    { name: 'a width under the floor', inspectorWidthPx: 263 },
+    { name: 'a width that is text', inspectorWidthPx: '400' },
+    { name: 'a missing width', inspectorWidthPx: undefined },
+  ])(
+    'opens the Inspector at half the space when storage holds $name',
+    async ({ inspectorWidthPx }) => {
+      // Arrange
+      values.set(
+        RENDERER_PREFERENCES_STORAGE_KEY,
+        makeEnvelope({
+          markdownPreviewMode: 'reading',
+          inspectorOpen: 'no',
+          inspectorWidthPx,
+        }),
+      )
+
+      // Act
+      const { store } = await bootPreferences()
+
+      // Assert — the damaged fields fall back, their sibling survives
+      const preferences = store.getState().rendererPreferences
+      expect(preferences.inspectorWidthPx).toBeNull()
+      expect(preferences.inspectorOpen).toBe(true)
+      expect(preferences.markdownPreviewMode).toBe('reading')
+    },
+  )
+
+  test('adopts the Inspector state another window saved and keeps an unsaved local width', async () => {
+    // Arrange
+    const fixture = await bootPreferences()
+    const target = new EventTarget()
+    const dispose = fixture.persistence.subscribeToStorage(target as Window)
+    fixture.store.dispatch(setInspectorWidthPx(500))
+    const raw = makeEnvelope({
+      skillsViewMode: 'list',
+      markdownPreviewMode: 'code',
+      lastSeenVersion: null,
+      inspectorOpen: false,
+      inspectorWidthPx: null,
+    })
+    values.set(RENDERER_PREFERENCES_STORAGE_KEY, raw)
+
+    // Act
+    emitStorage(target, RENDERER_PREFERENCES_STORAGE_KEY, raw)
+
+    // Assert
+    const preferences = fixture.store.getState().rendererPreferences
+    expect(preferences.inspectorOpen).toBe(false)
+    expect(preferences.inspectorWidthPx).toBe(500)
+    dispose()
+  })
 })
