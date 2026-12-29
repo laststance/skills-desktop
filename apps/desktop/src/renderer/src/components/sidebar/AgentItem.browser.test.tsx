@@ -5,6 +5,7 @@ import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
+import '@/renderer/src/styles/globals.css'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Agent, AgentId } from '@/shared/types'
 import { toAbsolutePath, toSkillCount } from '@/shared/types'
@@ -271,6 +272,22 @@ describe('Sidebar → AgentItem context menu', () => {
 })
 
 describe('Sidebar → AgentItem navigation', () => {
+  test('shows an agent as a 32px sidebar row that still contains its 24px actions button', async () => {
+    // Arrange / Act
+    const { screen } = await renderItem()
+
+    // Assert
+    const row = screen.getByRole('button', {
+      name: /Filter skills by Claude Code/i,
+    })
+    const actions = screen.getByRole('button', {
+      name: 'Actions for Claude Code',
+    })
+    await expect.element(row).toBeVisible()
+    expect(row.element().getBoundingClientRect().height).toBe(32)
+    expect(actions.element().getBoundingClientRect().height).toBe(24)
+  })
+
   test.each([
     ['Enter', '{Enter}'],
     ['Space', '[Space]'],

@@ -22,7 +22,7 @@ const buttonVariants = cva(
         link: 'text-primary underline-offset-4 hover:underline',
       },
       // Refined desktop scale (DESIGN.md Buttons). This is a pointer-driven app,
-      // so the visual height IS the hit target — no 44px touch inflation needed.
+      // so the visual height IS the hit target.
       size: {
         default: 'h-8 px-3', // 32px — Linear/Raycast density, 13px label from base
         xs: 'h-6 px-2', // 24px — dense chips, inline actions

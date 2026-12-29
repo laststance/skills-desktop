@@ -42,6 +42,22 @@ describe('FilterPill', () => {
     expect(onClear).toHaveBeenCalledTimes(1)
   })
 
+  test('shows a compact 28px Clear button, the height of the List/Tree switch below it', async () => {
+    // Arrange / Act
+    const screen = await render(
+      <FilterPill
+        label="marked as orphaned"
+        onClear={vi.fn()}
+        testId="orphan-filter-pill"
+      />,
+    )
+
+    // Assert
+    const clear = screen.getByRole('button', { name: 'Clear' })
+    await expect.element(clear).toBeVisible()
+    expect(clear.element().getBoundingClientRect().height).toBe(28)
+  })
+
   test('gives the full sentence as a tooltip and keeps the count beside the label', async () => {
     // Arrange / Act
     const screen = await render(

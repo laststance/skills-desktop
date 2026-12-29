@@ -182,7 +182,7 @@ export const AgentItem = function AgentItem({
             aria-pressed={isSelected}
             aria-disabled={!agent.exists}
             className={cn(
-              'flex w-full items-center gap-2 min-h-11 py-1.5 px-2 rounded-md transition-colors border-l-4 border-l-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+              'flex w-full items-center gap-2 min-h-8 py-1 px-2 rounded-md transition-colors border-l-4 border-l-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
               agent.exists &&
                 'cursor-pointer pr-9 group-hover/agent:bg-muted/50',
               isSelected && 'border-l-primary bg-primary/10',

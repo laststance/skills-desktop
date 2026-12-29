@@ -2,11 +2,6 @@ import { X } from 'lucide-react'
 import type React from 'react'
 
 import { Button } from '@/renderer/src/components/ui/button'
-import { MIN_TOUCH_TARGET_PX } from '@/shared/constants'
-
-const filterPillButtonStyle = {
-  minHeight: MIN_TOUCH_TARGET_PX,
-} satisfies React.CSSProperties
 
 interface FilterPillProps {
   /**
@@ -79,13 +74,7 @@ export const FilterPill = function FilterPill({
           </span>
         </span>
       )}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={onClear}
-        style={filterPillButtonStyle}
-        className="shrink-0 px-3"
-      >
+      <Button variant="ghost" size="sm" onClick={onClear} className="shrink-0">
         <X className="h-3 w-3 mr-1" />
         Clear
       </Button>
