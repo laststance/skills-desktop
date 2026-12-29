@@ -210,8 +210,7 @@ export function getSkillItemVisibility(
  * The gutter reserves for the X even though it rests at `opacity-0`: hiding a
  * button that way does not set `pointer-events: none`, so it keeps eating
  * clicks at rest (DESIGN.md, Target sizing). Its box therefore does carry a
- * layout cost, which is why it is on the same 28px scale as the other two
- * rather than taking the 44px invisible-hit-area exception.
+ * layout cost, so it uses the same 28px scale as the other two.
  *
  * Button positions (each 28px wide — the DESIGN.md `icon` token; the previous
  * 44px boxes reserved 144px around three 14px glyphs, squeezing the card

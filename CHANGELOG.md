@@ -19,6 +19,7 @@
 
 ### Changed
 
+- The filter strip above the list and the agent rows in the sidebar are more compact: `Clear` is 28px tall and an agent row 32px, both down from 44px. More agents fit on screen without scrolling.
 - Both app windows stay on their own page. A plain link, a script or a dropped file can no longer open another page inside the app.
 - Skills already on your Mac stay where they are. Copies that v0.37.0 kept before an update are still in `~/.agents/skills/.skill-backups/`; the app never deletes that folder.
 - Bookmark details say when the installed skill comes from another repository or from an unknown one. Bookmarks that opened a skills.sh page now open the GitHub repository.

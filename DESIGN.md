@@ -466,9 +466,8 @@ changing layout or meaning.
 
 The size scale lives once in `button.tsx` (cva `size` variants); this table
 mirrors it exactly. On a pointer-driven desktop the visual height **is** the hit
-target — there is no 44px touch inflation. Use a token below; never hard-code
-`h-11`/`min-h-11` (44px) on a visible button (see Target sizing for the one
-invisible-hit-area exception).
+target. Use a token below. Never set a height outside this scale, by class or by
+inline style (see Target sizing).
 
 | Variant   | Class        | Height | Use                                            |
 | --------- | ------------ | ------ | ---------------------------------------------- |
@@ -500,8 +499,7 @@ Rules:
   (`h-9`) row that carries `xs` (24px) buttons, not `sm`. It sits directly on
   the list, so it keeps the list's row rhythm instead of a toolbar's; 24px is
   still the AA floor. Do not spread `xs` to other toolbars on this basis.
-- If a button feels too tall, reduce the visual surface before reducing the
-  accessible hit area.
+- If a button feels too tall, use the next size down in the table.
 - Prefer lucide icons for tool buttons; glyphs stay 14-16px, not scaled to the
   button.
 - Avoid multiple primary buttons in one region.
@@ -594,7 +592,10 @@ Rules:
 ### Lists and Rows
 
 - Rows are the primary information surface.
-- Use 36-44px row heights depending on density and interaction complexity.
+- Use 36-44px row heights in content lists, depending on density and interaction
+  complexity. This is reading density, not a target size.
+- One-line sidebar rows, such as `AgentItem`, are 32px (`min-h-8`): the height
+  AppKit gives a medium sidebar row on macOS 27, with room for the 24px row menu.
 - Status should be visible from peripheral vision through color, text, and
   spatial placement.
 - Hover should clarify clickability through tint, not depth.
@@ -658,7 +659,7 @@ Finder list view.)
   refresh that keeps rows on screen leaves it enabled.
 - Each row keeps its checkbox in a fixed 28px gutter (`size-7`), so the first
   tick never shifts the card's content. The gutter is a layout reservation, so
-  the box follows the button scale, not the 44px invisible-hit-area exception.
+  the box follows the button scale.
 - With nothing selected, row checkboxes stay quiet: hover or keyboard focus
   reveals them (`opacity-0 group-hover:opacity-100 focus-visible:opacity-100`).
   Once any row is ticked, every row shows its box, so the user can audit what
@@ -902,27 +903,20 @@ ring-ring`, and always use `focus-visible`, never bare `focus` — bare `focus`
 
 Target sizing:
 
-This is a pointer-driven desktop app (mouse and trackpad), so the mobile 44px
-finger-target minimum does not apply. The floor is WCAG 2.5.8 AA: 24x24 CSS px
-(`size-6`). Comfortable standalone controls can still be larger.
+This is a pointer-driven macOS app (mouse and trackpad). Apple's 44pt control
+size is the iOS default and is not a rule here, although its Buttons page repeats
+it as a general rule. For macOS, Apple's Accessibility page lists 28x28pt as the
+default control size and 20x20pt as the minimum. Our floor is WCAG 2.5.8 AA:
+24x24 CSS px (`size-6`).
 
 - Standalone icon buttons are 28px (`size-7`, the `icon` variant) by default.
   `size-6` (24px) is the AA floor, reserved for genuinely dense rows; only an
   isolated hero icon control sizes up toward 32px (`size-8`).
-- A **visible, always-on control sets real layout** — its box, and any space
-  reserved for it (e.g. a fixed list column like `BOOKMARK_COLUMN_WIDTH_PX`),
-  follows the button scale above. Never reserve 44px around a 16px glyph; that is
-  wasted width on a pointer-driven app, and width is scarce in the center list.
-- An **invisible or conditional hit area carries no resting box and no layout
-  cost**, so it MAY exceed the scale. An `opacity-0 group-hover` corner action
-  can keep a 44px (`min-h-11 min-w-11`) target: the glyph stays small, nothing
-  reads as chunky, and the larger target is pure ergonomics. This is the ONLY
-  sanctioned use of 44px on a control. (The bulk-select checkbox no longer
-  qualifies: it sits in a reserved 28px gutter; see Bulk Selection.)
-- **A reservation voids that exception.** `opacity-0` does not set
+- Every control follows the button scale above, and so does any space reserved
+  for it (e.g. the 28px row checkbox gutter). Width is scarce in the center list.
+- A hidden control follows the scale too. `opacity-0` does not set
   `pointer-events: none`, so a gutter that keeps a neighbouring control
-  clickable must clear the hidden box — and that reservation is a layout cost.
-  Such a control returns to the scale above (see `getCardContentPaddingClass`).
+  clickable must clear the hidden box (see `getCardContentPaddingClass`).
 - Dense row controls may show a smaller glyph inside a 24px-or-larger target. An
   invisible `after:-inset-*` halo can extend the comfortable click area, but
   never over a row that is itself clickable: `opacity-0` controls stay
@@ -999,9 +993,7 @@ Likely app-safe improvements:
 
 - The refined button scale (xs 24 / sm 28 / default 32 / lg 36 / icon 28) is now
   codified in `button.tsx` and the Buttons table above; new surfaces inherit it.
-  Remaining drift work is catching stray `h-11`/`min-h-11` on visible buttons —
-  the only place 44px belongs is an invisible/conditional hit area (Target
-  sizing).
+  Remaining drift work is catching controls whose height is outside this scale.
 - Keep standalone icon buttons at the 28px (`size-7`) default — 24px (`size-6`)
   AA floor for dense rows — with a smaller visible glyph and subtle hover
   background.
@@ -1045,6 +1037,7 @@ avoid decorative effects.
 - Material Design duration and easing: https://m1.material.io/motion/duration-easing.html
 - Material Design elevation and shadows: https://m1.material.io/material-design/elevation-shadows.html
 - Apple HIG buttons: https://developer.apple.com/design/human-interface-guidelines/buttons
+- Apple HIG control sizes by platform: https://developer.apple.com/design/human-interface-guidelines/accessibility
 
 ### Bookmark categories
 

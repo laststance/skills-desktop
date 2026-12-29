@@ -823,10 +823,9 @@ describe('getBulkIneligibilityReason', () => {
 
 describe('getCardContentPaddingClass', () => {
   test('reserves the wide gutter so the Add control never overlaps a stacked bookmark + delete pair', () => {
-    // Arrange — global-view repo skill: bookmark slides to right-11 (44px) and
-    // the delete X sits at right-0 (44px), forming an 88px stack. This is the
-    // exact state from the reported hover bug where "+ Add" slid under the
-    // bookmark.
+    // Arrange — global-view repo skill: the bookmark sits at right-7 and the
+    // delete X at right-0, two 28px buttons in a 56px stack. This is the exact
+    // state from the reported hover bug where "+ Add" slid under the bookmark.
     const flags = {
       showProtect: false,
       showBookmark: true,
@@ -842,7 +841,7 @@ describe('getCardContentPaddingClass', () => {
   })
 
   test('reserves the wide gutter when a bookmark stacks with the unlink button in agent view', () => {
-    // Arrange — agent view, valid symlink: bookmark + unlink X also stack to 88px.
+    // Arrange — agent view, valid symlink: bookmark + unlink X also stack to 56px.
     const flags = {
       showProtect: false,
       showBookmark: true,
@@ -859,7 +858,7 @@ describe('getCardContentPaddingClass', () => {
 
   test('reserves a single-button gutter when only the bookmark shows', () => {
     // Arrange — bookmarkable skill whose agent row is broken: no X button, so
-    // the bookmark sits alone at right-0 (one 44px overlay).
+    // the bookmark sits alone at right-0 (one 28px overlay).
     const flags = {
       showProtect: false,
       showBookmark: true,

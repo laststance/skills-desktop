@@ -14,8 +14,8 @@ import { cn } from '@/renderer/src/lib/utils'
  * Tuning notes:
  * - Refined desktop scale parallels `button.tsx`: default `h-8` (32px),
  *   `sm` (28px), `lg` (36px). This is a pointer-driven app, so the visual
- *   height is the hit target — no 44px touch inflation. Glyph-only items
- *   still clear the 24px WCAG 2.5.8 AA floor via `min-w`.
+ *   height is the hit target. Glyph-only items still clear the 24px WCAG
+ *   2.5.8 AA floor via `min-w`.
  * - Focus ring is `ring-2 ring-offset-2`. Single-pixel rings disappear into
  *   the input border on `outline` variants when the theme preset has low
  *   chroma (neutral-light); the offset gives the ring its own breathing room
