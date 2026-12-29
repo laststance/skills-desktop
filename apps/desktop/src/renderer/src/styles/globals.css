@@ -189,6 +189,7 @@
     --window-text-floor: 0.85;
     --window-text-ceiling: 1;
     --status-text-max-l: 1;
+    --status-amber-text-max-l: 1;
     /* Surface lightness ramp — extracted to per-token --*-l variables so the
      * tinted-neutral "lighter gray base" (.dark.tone-tinted, below) can lift
      * every surface by a uniform offset by overriding only these L values,
@@ -259,8 +260,10 @@
     --window-text-floor: 0;
     --window-text-ceiling: 0.35;
     /* Keeps every status badge at AA 4.5:1. The `valid` badge on a selected card
-     * sets the limit: 0.39 fails. windowSurface.test.ts checks every theme. */
+     * sets the limit: 0.39 fails. Amber has its own, lighter limit, because it
+     * turns dark brown at 0.38. windowSurface.test.ts checks every theme. */
     --status-text-max-l: 0.38;
+    --status-amber-text-max-l: 0.45;
     /* Surface lightness ramp — see the .dark note above. The tinted-neutral
      * "deeper gray base" (.light.tone-tinted, below) lowers these L values by
      * a uniform offset so light tinted themes read as soft gray instead of
@@ -309,21 +312,21 @@
   }
 
   /* Status hues are picked for dark surfaces, so each mode caps their lightness
-   * as text (--status-text-max-l). Only `text-*` reads these tokens: fills keep
-   * the full color. */
+   * as text (--status-text-max-l, --status-amber-text-max-l). Only `text-*` reads
+   * these tokens: fills keep the full color. */
   .dark,
   .light {
     --status-success: oklch(
       from var(--success) min(l, var(--status-text-max-l)) c h
     );
     --status-amber-300: oklch(
-      from var(--color-amber-300) min(l, var(--status-text-max-l)) c h
+      from var(--color-amber-300) min(l, var(--status-amber-text-max-l)) c h
     );
     --status-amber-400: oklch(
-      from var(--color-amber-400) min(l, var(--status-text-max-l)) c h
+      from var(--color-amber-400) min(l, var(--status-amber-text-max-l)) c h
     );
     --status-amber-500: oklch(
-      from var(--color-amber-500) min(l, var(--status-text-max-l)) c h
+      from var(--color-amber-500) min(l, var(--status-amber-text-max-l)) c h
     );
     --status-emerald-400: oklch(
       from var(--color-emerald-400) min(l, var(--status-text-max-l)) c h

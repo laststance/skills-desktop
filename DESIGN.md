@@ -93,10 +93,12 @@ lone exception is `text-amber-300` for badge text on a denser amber tint, where
 the lighter step is needed for contrast.
 
 Status text needs 4.5:1 in both themes, also on its own tint. The hues above are
-picked for dark surfaces, so in the light theme `globals.css` caps the lightness
-of `text-success`, `text-amber-*`, `text-emerald-*` and `text-sky-300` at 0.38
-(`--status-text-max-l`). Keep one class per role: the cap needs no `dark:` pair.
-Fills (`bg-*`) keep the full color. `windowSurface.test.ts` checks every theme.
+picked for dark surfaces, so in the light theme `globals.css` caps their lightness
+as text: `text-success`, `text-emerald-*` and `text-sky-300` at 0.38
+(`--status-text-max-l`), `text-amber-*` at 0.45 (`--status-amber-text-max-l`).
+Amber has its own cap because it turns dark brown at 0.38. Keep one class per
+role: the caps need no `dark:` pair. Fills (`bg-*`) keep the full color.
+`windowSurface.test.ts` checks every theme.
 
 Rules:
 

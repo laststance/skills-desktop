@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { wcagContrast } from 'culori'
+import { oklch, wcagContrast } from 'culori'
 import { chromium, type Browser, type Page } from 'playwright'
 import { compile } from 'tailwindcss'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -306,6 +306,30 @@ test('keeps status badges readable on selected cards in every light theme, with 
     .filter(({ ratio }) => ratio < 4.5)
     .map(({ label, ratio }) => `${label}: ${ratio.toFixed(2)}`)
   expect(failures.length, failures.slice(0, 15).join('\n')).toBe(0)
+})
+
+test('keeps warnings in the light theme a lighter amber than the green and blue status text allows', async () => {
+  // Arrange / Act
+  const colors = await page.evaluate((statusRoles) => {
+    document.documentElement.className = 'light'
+    document.body.innerHTML = '<span>Shown</span>'
+    const shown = document.querySelector('span')!
+    return Object.fromEntries(
+      statusRoles.map((role) => {
+        shown.className = `text-${role}`
+        return [role, getComputedStyle(shown).color]
+      }),
+    )
+  }, statusRoles)
+  const lightness = (role: string): number | undefined => oklch(colors[role])?.l
+
+  // Assert — green on its own tint needs 0.38; amber would turn dark brown there
+  expect(lightness('amber-300')).toBeCloseTo(0.45, 3)
+  expect(lightness('amber-400')).toBeCloseTo(0.45, 3)
+  expect(lightness('amber-500')).toBeCloseTo(0.45, 3)
+  expect(lightness('success')).toBeCloseTo(0.38, 3)
+  expect(lightness('emerald-400')).toBeCloseTo(0.38, 3)
+  expect(lightness('sky-300')).toBeCloseTo(0.38, 3)
 })
 
 test('leaves status text in the dark theme at its own color', async () => {
