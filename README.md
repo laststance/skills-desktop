@@ -52,10 +52,9 @@ Skills Desktop provides a GUI to manage and monitor the skills already on your M
 
 Download the latest release from [GitHub Releases](https://github.com/laststance/skills-desktop/releases).
 
-| Architecture             | Download                         |
-| ------------------------ | -------------------------------- |
-| Apple Silicon (M1/M2/M3) | `skills-desktop-x.x.x-arm64.dmg` |
-| Intel Mac                | `skills-desktop-x.x.x-x64.dmg`   |
+Get `skills-desktop-x.x.x-arm64.dmg`. The app needs a Mac with Apple Silicon (M1
+or later). [v0.39.1](https://github.com/laststance/skills-desktop/releases/tag/v0.39.1)
+was the last version for Intel Macs.
 
 ## Security
 
@@ -144,9 +143,9 @@ E2E specs live in `apps/desktop/e2e/spec/*.e2e.ts`. The suite uses `cp -al` hard
 # Build for macOS (requires code signing)
 APPLE_KEYCHAIN_PROFILE=skills-desktop pnpm build:mac
 
-# Verify gallery assets, Sharp, upload ownership and CSP in both built packages
-# (bundle paths are relative to apps/desktop, where electron-builder writes dist/)
-pnpm test:packaged:backgrounds -- --arm64 'dist/mac-arm64/Skills Desktop.app' --x64 'dist/mac/Skills Desktop.app' --output /tmp/backgrounds.json
+# Verify gallery assets, Sharp, upload ownership and CSP in the built package
+# (the bundle path is relative to apps/desktop, where electron-builder writes dist/)
+pnpm test:packaged:backgrounds -- --app 'dist/mac-arm64/Skills Desktop.app' --output /tmp/backgrounds.json
 
 # Verify that the packaged window reaches the native compositor (requires Screen Recording)
 pnpm test:release:macos-window

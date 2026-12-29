@@ -26,15 +26,12 @@ asarUnpack:
 mac:
   icon: resources/icon.icns
   entitlementsInherit: build/entitlements.mac.plist
+  # Apple Silicon only. v0.39.1 was the last release with an Intel build.
   target:
     - target: dmg
-      arch:
-        - arm64
-        - x64
+      arch: [arm64]
     - target: zip
-      arch:
-        - arm64
-        - x64
+      arch: [arm64]
   # macOS code signing and notarization
   # Use Keychain Profile:
   #   APPLE_KEYCHAIN_PROFILE=skills-desktop pnpm build:mac

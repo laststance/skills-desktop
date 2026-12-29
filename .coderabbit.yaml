@@ -105,7 +105,7 @@ reviews:
       instructions: |
         Marketing website (Next.js/Astro). Review for:
         - Download URLs must point to the latest release version on GitHub Releases.
-        - Both ARM64 and x64 DMG links must be updated together.
+        - Only the ARM64 DMG is published. Flag any x64 download link.
 
 chat:
   auto_reply: true

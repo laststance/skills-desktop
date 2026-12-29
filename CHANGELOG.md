@@ -4,6 +4,7 @@
 
 ### Removed
 
+- Remove the Intel build. The app now needs a Mac with Apple Silicon (M1 or later). v0.39.1 stays available as the last version for Intel Macs. The Apple Silicon app is about 17 MB smaller, because it no longer carries Intel image libraries.
 - Remove the skill ranking, the Marketplace, and skill install and update. Attackers listed about 10,000 malicious skills on skills.sh and inflated their install counts to rank them higher ([JFrog](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/), [Vercel](https://vercel.com/kb/bulletin/security-bulletin-malicious-agent-skills-listed-on-skills-sh)). The app now only manages skills already on your Mac, and it never downloads skills.
 - Remove the Trending and What's New widgets and the Discovery dashboard page. Your other widgets and pages stay.
 - Remove the "Installed search count" setting. The list header always shows the count.

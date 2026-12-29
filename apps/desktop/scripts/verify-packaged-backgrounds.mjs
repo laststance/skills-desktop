@@ -139,13 +139,12 @@ async function waitForOperation(rendererPage, operationId) {
     .toBe(true)
 }
 
-/** Runs packaged Sharp, bundled-gallery and upload IPC against one isolated architecture; {@link main} records both results.
- * @param {'arm64' | 'x64'} expectedArchitecture - Required runtime architecture, including Rosetta for x64.
+/** Runs packaged Sharp, bundled-gallery and upload IPC against the Apple Silicon app; {@link main} records the result.
  * @param {string} requestedBundle - Explicit app path; never falls back to a workspace Electron installation.
  * @returns {Promise<object>} Verified package identity, decoding and durable application evidence.
- * @example await verifyBundle('arm64', '/tmp/mac-arm64/Skills Desktop.app')
+ * @example await verifyBundle('/tmp/mac-arm64/Skills Desktop.app')
  */
-async function verifyBundle(expectedArchitecture, requestedBundle) {
+async function verifyBundle(requestedBundle) {
   const bundle = await realpath(resolve(requestedBundle))
   const { stdout } = await execFileAsync('/usr/libexec/PlistBuddy', [
     '-c',
@@ -197,7 +196,7 @@ async function verifyBundle(expectedArchitecture, requestedBundle) {
               `Runtime module escaped the requested app: ${resolvedPath}`,
             )
         }
-        if (!app.isPackaged || process.arch !== input.expectedArchitecture)
+        if (!app.isPackaged || process.arch !== 'arm64')
           throw new Error('The requested packaged architecture did not launch')
         if (app.getPath('userData') !== input.userData)
           throw new Error(
@@ -246,7 +245,6 @@ async function verifyBundle(expectedArchitecture, requestedBundle) {
       },
       {
         bundle,
-        expectedArchitecture,
         userData,
         validSource,
         smallSource,
@@ -254,7 +252,7 @@ async function verifyBundle(expectedArchitecture, requestedBundle) {
       },
     )
     assert.equal(identity.packaged, true)
-    assert.equal(identity.architecture, expectedArchitecture)
+    assert.equal(identity.architecture, 'arm64')
     // A fresh QA run must never make recordings, caches or source files distributable.
     assert.deepEqual(identity.packageEntries, [
       'node_modules',
@@ -501,9 +499,9 @@ async function verifyBundle(expectedArchitecture, requestedBundle) {
   }
 }
 
-/** Requires both explicit package paths and writes per-architecture evidence; this is separate from visible macOS compositor QA.
- * @returns {Promise<void>} Records all outcomes and fails the command if either architecture did not pass.
- * @example pnpm test:packaged:backgrounds -- --arm64 '/tmp/arm64.app' --x64 '/tmp/x64.app' --output '/tmp/backgrounds.json'
+/** Requires an explicit package path and writes its evidence; this is separate from visible macOS compositor QA.
+ * @returns {Promise<void>} Records the outcome and fails the command if the app did not pass.
+ * @example pnpm test:packaged:backgrounds -- --app '/tmp/mac-arm64/Skills Desktop.app' --output '/tmp/backgrounds.json'
  */
 async function main() {
   const args = process.argv.slice(2)
@@ -511,49 +509,33 @@ async function main() {
   const { values } = parseArgs({
     args,
     options: {
-      arm64: { type: 'string' },
-      x64: { type: 'string' },
+      app: { type: 'string' },
       output: { type: 'string' },
     },
     allowPositionals: false,
   })
-  if (
-    process.platform !== 'darwin' ||
-    !values.arm64 ||
-    !values.x64 ||
-    !values.output
-  )
-    throw new Error(
-      'Run on macOS with --arm64 <app> --x64 <app> --output <evidence.json>. Both package paths are required.',
-    )
-  if ((await realpath(values.arm64)) === (await realpath(values.x64)))
-    throw new Error('arm64 and x64 must name different packaged applications')
+  if (process.platform !== 'darwin' || !values.app || !values.output)
+    throw new Error('Run on macOS with --app <app> --output <evidence.json>.')
   const output = resolve(values.output)
   await mkdir(dirname(output), { recursive: true })
   const evidence = {
     capturedAt: new Date().toISOString(),
     hostArchitecture: process.arch,
     complete: false,
-    results: [],
+    result: {},
   }
-  for (const architecture of ['arm64', 'x64']) {
-    try {
-      evidence.results.push({
-        status: 'passed',
-        ...(await verifyBundle(architecture, values[architecture])),
-      })
-    } catch (error) {
-      evidence.results.push({
-        status: 'failed',
-        architecture,
-        message: error instanceof Error ? error.message : String(error),
-      })
+  try {
+    evidence.result = {
+      status: 'passed',
+      ...(await verifyBundle(values.app)),
     }
-    await writeFile(output, `${JSON.stringify(evidence, null, 2)}\n`)
+    evidence.complete = true
+  } catch (error) {
+    evidence.result = {
+      status: 'failed',
+      message: error instanceof Error ? error.message : String(error),
+    }
   }
-  evidence.complete = evidence.results.every(
-    (result) => result.status === 'passed',
-  )
   await writeFile(output, `${JSON.stringify(evidence, null, 2)}\n`)
   process.stdout.write(`${JSON.stringify(evidence, null, 2)}\n`)
   if (!evidence.complete) process.exitCode = 1

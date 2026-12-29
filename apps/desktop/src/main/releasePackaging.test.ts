@@ -23,6 +23,20 @@ test('the release packager accepts the workspace catalog and records the install
   )
 })
 
+test('the release packager builds a DMG and a ZIP for Apple Silicon only', async () => {
+  // Arrange
+  const packager = new Packager({ projectDir: desktopDir })
+
+  // Act
+  await packager.validateConfig()
+
+  // Assert — an Intel target would also break the release scripts, which expect 2 files
+  expect(packager.config.mac?.target).toEqual([
+    { target: 'dmg', arch: ['arm64'] },
+    { target: 'zip', arch: ['arm64'] },
+  ])
+})
+
 test('the macOS signer leaves Chromium locale data to the framework seal and signs native code individually', async () => {
   // Arrange
   const packager = new Packager({ projectDir: desktopDir })

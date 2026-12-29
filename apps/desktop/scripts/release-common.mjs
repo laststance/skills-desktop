@@ -10,10 +10,10 @@ export const execFileAsync = promisify(execFile)
 const DESKTOP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const REPO_ROOT = join(DESKTOP_DIR, '..', '..')
 export const DIST_DIR = join(DESKTOP_DIR, 'dist')
-export const ARCHES = /** @type {const} */ (['arm64', 'x64'])
 
 /** Release scripts default to the version `/electron-release` just bumped, so no step can target a stale one.
  * @param {string | undefined} override - Explicit version from argv, used to re-verify an older release.
+ *   Releases up to v0.39.1 also carry an Intel build, which these scripts no longer read.
  * @returns {Promise<string>} Semver without the `v` prefix.
  * @example const version = await resolveVersion(process.argv[2])
  */
@@ -27,18 +27,13 @@ export async function resolveVersion(override) {
 
 /** Asset names electron-builder writes into `latest-mac.yml`; the GitHub release must carry exactly these.
  * @param {string} version - Release version without the `v` prefix.
- * @example assetNames('0.32.1').dmg.arm64 // 'skills-desktop-0.32.1-arm64.dmg'
+ * @returns {{ dmg: string, zip: string }} Apple Silicon installer and update payload.
+ * @example assetNames('0.40.0').dmg // 'skills-desktop-0.40.0-arm64.dmg'
  */
 export function assetNames(version) {
   return {
-    dmg: {
-      arm64: `skills-desktop-${version}-arm64.dmg`,
-      x64: `skills-desktop-${version}-x64.dmg`,
-    },
-    zip: {
-      arm64: `Skills-Desktop-${version}-arm64-mac.zip`,
-      x64: `Skills-Desktop-${version}-mac.zip`,
-    },
+    dmg: `skills-desktop-${version}-arm64.dmg`,
+    zip: `Skills-Desktop-${version}-arm64-mac.zip`,
   }
 }
 
@@ -61,9 +56,10 @@ export function parseLatestMacYml(yml) {
   const version = yml.match(/^version: (\S+)$/m)?.[1]
   const path = yml.match(/^path: (\S+)$/m)?.[1]
   const sha512 = yml.match(/^sha512: (\S+)$/m)?.[1]
-  if (!version || !path || !sha512 || files.length !== 4) {
+  // An Intel build would add its own DMG and ZIP here.
+  if (!version || !path || !sha512 || files.length !== 2) {
     throw new Error(
-      'latest-mac.yml does not have 4 files plus version/path/sha512',
+      'latest-mac.yml does not have 2 files plus version/path/sha512',
     )
   }
   return { files, version, path, sha512 }
