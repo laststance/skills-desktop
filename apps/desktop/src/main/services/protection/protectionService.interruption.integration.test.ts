@@ -777,6 +777,69 @@ describe.skipIf(isRoot)(
         expect(await fs.readFile(stranger, 'utf8')).toBe('mine')
       })
 
+      test('keeps a save that an editor makes while its old file is being kept', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        await deleteByForce(rexPath)
+        const oldFile = join(
+          testHome.sourceDir,
+          `.restore-${id}`,
+          'old/SKILL.md',
+        )
+        killSwitch.interlude = {
+          isBefore: (name, path) =>
+            name === 'rename' && String(path).includes('/rescued/.'),
+          run: async (): Promise<void> =>
+            fs.writeFile(oldFile, 'saved once more'),
+        }
+
+        // Act
+        await service.restoreVersion(id, first)
+
+        // Assert
+        await expectProtectedWithoutLink(FIRST_CONTENT)
+        expect(await readKeptTexts(id)).toEqual([
+          '# First',
+          'last edit',
+          'saved once more',
+          'second',
+        ])
+      })
+
+      test('deletes nothing while an editor does not stop saving', async () => {
+        // Arrange
+        await stopWithEditMovedOut()
+        await deleteByForce(rexPath)
+        const oldFile = join(
+          testHome.sourceDir,
+          `.restore-${id}`,
+          'old/SKILL.md',
+        )
+        let saveCount = 0
+        const saveAgain = (): void => {
+          killSwitch.interlude = {
+            isBefore: (name, path) =>
+              name === 'rename' && String(path).includes('/rescued/.'),
+            run: async (): Promise<void> => {
+              saveCount += 1
+              await fs.writeFile(oldFile, `save ${saveCount}`)
+              saveAgain()
+            },
+          }
+        }
+        saveAgain()
+
+        // Act
+        const restore = service.restoreVersion(id, first)
+
+        // Assert
+        await expect(restore).rejects.toThrow(
+          'The files changed while they were copied.',
+        )
+        killSwitch.interlude = null
+        expect(await fs.readFile(oldFile, 'utf8')).toBe('save 3')
+      })
+
       test('Delete backups first shows the files that no backup has', async () => {
         // Arrange
         await stopWithEditMovedOut()

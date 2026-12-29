@@ -9,6 +9,7 @@ import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 import {
   PROTECT_BACKUP_RETENTION_DAYS,
   PROTECT_MAX_FOLDER_BYTES,
+  PROTECT_COPY_ATTEMPTS,
 } from '@/shared/constants'
 import {
   PROTECTED_ERROR_CODE,
@@ -1325,10 +1326,12 @@ async function rescueWorkFolder(
     OLD_CONTENT,
     CHECKED_CONTENT,
   ]
-  for (const name of names) {
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- normally none of them is there.
-    await rescueFiles(record, join(workFolder, name))
-  }
+  await repeatUntilUnchanged(workFolder, async () => {
+    for (const name of names) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- normally none of them is there.
+      await rescueFiles(record, join(workFolder, name))
+    }
+  })
 }
 
 /**
@@ -1352,6 +1355,26 @@ async function putBack(
     })
     return false
   }
+}
+
+/**
+ * Rescue again when a file changed meanwhile. An editor can hold an old file open and
+ * save while its folder is compared, copied and flushed, right before it is deleted.
+ * @param folder - Folder that is deleted next.
+ * @param rescue - Keeps what no backup has. A second run keeps only what is new.
+ * @throws When the files never stay the same, so that nothing is deleted.
+ */
+async function repeatUntilUnchanged(
+  folder: string,
+  rescue: () => Promise<void>,
+): Promise<void> {
+  for (let attempt = 0; attempt < PROTECT_COPY_ATTEMPTS; attempt++) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one round, unless someone saves at this moment.
+    const before = await fingerprintTree(folder)
+    await rescue()
+    if ((await fingerprintTree(folder)) === before) return
+  }
+  throw new Error(CHANGED_DURING_COPY)
 }
 
 /**
@@ -1401,7 +1424,9 @@ async function deleteSavedContent(
   record: ProtectionRecord,
   folder: string,
 ): Promise<void> {
-  await rescueFiles(record, folder)
+  if (await isRealFolder(folder)) {
+    await repeatUntilUnchanged(folder, async () => rescueFiles(record, folder))
+  }
   await fs.rm(folder, { recursive: true, force: true })
 }
 
