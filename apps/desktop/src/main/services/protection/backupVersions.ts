@@ -5,6 +5,8 @@ import { isDeepStrictEqual } from 'node:util'
 
 import { z } from 'zod'
 
+import type { FileDigest } from '@/main/services/protection/digests'
+import { toFolderFingerprint } from '@/main/services/protection/digests'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 import {
@@ -16,7 +18,8 @@ import {
   type BackupVersion,
   type BackupVersionId,
 } from '@/shared/protection'
-import { toIsoTimestamp } from '@/shared/types'
+import type { AbsolutePath } from '@/shared/types'
+import { toAbsolutePath, toIsoTimestamp } from '@/shared/types'
 
 import {
   copyTree,
@@ -49,7 +52,7 @@ export const PRIVATE_FOLDER_MODE = 0o700
 
 const versionFileSchema = z.object({
   savedAt: z.iso.datetime(),
-  fingerprint: z.string().min(1),
+  fingerprint: z.string().min(1).transform(toFolderFingerprint),
   isFirst: z.boolean(),
   /** Folder modes when this content was last saved, by path inside the skill. */
   folderModes: folderModesSchema,
@@ -69,16 +72,16 @@ interface SavedVersion
  * @example await writeJsonFile(join(recordFolder, 'record.json'), record)
  */
 export async function writeJsonFile(
-  path: string,
+  path: AbsolutePath,
   value: unknown,
 ): Promise<void> {
-  const temporaryPath = `${path}.${randomUUID()}.tmp`
+  const temporaryPath = toAbsolutePath(`${path}.${randomUUID()}.tmp`)
   await fs.writeFile(temporaryPath, JSON.stringify(value, null, 2), {
     mode: 0o600,
   })
   await fsyncPathOrThrow(temporaryPath)
   await fs.rename(temporaryPath, path)
-  await fsyncPathOrThrow(dirname(path))
+  await fsyncPathOrThrow(toAbsolutePath(dirname(path)))
 }
 
 /**
@@ -86,17 +89,19 @@ export async function writeJsonFile(
  * @example getVersionFilesPath(recordFolder, version.id)
  */
 export function getVersionFilesPath(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
   id: BackupVersionId,
-): string {
-  return join(recordFolder, VERSIONS_FOLDER, id, FILES_FOLDER)
+): AbsolutePath {
+  return toAbsolutePath(join(recordFolder, VERSIONS_FOLDER, id, FILES_FOLDER))
 }
 
 /**
  * List the names in the versions folder.
  * @returns No names when Protect has not saved anything yet.
  */
-async function listVersionFolders(recordFolder: string): Promise<string[]> {
+async function listVersionFolders(
+  recordFolder: AbsolutePath,
+): Promise<string[]> {
   const versionsFolder = join(recordFolder, VERSIONS_FOLDER)
   try {
     // Unfinished versions get deleted, and never through a link to somewhere else.
@@ -115,7 +120,7 @@ async function listVersionFolders(recordFolder: string): Promise<string[]> {
  * @returns null when the file is gone or damaged.
  */
 async function readVersion(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
   folderName: string,
 ): Promise<SavedVersion | null> {
   let text: string
@@ -149,7 +154,7 @@ async function readVersion(
  * @example await listVersions(recordFolder) // => [{ id, savedAt, isFirst: true, fingerprint }]
  */
 export async function listVersions(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
 ): Promise<SavedVersion[]> {
   const versions: SavedVersion[] = []
   for (const folderName of await listVersionFolders(recordFolder)) {
@@ -191,8 +196,8 @@ interface SaveVersionOptions {
  * @example await saveVersion(recordFolder, '/Users/me/.agents/skills/rex', { folderModes: record.folderModes })
  */
 export async function saveVersion(
-  recordFolder: string,
-  skillFolder: string,
+  recordFolder: AbsolutePath,
+  skillFolder: AbsolutePath,
   {
     folderModes,
     attempts = PROTECT_COPY_ATTEMPTS,
@@ -252,7 +257,7 @@ export async function saveVersion(
  * @example await keepVersion(recordFolder, versionId)
  */
 export async function keepVersion(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
   id: BackupVersionId,
 ): Promise<void> {
   const versions = await listVersions(recordFolder)
@@ -281,14 +286,14 @@ function getNextSaveTime(versions: readonly SavedVersion[]): string {
  * @returns Id of the complete version, or null when the folder changed meanwhile.
  */
 async function copyVersion(
-  recordFolder: string,
-  skillFolder: string,
+  recordFolder: AbsolutePath,
+  skillFolder: AbsolutePath,
   version: VersionFile,
 ): Promise<BackupVersionId | null> {
   const id = toBackupVersionId(`${Date.now()}-${randomUUID().slice(0, 8)}`)
-  const versionsFolder = join(recordFolder, VERSIONS_FOLDER)
+  const versionsFolder = toAbsolutePath(join(recordFolder, VERSIONS_FOLDER))
   const unfinished = join(versionsFolder, UNFINISHED_PREFIX + id)
-  const filesFolder = join(unfinished, FILES_FOLDER)
+  const filesFolder = toAbsolutePath(join(unfinished, FILES_FOLDER))
   await fs.mkdir(unfinished, { recursive: true, mode: PRIVATE_FOLDER_MODE })
   try {
     // The copy of a protected folder must stay deletable for the app, so its
@@ -302,7 +307,10 @@ async function copyVersion(
       (await fingerprintTree(filesFolder)) === version.fingerprint &&
       (await fingerprintTree(skillFolder)) === version.fingerprint
     ) {
-      await writeJsonFile(join(unfinished, VERSION_FILE), version)
+      await writeJsonFile(
+        toAbsolutePath(join(unfinished, VERSION_FILE)),
+        version,
+      )
       await fs.rename(unfinished, join(versionsFolder, id))
       await fsyncPathOrThrow(versionsFolder)
       return id
@@ -322,7 +330,7 @@ async function copyVersion(
 
 /** Let the limit drop earlier first versions, once the new one is on the disk. */
 async function unpinOthers(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
   firstId: BackupVersionId,
 ): Promise<void> {
   for (const { id, ...version } of await listVersions(recordFolder)) {
@@ -334,12 +342,12 @@ async function unpinOthers(
 
 /** Replace the `version.json` of a complete version. */
 async function writeVersionFile(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
   id: BackupVersionId,
   version: VersionFile,
 ): Promise<void> {
   await writeJsonFile(
-    join(recordFolder, VERSIONS_FOLDER, id, VERSION_FILE),
+    toAbsolutePath(join(recordFolder, VERSIONS_FOLDER, id, VERSION_FILE)),
     version,
   )
 }
@@ -349,7 +357,7 @@ async function writeVersionFile(
  * was cut off never leaves a version with missing files in the list.
  */
 async function removeVersion(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
   id: BackupVersionId,
 ): Promise<void> {
   const versionsFolder = join(recordFolder, VERSIONS_FOLDER)
@@ -367,7 +375,7 @@ async function removeVersion(
  * @example await applyVersionLimit(recordFolder)
  */
 export async function applyVersionLimit(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
 ): Promise<SavedVersion[]> {
   const versions = await listVersions(recordFolder)
   const newer = versions.filter(({ isFirst }) => !isFirst)
@@ -398,7 +406,7 @@ export async function applyVersionLimit(
  * @example await inspectVersion(recordFolder, id) // => 'ok'
  */
 export async function inspectVersion(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
   id: BackupVersionId,
 ): Promise<'ok' | 'missing' | 'damaged'> {
   const version = (await listVersions(recordFolder)).find(
@@ -424,7 +432,9 @@ export async function inspectVersion(
  * @returns false when every version is damaged or cannot be read.
  * @example await hasUsableVersion(recordFolder)
  */
-export async function hasUsableVersion(recordFolder: string): Promise<boolean> {
+export async function hasUsableVersion(
+  recordFolder: AbsolutePath,
+): Promise<boolean> {
   for (const { id } of await listVersions(recordFolder)) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- normally the first one answers it.
     const inspection = await inspectVersion(recordFolder, id).catch(() => null)
@@ -442,10 +452,10 @@ export async function hasUsableVersion(recordFolder: string): Promise<boolean> {
  * @example await collectKeptDigests(recordFolder, [])
  */
 export async function collectKeptDigests(
-  recordFolder: string,
-  otherCopies: readonly string[],
-): Promise<Set<string>> {
-  const kept = new Set<string>()
+  recordFolder: AbsolutePath,
+  otherCopies: readonly AbsolutePath[],
+): Promise<Set<FileDigest>> {
+  const kept = new Set<FileDigest>()
   const versions = await listVersions(recordFolder)
   const copies = [
     ...versions
@@ -473,7 +483,7 @@ export async function collectKeptDigests(
  * @example await removeUnfinishedVersions(recordFolder)
  */
 export async function removeUnfinishedVersions(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
 ): Promise<void> {
   for (const folderName of await listVersionFolders(recordFolder)) {
     if (!folderName.startsWith(UNFINISHED_PREFIX)) continue

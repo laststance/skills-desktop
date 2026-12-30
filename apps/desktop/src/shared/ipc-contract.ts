@@ -1,5 +1,6 @@
-import type { ActivityEvent, ActivityListOptions } from './activityLog'
 import type {
+  BackgroundUploadId,
+  BackgroundDraftId,
   BackgroundApplyAcceptance,
   BackgroundApplyInput,
   BackgroundApplySource,
@@ -8,7 +9,14 @@ import type {
   BackgroundPreview,
   BackgroundSnapshot,
   BackgroundUploadDraft,
-} from './backgrounds'
+} from '@/shared/backgrounds'
+import type {
+  SettingsRequestId,
+  Settings,
+  SettingsPatch,
+} from '@/shared/settings'
+
+import type { ActivityEvent, ActivityListOptions } from './activityLog'
 import type {
   AdoptSavedProtectionOptions,
   AdoptSavedProtectionResult,
@@ -19,7 +27,6 @@ import type {
   ProtectionRecordOptions,
   RestoreVersionOptions,
 } from './protection'
-import type { Settings, SettingsPatch } from './settings'
 import type {
   SkillFileRead,
   SkillFilesListing,
@@ -183,12 +190,15 @@ export interface IpcInvokeContract {
   'settings:open': { args: []; result: void }
   'settings:get': { args: []; result: Settings }
   'settings:set': {
-    args: [SettingsPatch, requestId?: string]
+    args: [SettingsPatch, requestId?: SettingsRequestId]
     result: Settings
   }
   'backgrounds:list': { args: []; result: BackgroundCatalog }
   'backgrounds:importImage': { args: []; result: BackgroundUploadDraft | null }
-  'backgrounds:discardDraft': { args: [{ draftId: string }]; result: void }
+  'backgrounds:discardDraft': {
+    args: [{ draftId: BackgroundDraftId }]
+    result: void
+  }
   'backgrounds:preview': {
     args: [BackgroundApplySource]
     result: BackgroundPreview
@@ -198,7 +208,10 @@ export interface IpcInvokeContract {
     result: BackgroundApplyAcceptance
   }
   'backgrounds:clear': { args: []; result: Settings }
-  'backgrounds:removeUpload': { args: [{ uploadId: string }]; result: Settings }
+  'backgrounds:removeUpload': {
+    args: [{ uploadId: BackgroundUploadId }]
+    result: Settings
+  }
   'backgrounds:setLayout': { args: [BackgroundLayout]; result: Settings }
   'backgrounds:getSnapshot': { args: []; result: BackgroundSnapshot }
   'backgrounds:retryDisplay': { args: []; result: BackgroundSnapshot }
@@ -242,7 +255,7 @@ export interface IpcEventContract {
   'update:progress': DownloadProgress
   'update:downloaded': UpdateInfo
   'update:error': UpdateErrorPayload
-  'settings:changed': { settings: Settings; requestId?: string }
+  'settings:changed': { settings: Settings; requestId?: SettingsRequestId }
   'backgrounds:changed': BackgroundSnapshot
   'theme:changed': ThemeState
   'view:toggleInspector': void

@@ -14,7 +14,9 @@ import {
   BACKGROUND_NOTIFICATION_RESPONSE_BYTES,
   BACKGROUND_REMOTE_JPEG_QUALITY,
 } from '@/main/constants'
+import { toBackgroundImageUrl } from '@/shared/backgrounds'
 import type {
+  BackgroundImageUrl,
   BackgroundCredit,
   BackgroundCrop,
   BackgroundImageDescriptor,
@@ -25,6 +27,7 @@ import {
   BACKGROUND_MAX_UPLOAD_BYTES,
   BACKGROUND_PREVIEW_LONG_EDGE_PX,
 } from '@/shared/constants'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 import { backgroundCropPixels } from '@/shared/utils/backgroundCropPixels'
 
 import {
@@ -134,7 +137,7 @@ const client: UnsplashClient = createORPCClient(
 export function backgroundPhotoUrl(
   photo: UnsplashPhoto,
   preview: boolean,
-): string {
+): BackgroundImageUrl {
   const url = new URL(photo.urls.raw)
   const ixid = url.searchParams.get('ixid') ?? ''
   url.search = ''
@@ -146,7 +149,7 @@ export function backgroundPhotoUrl(
     url.searchParams.set('h', String(BACKGROUND_PREVIEW_LONG_EDGE_PX))
     url.searchParams.set('fit', 'max')
   }
-  return url.href
+  return toBackgroundImageUrl(url.href)
 }
 
 /** Adds the provider's referral attribution for gallery, restored images and the active main background.
@@ -204,7 +207,11 @@ async function downloadBackgroundDescriptor(
         'The downloaded image resolution does not match this photo. Refresh the gallery and choose it again.',
       )
     }
-    return { url, width: dimensions.width, height: dimensions.height }
+    return {
+      url,
+      width: toPixelWidth(dimensions.width),
+      height: toPixelHeight(dimensions.height),
+    }
   } catch (error) {
     if (error instanceof BackgroundImageError) throw error
     throw new BackgroundRemoteError({
@@ -225,8 +232,8 @@ export async function previewOnlineBackground(
   return {
     source: { kind: 'unsplash', photo },
     title: photo.altDescription ?? photo.description ?? 'Unsplash photo',
-    width: photo.width,
-    height: photo.height,
+    width: toPixelWidth(photo.width),
+    height: toPixelHeight(photo.height),
     image: await downloadBackgroundDescriptor(photo, true),
     credit: backgroundPhotoCredit(photo),
   }
@@ -241,7 +248,13 @@ export async function prepareOnlineBackground(
   crop: BackgroundCrop,
   isCurrent?: () => boolean,
 ): Promise<BackgroundImageDescriptor> {
-  if (!backgroundCropPixels(crop, photo.width, photo.height)?.isLargeEnough) {
+  if (
+    !backgroundCropPixels(
+      crop,
+      toPixelWidth(photo.width),
+      toPixelHeight(photo.height),
+    )?.isLargeEnough
+  ) {
     throw new BackgroundImageError(
       'invalid-crop',
       'The crop needs a long edge of at least 1920 px and a short edge of at least 1080 px.',

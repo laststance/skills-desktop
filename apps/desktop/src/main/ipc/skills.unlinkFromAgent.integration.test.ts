@@ -24,7 +24,7 @@ import type {
   FilesystemEntryIdentity,
   SkillName,
 } from '@/shared/types'
-import { toAbsolutePath, toSkillName } from '@/shared/types'
+import { toUnixTimestampMs, toAbsolutePath, toSkillName } from '@/shared/types'
 
 const handleMock = vi.fn()
 const trashItemMock = vi.fn()
@@ -446,7 +446,7 @@ describe('skills:unlinkFromAgent handler', () => {
     )
     const reviewedIdentity: FilesystemEntryIdentity = {
       ...replacementIdentity,
-      ctimeMs: replacementIdentity.ctimeMs - 60_000,
+      ctimeMs: toUnixTimestampMs(replacementIdentity.ctimeMs - 60_000),
     }
 
     const { registerSkillsHandlers } = await import('./skills')

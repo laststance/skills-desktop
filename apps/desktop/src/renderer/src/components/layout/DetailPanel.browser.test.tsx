@@ -10,9 +10,15 @@ import {
   DEFAULT_BACKGROUND_CROP,
   type BackgroundSnapshot,
 } from '@/shared/backgrounds'
+import {
+  toBackgroundDisplayId,
+  toBackgroundImageUrl,
+} from '@/shared/backgrounds'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Skill } from '@/shared/types'
 import {
+  toPixelWidth,
+  toPixelHeight,
   repositoryId,
   toAbsolutePath,
   toHttpUrl,
@@ -184,14 +190,16 @@ describe('DetailPanel background credit', () => {
       display: {
         selection: {
           source: { kind: 'builtin', builtinId: 'alpine-lake' },
-          displayId: '00000000-0000-4000-8000-000000000001',
+          displayId: toBackgroundDisplayId(
+            '00000000-0000-4000-8000-000000000001',
+          ),
           crop: DEFAULT_BACKGROUND_CROP,
           aspect: 'original',
         },
         image: {
-          url: 'https://images.unsplash.com/photo-1',
-          width: 3840,
-          height: 2160,
+          url: toBackgroundImageUrl('https://images.unsplash.com/photo-1'),
+          width: toPixelWidth(3840),
+          height: toPixelHeight(2160),
         },
         crop: DEFAULT_BACKGROUND_CROP,
         title: 'Alpine lake',

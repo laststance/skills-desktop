@@ -152,7 +152,7 @@ async function readKeptTexts(id: ProtectionStatus['id']): Promise<string[]> {
   const versions = await fs.readdir(versionsFolder)
   for (const version of versions) {
     expect(
-      await readSkill(join(versionsFolder, version, 'files')),
+      await readSkill(toAbsolutePath(join(versionsFolder, version, 'files'))),
     ).toHaveProperty(['docs/notes.md'])
   }
   const rescuedFolder = join(recordFolder, 'rescued')
@@ -607,11 +607,13 @@ describe.skipIf(isRoot)(
         // Assert: a part of a skill is no version.
         const recordFolder = join(testHome.storeDir, id)
         const [rescued] = await fs.readdir(join(recordFolder, 'rescued'))
-        expect(await readSkill(join(recordFolder, 'rescued', rescued))).toEqual(
-          {
-            'SKILL.md': 'last edit',
-          },
-        )
+        expect(
+          await readSkill(
+            toAbsolutePath(join(recordFolder, 'rescued', rescued)),
+          ),
+        ).toEqual({
+          'SKILL.md': 'last edit',
+        })
         expect(await fs.readdir(join(recordFolder, 'versions'))).toHaveLength(2)
         expect((await readSkill(rexPath))['SKILL.md']).toBe('made again')
         // Repair goes forward, and the file that was made again is kept too.
@@ -912,15 +914,16 @@ describe.skipIf(isRoot)(
         await expectProtectedWithoutLink(FIRST_CONTENT)
         const rescuedFolder = join(testHome.storeDir, id, 'rescued')
         const [rescued] = await fs.readdir(rescuedFolder)
-        expect(await readSkill(join(rescuedFolder, rescued))).toHaveProperty(
-          ['docs/late.md'],
-          'late',
-        )
+        expect(
+          await readSkill(toAbsolutePath(join(rescuedFolder, rescued))),
+        ).toHaveProperty(['docs/late.md'], 'late')
       })
 
       test('deletes nothing that Restore did not put into its work folder', async () => {
         // Arrange
-        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        const workFolder = toAbsolutePath(
+          join(testHome.sourceDir, `.restore-${id}`),
+        )
         await fs.mkdir(workFolder)
         await fs.writeFile(join(workFolder, 'mine.txt'), 'mine')
 
@@ -935,7 +938,9 @@ describe.skipIf(isRoot)(
 
       test('Restore of a missing skill leaves alone what it did not put into its work folder', async () => {
         // Arrange
-        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        const workFolder = toAbsolutePath(
+          join(testHome.sourceDir, `.restore-${id}`),
+        )
         await fs.mkdir(workFolder)
         await fs.writeFile(join(workFolder, 'mine.txt'), 'mine')
         await deleteByForce(rexPath)
@@ -955,7 +960,9 @@ describe.skipIf(isRoot)(
         await expect(service.deleteBackups(id)).rejects.toThrow(
           'Files that are in no backup were kept',
         )
-        const oldFolder = join(testHome.sourceDir, `.restore-${id}`, 'old')
+        const oldFolder = toAbsolutePath(
+          join(testHome.sourceDir, `.restore-${id}`, 'old'),
+        )
         killSwitch.interlude = {
           isBefore: (name, path) => name === 'rmdir' && path === oldFolder,
           run: async (): Promise<void> =>
@@ -1004,7 +1011,9 @@ describe.skipIf(isRoot)(
         const versionsFolder = join(testHome.storeDir, id, 'versions')
         for (const version of await fs.readdir(versionsFolder)) {
           expect(
-            await readSkill(join(versionsFolder, version, 'files')),
+            await readSkill(
+              toAbsolutePath(join(versionsFolder, version, 'files')),
+            ),
           ).toHaveProperty(['SKILL.md'])
         }
       })
@@ -1255,7 +1264,9 @@ describe.skipIf(isRoot)(
         expect((await readStatus())?.rescuedPath).toBeDefined()
         // Nothing is gone yet, because the skill can still come back.
         expect(
-          await readSkill(join(testHome.sourceDir, `.restore-${id}`, 'old')),
+          await readSkill(
+            toAbsolutePath(join(testHome.sourceDir, `.restore-${id}`, 'old')),
+          ),
         ).toEqual({ 'SKILL.md': 'last edit' })
         await service.deleteBackups(id)
         expect(await readStatus()).toBeUndefined()
@@ -1264,7 +1275,7 @@ describe.skipIf(isRoot)(
 
       test('never touches a folder that a link in the place of its work folder leads to', async () => {
         // Arrange
-        const photos = join(testHome.home, 'photos')
+        const photos = toAbsolutePath(join(testHome.home, 'photos'))
         await writeSkill(join(photos, 'checked'), { 'a.jpg': 'mine' })
         await writeSkill(join(photos, 'old'), { 'b.jpg': 'mine' })
         await fs.symlink(photos, join(testHome.sourceDir, `.restore-${id}`))
@@ -1310,7 +1321,9 @@ describe.skipIf(isRoot)(
       test('keeps its work folder when the agent folder around the skill is deleted', async () => {
         // Arrange
         await stopWithEditMovedOut()
-        const workFolder = join(testHome.sourceDir, `.restore-${id}`)
+        const workFolder = toAbsolutePath(
+          join(testHome.sourceDir, `.restore-${id}`),
+        )
 
         // Act & Assert
         expect(await service.findProtectedPaths([rexPath, workFolder])).toEqual(
@@ -1362,9 +1375,11 @@ describe.skipIf(isRoot)(
         await expectProtectedWithoutLink(FIRST_CONTENT)
         const rescuedPath = (await readStatus())?.rescuedPath ?? 'none'
         const [rescued] = await fs.readdir(rescuedPath)
-        expect((await readSkill(join(rescuedPath, rescued)))['extra.md']).toBe(
-          'extra',
-        )
+        expect(
+          (await readSkill(toAbsolutePath(join(rescuedPath, rescued))))[
+            'extra.md'
+          ],
+        ).toBe('extra')
       })
 
       test('overwrites no file that was made again on a volume without hard links', async () => {
@@ -1419,7 +1434,7 @@ describe.skipIf(isRoot)(
         '$reader never follows a link that took the place of a folder',
         async ({ read, lookups }) => {
           // Arrange
-          const skill = join(testHome.home, 'plain')
+          const skill = toAbsolutePath(join(testHome.home, 'plain'))
           await writeSkill(skill, FIRST_FILES)
           const outside = join(testHome.home, 'outside')
           await fs.mkdir(outside)

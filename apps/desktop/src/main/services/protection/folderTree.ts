@@ -5,8 +5,20 @@ import { basename, join } from 'node:path'
 
 import { z } from 'zod'
 
+import {
+  toContentDigest,
+  toFileDigest,
+  toFolderFingerprint,
+} from '@/main/services/protection/digests'
+import type {
+  FileDigest,
+  ContentDigest,
+  FolderFingerprint,
+} from '@/main/services/protection/digests'
 import { errorCode } from '@/main/utils/errorCode'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
+import { toAbsolutePath, toPosixRelativePath } from '@/shared/types'
+import type { AbsolutePath, PosixRelativePath } from '@/shared/types'
 
 import { ProtectRefusal } from './protectRefusal'
 
@@ -27,7 +39,7 @@ export const FINDER_METADATA_FILE = '.DS_Store'
 /** One entry of a skill folder, read without following links. */
 export interface TreeEntry {
   /** Path inside the skill folder; `''` is the folder itself. */
-  relativePath: string
+  relativePath: PosixRelativePath
   kind: 'folder' | 'file' | 'link'
   /** Permission bits only. */
   mode: number
@@ -61,11 +73,11 @@ export const folderModesSchema = z.custom<FolderModes>(
  * @example await readTree('/Users/me/.agents/skills/rex')
  * // => [{ relativePath: '', kind: 'folder', mode: 0o755, size: 0 }, { relativePath: 'SKILL.md', kind: 'file', mode: 0o644, size: 812 }]
  */
-export async function readTree(root: string): Promise<TreeEntry[]> {
+export async function readTree(root: AbsolutePath): Promise<TreeEntry[]> {
   const rootStats = await assertFolder(root)
   const entries: TreeEntry[] = [
     {
-      relativePath: '',
+      relativePath: toPosixRelativePath(''),
       kind: 'folder',
       mode: rootStats.mode & PERMISSION_BITS,
       size: 0,
@@ -76,10 +88,10 @@ export async function readTree(root: string): Promise<TreeEntry[]> {
     if (entry.kind !== 'folder') continue
     // A program can have put a link there since it was listed.
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a skill holds few files; one folder at a time keeps the order fixed and the open files few.
-    await assertFolder(join(root, entry.relativePath))
+    await assertFolder(toAbsolutePath(join(root, entry.relativePath)))
     const names = await fs.readdir(join(root, entry.relativePath))
     for (const name of names.sort()) {
-      const relativePath = join(entry.relativePath, name)
+      const relativePath = toPosixRelativePath(join(entry.relativePath, name))
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- same bounded walk as above.
       const stats = await fs.lstat(join(root, relativePath))
       const kind = getEntryKind(stats)
@@ -103,7 +115,7 @@ export async function readTree(root: string): Promise<TreeEntry[]> {
  * Refuse a path that is no real folder, right before something reads or changes it.
  * @returns Its stats.
  */
-async function assertFolder(path: string): Promise<Stats> {
+async function assertFolder(path: AbsolutePath): Promise<Stats> {
   const stats = await fs.lstat(path)
   if (!stats.isDirectory()) throw new Error(`${path} is not a folder.`)
   return stats
@@ -118,15 +130,15 @@ function getEntryKind(stats: Stats): TreeEntry['kind'] | null {
 
 /** Read what a fingerprint covers of one entry: file bytes, or where a link leads. */
 async function digestEntry(
-  path: string,
+  path: AbsolutePath,
   kind: TreeEntry['kind'],
-): Promise<string> {
-  if (kind === 'folder') return ''
-  if (kind === 'link') return fs.readlink(path)
+): Promise<ContentDigest> {
+  if (kind === 'folder') return toContentDigest('')
+  if (kind === 'link') return toContentDigest(await fs.readlink(path))
   const hash = createHash('sha256')
   // In pieces, so a file that grew far past the limit needs no memory of its size.
   for await (const chunk of createReadStream(path)) hash.update(chunk)
-  return hash.digest('hex')
+  return toContentDigest(hash.digest('hex'))
 }
 
 /**
@@ -137,16 +149,21 @@ async function digestEntry(
  * @returns SHA-256 in hex.
  * @example await fingerprintTree('/Users/me/.agents/skills/rex') // => 'a3f1…'
  */
-export async function fingerprintTree(root: string): Promise<string> {
+export async function fingerprintTree(
+  root: AbsolutePath,
+): Promise<FolderFingerprint> {
   const hash = createHash('sha256')
   for (const { relativePath, kind, mode } of await readTree(root)) {
     if (basename(relativePath) === FINDER_METADATA_FILE) continue
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the hash needs the entries in order, and one open file at a time is enough for a skill.
-    const content = await digestEntry(join(root, relativePath), kind)
+    const content = await digestEntry(
+      toAbsolutePath(join(root, relativePath)),
+      kind,
+    )
     const isExecutable = kind === 'file' && (mode & EXECUTE_BITS) !== 0
     hash.update(JSON.stringify([relativePath, kind, isExecutable, content]))
   }
-  return hash.digest('hex')
+  return toFolderFingerprint(hash.digest('hex'))
 }
 
 /**
@@ -160,9 +177,9 @@ export async function fingerprintTree(root: string): Promise<string> {
  * @example await copyTree(skillPath, versionFilesPath, () => 0o700)
  */
 export async function copyTree(
-  from: string,
-  to: string,
-  folderMode: (relativePath: string) => number,
+  from: AbsolutePath,
+  to: AbsolutePath,
+  folderMode: (relativePath: PosixRelativePath) => number,
 ): Promise<void> {
   for (const { relativePath, kind } of await readTree(from)) {
     const source = join(from, relativePath)
@@ -187,11 +204,12 @@ export async function copyTree(
  * @returns Promise that resolves once the files survive a power cut.
  * @example await flushTree(versionFilesPath)
  */
-export async function flushTree(root: string): Promise<void> {
+export async function flushTree(root: AbsolutePath): Promise<void> {
   for (const { relativePath, kind } of await readTree(root)) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time; it runs only for a new version.
     // A link has no content of its own: the folder around it holds it.
-    if (kind !== 'link') await fsyncPathOrThrow(join(root, relativePath))
+    if (kind !== 'link')
+      await fsyncPathOrThrow(toAbsolutePath(join(root, relativePath)))
   }
 }
 
@@ -202,8 +220,10 @@ export async function flushTree(root: string): Promise<void> {
  * @returns One text for each file or link; equal texts mean equal files.
  * @example const kept = new Set(await listFileDigests(versionFilesPath))
  */
-export async function listFileDigests(root: string): Promise<string[]> {
-  const digests: string[] = []
+export async function listFileDigests(
+  root: AbsolutePath,
+): Promise<FileDigest[]> {
+  const digests: FileDigest[] = []
   for (const entry of await readTree(root)) {
     if (entry.kind === 'folder' || isFinderMetadata(entry)) continue
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time is enough for a skill.
@@ -219,12 +239,17 @@ function isFinderMetadata({ relativePath }: TreeEntry): boolean {
 
 /** Path, kind, content and executable bit of one file or link as a text. */
 async function describeFile(
-  root: string,
+  root: AbsolutePath,
   { relativePath, kind, mode }: TreeEntry,
-): Promise<string> {
-  const content = await digestEntry(join(root, relativePath), kind)
+): Promise<FileDigest> {
+  const content = await digestEntry(
+    toAbsolutePath(join(root, relativePath)),
+    kind,
+  )
   const isExecutable = kind === 'file' && (mode & EXECUTE_BITS) !== 0
-  return JSON.stringify([relativePath, kind, isExecutable, content])
+  return toFileDigest(
+    JSON.stringify([relativePath, kind, isExecutable, content]),
+  )
 }
 
 /**
@@ -239,13 +264,13 @@ async function describeFile(
  * @example await deleteKeptTree(oldContent, new Set(await listFileDigests(copy)))
  */
 export async function deleteKeptTree(
-  root: string,
-  kept: ReadonlySet<string>,
+  root: AbsolutePath,
+  kept: ReadonlySet<FileDigest>,
   options: { keepsRoot: boolean } = { keepsRoot: false },
 ): Promise<boolean> {
   // Backwards, so that the content comes before the folder around it.
   for (const entry of (await readTree(root)).reverse()) {
-    const path = join(root, entry.relativePath)
+    const path = toAbsolutePath(join(root, entry.relativePath))
     if (entry.relativePath === '' && options.keepsRoot) {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the last entry.
       return (await fs.readdir(root)).length === 0
@@ -268,7 +293,7 @@ export async function deleteKeptTree(
  * @returns false when it holds something, and then it stays.
  * @example await removeEmptyFolder(workFolder)
  */
-export async function removeEmptyFolder(path: string): Promise<boolean> {
+export async function removeEmptyFolder(path: AbsolutePath): Promise<boolean> {
   try {
     await fs.rmdir(path)
     return true
@@ -304,7 +329,7 @@ export function hasWritableFolder(entries: readonly TreeEntry[]): boolean {
 export function collectFolderModes(
   known: FolderModes,
   entries: readonly TreeEntry[],
-): Record<string, number> {
+): Record<PosixRelativePath, number> {
   // A Map, because an object drops an assignment to the name `__proto__`.
   const modes = new Map(Object.entries(known))
   for (const { relativePath, kind, mode } of entries) {
@@ -333,9 +358,9 @@ export function collectFolderModes(
  * @example await findChangeableFolder(skillPath, await readTree(skillPath)) // => null
  */
 export async function findChangeableFolder(
-  root: string,
+  root: AbsolutePath,
   entries: readonly TreeEntry[],
-): Promise<string | null> {
+): Promise<PosixRelativePath | null> {
   for (const { relativePath, kind } of entries) {
     if (kind !== 'folder') continue
     try {
@@ -357,7 +382,7 @@ export async function findChangeableFolder(
  * @throws ProtectRefusal when an access control list still allows changes.
  * @example await removeWriteBits('/Users/me/.agents/skills/rex')
  */
-export async function removeWriteBits(root: string): Promise<void> {
+export async function removeWriteBits(root: AbsolutePath): Promise<void> {
   for (const { relativePath, kind, mode } of await readTree(root)) {
     if (kind !== 'folder') continue
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of folders; in order, so an error names the first one that failed.
@@ -382,7 +407,7 @@ export async function removeWriteBits(root: string): Promise<void> {
 export function narrowFolderModes(
   now: FolderModes,
   then: FolderModes,
-): Record<string, number> {
+): Record<PosixRelativePath, number> {
   const narrowed = new Map(Object.entries(now))
   for (const [relativePath, mode] of Object.entries(then)) {
     const current = narrowed.get(relativePath) ?? mode
@@ -399,7 +424,7 @@ export function narrowFolderModes(
  * @returns Promise that resolves once {@link readTree} can read the folder.
  * @example await makeReadable('/Users/me/.agents/skills/rex')
  */
-export async function makeReadable(root: string): Promise<void> {
+export async function makeReadable(root: AbsolutePath): Promise<void> {
   const folders = [root]
   // Grows while it is walked: a folder has to be readable before its content is.
   for (const folder of folders) {
@@ -409,7 +434,8 @@ export async function makeReadable(root: string): Promise<void> {
       await fs.chmod(folder, mode | OWNER_READ_BITS)
     }
     for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
-      if (entry.isDirectory()) folders.push(join(folder, entry.name))
+      if (entry.isDirectory())
+        folders.push(toAbsolutePath(join(folder, entry.name)))
     }
   }
 }
@@ -422,7 +448,7 @@ export async function makeReadable(root: string): Promise<void> {
  * @example await restoreFolderModes(skillPath, record.folderModes)
  */
 export async function restoreFolderModes(
-  root: string,
+  root: AbsolutePath,
   modes: FolderModes,
 ): Promise<void> {
   await makeReadable(root)
@@ -445,7 +471,10 @@ export async function restoreFolderModes(
  * @returns Promise that resolves once everything was moved.
  * @example await moveOut(skillPath, join(workFolder, 'old'))
  */
-export async function moveOut(from: string, to: string): Promise<void> {
+export async function moveOut(
+  from: AbsolutePath,
+  to: AbsolutePath,
+): Promise<void> {
   for (const name of await fs.readdir(from)) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names; one at a time, so an error leaves a known state.
     await fs.rename(join(from, name), join(to, name))
@@ -461,12 +490,19 @@ export async function moveOut(from: string, to: string): Promise<void> {
  * @throws The first error, after all other names were tried. What failed is still in `from`.
  * @example await moveIn(join(workFolder, 'new'), skillPath)
  */
-export async function moveIn(from: string, to: string): Promise<void> {
+export async function moveIn(
+  from: AbsolutePath,
+  to: AbsolutePath,
+): Promise<void> {
   const errors: unknown[] = []
   for (const entry of await fs.readdir(from, { withFileTypes: true })) {
     try {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as in moveOut.
-      await moveEntryIn(entry, join(from, entry.name), join(to, entry.name))
+      await moveEntryIn(
+        entry,
+        toAbsolutePath(join(from, entry.name)),
+        toAbsolutePath(join(to, entry.name)),
+      )
     } catch (error) {
       errors.push(error)
     }
@@ -480,8 +516,8 @@ const NO_HARD_LINK_CODES = new Set(['ENOTSUP', 'EOPNOTSUPP', 'EPERM'])
 /** Move one entry to a free name. `rename` would replace a file, `link` never does. */
 async function moveEntryIn(
   entry: Dirent,
-  source: string,
-  target: string,
+  source: AbsolutePath,
+  target: AbsolutePath,
 ): Promise<void> {
   // Refuses a folder that has content. An empty one holds nothing to lose.
   if (entry.isDirectory()) return fs.rename(source, target)

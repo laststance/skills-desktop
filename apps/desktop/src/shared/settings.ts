@@ -15,7 +15,7 @@ import {
   TERMINAL_APP_IDS,
   WINDOW_OPACITY_MODE_OPTIONS,
 } from './constants'
-import type { AgentId } from './types'
+import type { AgentId, Brand } from './types'
 import { toPixelHeight, toPixelWidth } from './types'
 
 /**
@@ -252,6 +252,17 @@ export const SettingsSchema = z.object({
  * }
  */
 export type Settings = z.infer<typeof SettingsSchema>
+
+/**
+ * One settings change of a window. Main sends it back with the result, so the
+ * window knows its own change from one that another window made.
+ * @example '9b2e4a5c-1f7d-4c3b-8e6a-0d5f2b7c9e11'
+ */
+export type SettingsRequestId = Brand<string, 'SettingsRequestId'>
+
+/** @example toSettingsRequestId(crypto.randomUUID()) */
+export const toSettingsRequestId = (value: string): SettingsRequestId =>
+  value as SettingsRequestId
 
 /**
  * @description Generic preferences accepted by `settings:set`; Main-owned background mutations use dedicated IPC.

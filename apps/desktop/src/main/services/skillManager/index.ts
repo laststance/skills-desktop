@@ -1,3 +1,5 @@
+import type { SkillName } from '@/shared/types'
+
 import {
   removeSkills,
   type SkillManagerRemoveOptions,
@@ -24,7 +26,7 @@ export interface SkillManager {
    * real-directory guard upstream.
    */
   remove(
-    names: readonly string[],
+    names: readonly SkillName[],
     options?: SkillManagerRemoveOptions,
   ): Promise<SkillRemoveOutcome>
 }

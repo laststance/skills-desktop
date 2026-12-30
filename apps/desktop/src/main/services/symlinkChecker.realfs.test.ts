@@ -12,14 +12,14 @@ import { join } from 'node:path'
 
 import { describe, expect, test } from 'vitest'
 
-import { toAbsolutePath } from '@/shared/types'
-
+import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import {
   checkSymlinkStatus,
   checkSymlinkTargetFromKnownLink,
   readSymlinkTargetIfPresent,
   resolveRawSymlinkTarget,
-} from './symlinkChecker'
+} from '@/main/services/symlinkChecker'
+import { toAbsolutePath } from '@/shared/types'
 
 describe('symlinkChecker real filesystem behavior', () => {
   test('keeps a valid relative symlink valid when the parent directory is symlinked', async () => {
@@ -80,7 +80,7 @@ describe('symlinkChecker real filesystem behavior', () => {
       // Act
       const resolvedTarget = await resolveRawSymlinkTarget(
         toAbsolutePath(linkPath),
-        target,
+        toRawSymlinkTarget(target),
       )
 
       // Assert

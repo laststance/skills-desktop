@@ -17,6 +17,8 @@ import {
   type Settings,
   type SettingsPatch,
 } from '@/shared/settings'
+import { toAbsolutePath } from '@/shared/types'
+import type { AbsolutePath } from '@/shared/types'
 
 /**
  * In-memory cache of settings. Populated by `loadSettings()` at app
@@ -62,8 +64,8 @@ const legacySettingsSchema = SettingsSchema.omit({
  * @example
  * settingsFilePath() // => '/Users/me/Library/Application Support/skills-desktop/settings.json'
  */
-function settingsFilePath(): string {
-  return join(app.getPath('userData'), 'settings.json')
+function settingsFilePath(): AbsolutePath {
+  return toAbsolutePath(join(app.getPath('userData'), 'settings.json'))
 }
 
 /**

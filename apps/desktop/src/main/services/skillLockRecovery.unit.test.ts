@@ -14,6 +14,13 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
+  type SkillLockText,
+  toSkillLockText,
+} from '@/main/services/skillManager/lockTypes'
+import type { AbsolutePath } from '@/shared/types'
+import { toAbsolutePath } from '@/shared/types'
+
+import {
   durableLiveFileMatches,
   linkPreparedRecoveryCopy,
   mergeSkillLockBytesUnion,
@@ -41,7 +48,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 function lockBytes(
   keys: readonly string[],
   extra: Record<string, unknown> = {},
-): string {
+): SkillLockText {
   const skills: Record<string, unknown> = {}
   for (const key of keys) {
     skills[key] = {
@@ -50,15 +57,17 @@ function lockBytes(
       canonicalCopyHash: 'a'.repeat(64),
     }
   }
-  return JSON.stringify({ version: 3, skills, ...extra }, null, 2)
+  return toSkillLockText(
+    JSON.stringify({ version: 3, skills, ...extra }, null, 2),
+  )
 }
 
 let stateDir: string
-let lockPath: string
+let lockPath: AbsolutePath
 
 beforeEach(async () => {
   stateDir = await mkdtemp(join(tmpdir(), 'lock-recovery-unit-'))
-  lockPath = join(stateDir, '.skill-lock.json')
+  lockPath = toAbsolutePath(join(stateDir, '.skill-lock.json'))
 })
 
 afterEach(async () => {
@@ -70,7 +79,9 @@ afterEach(async () => {
 describe('mergeSkillLockBytesUnion', () => {
   test('returns undefined when no generation is mergeable evidence', async () => {
     // Arrange — unparseable bytes and a non-envelope document carry no rows.
-    const generations = ['not json at all', JSON.stringify([1, 2, 3])]
+    const generations = ['not json at all', JSON.stringify([1, 2, 3])].map(
+      toSkillLockText,
+    )
 
     // Act / Assert
     expect(mergeSkillLockBytesUnion(generations)).toBeUndefined()
@@ -83,7 +94,7 @@ describe('mergeSkillLockBytesUnion', () => {
     const only = lockBytes(['alpha'])
 
     // Act / Assert
-    expect(mergeSkillLockBytesUnion([only])).toBe(only)
+    expect(mergeSkillLockBytesUnion([toSkillLockText(only)])).toBe(only)
   })
 
   test('unions rows newest-wins without letting absence delete earlier rows', async () => {
@@ -93,7 +104,10 @@ describe('mergeSkillLockBytesUnion', () => {
     const newerAlpha = lockBytes(['alpha']).replace('acme/skills', 'acme/newer')
 
     // Act
-    const merged = mergeSkillLockBytesUnion([older, newerAlpha])
+    const merged = mergeSkillLockBytesUnion([
+      toSkillLockText(older),
+      toSkillLockText(newerAlpha),
+    ])
 
     // Assert — beta survives from the older generation; alpha is the newer row.
     expect(merged).toBeDefined()
@@ -112,7 +126,10 @@ describe('mergeSkillLockBytesUnion', () => {
     const v3 = lockBytes(['alpha'])
 
     // Act
-    const merged = mergeSkillLockBytesUnion([v4, v3])
+    const merged = mergeSkillLockBytesUnion([
+      toSkillLockText(v4),
+      toSkillLockText(v3),
+    ])
 
     // Assert
     expect((JSON.parse(merged as string) as { version: number }).version).toBe(
@@ -130,7 +147,10 @@ describe('mergeSkillLockBytesUnion', () => {
     const newer = lockBytes(['alpha'], { lastSelectedAgents: ['codex'] })
 
     // Act
-    const merged = mergeSkillLockBytesUnion([older, newer])
+    const merged = mergeSkillLockBytesUnion([
+      toSkillLockText(older),
+      toSkillLockText(newer),
+    ])
 
     // Assert — lastSelectedAgents comes from newer; dismissed falls back older.
     const parsed = JSON.parse(merged as string) as {
@@ -149,9 +169,12 @@ describe('mergeSkillLockBytesUnion', () => {
     const second = lockBytes(['foo/bar'])
 
     // Act / Assert — both keys sanitize to the same directory name.
-    expect(() => mergeSkillLockBytesUnion([first, second])).toThrow(
-      'Skill lock recovery cannot merge colliding rows',
-    )
+    expect(() =>
+      mergeSkillLockBytesUnion([
+        toSkillLockText(first),
+        toSkillLockText(second),
+      ]),
+    ).toThrow('Skill lock recovery cannot merge colliding rows')
   })
 
   test('preserves colliding rows that already coexisted inside one input generation', async () => {
@@ -166,7 +189,10 @@ describe('mergeSkillLockBytesUnion', () => {
     )
 
     // Act
-    const merged = mergeSkillLockBytesUnion([coexisting, rewroteOne])
+    const merged = mergeSkillLockBytesUnion([
+      toSkillLockText(coexisting),
+      toSkillLockText(rewroteOne),
+    ])
 
     // Assert — both rows survive; the newer foo-bar value wins.
     expect(merged).toBeDefined()
@@ -188,9 +214,12 @@ describe('mergeSkillLockBytesUnion', () => {
 
     // Act / Assert — every colliding key must be checked against ALL accepted
     // keys in its bucket, not just the most recent one.
-    expect(() => mergeSkillLockBytesUnion([firstPair, secondPair])).toThrow(
-      'Skill lock recovery cannot merge colliding rows',
-    )
+    expect(() =>
+      mergeSkillLockBytesUnion([
+        toSkillLockText(firstPair),
+        toSkillLockText(secondPair),
+      ]),
+    ).toThrow('Skill lock recovery cannot merge colliding rows')
   })
 })
 
@@ -230,7 +259,9 @@ describe('durableLiveFileMatches', () => {
     await writeFile(lockPath, malformed)
 
     // Act / Assert
-    expect(await durableLiveFileMatches(lockPath, '��A')).toBe(false)
+    expect(await durableLiveFileMatches(lockPath, toSkillLockText('��A'))).toBe(
+      false,
+    )
   })
 })
 
@@ -466,7 +497,9 @@ describe('reconcileTornLockRecoveryForWrite evidence-only mode', () => {
 
     // Act / Assert
     expect(
-      await reconcileTornLockRecoveryForWrite(lockPath, { evidenceOnly: true }),
+      await reconcileTornLockRecoveryForWrite(lockPath, {
+        evidenceOnly: true,
+      }),
     ).toBeUndefined()
   })
 })

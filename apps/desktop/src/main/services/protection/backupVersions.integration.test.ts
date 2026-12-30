@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { toAbsolutePath } from '@/shared/types'
+
 import {
   createProtectionTestHome,
   isRoot,
@@ -32,8 +34,8 @@ const {
   saveVersion,
 } = await import('./backupVersions')
 
-const skill = join(testHome.sourceDir, 'rex')
-const recordFolder = join(testHome.storeDir, 'rex-00000000')
+const skill = toAbsolutePath(join(testHome.sourceDir, 'rex'))
+const recordFolder = toAbsolutePath(join(testHome.storeDir, 'rex-00000000'))
 
 /** Folder modes as the record of the skill has them. */
 const MODES = { '': 0o755 }
@@ -398,7 +400,7 @@ describe('backups of a protected skill', () => {
 
     // Assert
     await expect(cleanup).rejects.toThrow('is not a real folder.')
-    expect(await readSkill(join(elsewhere, 'photos'))).toEqual({
+    expect(await readSkill(toAbsolutePath(join(elsewhere, 'photos')))).toEqual({
       'a.txt': 'mine',
     })
   })

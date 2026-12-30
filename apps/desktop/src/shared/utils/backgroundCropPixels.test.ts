@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
+import { toPixelHeight, toPixelWidth } from '@/shared/types'
+
 import { backgroundCropPixels } from './backgroundCropPixels'
 
 describe('background crop source pixels', () => {
@@ -7,7 +9,11 @@ describe('background crop source pixels', () => {
     // Arrange
     const crop = { x: 12.5, y: 25, width: 50, height: 50 }
     // Act
-    const pixels = backgroundCropPixels(crop, 3840, 2160)
+    const pixels = backgroundCropPixels(
+      crop,
+      toPixelWidth(3840),
+      toPixelHeight(2160),
+    )
     // Assert
     expect(pixels).toEqual({
       left: 480,
@@ -22,8 +28,8 @@ describe('background crop source pixels', () => {
     // Arrange / Act
     const pixels = backgroundCropPixels(
       { x: 0, y: 0, width: 100, height: 100 },
-      1080,
-      1920,
+      toPixelWidth(1080),
+      toPixelHeight(1920),
     )
     // Assert
     expect(pixels).toEqual({
@@ -39,8 +45,8 @@ describe('background crop source pixels', () => {
     // Arrange / Act
     const pixels = backgroundCropPixels(
       { x: 0.1, y: 0.1, width: 49.99, height: 49.99 },
-      3840,
-      2160,
+      toPixelWidth(3840),
+      toPixelHeight(2160),
     )
     // Assert
     expect(pixels).toEqual({
@@ -63,8 +69,8 @@ describe('background crop source pixels', () => {
     // Arrange / Act
     const pixels = backgroundCropPixels(
       { x: 0, y: 0, width: 100, height: 100 },
-      width,
-      height,
+      toPixelWidth(width),
+      toPixelHeight(height),
     )
     // Assert
     expect(pixels).toBeNull()
@@ -78,7 +84,11 @@ describe('background crop source pixels', () => {
     { x: Number.NaN, y: 0, width: 100, height: 100 },
   ])('rejects invalid crop coordinates %j', (crop) => {
     // Arrange / Act
-    const pixels = backgroundCropPixels(crop, 3840, 2160)
+    const pixels = backgroundCropPixels(
+      crop,
+      toPixelWidth(3840),
+      toPixelHeight(2160),
+    )
     // Assert
     expect(pixels).toBeNull()
   })
@@ -87,8 +97,8 @@ describe('background crop source pixels', () => {
     // Arrange / Act
     const pixels = backgroundCropPixels(
       { x: 0, y: 0, width: 0.001, height: 0.001 },
-      1920,
-      1080,
+      toPixelWidth(1920),
+      toPixelHeight(1080),
     )
     // Assert
     expect(pixels).toEqual({

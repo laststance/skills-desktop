@@ -6,11 +6,19 @@ import { join } from 'node:path'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { toWebContentsId } from '@/main/utils/webContentsId'
+import {
+  toBackgroundRequestId,
+  toBackgroundUploadId,
+  toBackgroundDraftId,
+} from '@/shared/backgrounds'
 import {
   type BackgroundApplyInput,
   type BackgroundApplySource,
 } from '@/shared/backgrounds'
 import { DEFAULT_SETTINGS, SettingsSchema } from '@/shared/settings'
+import { type AbsolutePath } from '@/shared/types'
+import { toAbsolutePath } from '@/shared/types'
 
 import type * as ImagesModule from './backgroundImages'
 import type * as BackgroundsModule from './backgrounds'
@@ -43,7 +51,7 @@ let images: typeof ImagesModule
 let backgrounds: typeof BackgroundsModule
 let settings: typeof SettingsModule
 let directory: string
-let fixture: string
+let fixture: AbsolutePath
 let fixtureBytes: Buffer
 
 /** Makes an explicit asynchronous boundary without timing-dependent sleeps in race regressions.
@@ -64,7 +72,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
  */
 function applicationInput(source: BackgroundApplySource): BackgroundApplyInput {
   return {
-    requestId: randomUUID(),
+    requestId: toBackgroundRequestId(randomUUID()),
     source,
     crop: { x: 0, y: 0, width: 100, height: 100 },
     aspect: 'original',
@@ -150,7 +158,7 @@ async function diskSettings(): Promise<
  * @example const uploadId = await addUpload()
  */
 async function addUpload(): Promise<string> {
-  const draft = await images.importBackgroundImage(fixture, 1)
+  const draft = await images.importBackgroundImage(fixture, toWebContentsId(1))
   backgrounds.applyBackground(applicationInput(draft.source))
   await waitForApplication('succeeded')
   const source = settings.getSettings().background.selected?.source
@@ -167,7 +175,7 @@ beforeEach(async () => {
     join(tmpdir(), 'skills-background-transactions-'),
   )
   native.userData = join(directory, 'profile')
-  fixture = join(directory, 'external-original.png')
+  fixture = toAbsolutePath(join(directory, 'external-original.png'))
   fixtureBytes = await sharp({
     create: { width: 2400, height: 1600, channels: 3, background: '#3272b8' },
   })
@@ -184,7 +192,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks()
   await backgrounds.clearBackground()
-  await images.discardBackgroundDraftsForOwner(1)
+  await images.discardBackgroundDraftsForOwner(toWebContentsId(1))
   await fs.rm(directory, { recursive: true, force: true })
 })
 
@@ -272,7 +280,10 @@ describe('Main-owned background application transactions', () => {
       leftSectionOpacityPercent: 71,
       defaultSkillTab: 'info',
     })
-    const draft = await images.importBackgroundImage(fixture, 1)
+    const draft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     // Act
     const acceptance = backgrounds.applyBackground(
       applicationInput(draft.source),
@@ -358,7 +369,10 @@ describe('Main-owned background application transactions', () => {
         centerSectionOpacityPercent: center,
         rightSectionOpacityPercent: right,
       })
-      const draft = await images.importBackgroundImage(fixture, 1)
+      const draft = await images.importBackgroundImage(
+        fixture,
+        toWebContentsId(1),
+      )
       // Act
       backgrounds.applyBackground(applicationInput(draft.source))
       await waitForApplication('succeeded')
@@ -379,7 +393,7 @@ describe('Main-owned background application transactions', () => {
 
   test('keeps the first-use flag and later custom opacity after Clear and a second Apply', async () => {
     // Arrange
-    const uploadId = await addUpload()
+    const uploadId = toBackgroundUploadId(await addUpload())
     await settings.saveSettings({ windowBackgroundOpacityPercent: 100 })
     await backgrounds.setBackgroundLayout('tile')
     // Act
@@ -400,13 +414,16 @@ describe('Main-owned background application transactions', () => {
 
   test('claims before returning acceptance so closing both windows and a late Cancel preserve the accepted source', async () => {
     // Arrange
-    const draft = await images.importBackgroundImage(fixture, 1)
+    const draft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const input = applicationInput(draft.source)
     const pause = pausePreparation()
     // Act
     const acceptance = backgrounds.applyBackground(input)
     native.windowsClosed = true
-    await images.discardBackgroundDraftsForOwner(1)
+    await images.discardBackgroundDraftsForOwner(toWebContentsId(1))
     await images.discardBackgroundDraft(draft.source.draftId)
     await pause.entered.promise
     expect((await images.getBackgroundPreview(draft.source, [])).width).toBe(
@@ -425,7 +442,10 @@ describe('Main-owned background application transactions', () => {
 
   test('deduplicates a double Apply without claiming the draft twice or adding a second library item', async () => {
     // Arrange
-    const draft = await images.importBackgroundImage(fixture, 1)
+    const draft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const input = applicationInput(draft.source)
     // Act
     const first = backgrounds.applyBackground(input)
@@ -440,7 +460,7 @@ describe('Main-owned background application transactions', () => {
 
   test('replaying a completed saved-image Apply preserves the newer completed selection without another operation or save', async () => {
     // Arrange
-    const firstUploadId = await addUpload()
+    const firstUploadId = toBackgroundUploadId(await addUpload())
     const firstInput = applicationInput({
       kind: 'upload',
       uploadId: firstUploadId,
@@ -470,7 +490,7 @@ describe('Main-owned background application transactions', () => {
     // Arrange
     const input = applicationInput({
       kind: 'upload-draft',
-      draftId: randomUUID(),
+      draftId: toBackgroundDraftId(randomUUID()),
     })
     // Act / Assert
     expect(() => backgrounds.applyBackground(input)).toThrow('expired')
@@ -483,8 +503,14 @@ describe('Main-owned background application transactions', () => {
 
   test('a delayed duplicate of accepted A cannot supersede a newer accepted B or reclaim the old input', async () => {
     // Arrange
-    const first = await images.importBackgroundImage(fixture, 1)
-    const second = await images.importBackgroundImage(fixture, 1)
+    const first = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
+    const second = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const firstInput = applicationInput(first.source)
     const pause = pausePreparation()
     const acceptedFirst = backgrounds.applyBackground(firstInput)
@@ -508,7 +534,10 @@ describe('Main-owned background application transactions', () => {
 
   test('Clear during preparation leaves first-use opacity untouched and removes only the abandoned owned draft', async () => {
     // Arrange
-    const draft = await images.importBackgroundImage(fixture, 1)
+    const draft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const pause = pausePreparation()
     backgrounds.applyBackground(applicationInput(draft.source))
     await pause.entered.promise
@@ -536,8 +565,14 @@ describe('Main-owned background application transactions', () => {
 
   test('a newer Apply supersedes slow preparation without resurrecting its uploaded source or first-use result', async () => {
     // Arrange
-    const first = await images.importBackgroundImage(fixture, 1)
-    const second = await images.importBackgroundImage(fixture, 1)
+    const first = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
+    const second = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const pause = pausePreparation()
     backgrounds.applyBackground(applicationInput(first.source))
     await pause.entered.promise
@@ -560,7 +595,10 @@ describe('Main-owned background application transactions', () => {
 
   test('Clear after the final check waits for atomic Apply and preserves its committed first-use preferences', async () => {
     // Arrange
-    const draft = await images.importBackgroundImage(fixture, 1)
+    const draft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const pause = pauseSettingsRename()
     backgrounds.applyBackground(applicationInput(draft.source))
     await pause.entered.promise
@@ -603,8 +641,14 @@ describe('Main-owned background application transactions', () => {
 
   test('a newer Apply cannot delete the accepted upload while an earlier atomic rename is pending', async () => {
     // Arrange
-    const first = await images.importBackgroundImage(fixture, 1)
-    const second = await images.importBackgroundImage(fixture, 1)
+    const first = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
+    const second = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const pause = pauseSettingsRename()
     backgrounds.applyBackground(applicationInput(first.source))
     await pause.entered.promise
@@ -642,7 +686,10 @@ describe('Main-owned background application transactions', () => {
   test('removing currently selected A preserves pending B and merges its commit into the latest library', async () => {
     // Arrange
     const selectedId = await addUpload()
-    const nextDraft = await images.importBackgroundImage(fixture, 1)
+    const nextDraft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const pause = pausePreparation()
     backgrounds.applyBackground(applicationInput(nextDraft.source))
     await pause.entered.promise
@@ -670,7 +717,7 @@ describe('Main-owned background application transactions', () => {
 
   test('removing a pending saved source prevents its delayed recrop from resurrecting the removed library entry', async () => {
     // Arrange
-    const uploadId = await addUpload()
+    const uploadId = toBackgroundUploadId(await addUpload())
     const pause = pausePreparation()
     backgrounds.applyBackground(applicationInput({ kind: 'upload', uploadId }))
     await pause.entered.promise
@@ -694,7 +741,10 @@ describe('Main-owned background application transactions', () => {
 
   test('overlapping preference and layout writes survive an image commit without stale settings replacement', async () => {
     // Arrange
-    const draft = await images.importBackgroundImage(fixture, 1)
+    const draft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const pause = pausePreparation()
     backgrounds.applyBackground(applicationInput(draft.source))
     await pause.entered.promise
@@ -722,7 +772,7 @@ describe('Main-owned background application transactions', () => {
 
   test('same-source Remove after the final check waits for the accepted recrop before deleting its owned files', async () => {
     // Arrange
-    const uploadId = await addUpload()
+    const uploadId = toBackgroundUploadId(await addUpload())
     const pause = pauseSettingsRename()
     backgrounds.applyBackground(applicationInput({ kind: 'upload', uploadId }))
     await pause.entered.promise
@@ -758,7 +808,10 @@ describe('Main-owned background application transactions', () => {
       // Arrange
       await settings.saveSettings({ defaultSkillTab: 'info' })
       const previous = await fs.readFile(join(native.userData, 'settings.json'))
-      const draft = await images.importBackgroundImage(fixture, 1)
+      const draft = await images.importBackgroundImage(
+        fixture,
+        toWebContentsId(1),
+      )
       const input = {
         ...applicationInput(draft.source),
         aspect: '16:10' as const,
@@ -803,7 +856,7 @@ describe('Main-owned background application transactions', () => {
       vi.restoreAllMocks()
       backgrounds.applyBackground({
         ...input,
-        requestId: randomUUID(),
+        requestId: toBackgroundRequestId(randomUUID()),
         retryOperationId: 1,
       })
       await waitForApplication('succeeded')
@@ -814,7 +867,10 @@ describe('Main-owned background application transactions', () => {
 
   test('changed upload crops remain applicable after a save failure and a later crop rejection', async () => {
     // Arrange
-    const draft = await images.importBackgroundImage(fixture, 1)
+    const draft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const rename = fs.rename
     const failedRename = vi
       .spyOn(fs, 'rename')
@@ -851,7 +907,7 @@ describe('Main-owned background application transactions', () => {
     }
     const accepted = backgrounds.applyBackground(corrected)
     const duplicate = backgrounds.applyBackground(corrected)
-    await images.discardBackgroundDraftsForOwner(1)
+    await images.discardBackgroundDraftsForOwner(toWebContentsId(1))
     await waitForApplication('succeeded')
 
     // Assert
@@ -935,7 +991,7 @@ describe('Main-owned background application transactions', () => {
 
   test('a failed old-display cleanup preserves the newly committed crop and does not block later settings writes', async () => {
     // Arrange
-    const uploadId = await addUpload()
+    const uploadId = toBackgroundUploadId(await addUpload())
     const previousSelection = settings.getSettings().background.selected
     if (!previousSelection?.displayId)
       throw new Error('Expected the previously committed local display')
@@ -993,7 +1049,10 @@ describe('Main-owned background application transactions', () => {
 
   test('failed abandoned-upload cleanup cannot resurrect a cleared draft or poison the next real import', async () => {
     // Arrange
-    const draft = await images.importBackgroundImage(fixture, 1)
+    const draft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
     const abandonedDirectory = join(
       native.userData,
       'backgrounds/staging',
@@ -1162,7 +1221,7 @@ describe('Main-owned background application transactions', () => {
 
   test('Main rejects an undersized crop of a valid source without overwriting the previous display', async () => {
     // Arrange
-    const uploadId = await addUpload()
+    const uploadId = toBackgroundUploadId(await addUpload())
     const selected = settings.getSettings().background.selected
     // Act
     backgrounds.applyBackground({

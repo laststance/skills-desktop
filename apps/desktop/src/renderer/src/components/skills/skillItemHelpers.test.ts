@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'vitest'
 
 import type { AgentId, Skill, SymlinkInfo } from '@/shared/types'
-import { toAbsolutePath, toFileSizeBytes } from '@/shared/types'
+import {
+  toUnixTimestampMs,
+  toAbsolutePath,
+  toFileSizeBytes,
+} from '@/shared/types'
 
 import {
   getBulkIneligibilityReason,
@@ -61,8 +65,8 @@ describe('getSkillItemVisibility', () => {
           dev: 1,
           ino: 2,
           size: toFileSizeBytes(8),
-          ctimeMs: 0,
-          mtimeMs: 0,
+          ctimeMs: toUnixTimestampMs(0),
+          mtimeMs: toUnixTimestampMs(0),
         },
       }
 

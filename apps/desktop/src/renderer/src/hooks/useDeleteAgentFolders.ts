@@ -27,6 +27,7 @@ import { refreshAllData } from '@/renderer/src/redux/thunks'
 import { getAgentFolderDeleteSuccessTitle } from '@/renderer/src/utils/getAgentFolderDeleteSuccessTitle'
 import { getDeletableAgentFolders } from '@/renderer/src/utils/getDeletableAgentFolders'
 import { pluralize } from '@/renderer/src/utils/pluralize'
+import { toAgentCount } from '@/shared/types'
 import type { AbsolutePath, Agent } from '@/shared/types'
 
 /** A reviewed folder that no delete answer exists for. */
@@ -192,10 +193,13 @@ function reportOutcome(
     outcome
   const view = viewDeletedItems(dispatch, deletedItems)
   if (completedCount > 0) {
-    toast.success(getAgentFolderDeleteSuccessTitle(group, deletedCount), {
-      description,
-      ...view,
-    })
+    toast.success(
+      getAgentFolderDeleteSuccessTitle(group, toAgentCount(deletedCount)),
+      {
+        description,
+        ...view,
+      },
+    )
   }
   if (failures.length > 0) {
     toast.error(

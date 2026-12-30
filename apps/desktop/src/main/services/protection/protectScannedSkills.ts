@@ -107,7 +107,7 @@ export async function adoptSavedProtection(
 
 /** true when a skills folder holds an entry with this name that cannot be read. */
 async function hasUnreadableFolder(
-  skillsFolders: readonly string[],
+  skillsFolders: readonly AbsolutePath[],
   name: SkillName,
 ): Promise<boolean> {
   for (const skillsFolder of skillsFolders) {

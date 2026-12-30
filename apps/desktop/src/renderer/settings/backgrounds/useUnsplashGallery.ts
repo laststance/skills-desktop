@@ -7,7 +7,9 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 
 import { useDebouncedCallback } from '@/renderer/src/hooks/useDebouncedCallback'
+import { toBackgroundImageUrl } from '@/shared/backgrounds'
 import type { BackgroundCatalogItem } from '@/shared/backgrounds'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import { backgroundRpc } from './query'
 
@@ -67,12 +69,12 @@ export function useUnsplashGallery(enabled: boolean) {
           photo.altDescription ??
           photo.description ??
           `Photo by ${photo.photographer.name}`,
-        width: photo.width,
-        height: photo.height,
+        width: toPixelWidth(photo.width),
+        height: toPixelHeight(photo.height),
         thumbnail: {
-          url: photo.urls.small,
-          width: photo.width,
-          height: photo.height,
+          url: toBackgroundImageUrl(photo.urls.small),
+          width: toPixelWidth(photo.width),
+          height: toPixelHeight(photo.height),
         },
         credit: {
           photographerName: photo.photographer.name,

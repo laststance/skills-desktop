@@ -1,5 +1,6 @@
 import type {
   AbsolutePath,
+  Brand,
   SkillBinaryContent,
   SkillFile,
   SkillFileContent,
@@ -42,9 +43,20 @@ export interface SkillFilesListing {
   code?: SkillFilesCode
 }
 
+/**
+ * One listing that a window asked for. Cancel names it, so a late cancel never
+ * stops the listing that came after.
+ * @example '3b241101-e2bb-4255-8caf-4136c566a962'
+ */
+export type SkillFilesRequestId = Brand<string, 'SkillFilesRequestId'>
+
+/** @example toSkillFilesRequestId(crypto.randomUUID()) */
+export const toSkillFilesRequestId = (value: string): SkillFilesRequestId =>
+  value as SkillFilesRequestId
+
 export interface SkillFilesRequest {
   root: AbsolutePath
-  requestId: string
+  requestId: SkillFilesRequestId
   generation: number
 }
 

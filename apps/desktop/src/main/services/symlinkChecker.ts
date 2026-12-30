@@ -16,6 +16,7 @@ import type {
 import { toAbsolutePath, toSymlinkCount } from '@/shared/types'
 
 import { filesystemIdentityFromStats } from './filesystemIdentity'
+import { type RawSymlinkTarget, toRawSymlinkTarget } from './rawSymlinkTarget'
 
 /**
  * Result from checking if a path is a symlink or local folder
@@ -53,7 +54,7 @@ async function checkLinkOrLocal(
     })
       .with({ isSymlink: true }, async (): Promise<LinkOrLocalResult> => {
         // Resolve through the physical parent so symlinked agent dirs mirror OS behavior.
-        const target = await readlink(path)
+        const target = toRawSymlinkTarget(await readlink(path))
         const resolvedTarget = await resolveRawSymlinkTarget(path, target)
         try {
           await access(resolvedTarget)
@@ -109,7 +110,7 @@ export async function checkSkillSymlinks(
       let filesystemIdentity: FilesystemEntryIdentity | undefined
       if (status !== 'missing' && !isLocal) {
         try {
-          const target = await readlink(linkPath)
+          const target = toRawSymlinkTarget(await readlink(linkPath))
           targetPath = await resolveRawSymlinkTarget(linkPath, target)
         } catch {
           // Leave undefined — the link disappeared between lstat and readlink
@@ -224,7 +225,7 @@ export async function readSymlinkTargetIfPresent(
     if (!stats.isSymbolicLink()) return undefined
 
     // Resolve through the physical parent so symlinked agent dirs mirror OS behavior.
-    const target = await readlink(path)
+    const target = toRawSymlinkTarget(await readlink(path))
     return await resolveRawSymlinkTarget(path, target)
   } catch {
     return undefined
@@ -242,7 +243,7 @@ export async function readSymlinkTargetIfPresent(
  */
 export async function resolveRawSymlinkTarget(
   linkPath: AbsolutePath,
-  target: string,
+  target: RawSymlinkTarget,
 ): Promise<AbsolutePath> {
   if (isAbsolute(target)) {
     return toAbsolutePath(resolve(target))
@@ -263,7 +264,7 @@ export async function resolveRawSymlinkTarget(
 async function resolveSymlinkTarget(
   linkPath: AbsolutePath,
 ): Promise<SymlinkStatus> {
-  const target = await readlink(linkPath)
+  const target = toRawSymlinkTarget(await readlink(linkPath))
   const resolvedTarget = await resolveRawSymlinkTarget(linkPath, target)
   try {
     await access(resolvedTarget)

@@ -44,11 +44,13 @@ import {
   isSameFilesystemIdentity,
 } from './filesystemIdentity'
 import { getAllowedBases, validatePath } from './pathValidation'
+import { type RawSymlinkTarget, toRawSymlinkTarget } from './rawSymlinkTarget'
 import {
   queuePrune,
   resolveLockKeyForDirectory,
   runLockWrite,
 } from './skillLockService'
+import { toSkillFolderName } from './skillManager/skillLayout'
 import { isValidSkillDir } from './skillValidation'
 import { resolveRawSymlinkTarget } from './symlinkChecker'
 
@@ -153,10 +155,7 @@ async function restorePathNoOverwrite(
 interface RecordedSymlink {
   agentId: AgentId
   linkPath: AbsolutePath
-  // `target` is whatever string was passed to `fs.symlink` when the link was
-  // created — it may be absolute OR relative. fs.readlink returns it verbatim,
-  // so narrowing to AbsolutePath would state a contract readlink cannot guarantee.
-  target: string
+  target: RawSymlinkTarget
   /** Resolved target captured for orphan cleanup revalidation; not required in persisted manifests. */
   targetPath?: AbsolutePath
 }
@@ -255,16 +254,20 @@ async function resolveDeleteIdentity(
   // spelling: an I/O error resolving a parent is fail-closed because a lexical
   // fallback can authorize the agent-local flow for what is really canonical
   // storage. Only confirmed-absent roots are skipped as candidates.
-  const physicalPath = async (path: string): Promise<string | undefined> => {
+  const physicalPath = async (
+    path: AbsolutePath,
+  ): Promise<AbsolutePath | undefined> => {
     try {
-      return resolve(await fs.realpath(path))
+      return toAbsolutePath(resolve(await fs.realpath(path)))
     } catch (error) {
       if (isMissingPathError(error)) return undefined
       /* v8 ignore next -- a non-ENOENT realpath failure is a kernel-level I/O fault (EACCES on a system root, EIO); the isolated agent-root catch below is separately tested, while the reviewed-path and SOURCE_DIR comparisons are deliberately fail-closed */
       throw error
     }
   }
-  const reviewedParent = await physicalPath(dirname(normalizedPath))
+  const reviewedParent = await physicalPath(
+    toAbsolutePath(dirname(normalizedPath)),
+  )
   if (reviewedParent === undefined) {
     throw new TrashError('Reviewed skill path parent does not exist')
   }
@@ -388,7 +391,7 @@ function buildSiblingStagePath(
  * await assertStagedReviewedDirectory('/tmp/.task.stage', reviewedIdentity, 'Reviewed skill folder changed since review')
  */
 async function assertStagedReviewedDirectory(
-  stagedPath: string,
+  stagedPath: AbsolutePath,
   reviewedIdentity: FilesystemEntryIdentity,
   staleMessage: string,
 ): Promise<void> {
@@ -414,7 +417,7 @@ async function markManualRecoveryEntry(
   entryDir: AbsolutePath,
   reason: string,
 ): Promise<boolean> {
-  const markerPath = join(entryDir, MANUAL_RECOVERY_MARKER)
+  const markerPath = toAbsolutePath(join(entryDir, MANUAL_RECOVERY_MARKER))
   const body = `manual recovery required\nreason: ${reason}\nmarkedAt: ${new Date().toISOString()}\n`
   try {
     await fs.writeFile(markerPath, body, 'utf-8')
@@ -496,7 +499,7 @@ async function writeManifestThenPublish(
   // Derived, never passed in: the manifest has to land inside the very dir the
   // next line renames away, and a caller free to pass its own path is a caller
   // free to write it where the publish leaves it behind.
-  const manifestPath = join(stagingDir, 'manifest.json')
+  const manifestPath = toAbsolutePath(join(stagingDir, 'manifest.json'))
   await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
   // Three flushes, none of them redundant: the file's bytes, the directory
   // entry that names it, and the parent that names the published entry. Skip
@@ -923,7 +926,7 @@ export async function readReviewedDanglingSymlink(options: {
   linkPath: AbsolutePath
   targetPath: AbsolutePath
   targetChangedMessage: string
-}): Promise<{ rawTarget: string; resolvedTarget: AbsolutePath }> {
+}): Promise<{ rawTarget: RawSymlinkTarget; resolvedTarget: AbsolutePath }> {
   let stats: Stats
   try {
     stats = await fs.lstat(options.linkPath)
@@ -941,9 +944,9 @@ export async function readReviewedDanglingSymlink(options: {
     )
   }
 
-  let rawTarget: string
+  let rawTarget: RawSymlinkTarget
   try {
-    rawTarget = await fs.readlink(options.linkPath)
+    rawTarget = toRawSymlinkTarget(await fs.readlink(options.linkPath))
   } catch (error) {
     if (isMissingPathError(error)) {
       throw new TrashError('Reviewed cleanup slot is already missing', 'ENOENT')
@@ -976,11 +979,13 @@ async function pathsReferenceSameTarget(
   leftPath: AbsolutePath,
   rightPath: AbsolutePath,
 ): Promise<boolean> {
-  const normalizeForIdentity = async (path: AbsolutePath): Promise<string> => {
+  const normalizeForIdentity = async (
+    path: AbsolutePath,
+  ): Promise<AbsolutePath> => {
     try {
-      return await fs.realpath(path)
+      return toAbsolutePath(await fs.realpath(path))
     } catch {
-      return resolve(path)
+      return toAbsolutePath(resolve(path))
     }
   }
 
@@ -1000,7 +1005,7 @@ async function pathsReferenceSameTarget(
 async function readReviewedSourceSymlink(
   linkPath: AbsolutePath,
   sourcePath: AbsolutePath,
-): Promise<{ rawTarget: string; resolvedTarget: AbsolutePath }> {
+): Promise<{ rawTarget: RawSymlinkTarget; resolvedTarget: AbsolutePath }> {
   let stats: Stats
   try {
     stats = await fs.lstat(linkPath)
@@ -1021,9 +1026,9 @@ async function readReviewedSourceSymlink(
     )
   }
 
-  let rawTarget: string
+  let rawTarget: RawSymlinkTarget
   try {
-    rawTarget = await fs.readlink(linkPath)
+    rawTarget = toRawSymlinkTarget(await fs.readlink(linkPath))
   } catch (error) {
     if (isMissingPathError(error)) {
       throw new TrashError(
@@ -1058,7 +1063,7 @@ async function readReviewedSourceSymlink(
 async function unlinkReviewedSourceSymlink(
   linkPath: AbsolutePath,
   sourcePath: AbsolutePath,
-): Promise<'missing' | { outcome: 'unlinked'; target: string }> {
+): Promise<'missing' | { outcome: 'unlinked'; target: RawSymlinkTarget }> {
   try {
     await readReviewedSourceSymlink(linkPath, sourcePath)
   } catch (error) {
@@ -1338,7 +1343,7 @@ async function removeSourceBackedAgentSymlinks(
         continue
       }
 
-      let removal: 'missing' | { outcome: 'unlinked'; target: string }
+      let removal: 'missing' | { outcome: 'unlinked'; target: RawSymlinkTarget }
       try {
         removal = await unlinkReviewedSourceSymlink(linkPath, sourcePath)
       } catch (error) {
@@ -1921,7 +1926,9 @@ async function readEvictedLockKey(
   // The manifest's `skillName` is the DISPLAY name from SKILL.md frontmatter,
   // which need not match either the directory or the lock key. The source
   // path's basename is the directory, which maps back to one lock key.
-  return resolveLockKeyForDirectory(basename(manifest.sourcePath))
+  return resolveLockKeyForDirectory(
+    toSkillFolderName(basename(manifest.sourcePath)),
+  )
 }
 
 /**
@@ -2250,7 +2257,7 @@ async function isLinkTo(
   target: AbsolutePath,
 ): Promise<boolean> {
   try {
-    const currentTarget = await fs.readlink(linkPath)
+    const currentTarget = toRawSymlinkTarget(await fs.readlink(linkPath))
     return (await resolveRawSymlinkTarget(linkPath, currentTarget)) === target
   } catch {
     // Not a symlink, or not readable: something else is there.
@@ -2290,7 +2297,7 @@ async function restoreSymlink(
   try {
     resolvedTarget = await resolveRawSymlinkTarget(
       toAbsolutePath(link.linkPath),
-      link.target,
+      toRawSymlinkTarget(link.target),
     )
     validatePath(resolvedTarget, [SOURCE_DIR])
   } catch {

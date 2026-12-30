@@ -1,23 +1,29 @@
 import { describe, expect, test } from 'vitest'
 
 import {
+  toBackgroundDisplayId,
+  toBackgroundImageUrl,
+  toBackgroundUploadId,
+} from '@/shared/backgrounds'
+import {
   DEFAULT_BACKGROUND_CROP,
   type BackgroundDisplay,
 } from '@/shared/backgrounds'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import { getVisibleBackgroundCredit } from './getVisibleBackgroundCredit'
 
 const unsplashDisplay: BackgroundDisplay = {
   selection: {
     source: { kind: 'builtin', builtinId: 'alpine-lake' },
-    displayId: '00000000-0000-4000-8000-000000000001',
+    displayId: toBackgroundDisplayId('00000000-0000-4000-8000-000000000001'),
     crop: DEFAULT_BACKGROUND_CROP,
     aspect: 'original',
   },
   image: {
-    url: 'https://images.unsplash.com/photo-1',
-    width: 3840,
-    height: 2160,
+    url: toBackgroundImageUrl('https://images.unsplash.com/photo-1'),
+    width: toPixelWidth(3840),
+    height: toPixelHeight(2160),
   },
   crop: DEFAULT_BACKGROUND_CROP,
   title: 'Alpine lake',
@@ -46,7 +52,9 @@ describe('main-window background credit visibility', () => {
 
   test('hides the credit while the applied image fails to load, leaving the corner to Retry', () => {
     // Arrange
-    const failedUrl = 'https://images.unsplash.com/photo-1'
+    const failedUrl = toBackgroundImageUrl(
+      'https://images.unsplash.com/photo-1',
+    )
 
     // Act
     const credit = getVisibleBackgroundCredit(unsplashDisplay, failedUrl)
@@ -57,7 +65,9 @@ describe('main-window background credit visibility', () => {
 
   test('keeps crediting the current image when only a previously applied image failed', () => {
     // Arrange
-    const failedUrl = 'https://images.unsplash.com/photo-previous'
+    const failedUrl = toBackgroundImageUrl(
+      'https://images.unsplash.com/photo-previous',
+    )
 
     // Act
     const credit = getVisibleBackgroundCredit(unsplashDisplay, failedUrl)
@@ -78,13 +88,15 @@ describe('main-window background credit visibility', () => {
         ...unsplashDisplay.selection,
         source: {
           kind: 'upload',
-          uploadId: '00000000-0000-4000-8000-000000000002',
+          uploadId: toBackgroundUploadId(
+            '00000000-0000-4000-8000-000000000002',
+          ),
         },
       },
       image: {
-        url: 'data:image/webp;base64,UklGRg==',
-        width: 3840,
-        height: 2160,
+        url: toBackgroundImageUrl('data:image/webp;base64,UklGRg=='),
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
       },
       title: 'My photo',
       credit: null,

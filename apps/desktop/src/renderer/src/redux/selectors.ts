@@ -352,7 +352,8 @@ export const selectFilteredSkillCount = createSelector(
  */
 export const selectOrphanCount = createSelector(
   [selectSkillsItems],
-  (skills): number => skills.filter((skill) => skill.isOrphan).length,
+  (skills): SkillCount =>
+    toSkillCount(skills.filter((skill) => skill.isOrphan).length),
 )
 
 /**

@@ -19,8 +19,8 @@ test.each([
       <BackgroundCredit
         credit={{
           photographerName: 'Saved photographer',
-          photographerUrl,
-          photoUrl,
+          photographerUrl: photographerUrl,
+          photoUrl: photoUrl,
         }}
       />,
     )

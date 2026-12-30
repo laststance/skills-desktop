@@ -20,6 +20,7 @@ import { paintPage, readContrast } from '@/renderer/src/test-utils/contrast'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Skill } from '@/shared/types'
 import {
+  toBookmarkCategoryId,
   repositoryId,
   toAbsolutePath,
   toHttpUrl,
@@ -573,7 +574,7 @@ describe('empty list behind the repository filter', () => {
     store.dispatch(
       assignBookmarkCategory({
         name: toSkillName('polish'),
-        categoryId: 'frontend-design',
+        categoryId: toBookmarkCategoryId('frontend-design'),
       }),
     )
     store.dispatch(

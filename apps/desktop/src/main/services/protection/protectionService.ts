@@ -3,6 +3,10 @@ import { constants } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
+import type { FileDigest } from '@/main/services/protection/digests'
+import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
+import { toSkillFolderName } from '@/main/services/skillManager/skillLayout'
+import type { SkillFolderName } from '@/main/services/skillManager/skillLayout'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
@@ -20,12 +24,17 @@ import {
   type ProtectionStatus,
   toBackupVersionId,
 } from '@/shared/protection'
+import type {
+  IsoTimestamp,
+  PosixRelativePath,
+  AbsolutePath,
+  SkillName,
+} from '@/shared/types'
 import {
+  toPosixRelativePath,
   toAbsolutePath,
   toIsoTimestamp,
   toSkillName,
-  type AbsolutePath,
-  type SkillName,
 } from '@/shared/types'
 
 import {
@@ -156,9 +165,9 @@ async function readActiveRecords(): Promise<ProtectionRecord[]> {
  *   be followed, or `absent` when nothing is at the path.
  */
 async function followPath(
-  path: string,
+  path: AbsolutePath,
 ): Promise<
-  | { kind: 'reached'; realPath: string; identity: FolderIdentity }
+  | { kind: 'reached'; realPath: AbsolutePath; identity: FolderIdentity }
   | { kind: 'unreachable' | 'absent' }
 > {
   let isLink: boolean
@@ -169,7 +178,7 @@ async function followPath(
     throw error
   }
   try {
-    const realPath = await fs.realpath(path)
+    const realPath = toAbsolutePath(await fs.realpath(path))
     return {
       kind: 'reached',
       realPath,
@@ -189,7 +198,7 @@ async function matchRecord(
   requestedPath: string,
   records: readonly ProtectionRecord[],
 ): Promise<ProtectionRecord | null> {
-  const path = resolve(requestedPath)
+  const path = toAbsolutePath(resolve(requestedPath))
   const followed = await followPath(path)
   if (followed.kind === 'reached') {
     const { identity } = followed
@@ -219,31 +228,34 @@ function leadsNowhere(error: unknown): boolean {
  * Compare two paths as macOS does, where `Rex` and `rex` are one place. Where they are
  * not, a guard too many is the smaller mistake.
  */
-function isSamePlace(one: string, other: string): boolean {
-  const fold = (path: string): string => path.normalize('NFC').toLowerCase()
+function isSamePlace(one: AbsolutePath, other: AbsolutePath): boolean {
+  const fold = (path: AbsolutePath): string =>
+    path.normalize('NFC').toLowerCase()
   return fold(one) === fold(other)
 }
 
 /** Find the record whose folder belongs to a place, also after the skills folder moved. */
 async function findByPlace(
-  place: string,
+  place: AbsolutePath,
   records: readonly ProtectionRecord[],
 ): Promise<ProtectionRecord | undefined> {
   for (const record of records) {
     const { realParent, scannedParent, folderName } = record
     const parents = [realParent, scannedParent]
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- two lookups per record, and only for a path that leads nowhere.
-    if (await isFree(join(realParent, folderName))) {
+    if (await isFree(toAbsolutePath(join(realParent, folderName)))) {
       // Only then it can be the folder that moved along with its skills folder.
       parents.push(
-        await fs.realpath(scannedParent).catch((error: unknown) => {
-          if (leadsNowhere(error)) return realParent
-          throw error
-        }),
+        toAbsolutePath(
+          await fs.realpath(scannedParent).catch((error: unknown) => {
+            if (leadsNowhere(error)) return realParent
+            throw error
+          }),
+        ),
       )
     }
     const isPlace = parents.some((parent) =>
-      isSamePlace(place, join(parent, folderName)),
+      isSamePlace(place, toAbsolutePath(join(parent, folderName))),
     )
     if (isPlace) return record
   }
@@ -255,20 +267,23 @@ async function findByPlace(
  * one of them can be a recorded one, or the last can lead to the place of the folder.
  */
 async function matchMissingFolder(
-  path: string,
+  path: AbsolutePath,
   records: readonly ProtectionRecord[],
   hopsLeft = MAX_LINK_HOPS,
 ): Promise<ProtectionRecord | null> {
   // The whole skills folder can be gone. Then the path itself has to do.
   const place = await resolveParent(path).catch((error: unknown) => {
-    if (leadsNowhere(error)) return resolve(path)
+    if (leadsNowhere(error)) return toAbsolutePath(resolve(path))
     throw error
   })
-  const target = await fs.readlink(path).catch((error: unknown) => {
-    // EINVAL: something is there, and it is no link.
-    if (leadsNowhere(error) || errorCode(error) === 'EINVAL') return null
-    throw error
-  })
+  const target = await fs
+    .readlink(path)
+    .then(toRawSymlinkTarget)
+    .catch((error: unknown) => {
+      // EINVAL: something is there, and it is no link.
+      if (leadsNowhere(error) || errorCode(error) === 'EINVAL') return null
+      throw error
+    })
   const record =
     target === null
       ? await findByPlace(place, records)
@@ -282,7 +297,7 @@ async function matchMissingFolder(
   const next = isAbsolute(target) ? target : `${dirname(place)}/${target}`
   // `link/.` means the folder behind the link, so the link itself is the next step.
   return matchMissingFolder(
-    next.replace(/(?:\/\.?)+$/, ''),
+    toAbsolutePath(next.replace(/(?:\/\.?)+$/, '')),
     records,
     hopsLeft - 1,
   )
@@ -293,8 +308,8 @@ async function matchMissingFolder(
  * without write bits can be the one that record was about, and doubt never allows
  * a delete.
  */
-async function isMaybeProtected(path: string): Promise<boolean> {
-  const followed = await followPath(resolve(path))
+async function isMaybeProtected(path: AbsolutePath): Promise<boolean> {
+  const followed = await followPath(toAbsolutePath(resolve(path)))
   if (followed.kind !== 'reached') return false
   const stats = await fs.lstat(followed.realPath)
   return stats.isDirectory() && (stats.mode & 0o222) === 0
@@ -302,7 +317,7 @@ async function isMaybeProtected(path: string): Promise<boolean> {
 
 /** Ask everything the store knows about one path. */
 async function findGuard(
-  path: string,
+  path: AbsolutePath,
   { records, unreadable }: StoredRecords,
 ): Promise<Guard | null> {
   const active = records.filter(({ unprotectedAt }) => unprotectedAt === null)
@@ -333,7 +348,7 @@ async function findGuard(
  * @throws When a path or the records cannot be read, so doubt never allows a delete.
  * @example await findProtectedPaths(['/Users/me/.cursor/skills/rex'])
  */
-export async function findProtectedPaths<P extends string>(
+export async function findProtectedPaths<P extends AbsolutePath>(
   paths: readonly P[],
 ): Promise<Set<P>> {
   const stored = await readRecords()
@@ -355,14 +370,14 @@ export async function findProtectedPaths<P extends string>(
  *   of reading the path or the records, so doubt never allows a delete.
  * @example await assertNotProtected(reviewedSkillPath)
  */
-export async function assertNotProtected(path: string): Promise<void> {
+export async function assertNotProtected(path: AbsolutePath): Promise<void> {
   const guard = await findGuard(path, await readRecords())
   if (guard) throw new ProtectedSkillError(guard.reason)
 }
 
 /** Look for a folder by identity in one skills folder, first under its recorded name. */
 async function findInParent(
-  parent: string,
+  parent: AbsolutePath,
   record: ProtectionRecord,
 ): Promise<FolderPlace> {
   let names: string[]
@@ -419,12 +434,20 @@ async function locateFolder(record: ProtectionRecord): Promise<FolderPlace> {
   // Not being able to look in one of the two is no proof that the folder is gone.
   if (place.kind === 'unreadable') return place
   if (earlierPlace.kind === 'unreadable') return earlierPlace
-  return findCopy(join(currentParent, record.folderName), record)
+  return findCopy(
+    toAbsolutePath(join(currentParent, record.folderName)),
+    record,
+  )
 }
 
 /** Skills folder as the scan reaches it now. A link in its path can lead elsewhere since. */
-async function readCurrentParent(record: ProtectionRecord): Promise<string> {
-  return fs.realpath(record.scannedParent).catch(() => record.realParent)
+async function readCurrentParent(
+  record: ProtectionRecord,
+): Promise<AbsolutePath> {
+  return fs
+    .realpath(record.scannedParent)
+    .then(toAbsolutePath)
+    .catch(() => record.realParent)
 }
 
 /**
@@ -435,7 +458,7 @@ async function readCurrentParent(record: ProtectionRecord): Promise<string> {
  * user can press Protect on it to go on with them.
  */
 async function findCopy(
-  path: string,
+  path: AbsolutePath,
   record: ProtectionRecord,
 ): Promise<FolderPlace> {
   try {
@@ -466,7 +489,7 @@ function withPlace(
   return {
     ...record,
     ...place.identity,
-    folderName: basename(place.path),
+    folderName: toSkillFolderName(basename(place.path)),
   }
 }
 
@@ -482,7 +505,7 @@ async function describePlace(
     state !== 'missing' &&
     (await readCurrentParent(record)) !== record.realParent
   const parents = folders.scannedByReal.get(record.realParent) ?? [
-    toAbsolutePath(isLeftBehind ? record.realParent : record.scannedParent),
+    isLeftBehind ? record.realParent : record.scannedParent,
   ]
   const scanPaths = parents.map((parent) =>
     toAbsolutePath(join(parent, record.folderName)),
@@ -526,8 +549,8 @@ async function toStatus(
 
 /** `Protected` means both: nothing can delete the folder, and a backup exists. */
 async function isFullyProtected(
-  path: string,
-  recordFolder: string,
+  path: AbsolutePath,
+  recordFolder: AbsolutePath,
 ): Promise<boolean> {
   try {
     const [entries, versions] = await Promise.all([
@@ -566,7 +589,10 @@ async function checkRecord(
   if (place.kind === 'unreadable') {
     return toStatus(stored, stored.lastState, folders)
   }
-  const record = { ...stored, checkedAt: new Date().toISOString() }
+  const record = {
+    ...stored,
+    checkedAt: toIsoTimestamp(new Date().toISOString()),
+  }
   if (place.kind === 'missing') return toStatus(record, 'missing', folders)
 
   const found = withPlace(record, place)
@@ -654,7 +680,7 @@ async function checkRecordSafely(
 }
 
 /** Tell whether backups kept after Unprotect have reached their age limit. */
-function isRetentionOver(unprotectedAt: string): boolean {
+function isRetentionOver(unprotectedAt: IsoTimestamp): boolean {
   const age = Date.now() - Date.parse(unprotectedAt)
   return age > PROTECT_BACKUP_RETENTION_DAYS * MILLISECONDS_PER_DAY
 }
@@ -727,7 +753,7 @@ function assertSizeWithinLimit(entries: readonly TreeEntry[]): void {
  */
 async function findRecordToContinue(
   identity: FolderIdentity,
-  folderName: string,
+  folderName: SkillFolderName,
 ): Promise<ProtectionRecord | null> {
   const { records } = await readRecords()
   const own = records.find((record) => isRecordedFolder(record, identity))
@@ -772,7 +798,10 @@ export async function protectFolder(options: {
     assertSuitable(entries)
 
     const realPath = await resolveParent(path)
-    const previous = await findRecordToContinue(identity, basename(path))
+    const previous = await findRecordToContinue(
+      identity,
+      toSkillFolderName(basename(path)),
+    )
     const wasActive = previous?.unprotectedAt === null
     const isProtectedNow = wasActive && isRecordedFolder(previous, identity)
     if (isProtectedNow && (await finishRestore(previous, path))) return
@@ -780,8 +809,8 @@ export async function protectFolder(options: {
       schemaVersion: 1 as const,
       skillName,
       ...identity,
-      scannedParent: dirname(path),
-      folderName: basename(path),
+      scannedParent: toAbsolutePath(dirname(path)),
+      folderName: toSkillFolderName(basename(path)),
       folderModes: collectFolderModes(previous?.folderModes ?? {}, entries),
       // After Unprotect the user could unlink agents on purpose.
       agentLinks: await pickLinksTo(
@@ -790,7 +819,7 @@ export async function protectFolder(options: {
         wasActive ? previous.agentLinks : [],
       ),
       lastState: 'needs-repair' as const,
-      checkedAt: new Date().toISOString(),
+      checkedAt: toIsoTimestamp(new Date().toISOString()),
       unfinishedRestore: null,
       unprotectedAt: null,
     }
@@ -817,7 +846,7 @@ export async function protectFolder(options: {
 /** Save the current content, then take the write bits. */
 async function saveAndClose(
   record: ProtectionRecord,
-  path: string,
+  path: AbsolutePath,
   isNewFirst = false,
 ): Promise<void> {
   const isSaved = await saveVersion(record.recordFolder, path, {
@@ -901,7 +930,7 @@ export async function unprotectFolder(id: ProtectionRecordId): Promise<void> {
       await finishRestore(before.record, before.path)
       await discardWorkFolder(
         before.record,
-        getWorkFolder(dirname(before.path), before.record.id),
+        getWorkFolder(toAbsolutePath(dirname(before.path)), before.record.id),
         before.path,
       )
     })
@@ -918,7 +947,7 @@ export async function unprotectFolder(id: ProtectionRecordId): Promise<void> {
       ...record,
       folderModes,
       unfinishedRestore: null,
-      unprotectedAt: new Date().toISOString(),
+      unprotectedAt: toIsoTimestamp(new Date().toISOString()),
     })
   })
 }
@@ -937,7 +966,7 @@ export async function findReasonToLeaveAlone(
   const place = join(identity.realParent, basename(path))
   const { records, unreadable } = await readRecords()
   const damaged = unreadable.find(({ id }) =>
-    isRecordNameOf(id, basename(path)),
+    isRecordNameOf(id, toSkillFolderName(basename(path))),
   )
   if (damaged) {
     // It can say that the user unprotected this very folder.
@@ -1044,7 +1073,7 @@ export async function restoreVersion(
 
 /** Mode a restored folder gets, always writable until Protect closes it. */
 function restoredMode(modes: FolderModes) {
-  return (relativePath: string): number =>
+  return (relativePath: PosixRelativePath): number =>
     Object.hasOwn(modes, relativePath)
       ? modes[relativePath]
       : DEFAULT_FOLDER_MODE
@@ -1064,7 +1093,7 @@ async function restoreInPlace(
   path: AbsolutePath,
   versionId: BackupVersionId,
 ): Promise<void> {
-  const workFolder = getWorkFolder(dirname(path), record.id)
+  const workFolder = getWorkFolder(toAbsolutePath(dirname(path)), record.id)
   if (!(await holdsMix(record, workFolder))) {
     await discardWorkFolder(record, workFolder, path)
   }
@@ -1116,9 +1145,9 @@ async function moveOldContentOut(
   record: ProtectionRecord,
   current: ProtectionRecord,
   path: AbsolutePath,
-  workFolder: string,
+  workFolder: AbsolutePath,
 ): Promise<void> {
-  const oldContent = join(workFolder, OLD_CONTENT)
+  const oldContent = toAbsolutePath(join(workFolder, OLD_CONTENT))
   await fs.mkdir(oldContent)
   await moveOut(path, oldContent)
   const kept = await collectKeptDigests(record.recordFolder, [])
@@ -1136,9 +1165,9 @@ async function moveOldContentOut(
 async function moveMixOut(
   record: ProtectionRecord,
   path: AbsolutePath,
-  workFolder: string,
+  workFolder: AbsolutePath,
 ): Promise<void> {
-  const mix = join(workFolder, MIXED_CONTENT)
+  const mix = toAbsolutePath(join(workFolder, MIXED_CONTENT))
   await deleteOldContent(record, [mix])
   await fs.mkdir(mix)
   // Fails on a file that cannot be read, while everything is still in its place.
@@ -1149,7 +1178,7 @@ async function moveMixOut(
 
 /** Change the mode of a folder by its open handle, so a swapped path cannot redirect it. */
 async function changeFolderMode(
-  path: string,
+  path: AbsolutePath,
   inode: bigint,
   mode: number,
 ): Promise<void> {
@@ -1173,7 +1202,7 @@ async function changeFolderMode(
  */
 async function moveIntoSkill(
   record: ProtectionRecord,
-  content: string,
+  content: AbsolutePath,
   path: AbsolutePath,
 ): Promise<void> {
   const { stats, ...identity } = await readFolderIdentity(path)
@@ -1182,7 +1211,7 @@ async function moveIntoSkill(
   }
   // Someone can have opened the folder up meanwhile, and the files can be private.
   // A right that the user took away since stays away.
-  const recordedMode = restoredMode(record.folderModes)('')
+  const recordedMode = restoredMode(record.folderModes)(toPosixRelativePath(''))
   const mode = (Number(stats.mode) & recordedMode) | 0o700
   await changeFolderMode(path, BigInt(record.inode), mode)
   try {
@@ -1196,7 +1225,7 @@ async function moveIntoSkill(
 /** Prove that the skill holds just the files of a version, and nothing more. */
 async function assertHoldsVersion(
   record: ProtectionRecord,
-  path: string,
+  path: AbsolutePath,
   versionId: BackupVersionId,
 ): Promise<void> {
   const versions = await listVersions(record.recordFolder)
@@ -1213,9 +1242,9 @@ async function assertHoldsVersion(
 async function buildNewContent(
   record: ProtectionRecord,
   versionId: BackupVersionId,
-  workFolder: string,
-): Promise<string> {
-  const newContent = join(workFolder, NEW_CONTENT)
+  workFolder: AbsolutePath,
+): Promise<AbsolutePath> {
+  const newContent = toAbsolutePath(join(workFolder, NEW_CONTENT))
   await fs.mkdir(workFolder, { recursive: true })
   if (!(await isRealFolder(workFolder))) {
     throw new Error(`${workFolder} is not a real folder.`)
@@ -1247,12 +1276,12 @@ async function getRestoredModes(
  */
 async function holdsMix(
   { unfinishedRestore }: ProtectionRecord,
-  workFolder: string,
+  workFolder: AbsolutePath,
 ): Promise<boolean> {
   if (unfinishedRestore === null) return false
   if (await isRealFolder(workFolder)) {
     // Whatever has the name counts: a mix that is taken for a whole skill is worse.
-    return !(await isFree(join(workFolder, CHECKED_CONTENT)))
+    return !(await isFree(toAbsolutePath(join(workFolder, CHECKED_CONTENT))))
   }
   if (await isFree(workFolder)) return false
   throw new Error(`${workFolder} is not a real folder.`)
@@ -1267,7 +1296,7 @@ async function refuseWhenFilesWereRescued(
   { recordFolder }: ProtectionRecord,
   finish: () => Promise<void>,
 ): Promise<void> {
-  const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
+  const rescuedFolder = toAbsolutePath(join(recordFolder, RESCUED_FOLDER))
   const { length: countBefore } = await listRescued(rescuedFolder)
   await finish()
   if ((await listRescued(rescuedFolder)).length > countBefore) {
@@ -1278,7 +1307,7 @@ async function refuseWhenFilesWereRescued(
 }
 
 /** Names of the finished copies in the folder of rescued files. */
-async function listRescued(rescuedFolder: string): Promise<string[]> {
+async function listRescued(rescuedFolder: AbsolutePath): Promise<string[]> {
   if (!(await isRealFolder(rescuedFolder))) return []
   const names = await fs.readdir(rescuedFolder)
   return names.filter((name) => !name.startsWith('.'))
@@ -1288,7 +1317,7 @@ async function listRescued(rescuedFolder: string): Promise<string[]> {
  * Tell whether nothing is at a path.
  * @throws When nobody can look, because that is no proof.
  */
-async function isFree(path: string): Promise<boolean> {
+async function isFree(path: AbsolutePath): Promise<boolean> {
   try {
     await fs.lstat(path)
     return false
@@ -1299,7 +1328,7 @@ async function isFree(path: string): Promise<boolean> {
 }
 
 /** true for a folder that is there and is no link to another one. */
-async function isRealFolder(path: string): Promise<boolean> {
+async function isRealFolder(path: AbsolutePath): Promise<boolean> {
   try {
     return (await fs.lstat(path)).isDirectory()
   } catch (error) {
@@ -1318,13 +1347,13 @@ async function isRealFolder(path: string): Promise<boolean> {
  */
 async function discardWorkFolder(
   record: ProtectionRecord,
-  workFolder: string,
+  workFolder: AbsolutePath,
   skillPath: AbsolutePath | null,
 ): Promise<void> {
   // Nothing there, or a link to a folder that Restore never made.
   if (!(await isRealFolder(workFolder))) return
-  const oldContent = join(workFolder, OLD_CONTENT)
-  const checkedContent = join(workFolder, CHECKED_CONTENT)
+  const oldContent = toAbsolutePath(join(workFolder, OLD_CONTENT))
+  const checkedContent = toAbsolutePath(join(workFolder, CHECKED_CONTENT))
   // Both are there when a stop came between the two. Then the way back is over, as it
   // is after a finished Restore.
   const canGoBack =
@@ -1350,7 +1379,7 @@ async function discardWorkFolder(
  */
 async function clearWorkFolder(
   record: ProtectionRecord,
-  workFolder: string,
+  workFolder: AbsolutePath,
 ): Promise<void> {
   if (!(await isRealFolder(workFolder))) return
   await removeUnusedCopy(record, workFolder)
@@ -1364,12 +1393,12 @@ async function clearWorkFolder(
  */
 async function removeUnusedCopy(
   record: ProtectionRecord,
-  workFolder: string,
+  workFolder: AbsolutePath,
 ): Promise<void> {
   // Asked right before the delete, which must never follow a link out of here.
   if (!(await isRealFolder(workFolder))) return
   if (await hasStartedToMoveIn(record, workFolder)) return
-  const unusedCopy = join(workFolder, NEW_CONTENT)
+  const unusedCopy = toAbsolutePath(join(workFolder, NEW_CONTENT))
   if (await isRealFolder(unusedCopy)) {
     await fs.rm(unusedCopy, { recursive: true, force: true })
   }
@@ -1381,10 +1410,10 @@ async function removeUnusedCopy(
  */
 async function endWayBack(
   { unfinishedRestore }: ProtectionRecord,
-  workFolder: string,
+  workFolder: AbsolutePath,
 ): Promise<void> {
   if (unfinishedRestore === null) return
-  const oldContent = join(workFolder, OLD_CONTENT)
+  const oldContent = toAbsolutePath(join(workFolder, OLD_CONTENT))
   if (!(await isRealFolder(oldContent))) return
   // Everything went back, so the skill is whole and nothing of it can be missing.
   if ((await fs.readdir(oldContent)).length === 0) return
@@ -1392,18 +1421,18 @@ async function endWayBack(
 }
 
 /** Remove an emptied work folder. What Restore did not put there stays with it. */
-async function removeWorkFolder(workFolder: string): Promise<void> {
+async function removeWorkFolder(workFolder: AbsolutePath): Promise<void> {
   if (!(await isRealFolder(workFolder))) return
-  const mark = join(workFolder, CHECKED_CONTENT)
+  const mark = toAbsolutePath(join(workFolder, CHECKED_CONTENT))
   if (await isRealFolder(mark)) await removeEmptyFolder(mark)
   await fs.rm(join(workFolder, FINDER_METADATA_FILE), { force: true })
   await removeEmptyFolder(workFolder)
 }
 
 /** Folders in a work folder. The last one says that a skill can hold a mix. */
-function listWorkContent(workFolder: string): string[] {
+function listWorkContent(workFolder: AbsolutePath): AbsolutePath[] {
   return [NEW_CONTENT, MIXED_CONTENT, OLD_CONTENT, CHECKED_CONTENT].map(
-    (name) => join(workFolder, name),
+    (name) => toAbsolutePath(join(workFolder, name)),
   )
 }
 
@@ -1414,18 +1443,18 @@ function listWorkContent(workFolder: string): string[] {
  */
 async function hasStartedToMoveIn(
   { unfinishedRestore }: ProtectionRecord,
-  workFolder: string,
+  workFolder: AbsolutePath,
 ): Promise<boolean> {
   return (
     unfinishedRestore !== null ||
-    !(await isFree(join(workFolder, CHECKED_CONTENT)))
+    !(await isFree(toAbsolutePath(join(workFolder, CHECKED_CONTENT))))
   )
 }
 
 /** Keep what a work folder holds and no backup has. It deletes nothing. */
 async function rescueWorkFolder(
   record: ProtectionRecord,
-  workFolder: string,
+  workFolder: AbsolutePath,
 ): Promise<void> {
   if (!(await isRealFolder(workFolder))) return
   const [newContent, ...oldContent] = listWorkContent(workFolder)
@@ -1442,7 +1471,7 @@ async function rescueWorkFolder(
  */
 async function putBack(
   record: ProtectionRecord,
-  oldContent: string,
+  oldContent: AbsolutePath,
   skillPath: AbsolutePath,
 ): Promise<boolean> {
   // After a Restore that ended by itself nothing is left here, and the skill is closed.
@@ -1469,15 +1498,15 @@ async function putBack(
  */
 async function rescueFiles(
   record: ProtectionRecord,
-  candidates: readonly string[],
-): Promise<ReadonlySet<string>> {
+  candidates: readonly AbsolutePath[],
+): Promise<ReadonlySet<FileDigest>> {
   for (let attempt = 0; attempt <= PROTECT_COPY_ATTEMPTS; attempt++) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the second round only looks, unless someone saved.
     const folders = await listTaken(candidates)
     // Nothing to compare, so a backup that cannot be read is no reason to stop.
     if (folders.length === 0) return new Set()
     const kept = await collectKept(record)
-    const unsaved: string[] = []
+    const unsaved: AbsolutePath[] = []
     for (const folder of folders) {
       if (!(await holdsOnly(folder, kept))) unsaved.push(folder)
     }
@@ -1491,10 +1520,10 @@ async function rescueFiles(
 /** Digests of everything that the backups and the rescued copies hold. */
 async function collectKept({
   recordFolder,
-}: ProtectionRecord): Promise<ReadonlySet<string>> {
-  const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
+}: ProtectionRecord): Promise<ReadonlySet<FileDigest>> {
+  const rescuedFolder = toAbsolutePath(join(recordFolder, RESCUED_FOLDER))
   const rescued = (await listRescued(rescuedFolder)).map((name) =>
-    join(rescuedFolder, name),
+    toAbsolutePath(join(rescuedFolder, name)),
   )
   // They count from here on, so they have to survive a power cut.
   if (rescued.length > 0) {
@@ -1505,8 +1534,10 @@ async function collectKept({
 }
 
 /** The paths of a list at which something is. */
-async function listTaken(paths: readonly string[]): Promise<string[]> {
-  const taken: string[] = []
+async function listTaken(
+  paths: readonly AbsolutePath[],
+): Promise<AbsolutePath[]> {
+  const taken: AbsolutePath[] = []
   for (const path of paths) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- four names at most.
     if (!(await isFree(path))) taken.push(path)
@@ -1516,8 +1547,8 @@ async function listTaken(paths: readonly string[]): Promise<string[]> {
 
 /** true when every file of a folder is in a copy. */
 async function holdsOnly(
-  folder: string,
-  kept: ReadonlySet<string>,
+  folder: AbsolutePath,
+  kept: ReadonlySet<FileDigest>,
 ): Promise<boolean> {
   return (await listFileDigests(folder)).every((digest) => kept.has(digest))
 }
@@ -1525,12 +1556,12 @@ async function holdsOnly(
 /** Copy one folder of old content to the rescued files, under a name of its own. */
 async function copyToRescued(
   { recordFolder }: ProtectionRecord,
-  folder: string,
+  folder: AbsolutePath,
 ): Promise<void> {
   const rescuedFolder = join(recordFolder, RESCUED_FOLDER)
   const name = `${Date.now()}-${randomUUID().slice(0, 8)}`
   // The name starts with a dot until the copy is proven, so no part of one counts.
-  const unproven = join(rescuedFolder, `.${name}`)
+  const unproven = toAbsolutePath(join(rescuedFolder, `.${name}`))
   await fs.mkdir(rescuedFolder, { recursive: true, mode: PRIVATE_FOLDER_MODE })
   try {
     await copyTree(folder, unproven, () => PRIVATE_FOLDER_MODE)
@@ -1555,8 +1586,8 @@ async function copyToRescued(
  */
 async function deleteKeptFolders(
   { unfinishedRestore }: ProtectionRecord,
-  folders: readonly string[],
-  kept: ReadonlySet<string>,
+  folders: readonly AbsolutePath[],
+  kept: ReadonlySet<FileDigest>,
 ): Promise<boolean> {
   for (const folder of folders) {
     // Asked one by one, because a folder can come in while another one is deleted.
@@ -1578,7 +1609,7 @@ async function deleteKeptFolders(
  */
 async function deleteOldContent(
   record: ProtectionRecord,
-  folders: readonly string[],
+  folders: readonly AbsolutePath[],
 ): Promise<void> {
   for (let attempt = 0; attempt < PROTECT_COPY_ATTEMPTS; attempt++) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one round, unless something came in.
@@ -1621,8 +1652,11 @@ function getWorkFolderName(id: ProtectionRecordId): string {
 }
 
 /** Path of the folder in which Restore works, beside the skill. */
-function getWorkFolder(parent: string, id: ProtectionRecordId): string {
-  return join(parent, getWorkFolderName(id))
+function getWorkFolder(
+  parent: AbsolutePath,
+  id: ProtectionRecordId,
+): AbsolutePath {
+  return toAbsolutePath(join(parent, getWorkFolderName(id)))
 }
 
 /**
@@ -1635,7 +1669,7 @@ async function restoreMissing(
   versionId: BackupVersionId,
 ): Promise<void> {
   const parent = await readCurrentParent(record)
-  const path = join(parent, record.folderName)
+  const path = toAbsolutePath(join(parent, record.folderName))
   const occupant = await fs.lstat(path).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR') {
       return null
@@ -1730,8 +1764,8 @@ async function removeLeftovers(record: ProtectionRecord): Promise<void> {
  * @example await openCopiedFolder(sourcePath, destPath)
  */
 export async function openCopiedFolder(
-  source: string,
-  copy: string,
+  source: AbsolutePath,
+  copy: AbsolutePath,
 ): Promise<void> {
   // The copy is done by now. A record that cannot be read must not turn it into a
   // failure, and then the modes of the copy alone decide.

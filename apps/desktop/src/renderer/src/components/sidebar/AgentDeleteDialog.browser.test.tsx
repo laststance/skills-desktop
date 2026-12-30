@@ -6,6 +6,7 @@ import { render } from 'vitest-browser-react'
 import { protectSkills } from '@/renderer/src/test-utils/protection'
 import type { Agent, FilesystemEntryIdentity, Skill } from '@/shared/types'
 import {
+  toUnixTimestampMs,
   toAbsolutePath,
   toFileSizeBytes,
   toSkillCount,
@@ -32,8 +33,8 @@ const directoryIdentity: FilesystemEntryIdentity = {
   dev: 1,
   ino: 2,
   size: toFileSizeBytes(96),
-  ctimeMs: 3,
-  mtimeMs: 4,
+  ctimeMs: toUnixTimestampMs(3),
+  mtimeMs: toUnixTimestampMs(4),
 }
 
 /**

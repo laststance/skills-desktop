@@ -84,9 +84,9 @@ export interface FilesystemEntryIdentity {
   /** Entry size from fs.Stats, used as fallback identity on filesystems without ino. */
   size: FileSizeBytes
   /** Metadata change timestamp from fs.Stats; strict gates also compare it to reject reused-inode same-path replacements. */
-  ctimeMs: number
+  ctimeMs: UnixTimestampMs
   /** Modification timestamp from fs.Stats, used as fallback identity. */
-  mtimeMs: number
+  mtimeMs: UnixTimestampMs
 }
 
 /**
@@ -939,6 +939,17 @@ export type UpdateStatus =
   'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'
 
 /**
+ * One of the user's bookmark categories. Its name can change, the ID stays, so a
+ * bookmark keeps its category after a rename.
+ * @example 'c1f0b2ae-6c53-4a35-9d3e-0f1c2b7a9e44'
+ */
+export type BookmarkCategoryId = Brand<string, 'BookmarkCategoryId'>
+
+/** @example toBookmarkCategoryId(crypto.randomUUID()) */
+export const toBookmarkCategoryId = (value: string): BookmarkCategoryId =>
+  value as BookmarkCategoryId
+
+/**
  * A skill saved to the Bookmarks list.
  * Stored in Redux and persisted to localStorage.
  * @example
@@ -951,7 +962,7 @@ export type UpdateStatus =
  */
 export interface BookmarkedSkill {
   /** Optional category owned by the user's bookmark collection. */
-  categoryId?: string
+  categoryId?: BookmarkCategoryId
   /** Skill name (used as unique key within the bookmark list). @example "task" */
   name: SkillName
   /** Source repository in owner/repo format. Empty string for local skills without a remote source. @example "vercel-labs/skills" */

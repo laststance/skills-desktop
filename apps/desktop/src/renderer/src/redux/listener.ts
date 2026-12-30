@@ -9,6 +9,7 @@ import {
 import { isSameFilesystemEntryIdentity } from '@/shared/filesystemIdentity'
 import type { Settings } from '@/shared/settings'
 import type {
+  AbsolutePath,
   AgentId,
   FilesystemEntryIdentity,
   Skill,
@@ -251,8 +252,8 @@ listenerMiddleware.startListening({
 
 /** What identifies one folder or link on disk between two scans. */
 interface ReviewedEntry {
-  path: string
-  targetPath?: string
+  path: AbsolutePath
+  targetPath?: AbsolutePath
   identity?: FilesystemEntryIdentity
 }
 

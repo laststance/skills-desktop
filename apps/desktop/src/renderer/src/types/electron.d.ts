@@ -133,9 +133,11 @@ declare global {
           root: AbsolutePath,
           path: AbsolutePath,
         ) => Promise<SkillFileRead>
-        list: (skillPath: string) => Promise<SkillFile[]>
-        read: (filePath: string) => Promise<SkillFileContent | null>
-        readBinary: (filePath: string) => Promise<SkillBinaryContent | null>
+        list: (skillPath: AbsolutePath) => Promise<SkillFile[]>
+        read: (filePath: AbsolutePath) => Promise<SkillFileContent | null>
+        readBinary: (
+          filePath: AbsolutePath,
+        ) => Promise<SkillBinaryContent | null>
       }
       update: {
         // Event listeners - return cleanup function

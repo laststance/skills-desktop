@@ -30,6 +30,7 @@ import type {
   SymlinkInfo,
 } from '@/shared/types'
 import {
+  toUnixTimestampMs,
   repositoryId,
   toAbsolutePath,
   toBatchItemCount,
@@ -60,8 +61,8 @@ const directoryIdentity: FilesystemEntryIdentity = {
   dev: 1,
   ino: 2,
   size: toFileSizeBytes(96),
-  ctimeMs: 3,
-  mtimeMs: 4,
+  ctimeMs: toUnixTimestampMs(3),
+  mtimeMs: toUnixTimestampMs(4),
 }
 
 /** Far enough away that no test sees the undo window close. */

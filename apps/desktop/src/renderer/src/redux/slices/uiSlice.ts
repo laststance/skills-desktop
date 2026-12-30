@@ -9,6 +9,7 @@ import type {
 } from '@/shared/backgrounds'
 import { LOCAL_SOURCE_LABEL } from '@/shared/constants'
 import type {
+  BookmarkCategoryId,
   AbsolutePath,
   Agent,
   AgentId,
@@ -68,7 +69,7 @@ export type BookmarkForDetail = BookmarkedSkill & {
 /** The picker ID distinguishes simultaneous Installed and detail controls for the same bookmark. */
 interface BookmarkCategoryEditorTarget {
   pickerId: string
-  categoryId: string | null
+  categoryId: BookmarkCategoryId | null
 }
 
 /** Sidebar group whose folders are being reviewed for bulk deletion. */

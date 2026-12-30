@@ -18,7 +18,7 @@ describe('summarizeBulkCopyResult', () => {
     ]
 
     // Act
-    const content = summarizeBulkCopyResult(perSkill, 2)
+    const content = summarizeBulkCopyResult(perSkill, toAgentCount(2))
 
     // Assert
     expect(content).toEqual({
@@ -39,7 +39,7 @@ describe('summarizeBulkCopyResult', () => {
     ]
 
     // Act
-    const content = summarizeBulkCopyResult(perSkill, 1)
+    const content = summarizeBulkCopyResult(perSkill, toAgentCount(1))
 
     // Assert
     expect(content).toEqual({
@@ -65,7 +65,7 @@ describe('summarizeBulkCopyResult', () => {
     ]
 
     // Act
-    const content = summarizeBulkCopyResult(perSkill, 1)
+    const content = summarizeBulkCopyResult(perSkill, toAgentCount(1))
 
     // Assert
     expect(content).toEqual({
@@ -94,7 +94,7 @@ describe('summarizeBulkCopyResult', () => {
     ]
 
     // Act
-    const content = summarizeBulkCopyResult(perSkill, 2)
+    const content = summarizeBulkCopyResult(perSkill, toAgentCount(2))
 
     // Assert
     expect(content).toEqual({
@@ -116,7 +116,7 @@ describe('summarizeBulkCopyResult', () => {
     ]
 
     // Act
-    const content = summarizeBulkCopyResult(perSkill, 1)
+    const content = summarizeBulkCopyResult(perSkill, toAgentCount(1))
 
     // Assert
     expect(content).toEqual({
@@ -142,7 +142,7 @@ describe('summarizeBulkCopyResult', () => {
     ]
 
     // Act
-    const content = summarizeBulkCopyResult(perSkill, 1)
+    const content = summarizeBulkCopyResult(perSkill, toAgentCount(1))
 
     // Assert
     expect(content).toEqual({
@@ -164,7 +164,7 @@ describe('summarizeBulkCopyResult', () => {
     ]
 
     // Act
-    const content = summarizeBulkCopyResult(perSkill, 0)
+    const content = summarizeBulkCopyResult(perSkill, toAgentCount(0))
 
     // Assert
     expect(content).toEqual({
@@ -179,7 +179,7 @@ describe('summarizeBulkCopyResult', () => {
     const perSkill: PerSkillCopyOutcome[] = []
 
     // Act
-    const content = summarizeBulkCopyResult(perSkill, 2)
+    const content = summarizeBulkCopyResult(perSkill, toAgentCount(2))
 
     // Assert
     expect(content).toEqual({

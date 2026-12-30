@@ -1,3 +1,5 @@
+import { type SkillLockText, toSkillLockText } from './skillManager/lockTypes'
+
 /**
  * Shared validation for the CLI skill-lock envelope. Exists because recovery
  * code must not treat syntactically valid but meaningless JSON (`{}`) as an
@@ -39,12 +41,14 @@ function isSkillLockEnvelopeObject(value: unknown): boolean {
  * @returns The exact string, or undefined when the bytes are malformed UTF-8.
  * @example decodeUtf8Lossless(Buffer.from('{"a":1}')) // => '{"a":1}'
  */
-export function decodeUtf8Lossless(buffer: Buffer): string | undefined {
+export function decodeUtf8Lossless(buffer: Buffer): SkillLockText | undefined {
   const text = buffer.toString('utf-8')
-  return Buffer.from(text, 'utf-8').equals(buffer) ? text : undefined
+  return Buffer.from(text, 'utf-8').equals(buffer)
+    ? toSkillLockText(text)
+    : undefined
 }
 
-export function isSkillLockEnvelopeBytes(bytes: string): boolean {
+export function isSkillLockEnvelopeBytes(bytes: SkillLockText): boolean {
   // JSON is Unicode by definition: input that cannot round-trip through UTF-8
   // is corrupt, not a lock document. The bytes parameter is already a decoded
   // string here, so corruption can only enter through the lossy decode that

@@ -7,7 +7,14 @@ import { crc32 } from 'node:zlib'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { DEFAULT_BACKGROUND_CROP } from '@/shared/backgrounds'
+import { toWebContentsId } from '@/main/utils/webContentsId'
+import {
+  toBackgroundUploadId,
+  toBackgroundDraftId,
+  toBackgroundDisplayId,
+  DEFAULT_BACKGROUND_CROP,
+} from '@/shared/backgrounds'
+import { toAbsolutePath, type AbsolutePath } from '@/shared/types'
 
 import type * as BackgroundImagesModule from './backgroundImages'
 
@@ -32,7 +39,7 @@ const originalResourcesPath = Object.getOwnPropertyDescriptor(
 )
 
 let images: typeof BackgroundImagesModule
-let directory: string
+let directory: AbsolutePath
 
 /** Writes a real fixture for ingestion tests without mocking image metadata or decoding.
  * @returns The external input path and its exact original bytes.
@@ -95,7 +102,9 @@ function pngPixels(bytes: Buffer): Buffer {
 
 beforeEach(async () => {
   vi.resetModules()
-  directory = await fs.mkdtemp(join(tmpdir(), 'skills-background-images-'))
+  directory = toAbsolutePath(
+    await fs.mkdtemp(join(tmpdir(), 'skills-background-images-')),
+  )
   electronPaths.userData = join(directory, 'profile')
   electronPaths.appPath = join(process.cwd(), 'out', 'main')
   electronPaths.isPackaged = false
@@ -133,7 +142,10 @@ describe('background image ingestion', () => {
   test('an unreadable built-in thumbnail keeps the four-image catalog and uploaded images available', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     const upload = images.claimBackgroundDraft(draft.source.draftId)
     await images.publishBackgroundDraft(draft.source.draftId)
     const open = fs.open.bind(fs)
@@ -162,13 +174,19 @@ describe('background image ingestion', () => {
   test('an upload queued behind another window is cancelled before creating its owned files when its owner closes', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const first = images.importBackgroundImage(original.path, 1)
-    const cancelled = images.importBackgroundImage(original.path, 2)
+    const first = images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
+    const cancelled = images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(2),
+    )
     const cancelledOutcome = expect(cancelled).rejects.toThrow(
       'The upload was cancelled.',
     )
     // Act
-    await images.discardBackgroundDraftsForOwner(2)
+    await images.discardBackgroundDraftsForOwner(toWebContentsId(2))
     const completed = await first
     await cancelledOutcome
     // Assert
@@ -185,11 +203,14 @@ describe('background image ingestion', () => {
     vi.spyOn(fs, 'chmod').mockImplementation(async (path, mode) => {
       await chmod(path, mode)
       if (String(path).endsWith('thumbnail.webp'))
-        await images.discardBackgroundDraftsForOwner(9)
+        await images.discardBackgroundDraftsForOwner(toWebContentsId(9))
     })
     // Act / Assert
     await expect(
-      images.importBackgroundImage(original.path, 9),
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(9),
+      ),
     ).rejects.toThrow('The upload was cancelled.')
     expect(
       await fs.readdir(join(electronPaths.userData, 'backgrounds', 'staging')),
@@ -200,7 +221,10 @@ describe('background image ingestion', () => {
   test('an unaccepted draft cannot be published but remains previewable for the user to finish editing', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     // Act / Assert
     await expect(
       images.publishBackgroundDraft(draft.source.draftId),
@@ -222,7 +246,10 @@ describe('background image ingestion', () => {
   test('a saved derivative replaced by a different real image format is rejected without changing the owned original', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     const upload = images.claimBackgroundDraft(draft.source.draftId)
     await images.publishBackgroundDraft(draft.source.draftId)
     await fs.writeFile(
@@ -259,7 +286,10 @@ describe('background image ingestion', () => {
   test('catalog thumbnails and saved-upload previews share one bounded image read even across concurrent windows', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     const upload = images.claimBackgroundDraft(draft.source.draftId)
     await images.publishBackgroundDraft(draft.source.draftId)
     const open = fs.open.bind(fs)
@@ -297,7 +327,10 @@ describe('background image ingestion', () => {
   test('rapid preview selections skip superseded files without cancelling an in-progress display', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     const upload = images.claimBackgroundDraft(draft.source.draftId)
     await images.publishBackgroundDraft(draft.source.draftId)
     let notifyDisplayStarted = (): void => undefined
@@ -371,7 +404,10 @@ describe('background image ingestion', () => {
   test('returning to an uploaded draft skips older queued previews and keeps the draft available', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     const reads = vi.spyOn(fs, 'open')
 
     // Act
@@ -404,7 +440,10 @@ describe('background image ingestion', () => {
       const original = await writeImage(width, height)
 
       // Act
-      const draft = await images.importBackgroundImage(original.path, 1)
+      const draft = await images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      )
       const preview = await sharp(descriptorBytes(draft.image.url)).metadata()
 
       // Assert
@@ -427,7 +466,10 @@ describe('background image ingestion', () => {
 
       // Act
       await expect(
-        images.importBackgroundImage(original.path, 1),
+        images.importBackgroundImage(
+          toAbsolutePath(original.path),
+          toWebContentsId(1),
+        ),
       ).rejects.toThrow('at least 1920 px')
 
       // Assert
@@ -445,11 +487,14 @@ describe('background image ingestion', () => {
     async (format) => {
       // Arrange
       const original = await writeImage(1920, 1080, format)
-      const misleadingPath = join(directory, 'picture.bin')
+      const misleadingPath = toAbsolutePath(join(directory, 'picture.bin'))
       await fs.rename(original.path, misleadingPath)
 
       // Act
-      const draft = await images.importBackgroundImage(misleadingPath, 1)
+      const draft = await images.importBackgroundImage(
+        misleadingPath,
+        toWebContentsId(1),
+      )
       const upload = images.claimBackgroundDraft(draft.source.draftId)
 
       // Assert
@@ -460,13 +505,13 @@ describe('background image ingestion', () => {
 
   test('rejects a fake JPEG extension before unsupported content reaches the decoder', async () => {
     // Arrange
-    const original = join(directory, 'fake.jpg')
+    const original = toAbsolutePath(join(directory, 'fake.jpg'))
     await fs.writeFile(original, '<svg width="1920" height="1080"></svg>')
 
     // Act
-    await expect(images.importBackgroundImage(original, 1)).rejects.toThrow(
-      'static JPEG, PNG or WebP',
-    )
+    await expect(
+      images.importBackgroundImage(original, toWebContentsId(1)),
+    ).rejects.toThrow('static JPEG, PNG or WebP')
 
     // Assert
     expect(await fs.readFile(original, 'utf8')).toBe(
@@ -483,14 +528,20 @@ describe('background image ingestion', () => {
     )
 
     // Act
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     const accepted = images.claimBackgroundDraft(draft.source.draftId)
     await fs.appendFile(original.path, Buffer.from([0]))
 
     // Assert
     expect(accepted.bytes).toBe(20_971_520)
     await expect(
-      images.importBackgroundImage(original.path, 2),
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(2),
+      ),
     ).rejects.toThrow('no larger than 20 MiB')
     expect((await fs.stat(original.path)).size).toBe(20_971_521)
   })
@@ -504,7 +555,10 @@ describe('background image ingestion', () => {
       const original = await writeImage(10000, 8000, 'jpeg')
 
       // Act
-      const draft = await images.importBackgroundImage(original.path, 1)
+      const draft = await images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      )
 
       // Assert
       expect([draft.width, draft.height]).toEqual([10000, 8000])
@@ -527,7 +581,10 @@ describe('background image ingestion', () => {
 
     // Act
     await expect(
-      images.importBackgroundImage(original.path, 1),
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      ),
     ).rejects.toThrow('no larger than 20 MiB')
 
     // Assert
@@ -554,7 +611,10 @@ describe('background image ingestion', () => {
 
     // Act
     await expect(
-      images.importBackgroundImage(original.path, 1),
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      ),
     ).rejects.toThrow('80 megapixels')
 
     // Assert
@@ -570,7 +630,10 @@ describe('background image ingestion', () => {
       const original = await writeImage(1920, 1080, 'jpeg', orientation)
 
       // Act
-      const draft = await images.importBackgroundImage(original.path, 1)
+      const draft = await images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      )
       const metadata = await sharp(descriptorBytes(draft.image.url)).metadata()
 
       // Assert
@@ -596,7 +659,10 @@ describe('background image ingestion', () => {
 
     // Act
     await expect(
-      images.importBackgroundImage(original.path, 1),
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      ),
     ).rejects.toThrow('could not be decoded')
 
     // Assert
@@ -619,11 +685,11 @@ describe('background image ingestion', () => {
       .withMetadata({ orientation: 2 })
       .jpeg()
       .toBuffer()
-    const path = join(directory, 'mirrored.jpg')
+    const path = toAbsolutePath(join(directory, 'mirrored.jpg'))
     await fs.writeFile(path, bytes)
 
     // Act
-    const draft = await images.importBackgroundImage(path, 1)
+    const draft = await images.importBackgroundImage(path, toWebContentsId(1))
     const region = await sharp(descriptorBytes(draft.image.url))
       .extract({ left: 10, top: 10, width: 10, height: 10 })
       .toBuffer()
@@ -664,7 +730,10 @@ describe('background image ingestion', () => {
 
     // Act
     await expect(
-      images.importBackgroundImage(original.path, 1),
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      ),
     ).rejects.toThrow('Animated PNG and WebP')
 
     // Assert
@@ -691,7 +760,10 @@ describe('background image ingestion', () => {
 
     // Act
     await expect(
-      images.importBackgroundImage(original.path, 1),
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      ),
     ).rejects.toThrow('Animated PNG and WebP')
 
     // Assert
@@ -708,11 +780,14 @@ describe('background image ingestion', () => {
     await fs.writeFile(original.path, damaged)
 
     // Act
-    await expect(images.importBackgroundImage(directory, 1)).rejects.toThrow(
-      'regular image file',
-    )
     await expect(
-      images.importBackgroundImage(original.path, 1),
+      images.importBackgroundImage(directory, toWebContentsId(1)),
+    ).rejects.toThrow('regular image file')
+    await expect(
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      ),
     ).rejects.toThrow('incomplete or damaged')
 
     // Assert
@@ -726,9 +801,15 @@ describe('background image ingestion', () => {
 
     // Act
     await expect(
-      images.importBackgroundImage(original.path, 1),
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      ),
     ).rejects.toThrow('could not be imported')
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
 
     // Assert
     expect(draft.width).toBe(1920)
@@ -747,9 +828,15 @@ describe('background image ingestion', () => {
 
     // Act
     await expect(
-      images.importBackgroundImage(original.path, 1),
+      images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      ),
     ).rejects.toThrow('could not be imported')
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
 
     // Assert
     expect(
@@ -764,7 +851,10 @@ describe('background draft ownership and crop publication', () => {
     async (orientation) => {
       // Arrange
       const original = await writeImage(1920, 1080, 'jpeg', orientation)
-      const draft = await images.importBackgroundImage(original.path, 1)
+      const draft = await images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      )
       images.claimBackgroundDraft(draft.source.draftId)
 
       // Act
@@ -785,11 +875,14 @@ describe('background draft ownership and crop publication', () => {
   test('transfers ownership synchronously so a close or late Cancel cannot delete accepted input', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 7)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(7),
+    )
 
     // Act
     const upload = images.claimBackgroundDraft(draft.source.draftId)
-    await images.discardBackgroundDraftsForOwner(7)
+    await images.discardBackgroundDraftsForOwner(toWebContentsId(7))
     await images.discardBackgroundDraft(draft.source.draftId)
     const replay = await images.getBackgroundPreview(draft.source, [])
     const published = await images.publishBackgroundDraft(draft.source.draftId)
@@ -818,13 +911,22 @@ describe('background draft ownership and crop publication', () => {
   test('deletes only the cancelled window’s unclaimed draft and leaves accepted and other-window drafts available', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const cancelled = await images.importBackgroundImage(original.path, 1)
-    const accepted = await images.importBackgroundImage(original.path, 1)
-    const other = await images.importBackgroundImage(original.path, 2)
+    const cancelled = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
+    const accepted = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
+    const other = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(2),
+    )
     images.claimBackgroundDraft(accepted.source.draftId)
 
     // Act
-    await images.discardBackgroundDraftsForOwner(1)
+    await images.discardBackgroundDraftsForOwner(toWebContentsId(1))
 
     // Assert
     expect(() => images.claimBackgroundDraft(cancelled.source.draftId)).toThrow(
@@ -856,13 +958,19 @@ describe('background draft ownership and crop publication', () => {
       await paused
       return writeFile(...args)
     })
-    const first = images.importBackgroundImage(original.path, 1)
+    const first = images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     const rejected = expect(first).rejects.toThrow('cancelled')
-    const next = images.importBackgroundImage(original.path, 2)
+    const next = images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(2),
+    )
     await started
 
     // Act
-    await images.discardBackgroundDraftsForOwner(1)
+    await images.discardBackgroundDraftsForOwner(toWebContentsId(1))
     release()
     await rejected
     const draft = await next
@@ -876,7 +984,10 @@ describe('background draft ownership and crop publication', () => {
   test('keeps the same claimed source for retry after a publication rename fails', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     const expectedUpload = images.claimBackgroundDraft(draft.source.draftId)
     vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('rename failed'))
 
@@ -898,7 +1009,10 @@ describe('background draft ownership and crop publication', () => {
   test('preserves a committed owned original when the external file moves or is deleted', async () => {
     // Arrange
     const original = await writeImage(3840, 2160)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     images.claimBackgroundDraft(draft.source.draftId)
     const upload = await images.publishBackgroundDraft(draft.source.draftId)
     await images.finishBackgroundDraft(draft.source.draftId, true)
@@ -951,9 +1065,9 @@ describe('background draft ownership and crop publication', () => {
       .composite([{ input: blueHalf, left: 1920, top: 0 }])
       .png()
       .toBuffer()
-    const path = join(directory, 'two-colors.png')
+    const path = toAbsolutePath(join(directory, 'two-colors.png'))
     await fs.writeFile(path, sourceBytes)
-    const draft = await images.importBackgroundImage(path, 1)
+    const draft = await images.importBackgroundImage(path, toWebContentsId(1))
     images.claimBackgroundDraft(draft.source.draftId)
 
     // Act
@@ -978,7 +1092,10 @@ describe('background draft ownership and crop publication', () => {
   test('rejects an undersized crop and an edited owned original before publishing any display', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     images.claimBackgroundDraft(draft.source.draftId)
 
     // Act
@@ -1019,7 +1136,10 @@ describe('background draft ownership and crop publication', () => {
   test('skips superseded queued work before reading its source and removes a superseded encoded display', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     const isCurrent = vi
       .fn()
       .mockReturnValueOnce(true)
@@ -1028,7 +1148,7 @@ describe('background draft ownership and crop publication', () => {
 
     // Act
     const skipped = await images.prepareBackgroundDisplay(
-      { kind: 'upload', uploadId: randomUUID() },
+      { kind: 'upload', uploadId: toBackgroundUploadId(randomUUID()) },
       DEFAULT_BACKGROUND_CROP,
       [],
       () => false,
@@ -1056,7 +1176,10 @@ describe('background draft ownership and crop publication', () => {
   test('removes unpublished display output after rename failure and prepares successfully on retry', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     vi.spyOn(fs, 'rename').mockRejectedValueOnce(
       new Error('display rename failed'),
     )
@@ -1089,7 +1212,10 @@ describe('background draft ownership and crop publication', () => {
   test('abandons only its own published upload and surfaces unlink failure without deleting the external original', async () => {
     // Arrange
     const original = await writeImage(1920, 1080)
-    const draft = await images.importBackgroundImage(original.path, 1)
+    const draft = await images.importBackgroundImage(
+      toAbsolutePath(original.path),
+      toWebContentsId(1),
+    )
     images.claimBackgroundDraft(draft.source.draftId)
     const upload = await images.publishBackgroundDraft(draft.source.draftId)
     const prepared = await images.prepareBackgroundDisplay(
@@ -1147,7 +1273,10 @@ describe('background draft ownership and crop publication', () => {
         )
       }
       const original = await writeImage(1920, 1080)
-      const draft = await images.importBackgroundImage(original.path, 1)
+      const draft = await images.importBackgroundImage(
+        toAbsolutePath(original.path),
+        toWebContentsId(1),
+      )
       const upload = images.claimBackgroundDraft(draft.source.draftId)
       await images.publishBackgroundDraft(draft.source.draftId)
       await fs.rm(
@@ -1201,26 +1330,30 @@ describe('background draft ownership and crop publication', () => {
 
   test('rejects unknown tokens, missing library sources and path-like IDs before accessing arbitrary files', async () => {
     // Arrange
-    const unknown = randomUUID()
+    const unknownDraft = toBackgroundDraftId(randomUUID())
+    const unknownUpload = toBackgroundUploadId(randomUUID())
 
     // Act / Assert
-    await expect(images.publishBackgroundDraft(unknown)).rejects.toThrow(
+    await expect(images.publishBackgroundDraft(unknownDraft)).rejects.toThrow(
       'expired',
     )
     await expect(
-      images.getBackgroundPreview({ kind: 'upload', uploadId: unknown }, []),
+      images.getBackgroundPreview(
+        { kind: 'upload', uploadId: unknownUpload },
+        [],
+      ),
     ).rejects.toThrow('removed')
     await expect(
-      images.readBackgroundDisplay('../../external'),
+      images.readBackgroundDisplay(toBackgroundDisplayId('../../external')),
     ).rejects.toThrow()
     await expect(
-      images.removeBackgroundUpload('../../external'),
+      images.removeBackgroundUpload(toBackgroundUploadId('../../external')),
     ).rejects.toThrow()
     await expect(
-      images.removeBackgroundDisplay('../../external'),
+      images.removeBackgroundDisplay(toBackgroundDisplayId('../../external')),
     ).rejects.toThrow()
     await expect(
-      images.discardBackgroundDraft('../../external'),
+      images.discardBackgroundDraft(toBackgroundDraftId('../../external')),
     ).rejects.toThrow()
   })
 })

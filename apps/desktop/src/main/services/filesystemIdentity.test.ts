@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 
 import { isSameFilesystemEntryIdentity } from '@/shared/filesystemIdentity'
 import type { FilesystemEntryIdentity } from '@/shared/types'
-import { toFileSizeBytes } from '@/shared/types'
+import { toUnixTimestampMs, toFileSizeBytes } from '@/shared/types'
 
 import {
   filesystemIdentityFromStats,
@@ -25,8 +25,8 @@ describe('filesystem identity guards for destructive deletes', () => {
     dev: 16777233,
     ino: 99,
     size: toFileSizeBytes(96),
-    ctimeMs: 1_000,
-    mtimeMs: 2_000,
+    ctimeMs: toUnixTimestampMs(1_000),
+    mtimeMs: toUnixTimestampMs(2_000),
   }
 
   describe('isReviewedEntryUnchangedIdentity (strict pre-operation gate)', () => {
@@ -38,8 +38,8 @@ describe('filesystem identity guards for destructive deletes', () => {
         dev: 16777233,
         ino: 99,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_500,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_500),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
 
       // Act
@@ -59,8 +59,8 @@ describe('filesystem identity guards for destructive deletes', () => {
         dev: 16777233,
         ino: 99,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_000,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_000),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
 
       // Act
@@ -80,8 +80,8 @@ describe('filesystem identity guards for destructive deletes', () => {
         dev: 16777233,
         ino: 100,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_000,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_000),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
 
       // Act
@@ -101,8 +101,8 @@ describe('filesystem identity guards for destructive deletes', () => {
         dev: 16777233,
         ino: 99,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_000,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_000),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
 
       // Act
@@ -123,16 +123,16 @@ describe('filesystem identity guards for destructive deletes', () => {
         dev: 0,
         ino: 0,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_000,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_000),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
       const replacedNoInode: FilesystemEntryIdentity = {
         kind: 'directory',
         dev: 0,
         ino: 0,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_500,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_500),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
 
       // Act
@@ -155,8 +155,8 @@ describe('filesystem identity guards for destructive deletes', () => {
         dev: 16777233,
         ino: 99,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_500,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_500),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
 
       // Act
@@ -176,8 +176,8 @@ describe('filesystem identity guards for destructive deletes', () => {
         dev: 16777233,
         ino: 100,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_000,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_000),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
 
       // Act
@@ -198,16 +198,16 @@ describe('filesystem identity guards for destructive deletes', () => {
         dev: 0,
         ino: 0,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_000,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_000),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
       const currentNoInode: FilesystemEntryIdentity = {
         kind: 'directory',
         dev: 0,
         ino: 0,
         size: toFileSizeBytes(96),
-        ctimeMs: 1_000,
-        mtimeMs: 2_000,
+        ctimeMs: toUnixTimestampMs(1_000),
+        mtimeMs: toUnixTimestampMs(2_000),
       }
 
       // Act

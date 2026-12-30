@@ -22,6 +22,7 @@ import {
   vi,
 } from 'vitest'
 
+import { toSkillFolderName } from '@/main/services/skillManager/skillLayout'
 import { toSkillName } from '@/shared/types'
 
 import type * as SkillLayout from './skillManager/skillLayout'
@@ -1030,7 +1031,9 @@ describe('resolveLockKeyForDirectory', () => {
     // Act
     const pruning = pruneLockEntries([toSkillName('gone-from-disk')])
     await lockIsTruncated
-    const resolved = await resolveLockKeyForDirectory('ce-review')
+    const resolved = await resolveLockKeyForDirectory(
+      toSkillFolderName('ce-review'),
+    )
     await pruning
 
     // Assert — the truncated bytes were on disk when this call was made; only
@@ -1224,7 +1227,7 @@ describe('runLockWrite', () => {
       () => false,
     )
     await runLockWrite(async () => {
-      await removeSkillFromLock('retired-skill')
+      await removeSkillFromLock(toSkillName('retired-skill'))
     })
 
     // Assert — the union brings every row back. The invalid `{}` file moved
@@ -1761,7 +1764,7 @@ describe('runLockWrite', () => {
 
     // Act
     await runLockWrite(async () => {
-      await removeSkillFromLock('retired-skill')
+      await removeSkillFromLock(toSkillName('retired-skill'))
     })
 
     // Assert — checkpoint rows and the occupant's rows both survive, and the
@@ -1883,7 +1886,7 @@ describe('runLockWrite', () => {
 
     // Act
     await runLockWrite(async () => {
-      await removeSkillFromLock('retired-skill')
+      await removeSkillFromLock(toSkillName('retired-skill'))
     })
 
     // Assert
@@ -1978,7 +1981,7 @@ describe('runLockWrite', () => {
 
     // Act
     await runLockWrite(async () => {
-      await removeSkillFromLock('retired-skill')
+      await removeSkillFromLock(toSkillName('retired-skill'))
     })
 
     // Assert

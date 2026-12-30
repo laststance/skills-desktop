@@ -30,7 +30,7 @@ import {
   closeBookmarkCategoryEditor,
   openBookmarkCategoryEditor,
 } from '@/renderer/src/redux/slices/uiSlice'
-import type { SkillName } from '@/shared/types'
+import type { BookmarkCategoryId, SkillName } from '@/shared/types'
 
 import { BookmarkCategoryEditor } from './BookmarkCategoryEditor'
 import { categoryAppearance } from './categoryAppearance'
@@ -79,7 +79,7 @@ export function BookmarkCategoryPicker({
     if (onChangeBookmark) onChangeBookmark(change)
     else change()
   }
-  const choose = (categoryId?: string): void =>
+  const choose = (categoryId?: BookmarkCategoryId): void =>
     apply(() =>
       dispatch(assignBookmarkCategory({ name: skillName, categoryId })),
     )

@@ -2,6 +2,8 @@ import { contextBridge } from 'electron'
 
 import type { ActivityEvent, ActivityListOptions } from '@/shared/activityLog'
 import type {
+  BackgroundDraftId,
+  BackgroundUploadId,
   BackgroundApplyInput,
   BackgroundApplySource,
   BackgroundLayout,
@@ -19,7 +21,12 @@ import type {
   ProtectionRecordOptions,
   RestoreVersionOptions,
 } from '@/shared/protection'
-import type { Settings, SettingsPatch } from '@/shared/settings'
+import { toSettingsRequestId } from '@/shared/settings'
+import type {
+  SettingsRequestId,
+  Settings,
+  SettingsPatch,
+} from '@/shared/settings'
 import type { SkillFilesRequest } from '@/shared/skillFiles'
 import type { ThemeState } from '@/shared/theme'
 import type {
@@ -50,7 +57,7 @@ import { recordedIpcEvents } from './ipcRecorder'
 import { typedInvoke } from './typedInvoke'
 
 // Generated before IPC dispatch, so even an already-sent older reply can be discarded on receipt.
-let latestSettingsRequestId: string | undefined
+let latestSettingsRequestId: SettingsRequestId | undefined
 
 // Expose protected methods to renderer process
 contextBridge.exposeInMainWorld('electron', {
@@ -176,7 +183,7 @@ contextBridge.exposeInMainWorld('electron', {
     open: async () => typedInvoke('settings:open'),
     get: async () => typedInvoke('settings:get'),
     set: async (partial: SettingsPatch) => {
-      latestSettingsRequestId = crypto.randomUUID()
+      latestSettingsRequestId = toSettingsRequestId(crypto.randomUUID())
       return typedInvoke('settings:set', partial, latestSettingsRequestId)
     },
     onChanged: (callback: (settings: Settings) => void) =>
@@ -193,14 +200,14 @@ contextBridge.exposeInMainWorld('electron', {
   backgrounds: {
     list: async () => typedInvoke(IPC_CHANNELS.BACKGROUNDS_LIST),
     importImage: async () => typedInvoke(IPC_CHANNELS.BACKGROUNDS_IMPORT_IMAGE),
-    discardDraft: async (options: { draftId: string }) =>
+    discardDraft: async (options: { draftId: BackgroundDraftId }) =>
       typedInvoke(IPC_CHANNELS.BACKGROUNDS_DISCARD_DRAFT, options),
     preview: async (source: BackgroundApplySource) =>
       typedInvoke(IPC_CHANNELS.BACKGROUNDS_PREVIEW, source),
     apply: async (input: BackgroundApplyInput) =>
       typedInvoke(IPC_CHANNELS.BACKGROUNDS_APPLY, input),
     clear: async () => typedInvoke(IPC_CHANNELS.BACKGROUNDS_CLEAR),
-    removeUpload: async (options: { uploadId: string }) =>
+    removeUpload: async (options: { uploadId: BackgroundUploadId }) =>
       typedInvoke(IPC_CHANNELS.BACKGROUNDS_REMOVE_UPLOAD, options),
     setLayout: async (layout: BackgroundLayout) =>
       typedInvoke(IPC_CHANNELS.BACKGROUNDS_SET_LAYOUT, layout),

@@ -18,7 +18,9 @@ import {
 } from '@/main/services/backgrounds'
 import { BackgroundRemoteError } from '@/main/services/backgroundsRemote'
 import { getSettings } from '@/main/services/settings'
+import { toWebContentsId } from '@/main/utils/webContentsId'
 import { IPC_CHANNELS } from '@/shared/ipc-channels'
+import { toAbsolutePath } from '@/shared/types'
 
 import { typedHandle } from './typedHandle'
 
@@ -70,7 +72,7 @@ export function registerBackgroundHandlers(): void {
   typedHandle(IPC_CHANNELS.BACKGROUNDS_IMPORT_IMAGE, async (event) =>
     backgroundAction(async () => {
       const owner = event.sender
-      const ownerId = owner.id
+      const ownerId = toWebContentsId(owner.id)
       const window = BrowserWindow.fromWebContents(owner)
       if (!window || owner.isDestroyed()) return null
       // Install cleanup before opening the picker; closing during import also cancels pending staged inputs.
@@ -91,7 +93,7 @@ export function registerBackgroundHandlers(): void {
       })
       const path = selected.filePaths[0]
       if (selected.canceled || !path || owner.isDestroyed()) return null
-      return importBackgroundImage(path, ownerId)
+      return importBackgroundImage(toAbsolutePath(path), ownerId)
     }),
   )
   typedHandle(

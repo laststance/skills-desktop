@@ -27,7 +27,12 @@ import type {
   FilesystemEntryIdentity,
   SkillName,
 } from '@/shared/types'
-import { toAbsolutePath, toFileSizeBytes, toSkillName } from '@/shared/types'
+import {
+  toUnixTimestampMs,
+  toAbsolutePath,
+  toFileSizeBytes,
+  toSkillName,
+} from '@/shared/types'
 
 import { filesystemIdentityFromStats } from './filesystemIdentity'
 import type { MoveToTrashResult } from './trashService'
@@ -37,8 +42,8 @@ const missingDirectoryIdentity: FilesystemEntryIdentity = {
   dev: 1,
   ino: 1,
   size: toFileSizeBytes(96),
-  ctimeMs: 1,
-  mtimeMs: 1,
+  ctimeMs: toUnixTimestampMs(1),
+  mtimeMs: toUnixTimestampMs(1),
 }
 
 // sharedHome is stamped SYNCHRONOUSLY at module load so that the vi.mock

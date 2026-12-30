@@ -1,7 +1,12 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { describe, expect, test } from 'vitest'
 
-import { repositoryId, toHttpUrl, toSkillName } from '@/shared/types'
+import {
+  toBookmarkCategoryId,
+  repositoryId,
+  toHttpUrl,
+  toSkillName,
+} from '@/shared/types'
 
 async function createTestStore() {
   const { default: bookmarkReducer } = await import('./bookmarkSlice')
@@ -32,7 +37,11 @@ describe('bookmarkSlice', () => {
     // Act
     store.dispatch(
       saveBookmarkCategory({
-        category: { id: 'custom', name: '  Auditing  ', color: 'teal' },
+        category: {
+          id: toBookmarkCategoryId('custom'),
+          name: '  Auditing  ',
+          color: 'teal',
+        },
         createFor: name,
       }),
     )
@@ -49,17 +58,30 @@ describe('bookmarkSlice', () => {
     ]) {
       store.dispatch(
         saveBookmarkCategory({
-          category: { id: 'custom', name: invalid, color: 'red' },
+          category: {
+            id: toBookmarkCategoryId('custom'),
+            name: invalid,
+            color: 'red',
+          },
         }),
       )
       expect(selectCategoryForSkill(store.getState(), name)?.name).toBe(
         'Auditing',
       )
     }
-    store.dispatch(assignBookmarkCategory({ name, categoryId: 'unknown-id' }))
+    store.dispatch(
+      assignBookmarkCategory({
+        name,
+        categoryId: toBookmarkCategoryId('unknown-id'),
+      }),
+    )
     store.dispatch(
       saveBookmarkCategory({
-        category: { id: 'custom', name: 'Threat review', color: 'rose' },
+        category: {
+          id: toBookmarkCategoryId('custom'),
+          name: 'Threat review',
+          color: 'rose',
+        },
       }),
     )
     expect(selectCategoryForSkill(store.getState(), name)).toEqual({

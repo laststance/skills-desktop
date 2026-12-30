@@ -27,6 +27,8 @@ import {
   vi,
 } from 'vitest'
 
+import { toSkillName } from '@/shared/types'
+
 import { writeInstalledSkill } from './installedSkillFixture'
 import type { SkillLockFile } from './lockFile'
 
@@ -119,7 +121,7 @@ describe('remove', () => {
     })
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -144,7 +146,7 @@ describe('remove', () => {
 
     // Act — the prune flow hands raw lock keys; resolution must not require
     // the caller to know the sanitized form.
-    const outcome = await skillManager.remove(['Beta Skill'])
+    const outcome = await skillManager.remove([toSkillName('Beta Skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -169,7 +171,7 @@ describe('remove', () => {
     }
 
     // Act
-    const outcome = await skillManager.remove(['beta'])
+    const outcome = await skillManager.remove([toSkillName('beta')])
 
     // Assert
     expect(outcome).toEqual({
@@ -202,7 +204,7 @@ describe('remove', () => {
     })
 
     // Act
-    const outcome = await skillManager.remove(['Foo Bar'])
+    const outcome = await skillManager.remove([toSkillName('Foo Bar')])
 
     // Assert — the row goes but the shared canonical tree and sibling survive.
     expect(outcome.success).toBe(true)
@@ -228,7 +230,10 @@ describe('remove', () => {
     })
 
     // Act
-    const outcome = await skillManager.remove(['Foo Bar', 'foo-bar'])
+    const outcome = await skillManager.remove([
+      toSkillName('Foo Bar'),
+      toSkillName('foo-bar'),
+    ])
 
     // Assert — both rows, the shared canonical tree, and the agent slot all go.
     expect(outcome.success).toBe(true)
@@ -251,7 +256,7 @@ describe('remove', () => {
     await writeFile(join(agentPath, 'COPIED.md'), 'copied\n', 'utf-8')
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert — matches the CLI: whatever occupies the agent slot is deleted.
     // (Unattended callers guard real directories upstream; remove itself is faithful.)
@@ -269,7 +274,7 @@ describe('remove', () => {
     })
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -302,7 +307,7 @@ describe('remove', () => {
     )
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -323,7 +328,7 @@ describe('remove', () => {
     await rm(join(sourceDir, 'alpha-skill'), { recursive: true })
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -345,7 +350,7 @@ describe('remove', () => {
     await symlink(ownProject, geminiLink)
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -365,7 +370,7 @@ describe('remove', () => {
     await symlink(driveSkill, cursorLink)
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -386,7 +391,7 @@ describe('remove', () => {
 
     try {
       // Act
-      const outcome = await skillManager.remove(['alpha-skill'])
+      const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
       // Assert
       expect(outcome).toEqual({
@@ -417,7 +422,7 @@ describe('remove', () => {
     await symlink(`${sourceDir}/jump/../alpha-skill`, cursorLink)
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -448,7 +453,7 @@ describe('remove', () => {
     await symlink(ownProject, cursorLink)
 
     // Act
-    const outcome = await skillManager.remove(['linked-skill'])
+    const outcome = await skillManager.remove([toSkillName('linked-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -470,7 +475,7 @@ describe('remove', () => {
     }
 
     // Act
-    const outcome = await skillManager.remove(['swapped-removal'])
+    const outcome = await skillManager.remove([toSkillName('swapped-removal')])
 
     // Assert — the skill is gone and the user's file is where they put it.
     expect(outcome).toEqual({
@@ -500,7 +505,9 @@ describe('remove', () => {
     }
 
     // Act
-    const outcome = await skillManager.remove(['unreadable-removal'])
+    const outcome = await skillManager.remove([
+      toSkillName('unreadable-removal'),
+    ])
 
     // Assert — the message leads to the file, and the skill is still installed.
     const [keptName] = await readdir(cursorSkillsDir)
@@ -521,7 +528,7 @@ describe('remove', () => {
     const { skillManager } = await managerModule
 
     // Act
-    const outcome = await skillManager.remove(['never-installed'])
+    const outcome = await skillManager.remove([toSkillName('never-installed')])
 
     // Assert
     expect(outcome.success).toBe(false)
@@ -544,7 +551,7 @@ describe('remove edge paths', () => {
     await rm(sourceDir, { recursive: true, force: true })
 
     // Act
-    const outcome = await skillManager.remove(['ghost-skill'])
+    const outcome = await skillManager.remove([toSkillName('ghost-skill')])
 
     // Assert — resolution falls back to lock keys alone and still succeeds.
     expect(outcome).toEqual({
@@ -567,7 +574,7 @@ describe('remove edge paths', () => {
 
     try {
       // Act
-      const outcome = await skillManager.remove(['alpha-skill'])
+      const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
       // Assert — the CLI semantics: a stubborn agent warns but never fails
       // the removal; canonical copy and lock entry are gone.
@@ -594,7 +601,7 @@ describe('remove edge paths', () => {
 
     try {
       // Act
-      const outcome = await skillManager.remove(['alpha-skill'])
+      const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
       // Assert
       expect(outcome.success).toBe(false)
@@ -636,7 +643,7 @@ describe('the skill lock during removal', () => {
     await writeInstalledSkill(sharedHome, { name: 'alpha-skill' })
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -660,7 +667,7 @@ describe('the skill lock during removal', () => {
     await writeInstalledSkill(sharedHome, { name: 'alpha-skill' })
 
     // Act
-    await skillManager.remove(['alpha-skill'])
+    await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert — the CLI's writer is `JSON.stringify(lock, null, 2)` and nothing else.
     expect(await readFile(lockPath, 'utf-8')).toBe(
@@ -678,7 +685,7 @@ describe('the skill lock during removal', () => {
     await writeFile(lockPath, legacyBytes, 'utf-8')
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(true)
@@ -699,7 +706,7 @@ describe('the skill lock during removal', () => {
 
     try {
       // Act
-      const outcome = await skillManager.remove(['alpha-skill'])
+      const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
       // Assert — the user learns about it, and the row stays for a retry.
       expect(outcome.success).toBe(false)
@@ -724,7 +731,7 @@ describe('the skill lock during removal', () => {
     await mkdir(lockPath)
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert
     expect(outcome.success).toBe(false)
@@ -751,7 +758,7 @@ describe('the skill lock during removal', () => {
     await writeFile(lockPath, wrongShape, 'utf-8')
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert — the item fails, the bytes stay in place for the guard's repair,
     // and nothing is renamed aside.
@@ -774,7 +781,7 @@ describe('the skill lock during removal', () => {
     await writeFile(lockPath, tornBytes, 'utf-8')
 
     // Act
-    const outcome = await skillManager.remove(['alpha-skill'])
+    const outcome = await skillManager.remove([toSkillName('alpha-skill')])
 
     // Assert — the item fails, torn bytes stay in place for repair, and the
     // canonical installation survives untouched.
@@ -797,12 +804,15 @@ describe('the skill lock during removal', () => {
 
     // Act — the prune flow runs removal the same way.
     const outcome = await runLockWrite(async (advanceSnapshot) =>
-      skillManager.remove(['alpha-skill', 'beta-skill'], {
-        onLockCommit: async (committedLockBytes) => {
-          await advanceSnapshot(committedLockBytes)
-          await writeFile(lockPath, '{"version":', 'utf-8')
+      skillManager.remove(
+        [toSkillName('alpha-skill'), toSkillName('beta-skill')],
+        {
+          onLockCommit: async (committedLockBytes) => {
+            await advanceSnapshot(committedLockBytes)
+            await writeFile(lockPath, '{"version":', 'utf-8')
+          },
         },
-      }),
+      ),
     )
 
     // Assert

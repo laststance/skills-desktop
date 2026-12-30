@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest'
 
+import { toAgentCount } from '@/shared/types'
+
 import { getHiddenAgentsLabel } from './getHiddenAgentsLabel'
 
 describe('Hidden agents disclosure', () => {
   test('hides the disclosure and overflow trigger when no installed agents are hidden', () => {
     // Arrange
-    const hiddenAgentCount = 0
+    const hiddenAgentCount = toAgentCount(0)
     // Act
     const label = getHiddenAgentsLabel(hiddenAgentCount)
     // Assert
@@ -14,7 +16,7 @@ describe('Hidden agents disclosure', () => {
 
   test('labels the disclosure with the number of hidden installed agents', () => {
     // Arrange
-    const hiddenAgentCount = 3
+    const hiddenAgentCount = toAgentCount(3)
     // Act
     const label = getHiddenAgentsLabel(hiddenAgentCount)
     // Assert

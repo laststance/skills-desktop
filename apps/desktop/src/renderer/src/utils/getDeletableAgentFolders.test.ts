@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'vitest'
 
 import type { Agent } from '@/shared/types'
-import { toAbsolutePath, toFileSizeBytes, toSkillCount } from '@/shared/types'
+import {
+  toUnixTimestampMs,
+  toAbsolutePath,
+  toFileSizeBytes,
+  toSkillCount,
+} from '@/shared/types'
 
 import { getDeletableAgentFolders } from './getDeletableAgentFolders'
 
@@ -17,8 +22,8 @@ const hiddenAgent: Agent = {
     dev: 1,
     ino: 2,
     size: toFileSizeBytes(96),
-    ctimeMs: 3,
-    mtimeMs: 4,
+    ctimeMs: toUnixTimestampMs(3),
+    mtimeMs: toUnixTimestampMs(4),
   },
 }
 
@@ -91,8 +96,8 @@ describe('hidden-agent bulk-delete eligibility', () => {
           dev: 1,
           ino: 2,
           size: toFileSizeBytes(20),
-          ctimeMs: 3,
-          mtimeMs: 4,
+          ctimeMs: toUnixTimestampMs(3),
+          mtimeMs: toUnixTimestampMs(4),
         },
       },
       { ...hiddenAgent, id: 'codex', filesystemIdentity: undefined },
@@ -114,8 +119,8 @@ describe('not-installed agent empty-parent eligibility', () => {
       dev: 1,
       ino: 2,
       size: toFileSizeBytes(96),
-      ctimeMs: 3,
-      mtimeMs: 4,
+      ctimeMs: toUnixTimestampMs(3),
+      mtimeMs: toUnixTimestampMs(4),
     },
   }
   const unusedAgent: Agent = {

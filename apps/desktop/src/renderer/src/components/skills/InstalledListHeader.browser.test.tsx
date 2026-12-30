@@ -13,6 +13,7 @@ import type { AgentId } from '@/shared/constants'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Skill, SkillName, SymlinkInfo } from '@/shared/types'
 import {
+  toUnixTimestampMs,
   toAbsolutePath,
   toBatchItemCount,
   toBatchItemIndex,
@@ -284,8 +285,8 @@ describe('InstalledListHeader rest state', () => {
             dev: 1,
             ino: 2,
             size: toFileSizeBytes(96),
-            ctimeMs: 3,
-            mtimeMs: 4,
+            ctimeMs: toUnixTimestampMs(3),
+            mtimeMs: toUnixTimestampMs(4),
           },
         },
       ]),

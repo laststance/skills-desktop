@@ -6,7 +6,7 @@ import type {
 } from '@/renderer/src/redux/slices/uiSlice'
 import { isSourceOrphanMode } from '@/renderer/src/redux/slices/uiSlice'
 import { ENGLISH_LIST_FORMAT } from '@/renderer/src/utils/formatSourceNames'
-import type { AgentId } from '@/shared/types'
+import type { SkillCount, AgentId } from '@/shared/types'
 
 interface EmptyMessageContext {
   searchQuery: string
@@ -41,7 +41,7 @@ const SKILL_TYPE_FILTER_LABELS = {
  */
 export function shouldShowOrphanToggle(
   selectedAgentId: AgentId | null,
-  orphanCount: number,
+  orphanCount: SkillCount,
 ): boolean {
   return selectedAgentId === null && orphanCount > 0
 }

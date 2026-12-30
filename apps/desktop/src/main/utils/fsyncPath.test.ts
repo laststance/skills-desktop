@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
+import { toAbsolutePath } from '@/shared/types'
+
 /**
  * Arms the mocked `fs.open` per test. Hoisted so the `vi.mock` factory can
  * close over it; left null so every other test runs against the real handle.
@@ -49,7 +51,7 @@ describe('fsyncPath', () => {
   test('flushes the file to stable storage instead of leaving it in the page cache', async () => {
     // Arrange
     const workDir = await mkdtemp(join(tmpdir(), 'fsync-file-'))
-    const manifestPath = join(workDir, 'manifest.json')
+    const manifestPath = toAbsolutePath(join(workDir, 'manifest.json'))
     await writeFile(manifestPath, '{"schemaVersion":2}', 'utf-8')
     const syncSpy = vi.fn(async () => {})
     const closeSpy = vi.fn(async () => {})
@@ -66,7 +68,7 @@ describe('fsyncPath', () => {
 
   test('flushes a directory too, so a published rename survives a power cut', async () => {
     // Arrange
-    const trashDir = await mkdtemp(join(tmpdir(), 'fsync-dir-'))
+    const trashDir = toAbsolutePath(await mkdtemp(join(tmpdir(), 'fsync-dir-')))
     await writeFile(join(trashDir, 'manifest.json'), '{}', 'utf-8')
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -86,7 +88,7 @@ describe('fsyncPath', () => {
   test('returns quietly when the path cannot be opened, so a failed flush never rolls back a delete that worked', async () => {
     // Arrange
     const workDir = await mkdtemp(join(tmpdir(), 'fsync-missing-'))
-    const missingPath = join(workDir, 'never-created.json')
+    const missingPath = toAbsolutePath(join(workDir, 'never-created.json'))
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     // Act
@@ -108,7 +110,7 @@ describe('fsyncPath', () => {
   test('returns quietly when the flush itself is refused, not just the open', async () => {
     // Arrange
     const workDir = await mkdtemp(join(tmpdir(), 'fsync-refused-'))
-    const manifestPath = join(workDir, 'manifest.json')
+    const manifestPath = toAbsolutePath(join(workDir, 'manifest.json'))
     await writeFile(manifestPath, '{}', 'utf-8')
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const closeSpy = vi.fn(async () => {})
@@ -140,7 +142,7 @@ describe('fsyncPath', () => {
   test('still returns when the handle cannot even be closed, so a stuck fd cannot fail a delete', async () => {
     // Arrange
     const workDir = await mkdtemp(join(tmpdir(), 'fsync-unclosable-'))
-    const manifestPath = join(workDir, 'manifest.json')
+    const manifestPath = toAbsolutePath(join(workDir, 'manifest.json'))
     await writeFile(manifestPath, '{}', 'utf-8')
     const syncSpy = vi.fn(async () => {})
     openHooks.handleOverride = {

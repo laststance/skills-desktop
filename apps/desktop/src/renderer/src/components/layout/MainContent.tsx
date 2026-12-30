@@ -154,6 +154,7 @@ import {
   SOURCE_FILTER_MAX_VISIBLE_REPOS,
 } from '@/shared/constants'
 import type {
+  SkillCount,
   AbsolutePath,
   Agent,
   BulkDeleteItemResult,
@@ -1328,7 +1329,7 @@ interface InstalledToolbarProps {
   sourceFilter: SourceFilterViewModel
   selectedAgentId: Agent['id'] | null
   /** Orphan row count — gates the source-view Orphan toggle's visibility. */
-  orphanCount: number
+  orphanCount: SkillCount
   /** True while the source-view Orphan toggle is active. */
   orphanMode: boolean
   selectedSkillTypeLabel: string
@@ -1427,7 +1428,7 @@ const InstalledToolbar = function InstalledToolbar({
 }
 
 interface OrphanModeToggleProps {
-  orphanCount: number
+  orphanCount: SkillCount
   /** True while the toggle is on — drives `aria-pressed` and the tint. */
   active: boolean
   onToggle: (value: 'all' | 'orphan') => void

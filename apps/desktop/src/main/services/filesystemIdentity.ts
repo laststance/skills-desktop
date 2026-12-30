@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs'
 
 import { isSameFilesystemEntryIdentity } from '@/shared/filesystemIdentity'
 import type { FilesystemEntryIdentity } from '@/shared/types'
-import { toFileSizeBytes } from '@/shared/types'
+import { toUnixTimestampMs, toFileSizeBytes } from '@/shared/types'
 
 /**
  * Convert Node fs.Stats into the small identity payload reviewed by destructive UI.
@@ -24,8 +24,8 @@ export function filesystemIdentityFromStats(
     dev: stats.dev,
     ino: stats.ino,
     size: toFileSizeBytes(stats.size),
-    ctimeMs: stats.ctimeMs,
-    mtimeMs: stats.mtimeMs,
+    ctimeMs: toUnixTimestampMs(stats.ctimeMs),
+    mtimeMs: toUnixTimestampMs(stats.mtimeMs),
   }
 }
 

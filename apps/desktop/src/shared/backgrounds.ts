@@ -12,9 +12,77 @@ import {
   BACKGROUND_TITLE_MAX_LENGTH,
   BUILTIN_BACKGROUND_IDS,
 } from './constants'
+import {
+  type Brand,
+  type PixelHeight,
+  type PixelWidth,
+  toPixelHeight,
+  toPixelWidth,
+} from './types'
+
+/**
+ * An image that was picked and not applied yet. Cancel deletes its files.
+ * @example '70d7dd6c-5b03-4683-8bb9-79d592dd2f65'
+ */
+export type BackgroundDraftId = Brand<string, 'BackgroundDraftId'>
+
+/** @example toBackgroundDraftId(randomUUID()) */
+export const toBackgroundDraftId = (value: string): BackgroundDraftId =>
+  value as BackgroundDraftId
+
+/**
+ * An image in the saved library. Remove deletes its original, so a draft ID in its
+ * place would delete the wrong folder, or none.
+ * @example '0f8fad5b-d9cb-469f-a165-70867728950e'
+ */
+export type BackgroundUploadId = Brand<string, 'BackgroundUploadId'>
+
+/** @example toBackgroundUploadId(randomUUID()) */
+export const toBackgroundUploadId = (value: string): BackgroundUploadId =>
+  value as BackgroundUploadId
+
+/**
+ * The cropped copy that the app shows. Every Apply of a local image makes a new
+ * one and deletes the one before.
+ * @example '7c9e6679-7425-40de-944b-e07fc1f90ae7'
+ */
+export type BackgroundDisplayId = Brand<string, 'BackgroundDisplayId'>
+
+/** @example toBackgroundDisplayId(randomUUID()) */
+export const toBackgroundDisplayId = (value: string): BackgroundDisplayId =>
+  value as BackgroundDisplayId
+
+/**
+ * One press of Apply, made by the renderer. Main answers a second message with the
+ * same ID like the first one.
+ * @example '16fd2706-8baf-433b-82eb-8c7fada847da'
+ */
+export type BackgroundRequestId = Brand<string, 'BackgroundRequestId'>
+
+/** @example toBackgroundRequestId(crypto.randomUUID()) */
+export const toBackgroundRequestId = (value: string): BackgroundRequestId =>
+  value as BackgroundRequestId
+
+/**
+ * Address the renderer may load an image from: a `data:` URL that Main made, or a
+ * photo on the Unsplash host. Never a path.
+ * @example 'data:image/webp;base64,UklGR…'
+ */
+export type BackgroundImageUrl = Brand<string, 'BackgroundImageUrl'>
+
+/** @example toBackgroundImageUrl(`data:image/webp;base64,${bytes.toString('base64')}`) */
+export const toBackgroundImageUrl = (value: string): BackgroundImageUrl =>
+  value as BackgroundImageUrl
 
 /** Opaque IDs select app-owned records, never caller-supplied filesystem paths. */
-export const BackgroundOwnedIdSchema = z.uuid()
+const BackgroundOwnedIdSchema = z.uuid()
+export const BackgroundDraftIdSchema =
+  BackgroundOwnedIdSchema.transform(toBackgroundDraftId)
+export const BackgroundUploadIdSchema =
+  BackgroundOwnedIdSchema.transform(toBackgroundUploadId)
+export const BackgroundDisplayIdSchema = BackgroundOwnedIdSchema.transform(
+  toBackgroundDisplayId,
+)
 export const BackgroundLayoutSchema = z.enum(BACKGROUND_LAYOUTS)
 const BackgroundCropAspectSchema = z.enum(BACKGROUND_CROP_ASPECTS)
 
@@ -41,7 +109,7 @@ const BackgroundSourceSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     kind: z.literal('upload'),
-    uploadId: BackgroundOwnedIdSchema,
+    uploadId: BackgroundUploadIdSchema,
   }),
   z.strictObject({ kind: z.literal('unsplash'), photo: UnsplashPhotoSchema }),
 ])
@@ -51,17 +119,17 @@ export const BackgroundApplySourceSchema = z.discriminatedUnion('kind', [
   ...BackgroundSourceSchema.options,
   z.strictObject({
     kind: z.literal('upload-draft'),
-    draftId: BackgroundOwnedIdSchema,
+    draftId: BackgroundDraftIdSchema,
   }),
 ])
 
 /** Persisted originals are app-owned IDs; source paths and image payloads never enter settings. */
 export const BackgroundUploadSchema = z
   .strictObject({
-    id: BackgroundOwnedIdSchema,
+    id: BackgroundUploadIdSchema,
     title: z.string().trim().min(1).max(BACKGROUND_TITLE_MAX_LENGTH),
-    width: z.number().int().positive(),
-    height: z.number().int().positive(),
+    width: z.number().int().positive().transform(toPixelWidth),
+    height: z.number().int().positive().transform(toPixelHeight),
     format: z.enum(['jpeg', 'png', 'webp']),
     bytes: z.number().int().positive().max(BACKGROUND_MAX_UPLOAD_BYTES),
     importedAt: z.iso.datetime(),
@@ -80,7 +148,7 @@ const BackgroundSelectionSchema = z
     source: BackgroundSourceSchema,
     crop: BackgroundCropSchema,
     aspect: BackgroundCropAspectSchema,
-    displayId: BackgroundOwnedIdSchema.optional(),
+    displayId: BackgroundDisplayIdSchema.optional(),
   })
   .refine(
     (selection) =>
@@ -124,7 +192,7 @@ export const BackgroundSettingsSchema = z
 
 /** The same request ID deduplicates double Apply; retry retains acknowledged provider side effects. */
 export const BackgroundApplyInputSchema = z.strictObject({
-  requestId: z.uuid(),
+  requestId: z.uuid().transform(toBackgroundRequestId),
   source: BackgroundApplySourceSchema,
   crop: BackgroundCropSchema,
   aspect: BackgroundCropAspectSchema,
@@ -157,14 +225,15 @@ export const DEFAULT_BACKGROUND_SETTINGS: BackgroundSettings = {
 
 /** Main supplies a bounded image URL and its dimensions; renderers never request or open a path. */
 export interface BackgroundImageDescriptor {
-  url: string
-  width: number
-  height: number
+  url: BackgroundImageUrl
+  width: PixelWidth
+  height: PixelHeight
 }
 
 /** Credits use verified metadata for bundled and online Unsplash images; uploads have no credit. */
 export interface BackgroundCredit {
   photographerName: string
+  /** Plain text: `BackgroundCredit` checks both addresses before it links to them. */
   photographerUrl: string
   photoUrl: string
 }
@@ -173,8 +242,8 @@ export interface BackgroundCredit {
 export interface BackgroundCatalogItem {
   source: BackgroundSource
   title: string
-  width: number
-  height: number
+  width: PixelWidth
+  height: PixelHeight
   thumbnail: BackgroundImageDescriptor | null
   credit: BackgroundCredit | null
 }
@@ -188,8 +257,8 @@ export interface BackgroundCatalog {
 export interface BackgroundPreview {
   source: BackgroundApplySource
   title: string
-  width: number
-  height: number
+  width: PixelWidth
+  height: PixelHeight
   image: BackgroundImageDescriptor
   credit: BackgroundCredit | null
 }
@@ -211,7 +280,7 @@ export interface BackgroundDisplay {
 /** Increasing IDs let reopened windows reject older operations while Main owns accepted inputs. */
 export interface BackgroundApplyAcceptance {
   operationId: number
-  requestId: string
+  requestId: BackgroundRequestId
 }
 
 /** Main retains a recoverable error without exposing provider secrets or arbitrary filesystem paths. */

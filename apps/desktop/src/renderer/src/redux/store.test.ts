@@ -14,6 +14,8 @@ import type {
   SymlinkInfo,
 } from '@/shared/types'
 import {
+  toUnixTimestampMs,
+  toBookmarkCategoryId,
   repositoryId,
   toAbsolutePath,
   toFileSizeBytes,
@@ -425,7 +427,7 @@ describe('persisted state boot (full localStorage)', () => {
     first.dispatch(
       assignBookmarkCategory({
         name: toSkillName('audit'),
-        categoryId: 'security',
+        categoryId: toBookmarkCategoryId('security'),
       }),
     )
 
@@ -513,7 +515,7 @@ describe('persisted state boot (full localStorage)', () => {
     store.dispatch(
       assignBookmarkCategory({
         name: toSkillName('audit'),
-        categoryId: 'security',
+        categoryId: toBookmarkCategoryId('security'),
       }),
     )
     await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1))
@@ -550,7 +552,7 @@ describe('persisted state boot (full localStorage)', () => {
     store.dispatch(
       assignBookmarkCategory({
         name: toSkillName('audit'),
-        categoryId: 'planning',
+        categoryId: toBookmarkCategoryId('planning'),
       }),
     )
 
@@ -922,8 +924,8 @@ describe('ticked skills whose folder or link was replaced before a refresh', () 
     dev: 1,
     ino: 100,
     size: toFileSizeBytes(96),
-    ctimeMs: 1,
-    mtimeMs: 1,
+    ctimeMs: toUnixTimestampMs(1),
+    mtimeMs: toUnixTimestampMs(1),
   }
 
   /** The Cursor link of the `task` skill. */
@@ -989,7 +991,11 @@ describe('ticked skills whose folder or link was replaced before a refresh', () 
       null,
       taskSkill(),
       taskSkill({
-        filesystemIdentity: { ...directoryIdentity, ctimeMs: 9, mtimeMs: 9 },
+        filesystemIdentity: {
+          ...directoryIdentity,
+          ctimeMs: toUnixTimestampMs(9),
+          mtimeMs: toUnixTimestampMs(9),
+        },
       }),
     )
 

@@ -3,6 +3,7 @@ import {
   BACKGROUND_MIN_LONG_EDGE_PX,
   BACKGROUND_MIN_SHORT_EDGE_PX,
 } from '@/shared/constants'
+import type { PixelWidth, PixelHeight } from '@/shared/types'
 import { backgroundCropPixels } from '@/shared/utils/backgroundCropPixels'
 
 /** Gives {@link BackgroundCropEditor} the exact oriented pixels validated again by Main.
@@ -10,8 +11,8 @@ import { backgroundCropPixels } from '@/shared/utils/backgroundCropPixels'
  * @example backgroundCropQuality(1920, 1080, { x: 0, y: 0, width: 100, height: 100 }).error // null
  */
 export function backgroundCropQuality(
-  width: number,
-  height: number,
+  width: PixelWidth,
+  height: PixelHeight,
   crop: BackgroundCrop,
 ): { width: number; height: number; error: string | null } {
   const pixels = backgroundCropPixels(crop, width, height)

@@ -10,14 +10,19 @@ import {
   selectBackgroundGallery,
   setBackgroundGalleryView,
 } from '@/renderer/src/redux/slices/uiSlice'
+import type {
+  BackgroundRequestId,
+  BackgroundDraftId,
+  BackgroundApplySource,
+  BackgroundCrop,
+  BackgroundCropAspect,
+  BackgroundPreview,
+  BackgroundSelection,
+  BackgroundSnapshot,
+} from '@/shared/backgrounds'
 import {
+  toBackgroundRequestId,
   DEFAULT_BACKGROUND_CROP,
-  type BackgroundApplySource,
-  type BackgroundCrop,
-  type BackgroundCropAspect,
-  type BackgroundPreview,
-  type BackgroundSelection,
-  type BackgroundSnapshot,
 } from '@/shared/backgrounds'
 import type { Settings } from '@/shared/settings'
 
@@ -54,8 +59,8 @@ const initialState: GalleryState = {
 export function useBackgroundGallery(snapshot: BackgroundSnapshot) {
   const [state, setState] = useState(initialState)
   const requestGeneration = useRef(0)
-  const draftTokens = useRef(new Set<string>())
-  const startingRequest = useRef<string | null>(null)
+  const draftTokens = useRef(new Set<BackgroundDraftId>())
+  const startingRequest = useRef<BackgroundRequestId | null>(null)
   const opener = useRef<HTMLElement | null>(null)
   const store = useAppStore()
   const { open, view } = useAppSelector(selectBackgroundGallery)
@@ -91,7 +96,7 @@ export function useBackgroundGallery(snapshot: BackgroundSnapshot) {
       })
   }
 
-  const discard = (retainedDraftId?: string): void => {
+  const discard = (retainedDraftId?: BackgroundDraftId): void => {
     // A replacement and its Cancel destination both remain owned until the user chooses which to keep.
     for (const draftId of draftTokens.current) {
       if (draftId === retainedDraftId) continue
@@ -267,7 +272,7 @@ export function useBackgroundGallery(snapshot: BackgroundSnapshot) {
 
   const apply = async (draft = state.draft): Promise<void> => {
     if (!draft || startingRequest.current) return
-    const requestId = crypto.randomUUID()
+    const requestId = toBackgroundRequestId(crypto.randomUUID())
     startingRequest.current = requestId
     const generation = requestGeneration.current
     setState((current) => ({ ...current, draft, starting: true, error: null }))

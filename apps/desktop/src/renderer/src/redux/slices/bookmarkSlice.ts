@@ -2,8 +2,12 @@ import type { PayloadAction } from '@reduxjs/toolkit'
 import { createSelector, createSlice } from '@reduxjs/toolkit'
 
 import type { RootState } from '@/renderer/src/redux/store'
-import type { BookmarkedSkill, SkillName } from '@/shared/types'
-import { toIsoTimestamp } from '@/shared/types'
+import type {
+  BookmarkCategoryId,
+  BookmarkedSkill,
+  SkillName,
+} from '@/shared/types'
+import { toBookmarkCategoryId, toIsoTimestamp } from '@/shared/types'
 
 import {
   ALL_CATEGORIES,
@@ -80,7 +84,9 @@ const bookmarkSlice = createSlice({
     /** Only saved skills can receive a category. Clearing is a single bookmark edit. */
     assignBookmarkCategory: (
       state,
-      { payload }: PayloadAction<{ name: SkillName; categoryId?: string }>,
+      {
+        payload,
+      }: PayloadAction<{ name: SkillName; categoryId?: BookmarkCategoryId }>,
     ) => {
       const bookmark = state.items.find((item) => item.name === payload.name)
       if (!bookmark) return
@@ -165,7 +171,8 @@ const selectAssignedNames = createSelector(
       items
         .filter(
           (item) =>
-            (byId.get(item.categoryId ?? '')?.id ?? UNCATEGORIZED) === filter,
+            (byId.get(item.categoryId ?? toBookmarkCategoryId(''))?.id ??
+              UNCATEGORIZED) === filter,
         )
         .map((item) => item.name),
     ),

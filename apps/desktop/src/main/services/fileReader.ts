@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 
+import { toSkillFilesRequestId } from '@/shared/skillFiles'
 import type {
   AbsolutePath,
   SkillBinaryContent,
@@ -21,7 +22,7 @@ export async function listSkillFiles(
 ): Promise<SkillFile[]> {
   const result = await skillFilesScheduler.list(owner, {
     root: skillPath,
-    requestId: randomUUID(),
+    requestId: toSkillFilesRequestId(randomUUID()),
     generation: 0,
   })
   return result.files

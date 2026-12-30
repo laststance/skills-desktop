@@ -2,7 +2,12 @@ import { configureStore } from '@reduxjs/toolkit'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { Agent, RemoveAllFromAgentResult } from '@/shared/types'
-import { toAbsolutePath, toFileSizeBytes, toSkillCount } from '@/shared/types'
+import {
+  toUnixTimestampMs,
+  toAbsolutePath,
+  toFileSizeBytes,
+  toSkillCount,
+} from '@/shared/types'
 
 const mockGetAll = vi.fn()
 const mockRemoveAllFromAgent = vi.fn()
@@ -12,8 +17,8 @@ const directoryIdentity = {
   dev: 1,
   ino: 2,
   size: toFileSizeBytes(96),
-  ctimeMs: 3,
-  mtimeMs: 4,
+  ctimeMs: toUnixTimestampMs(3),
+  mtimeMs: toUnixTimestampMs(4),
 }
 
 vi.stubGlobal('window', {

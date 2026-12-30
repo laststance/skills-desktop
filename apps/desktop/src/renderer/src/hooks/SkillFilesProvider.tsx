@@ -10,6 +10,7 @@ import {
 } from 'react'
 
 import { useAppSelector } from '@/renderer/src/redux/hooks'
+import { toSkillFilesRequestId } from '@/shared/skillFiles'
 import {
   SKILL_FILES_LIMITS,
   unavailableSkillFiles,
@@ -103,7 +104,7 @@ export class SkillFilesCache {
     this.refused.delete(root)
     const request: SkillFilesRequest = {
       root,
-      requestId: crypto.randomUUID(),
+      requestId: toSkillFilesRequestId(crypto.randomUUID()),
       generation: this.generation,
     }
     const entry: CachedListing = {

@@ -25,6 +25,7 @@ import {
   openCopiedFolder,
   runInProtectionQueue,
 } from '@/main/services/protection/protectionService'
+import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { runLockWrite } from '@/main/services/skillLockService'
 import { scanSkills } from '@/main/services/skillScanner'
 import { isValidSkillDir } from '@/main/services/skillValidation'
@@ -332,7 +333,7 @@ async function removeLinkPathByKind(
         throw error
       }
       try {
-        const rawTarget = await fs.readlink(quarantinePath)
+        const rawTarget = toRawSymlinkTarget(await fs.readlink(quarantinePath))
         const resolvedTarget = await resolveRawSymlinkTarget(
           quarantinePath,
           rawTarget,
@@ -845,7 +846,9 @@ async function trashWholeAgentFolder(
     inspectBeforeTrash: async (quarantinePath) => {
       const entries = await fs.readdir(quarantinePath, { withFileTypes: true })
       const [lateProtectedPath] = await findProtectedPaths(
-        entries.map((entry) => join(quarantinePath, entry.name)),
+        entries.map((entry) =>
+          toAbsolutePath(join(quarantinePath, entry.name)),
+        ),
       )
       if (lateProtectedPath) {
         throw new Error(
@@ -1279,7 +1282,7 @@ export function registerSkillsHandlers(): void {
           // `readlink` returns the raw target, which can be relative to the
           // symlink's physical parent. Resolve through realpath(dirname) so
           // symlinked config roots like Devin's ~/.config stay valid.
-          const rawTarget = await fs.readlink(sourcePath)
+          const rawTarget = toRawSymlinkTarget(await fs.readlink(sourcePath))
           const resolvedTarget = await resolveRawSymlinkTarget(
             sourcePath,
             rawTarget,
@@ -1329,7 +1332,7 @@ export function registerSkillsHandlers(): void {
           continue
         }
 
-        const destPath = join(agent.path, skillName)
+        const destPath = toAbsolutePath(join(agent.path, skillName))
 
         try {
           // react-doctor-disable-next-line react-doctor/async-await-in-loop -- iteration mutates shared copied/failures and runs recursive fs.cp per agent; parallel recursive copies risk EMFILE for negligible local-fs benefit.

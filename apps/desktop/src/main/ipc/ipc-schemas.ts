@@ -4,7 +4,8 @@ import {
   BackgroundApplyInputSchema,
   BackgroundApplySourceSchema,
   BackgroundLayoutSchema,
-  BackgroundOwnedIdSchema,
+  BackgroundDraftIdSchema,
+  BackgroundUploadIdSchema,
 } from '@/shared/backgrounds'
 import {
   AGENT_IDS,
@@ -22,6 +23,7 @@ import {
   SettingsSchema,
   WINDOW_OPACITY_MODE_SCHEMA,
 } from '@/shared/settings'
+import { toSkillFilesRequestId } from '@/shared/skillFiles'
 import { MODE_PREFERENCES, THEME_MODES } from '@/shared/theme'
 
 /**
@@ -198,7 +200,7 @@ const backupVersionIdArg = z.string().regex(/^\d+-[a-f0-9]{8}$/)
 
 const skillFilesRequestSchema = z.strictObject({
   root: absolutePathArg,
-  requestId: z.string().min(1).max(100),
+  requestId: z.string().min(1).max(100).transform(toSkillFilesRequestId),
   generation: z.number().int().nonnegative(),
 })
 
@@ -393,13 +395,13 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
   'backgrounds:list': z.tuple([]),
   'backgrounds:importImage': z.tuple([]),
   'backgrounds:discardDraft': z.tuple([
-    z.strictObject({ draftId: BackgroundOwnedIdSchema }),
+    z.strictObject({ draftId: BackgroundDraftIdSchema }),
   ]),
   'backgrounds:preview': z.tuple([BackgroundApplySourceSchema]),
   'backgrounds:apply': z.tuple([BackgroundApplyInputSchema]),
   'backgrounds:clear': z.tuple([]),
   'backgrounds:removeUpload': z.tuple([
-    z.strictObject({ uploadId: BackgroundOwnedIdSchema }),
+    z.strictObject({ uploadId: BackgroundUploadIdSchema }),
   ]),
   'backgrounds:setLayout': z.tuple([BackgroundLayoutSchema]),
   'backgrounds:getSnapshot': z.tuple([]),

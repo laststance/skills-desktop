@@ -3,7 +3,12 @@ import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import '@/renderer/src/styles/globals.css'
+import {
+  toBackgroundUploadId,
+  toBackgroundImageUrl,
+} from '@/shared/backgrounds'
 import type { BackgroundCatalogItem } from '@/shared/backgrounds'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import { BackgroundPhotoGrid } from './BackgroundPhotoGrid'
 
@@ -21,11 +26,13 @@ test.each(['removed destination', 'new focus owner'] as const)(
       (_, index) => ({
         source: {
           kind: 'upload',
-          uploadId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+          uploadId: toBackgroundUploadId(
+            `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+          ),
         },
         title: `Pending photo ${index}`,
-        width: 3840,
-        height: 2160,
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
         thumbnail: null,
         credit: null,
       }),
@@ -108,12 +115,12 @@ test('an undecodable thumbnail keeps its labelled radio usable and ordinary typi
           {
             source: { kind: 'builtin', builtinId: 'alpine-lake' },
             title: 'Unavailable thumbnail',
-            width: 3840,
-            height: 2160,
+            width: toPixelWidth(3840),
+            height: toPixelHeight(2160),
             thumbnail: {
-              url: 'data:image/png;base64,bm90LXBuZw==',
-              width: 480,
-              height: 270,
+              url: toBackgroundImageUrl('data:image/png;base64,bm90LXBuZw=='),
+              width: toPixelWidth(480),
+              height: toPixelHeight(270),
             },
             credit: null,
           },
@@ -158,11 +165,13 @@ test('removing the remembered photo retains a visible Tab stop and arrows contin
     (_, index) => ({
       source: {
         kind: 'upload',
-        uploadId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+        uploadId: toBackgroundUploadId(
+          `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+        ),
       },
       title: `Library photo ${index}`,
-      width: 3840,
-      height: 2160,
+      width: toPixelWidth(3840),
+      height: toPixelHeight(2160),
       thumbnail: null,
       credit: null,
     }),

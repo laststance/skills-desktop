@@ -1,4 +1,5 @@
 import type { AgentFolderGroup } from '@/renderer/src/redux/slices/uiSlice'
+import type { AgentCount } from '@/shared/types'
 
 import { pluralize } from './pluralize'
 
@@ -11,7 +12,7 @@ import { pluralize } from './pluralize'
  */
 export function getAgentFolderDeleteSuccessTitle(
   group: AgentFolderGroup,
-  deletedAgentCount: number,
+  deletedAgentCount: AgentCount,
 ): string {
   // Empty-parent no-ops and protected hidden folders need different completion messages.
   if (deletedAgentCount === 0) {

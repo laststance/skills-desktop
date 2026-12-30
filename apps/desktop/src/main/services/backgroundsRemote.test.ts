@@ -8,6 +8,7 @@ import type { UnsplashPhoto } from '@skills-desktop/unsplash-contract'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { toBackgroundRequestId } from '@/shared/backgrounds'
 import { type BackgroundApplyInput } from '@/shared/backgrounds'
 import { SettingsSchema } from '@/shared/settings'
 
@@ -60,7 +61,7 @@ let imageBytes: Buffer
  */
 function onlineInput(): BackgroundApplyInput {
   return {
-    requestId: randomUUID(),
+    requestId: toBackgroundRequestId(randomUUID()),
     source: { kind: 'unsplash', photo },
     crop: { x: 0, y: 0, width: 100, height: 100 },
     aspect: 'original',
@@ -223,7 +224,7 @@ describe('online background preparation and provider acknowledgement', () => {
     expect(() =>
       backgrounds.applyBackground({
         ...input,
-        requestId: randomUUID(),
+        requestId: toBackgroundRequestId(randomUUID()),
         retryOperationId: 1,
         crop: { x: 0, y: 0, width: 90, height: 90 },
       }),
@@ -231,7 +232,7 @@ describe('online background preparation and provider acknowledgement', () => {
     vi.restoreAllMocks()
     backgrounds.applyBackground({
       ...input,
-      requestId: randomUUID(),
+      requestId: toBackgroundRequestId(randomUUID()),
       retryOperationId: 1,
     })
     await resultStatus('succeeded')

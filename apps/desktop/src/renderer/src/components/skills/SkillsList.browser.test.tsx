@@ -5,9 +5,8 @@ import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
-import '@/renderer/src/styles/globals.css'
-import type { Skill } from '@/shared/types'
 import {
+  toBookmarkCategoryId,
   repositoryId,
   toAbsolutePath,
   toHttpUrl,
@@ -15,6 +14,8 @@ import {
   toSkillName,
   toSymlinkCount,
 } from '@/shared/types'
+import '@/renderer/src/styles/globals.css'
+import type { Skill } from '@/shared/types'
 
 const mockGetAll = vi.fn()
 
@@ -532,7 +533,7 @@ describe('personal bookmark categories in Installed', () => {
       store.dispatch(
         assignBookmarkCategory({
           name: toSkillName(name),
-          categoryId: 'security',
+          categoryId: toBookmarkCategoryId('security'),
         }),
       )
     }
@@ -675,7 +676,7 @@ describe('personal bookmark categories in Installed', () => {
           store.dispatch(
             assignBookmarkCategory({
               name: toSkillName(name),
-              categoryId: 'security',
+              categoryId: toBookmarkCategoryId('security'),
             }),
           )
       }
