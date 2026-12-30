@@ -1521,21 +1521,21 @@ const SOURCE_FILTER_MODE_OPTIONS = [
 }[]
 
 /**
- * Label of the repository filter in a narrow toolbar. One repository is a count
- * there, because the pill below the toolbar names it; its name would only cut the
- * category beside it to three letters.
- * @param selectedSources - Ticked sources of the filter.
+ * Label of the repository filter in a narrow toolbar. It stays `Repo` for one shown
+ * repository, because the pill below the toolbar names it; the name here would only
+ * cut the category beside it to three letters.
+ * @param sourceFilter - Ticked sources and the mode; an exclusion already reads `1 excluded`.
  * @returns The short label, or undefined where the normal one is short enough.
- * @example getNarrowRepoLabel([repositoryId('vercel-labs/skills')]) // => '1 repo'
+ * @example getNarrowRepoLabel({ mode: 'include', selectedSources: [repositoryId('vercel-labs/skills')] }) // => 'Repo'
  */
-function getNarrowRepoLabel(
-  selectedSources: readonly SourceKey[],
-): string | undefined {
+function getNarrowRepoLabel({
+  mode,
+  selectedSources,
+}: Pick<SourceFilterViewModel, 'mode' | 'selectedSources'>):
+  'Repo' | undefined {
   if (selectedSources.length === 0) return 'Repo'
-  const [firstSource, ...others] = selectedSources
-  return others.length === 0 && firstSource !== LOCAL_SOURCE_LABEL
-    ? '1 repo'
-    : undefined
+  if (mode === 'exclude' || selectedSources.length > 1) return undefined
+  return selectedSources[0] === LOCAL_SOURCE_LABEL ? undefined : 'Repo'
 }
 
 /**
@@ -1556,7 +1556,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
   onSourceFilterModeChange,
   onKeepDropdownOpen,
 }: SourceRepositoryFilterMenuProps): React.ReactElement {
-  const narrowLabel = getNarrowRepoLabel(sourceFilter.selectedSources)
+  const narrowLabel = getNarrowRepoLabel(sourceFilter)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -1576,7 +1576,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
             FILTER_TRIGGER_CLASS,
             'max-w-44',
             sourceFilter.selectedSources.length === 0 && 'shrink-0',
-            // A count cannot truncate, so the category beside it gives way.
+            // `Repo` cannot truncate, so the category beside it gives way.
             narrowLabel !== undefined && '@max-[24rem]/toolbar:shrink-0',
             sourceFilter.selectedSources.length > 0 &&
               !disabled &&

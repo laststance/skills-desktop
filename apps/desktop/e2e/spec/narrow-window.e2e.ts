@@ -162,3 +162,34 @@ test('names stay readable in the smallest window: 60px of a skill, all of Claude
     ),
   ).toBe(0)
 })
+
+test('a narrow toolbar never shows an excluded repository as the one that is shown', async ({
+  electronApp,
+  appWindow,
+}) => {
+  // Arrange
+  await waitForInitialScan(appWindow)
+  await resizeWindowContent(electronApp, appWindow, 800, 600)
+  const repoFilter = appWindow.getByRole('button', {
+    name: /Filter(ing)? by source repository|excluded/,
+  })
+
+  // Act — the open menu hides the button from roles, so close it to read the text
+  await repoFilter.click()
+  await appWindow.getByRole('menuitemcheckbox').first().click()
+  await appWindow.keyboard.press('Escape')
+
+  // Assert — the pill names the repository, so the button keeps its short word
+  await expect(repoFilter).toHaveText('Repo', { useInnerText: true })
+  await expect(appWindow.getByTestId('source-filter-pill')).toContainText(
+    'from microsoft/azure-skills',
+  )
+
+  // Act — turn the same filter around
+  await repoFilter.click()
+  await appWindow.getByRole('menuitemradio', { name: /^Exclude/ }).click()
+  await appWindow.keyboard.press('Escape')
+
+  // Assert
+  await expect(repoFilter).toHaveText('1 excluded', { useInnerText: true })
+})

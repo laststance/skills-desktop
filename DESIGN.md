@@ -648,8 +648,8 @@ Rules:
   icon alone would not say what the button filters.
 - An unused filter says what it covers (`All types`, not `All`). An active one shows
   its value, truncated last, on the `bg-primary/20` tint of a selected segment, with
-  `foreground` text (in a narrow toolbar a single repository is `1 repo`, because the
-  pill below names it and the category beside it needs the room): `text-primary` is gray in the neutral themes and looks disabled.
+  `foreground` text (in a narrow toolbar one shown repository keeps the word `Repo`,
+  because the pill below names it and the category beside it needs the room): `text-primary` is gray in the neutral themes and looks disabled.
 
 ### Tabs and Segmented Controls
 
