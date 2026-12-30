@@ -754,7 +754,7 @@ export type FolderActionResult =
  * Statistics for the ~/.agents/skills/ source directory.
  * Shown in the sidebar SourceCard.
  * @example
- * { path: '/Users/me/.agents/skills', skillCount: 15, totalSize: '2.4 MB', lastModified: '2026-04-10' }
+ * { path: '/Users/me/.agents/skills', skillCount: 15, totalSize: '2.4 MB', lastModified: '2026-04-10', skillLockPath: null }
  */
 export interface SourceStats {
   /** Absolute path to the source directory. @example "/Users/me/.agents/skills" */
@@ -772,6 +772,12 @@ export interface SourceStats {
    * presented as an empty one.
    */
   isUnreadable?: boolean
+  /**
+   * Where the skill lock of the skills CLI is, or `null` while there is none.
+   * The sidebar offers to show the file only when it is there.
+   * @example "/Users/me/.agents/.skill-lock.json"
+   */
+  skillLockPath: AbsolutePath | null
 }
 
 /**

@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 import { z } from 'zod'
 
@@ -14,6 +14,7 @@ import { manifestSchema, tombstoneIdSchema } from '@/main/ipc/ipc-schemas'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
 import { AGENT_DEFINITIONS } from '@/shared/constants'
+import type { SkillFileRead } from '@/shared/skillFiles'
 import type {
   AbsolutePath,
   PruneLockEntriesResult,
@@ -27,6 +28,7 @@ import {
   findProtectedPaths,
   runInProtectionQueue,
 } from './protection/protectionService'
+import { readSkillFileDetailed, skillFilesErrorCode } from './skillFiles'
 import {
   decodeUtf8Lossless,
   isSkillLockEnvelopeBytes,
@@ -189,6 +191,45 @@ export function getSkillLockPath(): AbsolutePath {
     return toAbsolutePath(join(xdgStateHome, 'skills', LOCK_FILE))
   }
   return toAbsolutePath(join(homedir(), '.agents', LOCK_FILE))
+}
+
+/**
+ * Tell whether there is a skill lock to show. `getSourceStats` asks at launch
+ * and on every Refresh, so the sidebar button follows the file.
+ * @returns The path that {@link getSkillLockPath} gives, or null when no file is
+ *   there or its folder cannot be read.
+ * @example await findSkillLockPath() // => '/Users/me/.agents/.skill-lock.json'
+ */
+export async function findSkillLockPath(): Promise<AbsolutePath | null> {
+  const lockPath = getSkillLockPath()
+  try {
+    return (await fs.stat(lockPath)).isFile() ? lockPath : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Read the skill lock as text, for the dialog that shows it. It never parses,
+ * repairs or writes the file, so broken JSON appears as it is.
+ * @returns The text, or an error code; it never rejects.
+ * @example await readSkillLockText() // => { status: 'ready', kind: 'text', data: { ... } }
+ */
+export async function readSkillLockText(): Promise<SkillFileRead> {
+  try {
+    // The reader refuses symlinks, and people do link this file into a dotfiles folder.
+    const target = toAbsolutePath(await fs.realpath(getSkillLockPath()))
+    const read = await readSkillFileDetailed(
+      toAbsolutePath(dirname(target)),
+      target,
+    )
+    // A link to an image is no skill lock, and there is no text to show.
+    return read.status === 'ready' && read.kind === 'image'
+      ? { status: 'error', code: 'denied' }
+      : read
+  } catch (error) {
+    return { status: 'error', code: skillFilesErrorCode(error) }
+  }
 }
 
 /**
