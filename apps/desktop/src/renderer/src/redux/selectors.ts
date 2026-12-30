@@ -338,19 +338,10 @@ export const selectFilteredSkills = createSelector(
         if (query) {
           const aExact = a.name.toLowerCase() === query
           const bExact = b.name.toLowerCase() === query
-          if (aExact !== bExact)
-            // aExact is boolean.
-            return match(aExact)
-              .with(true, () => -1)
-              .with(false, () => 1)
-              .exhaustive()
+          if (aExact !== bExact) return aExact ? -1 : 1
         }
         const cmp = a.name.localeCompare(b.name)
-        // sortOrder is SortOrder.
-        return match(sortOrder)
-          .with('asc', () => cmp)
-          .with('desc', () => -cmp)
-          .exhaustive()
+        return sortOrder === 'asc' ? cmp : -cmp
       })
   },
 )
