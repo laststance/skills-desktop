@@ -131,7 +131,7 @@ async function readPersistedSettings(): Promise<Settings> {
     .with(true, async () => {
       try {
         await writeSettingsSnapshot(validated)
-        // eslint-disable-next-line require-atomic-updates -- loadSettings and saveSettings run exclusively inside settingsSaveQueue.
+
         needsMigrationWrite = false
       } catch (err) {
         console.warn(
