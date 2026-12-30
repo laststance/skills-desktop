@@ -75,7 +75,13 @@ test('opens nested files in Tree, preserves navigation through List, and keeps I
     await expect(
       page.getByRole('treeitem', { name: 'start.md', exact: true }),
     ).toHaveAttribute('aria-selected', 'true')
-    await page.getByRole('button', { name: 'Collapse all skills' }).click()
+    const collapseAll = page.getByRole('button', {
+      name: 'Collapse all skills',
+    })
+    await collapseAll.click()
+    // Nothing is left to collapse, and the keyboard focus stays on the button.
+    await expect(collapseAll).toBeDisabled()
+    await expect(collapseAll).toBeFocused()
     await expect(
       page.getByRole('treeitem', { name: 'tree-qa-alpha', exact: true }),
     ).toHaveAttribute('aria-expanded', 'false')

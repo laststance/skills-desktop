@@ -1166,7 +1166,7 @@ Keep a single category button beside the title. Below 30rem of card content widt
 
 ### Installed Tree presentation
 
-Use a separate 36px view strip above the existing 36px bulk header. Place the compact connected List/Tree segmented control and, after it, the 28px Inspector button at the trailing edge; reserve a 24px Collapse all target at the leading edge in both modes. List is the default. The strip does not displace or duplicate the filter controls.
+Use a separate 36px view strip above the existing 36px bulk header. Place the compact connected List/Tree segmented control and, after it, the 28px Inspector button at the trailing edge; show a 24px Collapse all target at the leading edge in Tree only, with a tooltip that also opens while it is disabled. List is the default. The strip does not displace or duplicate the filter controls.
 
 Tree roots are flat 44px rows; directories, files and status rows are 36px. Use 13px system-font labels, 12px supporting text, 12px indentation per level and a 28px checkbox gutter with at least a 24px pointer target. Preserve the 264px pane floor with truncation and no horizontal scrolling.
 
