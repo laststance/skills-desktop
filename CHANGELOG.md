@@ -57,6 +57,7 @@
 
 ### Fixed
 
+- After you pick an agent in the sidebar, Enter and Space work on every button of a skill card, and Space ticks its checkbox. Before, `Unlink`, `Delete` and `Add` ignored the keyboard there.
 - Closing a dialog puts the keyboard back where you were: on the button, menu or Tree that opened it. Before, the next Tab started at the top of the window.
 - Undo for a bulk delete now brings back every skill, also in the last second. Before, a skill late in a large delete could be removed for good while an earlier one was being restored, and a cleanup of lock records could delete a skill that had just come back. When something does not come back, the app says what and why.
 - A skill description that spans several lines in SKILL.md is shown whole, and the search finds all of its words. Before, the card showed only the first line, or just `>-`.
