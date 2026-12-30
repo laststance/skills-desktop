@@ -12,7 +12,7 @@
 
 ### Added
 
-- Choose the app icon in Settings → Appearance: the default one or one of 20 new ones. The Dock keeps your icon after you quit the app. If you put Skills Desktop in your Dock with v0.42.1 or earlier, remove it from the Dock once and drag it in again from Applications; until then the default icon comes back when the app is closed. macOS shows `Dock Tile Extension Added` after the update: that is the part that keeps your icon. Until v0.43.0 Finder kept the default icon.
+- Choose the app icon in Settings → Appearance: the default one or one of 20 new ones. The Dock keeps your icon after you quit the app. If you put Skills Desktop in your Dock with v0.42.1 or earlier, the closed app shows your icon after your next login; to get it at once, remove the app from the Dock and drag it in again from Applications. macOS shows `Dock Tile Extension Added` after the update: that is the part that keeps your icon. In v0.43.0 Finder still kept the default icon.
 - Protect now blocks deletion outside this app too. It takes the write permission from the folders of a skill you wrote yourself, so `rm -rf`, an AI agent or `npx skills remove` cannot delete it, also while the app is closed. You can still edit its files. The app keeps backups, the first version and the 5 newest ones, and restores them after a deletion or a bad edit. The shield on the card opens a dialog that explains all of this.
 - Skills now fill the width of the window in up to four columns, in List and in Tree. The app picks the number by itself. In Tree, opening a skill makes only its own column longer.
 - Hide the panel on the right to give its space to the skills: with the button next to List and Tree, with View > Toggle Inspector (⌃⌘I), or by dragging its edge to the side. While it is hidden, a skill or file opens in a window of its own above the list. The app remembers whether the panel was open and how wide it was.
@@ -65,7 +65,7 @@
 
 ### Fixed
 
-- Finder and the About panel show the app icon you chose. Before, only the Dock and the app switcher did. If you put Skills Desktop in your Dock with v0.42.1 or earlier, the Dock now shows your icon after your next login too.
+- Finder and the About panel show the app icon you chose. Before, only the Dock and the app switcher did. The same goes for the Dock of a closed app that you put there with v0.42.1 or earlier: it now shows your icon after your next login.
 - The sidebar and the list of an agent show the same number of skills again. A folder of the agent that has the name of a shared skill but holds no `SKILL.md`, such as an empty folder, had a card with the `Local` badge. The app now treats it like a missing skill and leaves the folder alone.
 - When a skill cannot be linked or copied to any of the agents you picked, the message names each agent and the reason, for example `Codex: Already exists`.
 - In the smallest window, the notice about the skill lock no longer breaks after every word, `Claude Code` is no longer cut in the sidebar, the search hint is whole, and both buttons of Symlink Health are visible. A long path in the Inspector breaks after a slash, not in the middle of a word.

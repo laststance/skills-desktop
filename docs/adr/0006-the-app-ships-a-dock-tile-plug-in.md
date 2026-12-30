@@ -37,12 +37,14 @@ app quits.
   it. `pnpm release:prepare-assets` checks the architecture and the whole signature.
 - **When it starts.** As soon as an app with the plug-in is put in the Dock. For every
   app in it, the Dock saves whether it has a plug-in (`dock-extra` in `com.apple.dock`)
-  and does not look again. An app that was put there by v0.42.1 or earlier therefore
-  goes back to the default icon on quit. Opening the new version, a new login,
+  and does not look again. The plug-in of an app that was put there by v0.42.1 or
+  earlier therefore never starts. Opening the new version, a new login,
   `lsregister -f` and Options > Keep in Dock do not change that. Removing the app from
   the Dock and dragging it in again from Applications does, at once. The app must not
   edit the settings of the Dock or restart it, so the release notes and a line below the
-  picker say this. The owner decided on 2026-12-30 to ship it that way.
+  picker say this. The owner decided on 2026-12-30 to ship it that way. Without the
+  plug-in the Dock draws the icon of the bundle, which it reads when it starts. Since
+  ADR 0007 that is the chosen icon, so it appears after the next login.
 - **What macOS tells the user.** `Dock Tile Extension Added` appears after the
   update. The plug-in can be turned off in System Settings > General > Login Items &
   Extensions.
