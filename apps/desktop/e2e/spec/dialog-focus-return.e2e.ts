@@ -4,7 +4,7 @@ import { test, expect } from '../fixtures/electron-app'
 import { waitForInitialScan } from '../helpers/redux'
 
 /**
- * Open a menu item's dialog with the keyboard and close it with Escape.
+ * Click a menu item that opens a dialog, and close the dialog with Escape.
  * @example await openAndEscape(page, 'Cleanup missing skills...')
  */
 async function openAndEscape(page: Page, menuItem: string): Promise<void> {
@@ -30,6 +30,41 @@ test('closing a dialog from the agent menu puts the keyboard back on the menu bu
     // Act
     await actions.click()
     await openAndEscape(appWindow, menuItem)
+
+    // Assert
+    await expect(actions).toBeFocused()
+  }
+})
+
+test('a dialog opened and closed with the keys alone puts the keyboard back on the menu button', async ({
+  appWindow,
+}) => {
+  // Arrange
+  await waitForInitialScan(appWindow)
+  const actions = appWindow.getByRole('button', {
+    name: 'Actions for Claude Code',
+  })
+
+  for (const { menuItem, key } of [
+    { menuItem: 'Cleanup missing skills...', key: 'Enter' },
+    { menuItem: 'Delete skills folder', key: 'Space' },
+  ]) {
+    // Act
+    await actions.focus()
+    await appWindow.keyboard.press('Enter')
+    const item = appWindow.getByRole('menuitem', { name: menuItem })
+    await expect(item).toBeVisible()
+    // The menu has fewer than ten items, so this always reaches the one we want.
+    for (let step = 0; step < 10; step += 1) {
+      if (await item.evaluate((element) => element === document.activeElement))
+        break
+      await appWindow.keyboard.press('ArrowDown')
+    }
+    await expect(item).toBeFocused()
+    await appWindow.keyboard.press(key)
+    await expect(appWindow.getByRole('dialog')).toBeVisible()
+    await appWindow.keyboard.press('Escape')
+    await expect(appWindow.getByRole('dialog')).toHaveCount(0)
 
     // Assert
     await expect(actions).toBeFocused()
