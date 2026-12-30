@@ -13,6 +13,7 @@ import { COPIED_FEEDBACK_DURATION_MS } from '@/shared/constants'
  * @param props.failureMessage - Shown by the dialog when the copy fails.
  * @param props.onSettled - Gets the failure message, or an empty string after a
  *   copy that worked, which clears an old error.
+ * @param props.size - Button size; `sm` lines up with the close button of a dialog.
  * @param props.children - The label at rest.
  * @returns An outline button.
  * @example
@@ -24,11 +25,13 @@ export const CopyButton = function CopyButton({
   text,
   failureMessage,
   onSettled,
+  size,
   children,
 }: {
   text: string | null
   failureMessage: string
   onSettled: (errorMessage: string) => void
+  size?: 'sm'
   children: React.ReactNode
 }): React.ReactElement {
   const [isCopied, setIsCopied] = useState(false)
@@ -56,6 +59,7 @@ export const CopyButton = function CopyButton({
   return (
     <Button
       variant="outline"
+      size={size}
       onClick={handleCopy}
       disabled={text === null}
       className="tabular-nums"

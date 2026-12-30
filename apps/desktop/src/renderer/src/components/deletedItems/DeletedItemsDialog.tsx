@@ -9,9 +9,10 @@ import {
   Undo2,
 } from 'lucide-react'
 import type React from 'react'
-import { Fragment, useRef, useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 
 import { CopyButton } from '@/renderer/src/components/shared/CopyButton'
+import { PathText } from '@/renderer/src/components/shared/PathText'
 import { Button } from '@/renderer/src/components/ui/button'
 import {
   Dialog,
@@ -401,30 +402,6 @@ function DeletedRow({
         </p>
       )}
     </li>
-  )
-}
-
-/**
- * A full path whose last part stands out. It wraps after a slash and is never
- * cut, because the exact path is what the user opened the list for.
- * @param props - Absolute path, or a skill name when no path is known.
- * @returns Monospaced text.
- * @example <PathText path="/Users/me/.cursor/skills/task" />
- */
-function PathText({ path }: { path: string }): React.ReactElement {
-  const folders = path.split('/')
-  const name = folders.pop()
-  return (
-    <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-      {folders.map((folder, depth) => (
-        // Two folders of a path can share a name, but never a depth.
-        // react-doctor-disable-next-line react-doctor/no-array-index-as-key -- a path never reorders its folders.
-        <Fragment key={depth}>
-          {folder}/<wbr />
-        </Fragment>
-      ))}
-      <span className="text-foreground">{name}</span>
-    </span>
   )
 }
 

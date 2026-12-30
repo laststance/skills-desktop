@@ -2,6 +2,7 @@ import type React from 'react'
 import { useState } from 'react'
 
 import { CopyButton } from '@/renderer/src/components/shared/CopyButton'
+import { PathText } from '@/renderer/src/components/shared/PathText'
 import { FileContent } from '@/renderer/src/components/skills/FileContent'
 import {
   Dialog,
@@ -74,8 +75,8 @@ function SkillLockFile({ path }: { path: AbsolutePath }): React.ReactElement {
           <DialogTitle className="truncate leading-7 tracking-normal">
             .skill-lock.json
           </DialogTitle>
-          <DialogDescription className="font-mono text-xs break-all">
-            {path}
+          <DialogDescription className="leading-normal">
+            <PathText path={path} />
           </DialogDescription>
           <p
             role="alert"
@@ -91,6 +92,7 @@ function SkillLockFile({ path }: { path: AbsolutePath }): React.ReactElement {
               : null
           }
           failureMessage="Could not copy the file"
+          size="sm"
           onSettled={(message) => setCopyError(message)}
         >
           Copy

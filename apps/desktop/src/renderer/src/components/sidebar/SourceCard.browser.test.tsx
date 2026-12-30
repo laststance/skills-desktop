@@ -530,6 +530,11 @@ describe('Sidebar → SourceCard skill lock', () => {
 
     // Assert
     await expect.poll(() => dialog.query()).toBeNull()
+    // The focus is back on the button, but a tooltip would cover the path below it.
+    await expect
+      .element(screen.getByRole('button', { name: 'View .skill-lock.json' }))
+      .toHaveFocus()
+    expect(screen.getByRole('tooltip').query()).toBeNull()
     expect(store.getState().ui).toMatchObject({
       selectedAgentId: 'claude-code',
       searchQuery: 'task',
