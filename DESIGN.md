@@ -274,9 +274,10 @@ Panel resizing:
 - Two edges can be dragged: between the sidebar and the list, and between the list
   and the Inspector. The sidebar is in an outer group, and the list and the
   Inspector are in a group inside it, so each edge moves only its own two panes.
-- The list and the Inspector share a **pixel floor of 264px** each — the width the default 50/50 split gives them at the
-  800px minimum window. A percentage floor would shrink with the window and
-  let the list header's compact tier and detail metrics get crushed; at
+- The list and the Inspector share a **pixel floor of 264px** each — the width the
+  default 50/50 split gives them at the 800px minimum window. A percentage floor
+  would shrink with the window and let the list header's compact tier and detail
+  metrics get crushed; at
   exactly-minimum windows the floors consume the whole group, so the split is
   immovable there by design (there is no room to give). Never lower the floor;
   if either pane's floor is raised, keep `2 × floor ≤ window minWidth − 272px
@@ -285,7 +286,6 @@ default sidebar` or the library silently proportion-shrinks both below floor.
   the new space to the skills. Until the user drags the separator, the split is
   half and half at every window size. A double-click on the separator goes back
   to half.
-
 - The sidebar gives way first. Its largest width is what the other open panes
   leave, at most 480px. A narrow window or an opened Inspector shows less of it,
   and the width the user chose comes back with the space. Only the user changes

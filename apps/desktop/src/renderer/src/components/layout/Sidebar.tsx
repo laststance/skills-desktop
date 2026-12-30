@@ -22,7 +22,7 @@ export const Sidebar = function Sidebar(): React.ReactElement {
   return (
     <aside
       aria-label="Agent sidebar"
-      className="w-full border-r border-border bg-card flex flex-col"
+      className="w-full min-w-0 border-r border-border bg-card flex flex-col"
     >
       <SidebarHeader />
       <Separator />
