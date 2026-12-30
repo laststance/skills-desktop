@@ -360,10 +360,7 @@ export const createSymlinks = createAsyncThunk(
       agentIds,
     })
     if (!result.success && result.created === 0) {
-      throw new Error(
-        describeAgentFailures(result.failures) ||
-          'Failed to create any symlinks',
-      )
+      throw new Error(describeAgentFailures(result.failures))
     }
     return {
       skillName: skill.name,
@@ -392,9 +389,7 @@ export const copyToAgents = createAsyncThunk(
       targetAgentIds: agentIds,
     })
     if (!result.success && result.copied === 0) {
-      throw new Error(
-        describeAgentFailures(result.failures) || 'Failed to copy to any agent',
-      )
+      throw new Error(describeAgentFailures(result.failures))
     }
     return {
       skillName: skill.name,
