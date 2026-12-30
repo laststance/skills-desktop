@@ -143,3 +143,34 @@ test('keeps both panels at their 264px floor, down to the minimum window', async
   })
   expect(crushed).toEqual([])
 })
+
+test('a drag on the scrollbar of the list scrolls and leaves the Inspector width alone', async ({
+  electronApp,
+  appWindow,
+}) => {
+  // Arrange — a window too short for all cards
+  await waitForInitialScan(appWindow)
+  await resizeWindowContent(electronApp, appWindow, 1200, 600)
+  const before = await panelWidths(appWindow)
+  const list = appWindow.locator('.skills-list-scrollbar').last()
+  const box = await list.boundingBox()
+  if (box === null) throw new Error('Expected the list to render')
+  expect(
+    await list.evaluate(
+      (element) => element.scrollHeight - element.clientHeight,
+    ),
+  ).toBeGreaterThan(0)
+
+  // Act — the scrollbar is the last 6px of the list, right beside the edge
+  const x = box.x + box.width - 2
+  await appWindow.mouse.move(x, box.y + 20)
+  await appWindow.mouse.down()
+  await appWindow.mouse.move(x + 60, box.y + 160, { steps: 5 })
+  await appWindow.mouse.up()
+
+  // Assert
+  await expect
+    .poll(async () => list.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0)
+  expect(await panelWidths(appWindow)).toEqual(before)
+})

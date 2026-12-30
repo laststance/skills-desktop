@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
@@ -381,12 +381,12 @@ describe('dragging the separator', () => {
     await expect.poll(readPanes).toEqual([1056, 400])
     const { left } = getSeparator().getBoundingClientRect()
 
-    // Act — the separator itself is 0px wide, its hit area is not
-    document.elementFromPoint(left - 2, 100)?.dispatchEvent(
+    // Act — on the 8px of the edge; the pixels left of it belong to the scrollbar
+    document.elementFromPoint(left + 4, 100)?.dispatchEvent(
       new MouseEvent('dblclick', {
         bubbles: true,
         cancelable: true,
-        clientX: left - 2,
+        clientX: left + 4,
         clientY: 100,
       }),
     )
@@ -484,5 +484,56 @@ describe('the saved width in other window sizes', () => {
     // Act + Assert — room again
     resizeWindow(1200)
     await expect.poll(readPanes).toEqual([528, 400])
+  })
+})
+
+describe('finding the Inspector edge', () => {
+  test('hovering it shows a line and names both actions', async () => {
+    // Arrange — the line takes its color from a theme, which the app sets at launch
+    document.documentElement.classList.add('dark')
+    onTestFinished(() => document.documentElement.classList.remove('dark'))
+    const { screen } = await renderApp(1200)
+    await expect.poll(readPanes).toEqual([464, 464])
+    const line = getSeparator().querySelector('[data-edge-line]')
+    if (line === null) throw new Error('line is not rendered')
+    const readLineColor = (): string => getComputedStyle(line).backgroundColor
+    expect(readLineColor()).toBe('rgba(0, 0, 0, 0)')
+
+    // Act
+    await screen.getByRole('separator', { name: 'Resize Inspector' }).hover()
+
+    // Assert
+    await expect
+      .element(
+        screen.getByRole('tooltip', {
+          name: 'Drag to resize, double-click to reset',
+        }),
+      )
+      .toBeInTheDocument()
+    await expect.poll(readLineColor).not.toBe('rgba(0, 0, 0, 0)')
+    expect(line.getBoundingClientRect().width).toBe(2)
+  })
+
+  test('shows no line, tooltip or resize cursor at the window edge while the Inspector is hidden', async () => {
+    // Arrange
+    const { screen } = await renderApp(1200, { inspectorOpen: false })
+    await expect.poll(readPanes).toEqual([928, 0])
+    const windowRight = screen
+      .getByTestId('window')
+      .element()
+      .getBoundingClientRect().right
+
+    // Act — the pointer rests on the last pixels of the window
+    await userEvent.hover(screen.getByTestId('window'), {
+      position: { x: 1198, y: 400 },
+    })
+
+    // Assert — longer than the 200ms that a tooltip waits
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(screen.getByRole('tooltip').query()).toBeNull()
+    expect(getSeparator().getBoundingClientRect().width).toBe(0)
+    expect(getSeparator().querySelector('[data-edge-line]')).toBeNull()
+    const under = document.elementFromPoint(windowRight - 2, 400)
+    expect(under?.closest('[role="separator"]')).toBeNull()
   })
 })
