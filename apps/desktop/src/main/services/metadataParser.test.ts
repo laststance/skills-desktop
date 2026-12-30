@@ -137,7 +137,7 @@ describe('parseSkillMetadata', () => {
     expect(result.description).toBe('Single quoted')
   })
 
-  test('reads the first line of a pipe (|) block-scalar description', async () => {
+  test('reads the content of a pipe (|) block-scalar description', async () => {
     // Arrange
     mockFs.readFile.mockResolvedValue(
       '---\nname: My Skill\ndescription: |\n  This is the first line\n---\n',
@@ -218,5 +218,200 @@ describe('parseSkillMetadata', () => {
     // Assert
     expect(result.name).toBe('My Skill')
     expect(result.description).toBe('')
+  })
+
+  test.each([
+    {
+      form: '>-',
+      frontmatter:
+        'description: >-\n  Reviews a diff\n  for bugs.\n\n  Use before a merge.',
+    },
+    {
+      form: '>+',
+      frontmatter:
+        'description: >+\n  Reviews a diff\n  for bugs.\n  Use before a merge.\n',
+    },
+    {
+      form: '|-',
+      frontmatter:
+        'description: |-\n  Reviews a diff\n  for bugs.\n  Use before a merge.',
+    },
+    {
+      form: '|+',
+      frontmatter:
+        'description: |+\n  Reviews a diff\n  for bugs.\n  Use before a merge.\n',
+    },
+    {
+      form: '>',
+      frontmatter:
+        'description: >\n  Reviews a diff\n  for bugs.\n  Use before a merge.',
+    },
+    {
+      form: '|',
+      frontmatter:
+        'description: |\n  Reviews a diff\n  for bugs.\n  Use before a merge.',
+    },
+    {
+      form: '> with a comment beside it',
+      frontmatter:
+        'description: > # shown in the list\n  Reviews a diff\n  for bugs.\n  Use before a merge.',
+    },
+    {
+      form: 'indented lines after the text',
+      frontmatter:
+        'description: Reviews a diff\n  for bugs.\n  Use before a merge.',
+    },
+    {
+      form: 'text that starts on the next line',
+      frontmatter:
+        'description:\n  Reviews a diff\n  for bugs.\n  Use before a merge.',
+    },
+    {
+      form: 'a quoted text over several lines',
+      frontmatter:
+        'description: "Reviews a diff\n  for bugs.\n  Use before a merge."',
+    },
+    {
+      form: '>- with Windows line endings',
+      frontmatter:
+        'description: >-\r\n  Reviews a diff\r\n  for bugs.\r\n  Use before a merge.',
+    },
+    {
+      form: '> with tabs, which YAML refuses',
+      frontmatter:
+        'description: >\n\tReviews a diff\n\tfor bugs.\n\tUse before a merge.',
+    },
+    {
+      form: '> with text on the same line, which YAML refuses',
+      frontmatter:
+        'description: > Reviews a diff\n  for bugs.\n  Use before a merge.',
+    },
+    {
+      form: '>- below a key that is not valid YAML',
+      frontmatter:
+        'argument-hint: [number] [priority]\ndescription: >-\n  Reviews a diff\n  for bugs.\n  Use before a merge.',
+    },
+  ])(
+    'shows the whole description on one line when it is written as: $form',
+    async ({ frontmatter }) => {
+      // Arrange
+      mockFs.readFile.mockResolvedValue(
+        `---\n${frontmatter}\nlicense: MIT\n---\n# Content`,
+      )
+
+      // Act
+      const result = await parseSkillMetadata(
+        toAbsolutePath('/skills/my-skill'),
+      )
+
+      // Assert
+      expect(result.description).toBe(
+        'Reviews a diff for bugs. Use before a merge.',
+      )
+    },
+  )
+
+  test.each([
+    { written: 'Use when: the user asks', shown: 'Use when: the user asks' },
+    { written: '[TODO: say what it does]', shown: '[TODO: say what it does]' },
+    { written: '{{description}}', shown: '{{description}}' },
+    { written: '*Fast* reviews', shown: '*Fast* reviews' },
+    { written: '@file helps', shown: '@file helps' },
+    { written: '`cmd` runs', shown: '`cmd` runs' },
+    { written: '!important text', shown: '!important text' },
+    { written: 'Fixes issue #42 fast', shown: 'Fixes issue #42 fast' },
+    { written: 'Writes C #', shown: 'Writes C #' },
+    { written: 'Fixes\n  issue #42\n  fast', shown: 'Fixes issue #42 fast' },
+    { written: '1.10', shown: '1.10' },
+    { written: 'true', shown: 'true' },
+    { written: 'null', shown: 'null' },
+  ])(
+    'keeps the text of a description that YAML reads as something else: $written',
+    async ({ written, shown }) => {
+      // Arrange
+      mockFs.readFile.mockResolvedValue(
+        `---\nname: my-skill\ndescription: ${written}\n---\n`,
+      )
+
+      // Act
+      const result = await parseSkillMetadata(
+        toAbsolutePath('/skills/my-skill'),
+      )
+
+      // Assert
+      expect(result.description).toBe(shown)
+    },
+  )
+
+  test.each([
+    { written: "'Finds the user''s files'", shown: "Finds the user's files" },
+    { written: '"Finds \\"lost\\" files"', shown: 'Finds "lost" files' },
+    { written: '"\\u65E5\\u672C\\u8A9E"', shown: '日本語' },
+    { written: 'Say "hello"', shown: 'Say "hello"' },
+    { written: '"Finds files" # note', shown: 'Finds files' },
+  ])(
+    'shows quotes in a description as the author meant them: $written',
+    async ({ written, shown }) => {
+      // Arrange
+      mockFs.readFile.mockResolvedValue(
+        `---\nname: my-skill\ndescription: ${written}\n---\n`,
+      )
+
+      // Act
+      const result = await parseSkillMetadata(
+        toAbsolutePath('/skills/my-skill'),
+      )
+
+      // Assert
+      expect(result.description).toBe(shown)
+    },
+  )
+
+  test.each([
+    {
+      style: 'no space after the colon',
+      frontmatter: 'name:My Skill\ndescription:Finds files',
+    },
+    {
+      style: 'a space before the colon',
+      frontmatter: 'name : My Skill\ndescription : Finds files',
+    },
+    {
+      style: 'every line indented',
+      frontmatter: '  name: My Skill\n  description: Finds files',
+    },
+    {
+      style: 'only the first line indented',
+      frontmatter: '  name: My Skill\ndescription: Finds files',
+    },
+    {
+      style: 'the same key twice, where the last one counts',
+      frontmatter:
+        'name: Old\nname: My Skill\ndescription: Old\ndescription: Finds files',
+    },
+  ])('still reads frontmatter written with $style', async ({ frontmatter }) => {
+    // Arrange
+    mockFs.readFile.mockResolvedValue(`---\n${frontmatter}\n---\n`)
+
+    // Act
+    const result = await parseSkillMetadata(toAbsolutePath('/skills/my-skill'))
+
+    // Assert
+    expect(result.name).toBe('My Skill')
+    expect(result.description).toBe('Finds files')
+  })
+
+  test('ignores a name and description that belong to another key', async () => {
+    // Arrange
+    mockFs.readFile.mockResolvedValue(
+      '---\nname: My Skill\ndescription: Finds files\nmetadata:\n  name: inner\n  description: Inner text\n---\n',
+    )
+
+    // Act
+    const result = await parseSkillMetadata(toAbsolutePath('/skills/my-skill'))
+
+    // Assert
+    expect(result.name).toBe('My Skill')
+    expect(result.description).toBe('Finds files')
   })
 })
