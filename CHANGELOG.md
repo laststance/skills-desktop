@@ -28,6 +28,7 @@
 
 ### Changed
 
+- Every message in the corner has a close button at its top right. Before, most had none, and moving the pointer over one to look for it kept it there longer.
 - `Lock` and `Unlock` on skill cards are now called `Protect` and `Unprotect`. Protect is offered only for skills with no recorded repository, because the others can be downloaded again. At the first launch the app takes over the skills you had protected and tells you what became of each one.
 - Refresh in the sidebar now also looks for lock records of deleted skills, so Symlink Health shows them without a restart.
 - A new dashboard has two tabs, Overview and Personal. ⌘2 opens Personal, and Overview has room for one more widget.
