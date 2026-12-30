@@ -1,0 +1,47 @@
+import type React from 'react'
+import { Separator, type SeparatorProps } from 'react-resizable-panels'
+
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/renderer/src/components/ui/tooltip'
+
+/**
+ * The edge between two panes. It shows a line under the pointer, while dragging
+ * and with the keyboard focus, and its tooltip names the double-click, which
+ * nobody finds otherwise. {@link App} puts it between two panels.
+ * @param props.aria-label - What the edge resizes, for screen readers.
+ * @param props - All other props of the library's `Separator`.
+ * @returns A separator over the first 8px of the pane on its right. It takes no space.
+ * @example
+ * <ResizeSeparator aria-label="Resize sidebar" disableDoubleClick onDoubleClick={reset} />
+ */
+export const ResizeSeparator = function ResizeSeparator(
+  props: Omit<SeparatorProps, 'className' | 'children'> & {
+    'aria-label': string
+  },
+): React.ReactElement {
+  return (
+    <Separator
+      // The list pane starts with a strip that moves the window; `no-drag` keeps
+      // the edge usable there.
+      className="group/edge no-drag relative z-10 -mr-2 w-2 cursor-col-resize outline-none"
+      {...props}
+    >
+      <Tooltip>
+        {/* The separator has no `ref` for the trigger, so a child fills it. */}
+        <TooltipTrigger asChild>
+          <div className="absolute inset-0" />
+        </TooltipTrigger>
+        <TooltipContent side="right">
+          Drag to resize, double-click to reset
+        </TooltipContent>
+      </Tooltip>
+      <div
+        data-edge-line
+        className="pointer-events-none absolute inset-y-0 -left-px w-0.5 transition-colors group-hover/edge:bg-primary/50 group-focus-visible/edge:bg-ring group-data-[separator=active]/edge:bg-primary"
+      />
+    </Separator>
+  )
+}

@@ -649,6 +649,7 @@ export function installStorybookElectronMock(): void {
     },
     view: {
       onToggleInspector: () => cleanup,
+      onResetSidebarWidth: () => cleanup,
     },
     activity: {
       list: async () => [],

@@ -226,6 +226,9 @@ contextBridge.exposeInMainWorld('electron', {
     onToggleInspector: createIpcListener<void>(
       IPC_CHANNELS.VIEW_TOGGLE_INSPECTOR,
     ),
+    onResetSidebarWidth: createIpcListener<void>(
+      IPC_CHANNELS.VIEW_RESET_SIDEBAR_WIDTH,
+    ),
   },
   // Activity timeline — append-only event log owned by main (userData/
   // activity-log.json). Renderer hydrates via `activity:list` and converges

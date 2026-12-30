@@ -12,6 +12,7 @@ import rendererPreferencesReducer, {
   markReleaseNotesSeen,
   setInspectorOpen,
   setInspectorWidthPx,
+  setSidebarWidthPx,
   setMarkdownPreviewMode,
   setSkillsViewMode,
 } from './slices/rendererPreferencesSlice'
@@ -144,6 +145,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.31.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
     })
   })
 
@@ -187,6 +189,7 @@ describe('renderer preference persistence', () => {
         lastSeenVersion: '0.31.0',
         inspectorOpen: true,
         inspectorWidthPx: null,
+        sidebarWidthPx: null,
         hydrated: true,
       })
       expect(values.get(RENDERER_PREFERENCES_STORAGE_KEY)).toBe(malformed)
@@ -227,6 +230,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted().state.rendererPreferences).toEqual({
@@ -267,6 +271,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
 
@@ -280,6 +285,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
     })
   })
 
@@ -320,6 +326,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted().state.rendererPreferences).toEqual({
@@ -341,6 +348,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
     })
   })
 
@@ -364,6 +372,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: null,
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
   })
@@ -377,6 +386,7 @@ describe('renderer preference persistence', () => {
         lastSeenVersion: null,
         inspectorOpen: true,
         inspectorWidthPx: null,
+        sidebarWidthPx: null,
       },
     },
     {
@@ -387,6 +397,7 @@ describe('renderer preference persistence', () => {
         lastSeenVersion: '0.34.0',
         inspectorOpen: true,
         inspectorWidthPx: null,
+        sidebarWidthPx: null,
       },
     },
   ])(
@@ -431,6 +442,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: null,
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
     })
   })
 
@@ -477,6 +489,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted().state.rendererPreferences).toEqual({
@@ -485,6 +498,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
     })
   })
 
@@ -508,6 +522,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     }
     expect(second.store.getState().rendererPreferences).toEqual(expected)
@@ -518,6 +533,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
     })
   })
 
@@ -568,6 +584,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: null,
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
     expect(values.get(RENDERER_PREFERENCES_STORAGE_KEY)).toBe(
@@ -589,6 +606,7 @@ describe('renderer preference persistence', () => {
         lastSeenVersion: null,
         inspectorOpen: true,
         inspectorWidthPx: null,
+        sidebarWidthPx: null,
         hydrated: true,
       },
     },
@@ -604,6 +622,7 @@ describe('renderer preference persistence', () => {
         lastSeenVersion: '0.32.0',
         inspectorOpen: true,
         inspectorWidthPx: null,
+        sidebarWidthPx: null,
         hydrated: true,
       },
     },
@@ -676,6 +695,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.32.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted()).toEqual({
@@ -687,6 +707,7 @@ describe('renderer preference persistence', () => {
           lastSeenVersion: '0.32.0',
           inspectorOpen: true,
           inspectorWidthPx: null,
+          sidebarWidthPx: null,
         },
       },
     })
@@ -713,6 +734,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
   })
@@ -738,6 +760,7 @@ describe('renderer preference persistence', () => {
         lastSeenVersion: null,
         inspectorOpen: true,
         inspectorWidthPx: null,
+        sidebarWidthPx: null,
         hydrated: true,
       })
       expect(values.get(RENDERER_PREFERENCES_STORAGE_KEY)).toBe(raw)
@@ -795,6 +818,7 @@ describe('renderer preference persistence', () => {
           lastSeenVersion: '0.33.0',
           inspectorOpen: true,
           inspectorWidthPx: null,
+          sidebarWidthPx: null,
         },
       },
     })
@@ -804,6 +828,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
     expect(localStorageMock.setItem).toHaveBeenCalledTimes(2)
@@ -842,6 +867,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
     expect(readPersisted().state.rendererPreferences).toEqual({
@@ -850,6 +876,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: '0.33.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
     })
     expect(localStorageMock.setItem).toHaveBeenCalledTimes(1)
   })
@@ -921,6 +948,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: null,
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
     expect(values.size).toBe(0)
@@ -971,6 +999,7 @@ describe('renderer preference persistence', () => {
       lastSeenVersion: null,
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
       hydrated: true,
     })
   })
@@ -999,6 +1028,7 @@ test('defaults older renderer envelopes to List while preserving their other cho
     lastSeenVersion: '0.33.0',
     inspectorOpen: true,
     inspectorWidthPx: null,
+    sidebarWidthPx: null,
     hydrated: true,
   })
 })
@@ -1019,6 +1049,7 @@ test('persists Tree independently of a stale window changing Markdown mode', asy
     lastSeenVersion: null,
     inspectorOpen: true,
     inspectorWidthPx: null,
+    sidebarWidthPx: null,
     hydrated: true,
   })
 })
@@ -1095,6 +1126,7 @@ describe('saved Inspector state', () => {
       lastSeenVersion: null,
       inspectorOpen: false,
       inspectorWidthPx: 400,
+      sidebarWidthPx: null,
       hydrated: true,
     })
   })
@@ -1141,6 +1173,48 @@ describe('saved Inspector state', () => {
     },
   )
 
+  test.each([
+    { name: 'no width, as an older version left it', stored: undefined },
+    { name: 'a width under the smallest', stored: 239 },
+    { name: 'a width over the largest', stored: 481 },
+    { name: 'a width that is text', stored: '300' },
+  ])(
+    'starts with the default sidebar width when storage holds $name',
+    async ({ stored }) => {
+      // Arrange
+      values.set(
+        RENDERER_PREFERENCES_STORAGE_KEY,
+        makeEnvelope({ skillsViewMode: 'tree', sidebarWidthPx: stored }),
+      )
+
+      // Act
+      const { store } = await bootPreferences()
+
+      // Assert — the sibling survives
+      const preferences = store.getState().rendererPreferences
+      expect(preferences.sidebarWidthPx).toBeNull()
+      expect(preferences.skillsViewMode).toBe('tree')
+    },
+  )
+
+  test.each([240, 480])(
+    'restores a sidebar of %ipx, a width at the limit',
+    async (width) => {
+      // Arrange
+      const first = await bootPreferences()
+
+      // Act
+      first.store.dispatch(setSidebarWidthPx(width))
+      await vi.runAllTimersAsync()
+      const restarted = await bootPreferences()
+
+      // Assert
+      expect(
+        restarted.store.getState().rendererPreferences.sidebarWidthPx,
+      ).toBe(width)
+    },
+  )
+
   test('adopts the Inspector state another window saved and keeps an unsaved local width', async () => {
     // Arrange
     const fixture = await bootPreferences()
@@ -1153,6 +1227,7 @@ describe('saved Inspector state', () => {
       lastSeenVersion: null,
       inspectorOpen: false,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
     })
     values.set(RENDERER_PREFERENCES_STORAGE_KEY, raw)
 

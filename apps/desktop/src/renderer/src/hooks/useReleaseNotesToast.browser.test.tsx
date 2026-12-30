@@ -152,6 +152,7 @@ test('waits for hydrated preferences and shows the update cue once across Strict
       lastSeenVersion: '0.21.0',
       inspectorOpen: true,
       inspectorWidthPx: null,
+      sidebarWidthPx: null,
     }),
   )
   store.dispatch(rendererPreferencesHydrated())

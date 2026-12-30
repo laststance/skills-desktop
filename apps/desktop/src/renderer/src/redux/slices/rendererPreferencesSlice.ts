@@ -9,6 +9,8 @@ export interface RendererPreferencesState {
   inspectorOpen: boolean
   /** Width the user gave the Inspector; null keeps it at half of the space. */
   inspectorWidthPx: number | null
+  /** Width the user gave the sidebar; null is the default width. */
+  sidebarWidthPx: number | null
   /** Runtime readiness, never trusted or written by the storage adapter. */
   hydrated: boolean
 }
@@ -19,6 +21,7 @@ const initialState: RendererPreferencesState = {
   lastSeenVersion: null,
   inspectorOpen: true,
   inspectorWidthPx: null,
+  sidebarWidthPx: null,
   hydrated: false,
 }
 
@@ -62,6 +65,12 @@ const rendererPreferencesSlice = createSlice({
     setInspectorWidthPx: (state, action: PayloadAction<number>) => {
       state.inspectorWidthPx = action.payload
     },
+    /** Remembers the sidebar width once the user lets go of its edge; null resets it.
+     * @example dispatch(setSidebarWidthPx(330))
+     */
+    setSidebarWidthPx: (state, action: PayloadAction<number | null>) => {
+      state.sidebarWidthPx = action.payload
+    },
     /** Adopts validated storage events without marking remote preferences for another write.
      * @example dispatch(syncRendererPreferences(savedPreferences))
      */
@@ -86,6 +95,7 @@ export const {
   markReleaseNotesSeen,
   setInspectorOpen,
   setInspectorWidthPx,
+  setSidebarWidthPx,
   syncRendererPreferences,
   rendererPreferencesHydrated,
 } = rendererPreferencesSlice.actions

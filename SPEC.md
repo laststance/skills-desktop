@@ -1025,6 +1025,13 @@ Internal IDs map to CLI identifiers via `AGENT_DEFINITIONS`:
 - **Skills Spec**: https://agentskills.io
 - **Skills CLI**: https://github.com/vercel-labs/skills
 
+## Resizable Sidebar
+
+- Dragging the edge of the sidebar changes its width between 240px and 480px. The default is 272px.
+- The list and the open Inspector keep at least 264px each, so an 800px window with the Inspector open allows 272px and a 900px window 372px. A saved width that does not fit is shown smaller and comes back when there is room.
+- A double-click on the edge and `View > Reset Sidebar Width` go back to the default. The menu command has no shortcut and acts on the main window only.
+- `sidebarWidthPx` in renderer preferences holds the width, or `null` for the default. Older versions ignore it.
+
 ## Optional Installed Tree
 
 - List and Tree show 1 to 4 columns, the same number in both, chosen by the width of the list: a column is added only while every card keeps 336px. List reads left to right, Tree top to bottom.

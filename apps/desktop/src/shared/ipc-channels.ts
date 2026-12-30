@@ -97,6 +97,7 @@ export const IPC_CHANNELS = {
 
   // View menu: main owns the shortcut, the renderer owns the Inspector.
   VIEW_TOGGLE_INSPECTOR: 'view:toggleInspector',
+  VIEW_RESET_SIDEBAR_WIDTH: 'view:resetSidebarWidth',
 
   // Activity timeline (dashboard) — append-only event log persisted under
   // userData. `list` hydrates the widget on mount; `changed` broadcasts the

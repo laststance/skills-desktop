@@ -14,15 +14,15 @@ import { waitForInitialScan } from '../helpers/redux'
 const SNAPSHOT_SKILL_NAME = 'azure-ai'
 
 /**
- * Read both panels' rendered widths, scoped under the Group's `data-group`
- * marker so a future nested Group can't reorder the [center, right] indexes.
+ * Read both panels' rendered widths. They are in the inner Group; the outer one
+ * holds the sidebar and that Group.
  * @param appWindow - Main window page.
  * @returns Center and right panel widths in CSS pixels.
  * @example const [center, right] = await panelWidths(appWindow)
  */
 async function panelWidths(appWindow: Page): Promise<number[]> {
   return appWindow
-    .locator('[data-group] [data-panel]')
+    .locator('[data-group] [data-group] [data-panel]')
     .evaluateAll((panels) =>
       panels.map((panel) => panel.getBoundingClientRect().width),
     )
@@ -45,7 +45,9 @@ test('keeps both panels at their 264px floor, down to the minimum window', async
   // The separator is a 0px-wide focusable element (its 10px hit target is
   // virtual), so it has no bounding box for `toBeVisible` — assert it takes
   // keyboard focus instead.
-  const separator = appWindow.getByRole('separator')
+  const separator = appWindow.getByRole('separator', {
+    name: 'Resize Inspector',
+  })
   await separator.focus()
   await expect(separator).toBeFocused()
 
@@ -67,7 +69,9 @@ test('keeps both panels at their 264px floor, down to the minimum window', async
   // Act — the pointer path clamps identically: grab the separator's 10px
   // virtual hit target at the split and drag far past the left floor.
   const splitX = await appWindow.evaluate(() => {
-    const first = document.querySelector('[data-group] [data-panel]')
+    const first = document.querySelector(
+      '[data-group] [data-group] [data-panel]',
+    )
     if (!first) throw new Error('left panel not found for split measurement')
     return first.getBoundingClientRect().right
   })
@@ -107,7 +111,9 @@ test('keeps both panels at their 264px floor, down to the minimum window', async
   // detail metrics being crushed even when the document-level scrollWidth
   // check above cannot.
   await appWindow.locator(`[data-skill-name="${SNAPSHOT_SKILL_NAME}"]`).click()
-  const rightPanel = appWindow.locator('[data-group] [data-panel]').nth(1)
+  const rightPanel = appWindow
+    .locator('[data-group] [data-group] [data-panel]')
+    .nth(1)
   // Wait for the detail pane to actually mount before measuring — an empty
   // panel has no descendants to overflow and would pass vacuously.
   await expect(rightPanel.getByText(SNAPSHOT_SKILL_NAME).first()).toBeVisible()

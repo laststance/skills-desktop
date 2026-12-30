@@ -6,6 +6,8 @@ import {
   PANEL_MIN_WIDTH_PX,
   RELEASE_NOTES_LAST_SEEN_VERSION_KEY,
   RENDERER_PREFERENCES_STORAGE_KEY,
+  SIDEBAR_MAX_WIDTH_PX,
+  SIDEBAR_MIN_WIDTH_PX,
 } from '@/shared/constants'
 
 import { createReportingLocalStorage } from './reportingLocalStorage'
@@ -15,6 +17,7 @@ import {
   setInspectorOpen,
   setInspectorWidthPx,
   setMarkdownPreviewMode,
+  setSidebarWidthPx,
   setSkillsViewMode,
   syncRendererPreferences,
   type RendererPreferencesState,
@@ -78,6 +81,17 @@ const PREFERENCE_FIELDS: {
     isNew: true,
     isEdit: setInspectorWidthPx.match,
   },
+  sidebarWidthPx: {
+    // A width outside the limits was never on screen.
+    isValid: (value): value is number | null =>
+      value === null ||
+      (typeof value === 'number' &&
+        value >= SIDEBAR_MIN_WIDTH_PX &&
+        value <= SIDEBAR_MAX_WIDTH_PX),
+    fallback: null,
+    isNew: true,
+    isEdit: setSidebarWidthPx.match,
+  },
 }
 
 /** Narrows an object key to a saved field.
@@ -104,6 +118,7 @@ function mapPreferences(
     lastSeenVersion: pick('lastSeenVersion'),
     inspectorOpen: pick('inspectorOpen'),
     inspectorWidthPx: pick('inspectorWidthPx'),
+    sidebarWidthPx: pick('sidebarWidthPx'),
   }
 }
 

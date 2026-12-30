@@ -266,6 +266,16 @@ function createMenu(): void {
             typedSend(mainWindow.webContents, 'view:toggleInspector')
           },
         },
+        {
+          // A double-click on the sidebar edge does the same, but few find it.
+          label: 'Reset Sidebar Width',
+          click: (_item, focusedWindow): void => {
+            const mainWindow = getMainWindow()
+            // As above: only for the main window while it is in front.
+            if (mainWindow === null || focusedWindow !== mainWindow) return
+            typedSend(mainWindow.webContents, 'view:resetSidebarWidth')
+          },
+        },
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },

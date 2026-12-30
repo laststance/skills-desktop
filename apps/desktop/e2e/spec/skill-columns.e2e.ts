@@ -37,7 +37,7 @@ async function countTreeColumns(page: Page): Promise<number> {
 /** Reads the width of the right pane in whole pixels. */
 async function readInspectorWidth(page: Page): Promise<number> {
   return page
-    .locator('[data-group] [data-panel]')
+    .locator('[data-group] [data-group] [data-panel]')
     .nth(1)
     .evaluate((panel) => Math.round(panel.getBoundingClientRect().width))
 }
@@ -165,7 +165,7 @@ test('starts with the Inspector as it was left: hidden, and then at its last wid
     const page = await firstApp.firstWindow()
     await waitForInitialScan(page)
     await resizeWindowContent(firstApp, page, 1200, 800)
-    await page.getByRole('separator').focus()
+    await page.getByRole('separator', { name: 'Resize Inspector' }).focus()
     await page.keyboard.press('ArrowRight')
     await expect.poll(async () => readInspectorWidth(page)).toBeLessThan(464)
     savedWidth = await readInspectorWidth(page)

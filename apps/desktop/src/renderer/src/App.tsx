@@ -2,17 +2,28 @@ import type React from 'react'
 import { Activity } from 'react'
 import { Panel, Group, Separator } from 'react-resizable-panels'
 
+import {
+  SIDEBAR_DEFAULT_WIDTH_PX,
+  SIDEBAR_MIN_WIDTH_PX,
+} from '@/shared/constants'
+
 import { AppToaster } from './components/AppToaster'
 import { BackgroundCanvas } from './components/background/BackgroundCanvas'
 import { DeletedItemsDialog } from './components/deletedItems/DeletedItemsDialog'
 import { DetailPanel } from './components/layout/DetailPanel'
 import { MainContent } from './components/layout/MainContent'
+import { ResizeSeparator } from './components/layout/ResizeSeparator'
 import { Sidebar } from './components/layout/Sidebar'
 import { SkillDetailDialog } from './components/layout/SkillDetailDialog'
 import {
   INSPECTOR_PANEL_ID,
+  INSPECTOR_SEPARATOR_ID,
   useInspectorPanel,
 } from './components/layout/useInspectorPanel'
+import {
+  SIDEBAR_PANEL_ID,
+  useSidebarPanel,
+} from './components/layout/useSidebarPanel'
 import { TooltipProvider } from './components/ui/tooltip'
 import { UpdateToast } from './components/UpdateToast'
 import { SkillFilesProvider } from './hooks/SkillFilesProvider'
@@ -56,7 +67,9 @@ function useProtectionSync(): void {
 
 /**
  * Skills Desktop main application component
- * Layout: Sidebar (272px) | Main | Inspector, with independently controlled section opacity.
+ * Layout: Sidebar | Main | Inspector, with independently controlled section opacity.
+ * Both edges between them can be dragged. Main and Inspector share an inner group, so
+ * {@link useInspectorPanel} works with the space that the sidebar leaves.
  * The Inspector can be hidden; a selected skill then opens in {@link SkillDetailDialog}.
  * Theme application is handled by Redux listener middleware
  */
@@ -80,6 +93,7 @@ const App = function App(): React.ReactElement {
   // first launch of the new version with a link to the GitHub release notes.
   useReleaseNotesToast()
 
+  const sidebar = useSidebarPanel()
   const inspector = useInspectorPanel()
   const isSkillDetailDialogOpen = useAppSelector(selectIsSkillDetailDialogOpen)
   const isDeletedItemsOpen = useAppSelector(
@@ -111,64 +125,92 @@ const App = function App(): React.ReactElement {
         >
           <BackgroundCanvas />
           {/* Each pane inherits background alpha; foreground opacity and floating UI stay independent. */}
-          <div
-            data-window-section="left"
-            className="window-surface flex h-full shrink-0"
-            style={getWindowSurfaceStyle(
-              opacityMode,
-              leftOpacity,
-              entireOpacity,
-            )}
-          >
-            <Sidebar />
-          </div>
           <Group
             orientation="horizontal"
             className="flex-1 h-full"
-            elementRef={inspector.attachGroup}
-            onLayoutChanged={inspector.onLayoutChanged}
+            elementRef={sidebar.attachGroup}
+            onLayoutChanged={sidebar.onLayoutChanged}
+            // The library's 10px would reach over the sidebar's scrollbar.
+            resizeTargetMinimumSize={{ fine: 8, coarse: 20 }}
           >
-            <Panel defaultSize="50%" minSize={inspector.minSize}>
+            <Panel
+              id={SIDEBAR_PANEL_ID}
+              panelRef={sidebar.panelRef}
+              defaultSize={SIDEBAR_DEFAULT_WIDTH_PX}
+              minSize={SIDEBAR_MIN_WIDTH_PX}
+              maxSize={sidebar.maxSize}
+              groupResizeBehavior="preserve-pixel-size"
+            >
               <div
-                data-window-section="center"
-                className="window-surface h-full bg-background"
+                data-window-section="left"
+                className="window-surface flex h-full"
                 style={getWindowSurfaceStyle(
                   opacityMode,
-                  centerOpacity,
+                  leftOpacity,
                   entireOpacity,
                 )}
               >
-                <MainContent />
+                <Sidebar />
               </div>
             </Panel>
-            <Separator
-              className={separatorClass}
-              disabled={!inspector.isOpen}
+            {/* Its own double-click would save the pixels; a reset saves "default". */}
+            <ResizeSeparator
+              aria-label="Resize sidebar"
+              disableDoubleClick
+              onDoubleClick={sidebar.reset}
             />
-            {/* Both panels keep the 50% default: a double-click on the separator
-                goes back to it. The saved width is applied by the hook. */}
-            <Panel
-              id={INSPECTOR_PANEL_ID}
-              panelRef={inspector.panelRef}
-              defaultSize="50%"
-              minSize={inspector.minSize}
-              collapsible
-              groupResizeBehavior={inspector.groupResizeBehavior}
-            >
-              {/* Hidden, not unmounted: the Dashboard keeps its scroll position. */}
-              <Activity mode={inspector.isOpen ? 'visible' : 'hidden'}>
-                <div
-                  data-window-section="right"
-                  className="window-surface h-full"
-                  style={getWindowSurfaceStyle(
-                    opacityMode,
-                    rightOpacity,
-                    entireOpacity,
-                  )}
+            <Panel minSize={sidebar.contentMinSize}>
+              <Group
+                orientation="horizontal"
+                className="h-full"
+                elementRef={inspector.attachGroup}
+                onLayoutChanged={inspector.onLayoutChanged}
+              >
+                <Panel defaultSize="50%" minSize={inspector.minSize}>
+                  <div
+                    data-window-section="center"
+                    className="window-surface h-full bg-background"
+                    style={getWindowSurfaceStyle(
+                      opacityMode,
+                      centerOpacity,
+                      entireOpacity,
+                    )}
+                  >
+                    <MainContent />
+                  </div>
+                </Panel>
+                <Separator
+                  id={INSPECTOR_SEPARATOR_ID}
+                  aria-label="Resize Inspector"
+                  className={separatorClass}
+                  disabled={!inspector.isOpen}
+                />
+                {/* Both panels keep the 50% default: a double-click on the separator
+                    goes back to it. The saved width is applied by the hook. */}
+                <Panel
+                  id={INSPECTOR_PANEL_ID}
+                  panelRef={inspector.panelRef}
+                  defaultSize="50%"
+                  minSize={inspector.minSize}
+                  collapsible
+                  groupResizeBehavior={inspector.groupResizeBehavior}
                 >
-                  <DetailPanel />
-                </div>
-              </Activity>
+                  {/* Hidden, not unmounted: the Dashboard keeps its scroll position. */}
+                  <Activity mode={inspector.isOpen ? 'visible' : 'hidden'}>
+                    <div
+                      data-window-section="right"
+                      className="window-surface h-full"
+                      style={getWindowSurfaceStyle(
+                        opacityMode,
+                        rightOpacity,
+                        entireOpacity,
+                      )}
+                    >
+                      <DetailPanel />
+                    </div>
+                  </Activity>
+                </Panel>
+              </Group>
             </Panel>
           </Group>
         </div>
