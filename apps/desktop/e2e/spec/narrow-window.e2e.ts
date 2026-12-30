@@ -96,9 +96,7 @@ test('the filters share one line and the search placeholder is whole at every wi
   const search = appWindow.getByRole('combobox', { name: /^Search skills/ })
   const filters = [
     appWindow.getByRole('button', { name: /^Installed category filter/ }),
-    appWindow
-      .getByRole('button', { name: /Filter by source repository|repo/i })
-      .first(),
+    appWindow.getByRole('button', { name: /Filter by source repository/ }),
     appWindow.getByRole('button', { name: /^Orphan view/ }),
   ]
   await expect(filters[2]).toBeVisible()
