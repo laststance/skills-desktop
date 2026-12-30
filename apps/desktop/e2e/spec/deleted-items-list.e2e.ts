@@ -25,6 +25,7 @@ import {
   canReadUserTrash,
   cleanupTrashEntries,
   diffUserTrash,
+  findTrashEntriesByRunId,
   isSameVolumeAsUserTrash,
   snapshotUserTrash,
 } from '../helpers/user-trash'
@@ -200,14 +201,8 @@ test('View after deleting hidden agents’ folders lists exactly the paths that 
       appWindow.getByRole('button', { name: 'View', exact: true }),
     ).toBeVisible()
   } finally {
-    // Only entries that carry this run's id, in their name or directly inside.
     cleanupTrashEntries(
-      diffUserTrash(trashBefore).newPaths.filter(
-        (path) =>
-          basename(path).includes(runId) ||
-          (lstatSync(path).isDirectory() &&
-            readdirSync(path).some((name) => name.includes(runId))),
-      ),
+      findTrashEntriesByRunId(diffUserTrash(trashBefore).newPaths, runId),
     )
   }
 })

@@ -1652,7 +1652,9 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
     await screen.getByRole('button', { name: /^Delete$/ }).click()
 
     // Assert
-    await expect.poll(() => mockClearOrphanSymlinks.mock.calls.length).toBe(1)
+    // refreshAllData runs after the selection hand-off point.
+    await expect.poll(() => mockRefreshAllData.mock.calls.length).toBe(1)
+    expect(mockClearOrphanSymlinks).toHaveBeenCalledTimes(1)
     expect(store.getState().skills.selectedSkillNames).toEqual([
       sourceSkillName,
     ])
@@ -1748,7 +1750,9 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
     await screen.getByRole('button', { name: /^Delete$/ }).click()
 
     // Assert
-    await expect.poll(() => mockClearOrphanSymlinks.mock.calls.length).toBe(1)
+    // refreshAllData runs after the selection hand-off point.
+    await expect.poll(() => mockRefreshAllData.mock.calls.length).toBe(1)
+    expect(mockClearOrphanSymlinks).toHaveBeenCalledTimes(1)
     expect(store.getState().skills.selectedSkillNames).toEqual([
       sourceSkillName,
     ])
@@ -1847,26 +1851,23 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
     )
   })
 
-  test('restores unresolved mixed delete selection when source delete rejects', async () => {
-    const { screen, store } = await renderMainContent()
+  /**
+   * Open the delete confirmation for one skill and one orphan with a single
+   * dangling Devin link, both ticked.
+   * @param store - Store of the rendered MainContent.
+   * @returns Nothing; the confirmation dialog is open afterwards.
+   * @example await openMixedDeleteConfirm(store)
+   */
+  async function openMixedDeleteConfirm(
+    store: Awaited<ReturnType<typeof renderMainContent>>['store'],
+  ): Promise<void> {
     const { setBulkConfirm } =
       await import('@/renderer/src/redux/slices/uiSlice')
     const { fetchSkills, toggleSelection } =
       await import('@/renderer/src/redux/slices/skillsSlice')
-    const sourceSkillName = toSkillName('source-task')
-    const orphanSkillName = toSkillName('abandoned')
-    const sourceSkill: Skill = {
-      name: sourceSkillName,
-      description: '',
-      path: toAbsolutePath('/Users/me/.agents/skills/source-task'),
-      filesystemIdentity: directoryIdentity,
-      symlinkCount: toSymlinkCount(0),
-      symlinks: [],
-      isSource: true,
-      isOrphan: false,
-    }
+    const sourceSkill = makeSkill(toSkillName('source-task'), false)
     const orphanSkill: Skill = {
-      name: orphanSkillName,
+      name: toSkillName('abandoned'),
       description: '',
       path: toAbsolutePath('/Users/me/.agents/skills/abandoned'),
       symlinkCount: toSymlinkCount(0),
@@ -1883,42 +1884,199 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
       isSource: false,
       isOrphan: true,
     }
-    mockSkillsDeleteSkills.mockRejectedValueOnce(new Error('Disk offline'))
-
-    // Arrange: source delete rejects before orphan cleanup can run, so both
-    // unresolved rows must remain selected for a later retry.
     store.dispatch(fetchSkills.fulfilled([sourceSkill, orphanSkill], 'req-id'))
-    store.dispatch(toggleSelection(sourceSkillName))
-    store.dispatch(toggleSelection(orphanSkillName))
+    store.dispatch(toggleSelection(sourceSkill.name))
+    store.dispatch(toggleSelection(orphanSkill.name))
     store.dispatch(
       setBulkConfirm({
         kind: 'delete',
         origin: 'selection',
-        skillNames: [sourceSkillName, orphanSkillName],
+        skillNames: [sourceSkill.name, orphanSkill.name],
         agentId: null,
         agentName: null,
         sourceSummary: null,
         ...partitionGlobalDeleteTargets(
           [sourceSkill, orphanSkill],
-          [sourceSkillName, orphanSkillName],
+          [sourceSkill.name, orphanSkill.name],
         ),
       }),
     )
+  }
+
+  test('offers the full 15 seconds of Undo after a mixed delete with a slow orphan cleanup', async () => {
+    // Arrange: only Date is mocked, and the cleanup moves it 5 seconds on.
+    vi.setSystemTime(new Date('2026-12-30T12:00:00.000Z'))
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    mockClearOrphanSymlinks.mockImplementation(async () => {
+      vi.setSystemTime(new Date('2026-12-30T12:00:05.000Z'))
+      return {
+        items: [
+          {
+            skillName: toSkillName('abandoned'),
+            outcome: 'orphan-cleared',
+            removed: [
+              {
+                path: toAbsolutePath(
+                  '/Users/me/.config/devin/skills/abandoned',
+                ),
+                kind: 'symlink',
+              },
+            ],
+          },
+        ],
+      }
+    })
+    // The main process starts the undo time at the end of the skill delete.
+    mockSkillsDeleteSkills.mockImplementation(async () => ({
+      items: [
+        {
+          skillName: toSkillName('source-task'),
+          outcome: 'deleted',
+          tombstoneId: tombstoneId('source-task-delete'),
+          removed: [
+            {
+              path: toAbsolutePath('/home/user/.agents/skills/source-task'),
+              kind: 'folder',
+            },
+          ],
+        },
+      ],
+      undoExpiresAt: toIsoTimestamp(
+        new Date(Date.now() + 15_000).toISOString(),
+      ),
+    }))
+    const { screen, store } = await renderMainContent()
+    await openMixedDeleteConfirm(store)
 
     // Act
     await screen.getByRole('button', { name: /^Delete$/ }).click()
 
     // Assert
-    await expect.poll(() => mockSkillsDeleteSkills.mock.calls.length).toBe(1)
-    expect(mockClearOrphanSymlinks).not.toHaveBeenCalled()
+    await expect
+      .poll(() => vi.mocked(toast).mock.calls.find(isUndoToastCall))
+      .toBeDefined()
+    expect(
+      vi.mocked(toast).mock.calls.find(isUndoToastCall)?.[1].duration,
+    ).toBe(15_000)
+    expect(store.getState().ui.undoToast?.summary).toBe(
+      'Deleted 1 skill. Cleaned up 1 orphan symlink.',
+    )
+  })
+
+  test('still lists the removed orphan symlinks when the skill delete rejects after them', async () => {
+    // Arrange
+    mockClearOrphanSymlinks.mockResolvedValue({
+      items: [
+        {
+          skillName: toSkillName('abandoned'),
+          outcome: 'orphan-cleared',
+          removed: [
+            {
+              path: toAbsolutePath('/Users/me/.config/devin/skills/abandoned'),
+              kind: 'symlink',
+            },
+          ],
+        },
+      ],
+    })
+    mockSkillsDeleteSkills.mockRejectedValueOnce(new Error('Disk offline'))
+    const { screen, store } = await renderMainContent()
+    await openMixedDeleteConfirm(store)
+
+    // Act
+    await screen.getByRole('button', { name: /^Delete$/ }).click()
+
+    // Assert: only the skill is left to retry.
+    await expect.poll(() => mockRefreshAllData.mock.calls.length).toBe(1)
+    expect(store.getState().skills.selectedSkillNames).toEqual(['source-task'])
+    await expect
+      .element(screen.getByText('1 selected', { exact: true }))
+      .toBeVisible()
+    expect(vi.mocked(toast.error)).toHaveBeenCalledExactlyOnceWith(
+      'Bulk delete failed',
+      expect.objectContaining({
+        description: 'Cleaned up 1 orphan symlink. 1 deletion failed.',
+      }),
+    )
+    pressView(vi.mocked(toast.error).mock.lastCall?.[1])
+    expect(store.getState().ui.deletedItems).toMatchObject({
+      title: 'Cleaned up 1 orphan symlink',
+      groups: [
+        {
+          label: 'Orphan symlinks',
+          entries: [
+            {
+              path: '/Users/me/.config/devin/skills/abandoned',
+              kind: 'symlink',
+            },
+          ],
+        },
+      ],
+      notDeleted: [
+        {
+          label: '/home/user/.agents/skills/source-task',
+          message: 'Disk offline',
+        },
+      ],
+      undo: null,
+    })
+  })
+
+  test('keeps both rows ticked and offers no list when the orphan cleanup and the skill delete both reject', async () => {
+    // Arrange
+    mockClearOrphanSymlinks.mockRejectedValueOnce(new Error('Disk offline'))
+    mockSkillsDeleteSkills.mockRejectedValueOnce(new Error('Disk offline'))
+    const { screen, store } = await renderMainContent()
+    await openMixedDeleteConfirm(store)
+
+    // Act
+    await screen.getByRole('button', { name: /^Delete$/ }).click()
+
+    // Assert
+    await expect.poll(() => mockRefreshAllData.mock.calls.length).toBe(1)
     expect(store.getState().skills.selectedSkillNames).toEqual([
-      sourceSkillName,
-      orphanSkillName,
+      'source-task',
+      'abandoned',
     ])
     await expect
       .element(screen.getByText('2 selected', { exact: true }))
       .toBeVisible()
-    expect(mockRefreshAllData).toHaveBeenCalledTimes(1)
+    // Exactly this text: nothing was removed, so there is no View button.
+    expect(vi.mocked(toast.error)).toHaveBeenCalledExactlyOnceWith(
+      'Bulk delete failed',
+      { description: 'Disk offline' },
+    )
+  })
+
+  test('unticks an orphan that needs a rescan when the skill delete rejects after it', async () => {
+    // Arrange
+    mockClearOrphanSymlinks.mockResolvedValue({
+      items: [
+        {
+          skillName: toSkillName('abandoned'),
+          outcome: 'error',
+          error: {
+            message: 'Reviewed symlink changed since review',
+            code: 'ESTALE',
+          },
+        },
+      ],
+    })
+    mockSkillsDeleteSkills.mockRejectedValueOnce(new Error('Disk offline'))
+    const { screen, store } = await renderMainContent()
+    await openMixedDeleteConfirm(store)
+
+    // Act
+    await screen.getByRole('button', { name: /^Delete$/ }).click()
+
+    // Assert
+    await expect.poll(() => mockRefreshAllData.mock.calls.length).toBe(1)
+    expect(store.getState().skills.selectedSkillNames).toEqual(['source-task'])
+    await expect
+      .element(screen.getByText('1 selected', { exact: true }))
+      .toBeVisible()
   })
 
   test('restores orphan-only selection and refreshes when reviewed orphan cleanup rejects', async () => {
@@ -4189,10 +4347,8 @@ describe('MainContent selection hand-off after a bulk op settles', () => {
 })
 
 describe('MainContent bulk delete failure toasts', () => {
-  test('marks orphan rows as errored when cleanup rejects after a source delete succeeds', async () => {
-    // Arrange — a source row deletes successfully, then orphan cleanup rejects;
-    // because prior successes exist, the orphan rows are appended as errors
-    // rather than restoring the whole selection.
+  test('still deletes the skills and offers Undo when the orphan cleanup before them rejects', async () => {
+    // Arrange: the orphan cleanup rejects, then the skill delete succeeds.
     const { screen, store } = await renderMainContent()
     const { setBulkConfirm } =
       await import('@/renderer/src/redux/slices/uiSlice')
@@ -4266,10 +4422,11 @@ describe('MainContent bulk delete failure toasts', () => {
     // Act
     await screen.getByRole('button', { name: /^Delete$/ }).click()
 
-    // Assert — the successful source delete still produced an undo toast, so the
-    // batch did not abort when orphan cleanup rejected.
-    await expect.poll(() => mockClearOrphanSymlinks.mock.calls.length).toBe(1)
-    await expect.poll(() => store.getState().ui.undoToast).not.toBeNull()
+    // Assert
+    await expect
+      .poll(() => store.getState().ui.undoToast?.summary)
+      .toBe('Deleted 1 of 2 skills.')
+    expect(mockClearOrphanSymlinks).toHaveBeenCalledTimes(1)
   })
 
   test('does nothing further when the delete IPC reports no items at all', async () => {

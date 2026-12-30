@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 
 /**
  * The developer's real `~/.Trash`. macOS `shell.trashItem` is uid-based
@@ -135,6 +135,40 @@ export function findMatchingTrashedAgentDir(
     }
     if (entryContents.length !== sortedExpected.length) return false
     return entryContents.every((name, idx) => name === sortedExpected[idx])
+  })
+}
+
+/**
+ * Find the trash entries of one test run by its id. Used in a `finally` block
+ * when the run's fixtures carry the id in their names, so it never throws: an
+ * unrelated entry that vanished or cannot be read is no match.
+ *
+ * @param newPaths - Absolute paths from `diffUserTrash().newPaths`.
+ * @param runId - Unique id that the test put into its fixture names.
+ * @returns
+ * - Paths that have the id in their own name or in a direct child's name.
+ * - An empty array when no entry matches OR `runId` is empty.
+ *
+ * @example
+ * const { newPaths } = diffUserTrash(before)
+ * cleanupTrashEntries(findTrashEntriesByRunId(newPaths, runId))
+ */
+export function findTrashEntriesByRunId(
+  newPaths: readonly string[],
+  runId: string,
+): string[] {
+  // Every name includes an empty string, so it would match foreign entries.
+  if (runId === '') return []
+  return newPaths.filter((entryPath) => {
+    if (basename(entryPath).includes(runId)) return true
+    try {
+      return (
+        lstatSync(entryPath).isDirectory() &&
+        readdirSync(entryPath).some((name) => name.includes(runId))
+      )
+    } catch {
+      return false
+    }
   })
 }
 

@@ -100,7 +100,7 @@ Rules that keep the list true:
 | Skill delete, some orphan symlinks already gone         | Today's text for the rest, then `1 orphan symlink was already gone.`     |
 | Skill delete, only orphan symlinks and all already gone | Info: `The orphan symlinks were already gone`                            |
 
-The orphan cleanup of a mixed delete still runs after the skills. It can use some of the 15 seconds, but the countdown shows the real time that is left.
+The orphan cleanup of a mixed delete runs before the skills, so the toast offers the full 15 seconds. When the skill delete then fails as a whole, the toast is an error with `View`, and the list shows the orphan symlinks that are gone.
 
 ### `DeletedItemsDialog`
 
@@ -263,7 +263,7 @@ Codex read the code cold before the design, and read this plan after the enginee
 
 - Used from the first pass: the Git diff look, the filter, the copy button, rows that turn to `Restored`, already missing symlinks, real folders called symlinks, entries lost on failure, and both `Undo` timing problems.
 - Used from the second pass: `Undo` and prune in one queue, one owner per timer, the protected check after the rename, rollback at the two exits without one, the missing link at the final rename, real paths behind a symlinked agent folder, every link of a protected orphan, and errors of one skill that do not reject the whole answer.
-- Not used: one recovery file for the whole batch, because the markers already cover everything after the first milliseconds. Orphan cleanup before the skills, because the countdown shows the real time. Separate lists of missing and failed orphan links, because the reviewed links and the removed ones already give the number.
+- Not used: one recovery file for the whole batch, because the markers already cover everything after the first milliseconds. Orphan cleanup before the skills, because the countdown shows the real time (changed later, see [#489](https://github.com/laststance/skills-desktop/issues/489)). Separate lists of missing and failed orphan links, because the reviewed links and the removed ones already give the number.
 
 ## What I noticed about how you think
 
