@@ -1,13 +1,18 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
+import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
+import '@/renderer/src/styles/globals.css'
 import { toSearchQuery } from '@/shared/types'
 
 const mockSourceGetStats = vi.fn()
 const mockSkillsGetAll = vi.fn()
 const mockScanStaleLockEntries = vi.fn()
+const mockReadSkillLock = vi.fn()
+const mockWriteText = vi.fn()
 const mockAgentsGetAll = vi.fn()
 const mockProtectionCheck = vi.fn()
 const mockRevealInFinder = vi.fn()
@@ -27,6 +32,9 @@ vi.mock('sonner', () => ({
   }),
 }))
 
+const SKILL_LOCK_PATH = '/Users/test/.agents/.skill-lock.json'
+const SKILL_LOCK_TEXT = '{\n  "version": 3,\n  "skills": {}\n}\n'
+
 beforeEach(() => {
   mockSourceGetStats.mockReset()
   mockSourceGetStats.mockResolvedValue({
@@ -42,6 +50,20 @@ beforeEach(() => {
     names: [],
     unprunable: [],
   })
+  mockReadSkillLock.mockReset()
+  mockReadSkillLock.mockResolvedValue({
+    status: 'ready',
+    kind: 'text',
+    data: {
+      name: '.skill-lock.json',
+      content: SKILL_LOCK_TEXT,
+      extension: '.json',
+      lineCount: 4,
+    },
+  })
+  mockWriteText.mockReset()
+  mockWriteText.mockResolvedValue(undefined)
+  vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(mockWriteText)
   mockProtectionCheck.mockReset()
   mockProtectionCheck.mockResolvedValue({ records: [], unreadableRecords: [] })
   mockAgentsGetAll.mockReset()
@@ -61,6 +83,7 @@ beforeEach(() => {
     skills: {
       getAll: mockSkillsGetAll,
       scanStaleLockEntries: mockScanStaleLockEntries,
+      readSkillLock: mockReadSkillLock,
     },
     agents: {
       getAll: mockAgentsGetAll,
@@ -77,6 +100,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 /**
@@ -94,6 +118,10 @@ async function createStore() {
     await import('@/renderer/src/redux/slices/skillLockSlice')
   const { default: protectionReducer } =
     await import('@/renderer/src/redux/slices/protectionSlice')
+  const { default: settingsReducer } =
+    await import('@/renderer/src/redux/slices/settingsSlice')
+  const { default: rendererPreferencesReducer } =
+    await import('@/renderer/src/redux/slices/rendererPreferencesSlice')
 
   return configureStore({
     reducer: {
@@ -102,6 +130,8 @@ async function createStore() {
       agents: agentsReducer,
       skillLock: skillLockReducer,
       protection: protectionReducer,
+      settings: settingsReducer,
+      rendererPreferences: rendererPreferencesReducer,
     },
   })
 }
@@ -111,7 +141,9 @@ async function renderSourceCard() {
   const { SourceCard } = await import('./SourceCard')
   const screen = await render(
     <Provider store={store}>
-      <SourceCard />
+      <TooltipProvider>
+        <SourceCard />
+      </TooltipProvider>
     </Provider>,
   )
   return { screen, store }
@@ -417,4 +449,241 @@ test('removes global Sync while retaining source refresh and folder actions', as
   await expect
     .element(screen.getByRole('button', { name: 'Source folder actions' }))
     .toBeVisible()
+})
+
+describe('Sidebar → SourceCard skill lock', () => {
+  /** Source stats as the main process sends them while there is a skill lock. */
+  const statsWithSkillLock = {
+    path: '/Users/test/.agents/skills',
+    skillCount: 2,
+    totalSize: '4 KB',
+    skillLockPath: SKILL_LOCK_PATH,
+  }
+
+  test('offers the skill lock before Refresh and the folder actions', async () => {
+    // Arrange
+    mockSourceGetStats.mockResolvedValue(statsWithSkillLock)
+
+    // Act
+    const { screen } = await renderSourceCard()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('button', { name: 'View .skill-lock.json' }))
+      .toBeVisible()
+    expect(
+      screen
+        .getByRole('button')
+        .elements()
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      'View .skill-lock.json',
+      'Refresh skills and agent status',
+      'Source folder actions',
+    ])
+  })
+
+  test('has no skill lock button before the stats load or without the file, and gets one after Refresh', async () => {
+    // Arrange
+    let sendStats: (stats: unknown) => void = () => undefined
+    mockSourceGetStats.mockReturnValue(
+      new Promise((resolve) => {
+        sendStats = resolve
+      }),
+    )
+    const { screen } = await renderSourceCard()
+    const button = screen.getByRole('button', { name: 'View .skill-lock.json' })
+    await expect.element(screen.getByText('~/.agents/skills')).toBeVisible()
+    expect(button.query()).toBeNull()
+
+    // Act: the stats arrive, and no file is there.
+    sendStats({ ...statsWithSkillLock, skillLockPath: null })
+
+    // Assert
+    await expect.element(screen.getByText('2 skills')).toBeVisible()
+    expect(button.query()).toBeNull()
+
+    // Act: the user installs a skill in Terminal, then refreshes.
+    mockSourceGetStats.mockResolvedValue(statsWithSkillLock)
+    await screen.getByRole('button', { name: /^Refresh skills/i }).click()
+
+    // Assert
+    await expect.element(button).toBeVisible()
+  })
+
+  test('keeps every filter while the skill lock is opened, clicked and closed', async () => {
+    // Arrange
+    mockSourceGetStats.mockResolvedValue(statsWithSkillLock)
+    const { screen, store } = await renderSourceCard()
+    const { selectAgent, setSearchQuery, setSkillTypeFilter } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    store.dispatch(selectAgent('claude-code'))
+    store.dispatch(setSearchQuery(toSearchQuery('task')))
+    store.dispatch(setSkillTypeFilter('local'))
+
+    // Act
+    await screen.getByRole('button', { name: 'View .skill-lock.json' }).click()
+    const dialog = screen.getByRole('dialog', { name: '.skill-lock.json' })
+    await dialog.getByText(SKILL_LOCK_PATH).click()
+    await dialog.getByText('"version"').first().click()
+    await dialog.getByRole('button', { name: 'Close' }).click()
+
+    // Assert
+    await expect.poll(() => dialog.query()).toBeNull()
+    // The focus is back on the button, but a tooltip would cover the path below it.
+    await expect
+      .element(screen.getByRole('button', { name: 'View .skill-lock.json' }))
+      .toHaveFocus()
+    expect(screen.getByRole('tooltip').query()).toBeNull()
+    expect(store.getState().ui).toMatchObject({
+      selectedAgentId: 'claude-code',
+      searchQuery: 'task',
+      skillTypeFilter: 'local',
+    })
+  })
+
+  test('shows what is in the file now each time the skill lock is opened', async () => {
+    // Arrange
+    mockSourceGetStats.mockResolvedValue(statsWithSkillLock)
+    const { screen } = await renderSourceCard()
+    const button = screen.getByRole('button', { name: 'View .skill-lock.json' })
+    await button.click()
+    const dialog = screen.getByRole('dialog', { name: '.skill-lock.json' })
+    await expect.element(dialog.getByText('"version"').first()).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await expect.poll(() => dialog.query()).toBeNull()
+    mockReadSkillLock.mockResolvedValue({
+      status: 'ready',
+      kind: 'text',
+      data: {
+        name: '.skill-lock.json',
+        content: '{ "changed": true }',
+        extension: '.json',
+        lineCount: 1,
+      },
+    })
+
+    // Act
+    await button.click()
+
+    // Assert
+    await expect.element(dialog.getByText('"changed"').first()).toBeVisible()
+    expect(dialog.getByText('"version"').query()).toBeNull()
+  })
+
+  test('returns the focus to its button when the skill lock is closed, or to Refresh when the button is gone', async () => {
+    // Arrange
+    mockSourceGetStats.mockResolvedValue(statsWithSkillLock)
+    const { screen, store } = await renderSourceCard()
+    const button = screen.getByRole('button', { name: 'View .skill-lock.json' })
+    const dialog = screen.getByRole('dialog', { name: '.skill-lock.json' })
+    await button.click()
+    await expect.element(dialog).toBeVisible()
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect.element(button).toHaveFocus()
+
+    // Act: a refresh behind the dialog finds that the file was deleted.
+    await button.click()
+    await expect.element(dialog).toBeVisible()
+    mockSourceGetStats.mockResolvedValue({
+      ...statsWithSkillLock,
+      skillLockPath: null,
+    })
+    const { fetchSourceStats } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    await store.dispatch(fetchSourceStats())
+    await expect.element(dialog.getByText(SKILL_LOCK_PATH)).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect
+      .element(screen.getByRole('button', { name: /^Refresh skills/i }))
+      .toHaveFocus()
+  })
+
+  test.each([
+    {
+      code: 'missing',
+      text: 'This file is no longer available. Refresh to update the list.',
+    },
+    { code: 'limit', text: 'This file exceeds the preview size limit.' },
+    { code: 'denied', text: 'This file could not be read.' },
+  ])(
+    'says why the skill lock is not shown, and offers no copy: $code',
+    async ({ code, text }) => {
+      // Arrange
+      mockSourceGetStats.mockResolvedValue(statsWithSkillLock)
+      mockReadSkillLock.mockResolvedValue({ status: 'error', code })
+      const { screen } = await renderSourceCard()
+
+      // Act
+      await screen
+        .getByRole('button', { name: 'View .skill-lock.json' })
+        .click()
+
+      // Assert
+      await expect.element(screen.getByText(text)).toBeVisible()
+      await expect
+        .element(screen.getByRole('button', { name: 'Copy' }))
+        .toBeDisabled()
+    },
+  )
+
+  test('says that the file is loading until the text arrives', async () => {
+    // Arrange
+    mockSourceGetStats.mockResolvedValue(statsWithSkillLock)
+    mockReadSkillLock.mockReturnValue(new Promise(() => undefined))
+    const { screen } = await renderSourceCard()
+
+    // Act
+    await screen.getByRole('button', { name: 'View .skill-lock.json' }).click()
+
+    // Assert
+    await expect.element(screen.getByText('Loading preview…')).toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: 'Copy' }))
+      .toBeDisabled()
+  })
+
+  test('copies the exact text of the skill lock and says so', async () => {
+    // Arrange
+    mockSourceGetStats.mockResolvedValue(statsWithSkillLock)
+    const { screen } = await renderSourceCard()
+    await screen.getByRole('button', { name: 'View .skill-lock.json' }).click()
+
+    // Act
+    await screen.getByRole('button', { name: 'Copy' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('button', { name: 'Copied' }))
+      .toBeVisible()
+    expect(mockWriteText).toHaveBeenCalledExactlyOnceWith(
+      '{\n  "version": 3,\n  "skills": {}\n}\n',
+    )
+    await expect
+      .element(screen.getByRole('button', { name: 'Copy' }))
+      .toBeVisible()
+  })
+
+  test('says in the dialog that a copy failed, because a toast would be behind it', async () => {
+    // Arrange
+    mockSourceGetStats.mockResolvedValue(statsWithSkillLock)
+    mockWriteText.mockRejectedValue(new Error('denied'))
+    const { screen } = await renderSourceCard()
+    await screen.getByRole('button', { name: 'View .skill-lock.json' }).click()
+
+    // Act
+    await screen.getByRole('button', { name: 'Copy' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByText('Could not copy the file'))
+      .toBeVisible()
+    expect(toastError).not.toHaveBeenCalled()
+  })
 })

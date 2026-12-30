@@ -926,8 +926,12 @@ A strip above the list says something that no row can say, because the thing has
 
 ### Dialogs, Popovers, and Toasts
 
-- Dialogs should be narrow, task-specific, and action-oriented. The details modal
-  is the one exception: it is a reading surface that stands in for the Inspector.
+- Dialogs should be narrow, task-specific, and action-oriented. Two are reading
+  surfaces instead, at most 960×720px: the details modal, which stands in for the
+  Inspector, and the skill lock (`SkillLockDialog`).
+- A path in a dialog uses `PathText`: monospace, at full length, wrapping after a slash.
+- A button that opens a dialog gets the focus back. If it has a tooltip, that opens
+  only for `:focus-visible`, so closing with the pointer does not leave it open.
 - An open dialog blocks toasts. Only above the details modal do toasts take
   clicks, because a delete can still be undone there and nothing else is asked.
 - Popovers should be visually above panels through shadow and border.

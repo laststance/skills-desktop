@@ -2051,3 +2051,118 @@ describe('runLockWrite', () => {
     consoleWarn.mockRestore()
   })
 })
+
+describe('readSkillLockText', () => {
+  // The user's own formatting, a trailing newline and broken JSON must survive.
+  const lockText = '{\n  "version": 3,\n  "skills": { "日本語": {} }\n'
+
+  beforeEach(async () => {
+    await rm(sharedHome, { recursive: true, force: true })
+    await mkdir(join(sharedHome, '.agents'), { recursive: true })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  test('shows the skill lock exactly as it is on the disk', async () => {
+    // Arrange
+    vi.stubEnv('XDG_STATE_HOME', '')
+    await writeFile(lockPath, lockText, 'utf-8')
+    const { readSkillLockText } = await serviceModule
+
+    // Act
+    const read = await readSkillLockText()
+
+    // Assert
+    expect(read).toMatchObject({
+      status: 'ready',
+      kind: 'text',
+      data: { name: '.skill-lock.json', content: lockText },
+    })
+  })
+
+  test('shows the skill lock of XDG_STATE_HOME when the user has set it', async () => {
+    // Arrange
+    const stateHome = join(sharedHome, 'state')
+    vi.stubEnv('XDG_STATE_HOME', stateHome)
+    await mkdir(join(stateHome, 'skills'), { recursive: true })
+    await writeFile(
+      join(stateHome, 'skills', '.skill-lock.json'),
+      '{"from":"state"}',
+      'utf-8',
+    )
+    await writeFile(lockPath, '{"from":"agents"}', 'utf-8')
+    const { readSkillLockText } = await serviceModule
+
+    // Act
+    const read = await readSkillLockText()
+
+    // Assert
+    expect(read).toMatchObject({ data: { content: '{"from":"state"}' } })
+  })
+
+  test('shows a skill lock that is a symlink into a dotfiles folder', async () => {
+    // Arrange
+    vi.stubEnv('XDG_STATE_HOME', '')
+    await mkdir(join(sharedHome, 'dotfiles'), { recursive: true })
+    await writeFile(
+      join(sharedHome, 'dotfiles', 'skills.json'),
+      lockText,
+      'utf-8',
+    )
+    await symlink(join(sharedHome, 'dotfiles', 'skills.json'), lockPath)
+    const { readSkillLockText } = await serviceModule
+
+    // Act
+    const read = await readSkillLockText()
+
+    // Assert
+    expect(read).toMatchObject({ data: { content: lockText } })
+  })
+
+  test.each([
+    { target: 'photo.png', content: 'not an image' },
+    { target: 'lock.bin', content: 'binary' },
+  ])(
+    'refuses a skill lock that is a symlink to $target, which has no text to show',
+    async ({ target, content }) => {
+      // Arrange
+      vi.stubEnv('XDG_STATE_HOME', '')
+      await writeFile(join(sharedHome, target), content, 'utf-8')
+      await symlink(join(sharedHome, target), lockPath)
+      const { readSkillLockText } = await serviceModule
+
+      // Act
+      const read = await readSkillLockText()
+
+      // Assert
+      expect(read).toEqual({ status: 'error', code: 'denied' })
+    },
+  )
+
+  test('says that the skill lock is gone when it was deleted after the last refresh', async () => {
+    // Arrange
+    vi.stubEnv('XDG_STATE_HOME', '')
+    const { readSkillLockText } = await serviceModule
+
+    // Act
+    const read = await readSkillLockText()
+
+    // Assert
+    expect(read).toEqual({ status: 'error', code: 'missing' })
+  })
+
+  test('refuses a skill lock over the 512 KB preview limit', async () => {
+    // Arrange
+    vi.stubEnv('XDG_STATE_HOME', '')
+    await writeFile(lockPath, ' '.repeat(512 * 1024 + 1), 'utf-8')
+    const { readSkillLockText } = await serviceModule
+
+    // Act
+    const read = await readSkillLockText()
+
+    // Assert
+    expect(read).toEqual({ status: 'error', code: 'limit' })
+  })
+})

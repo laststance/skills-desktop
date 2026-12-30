@@ -290,6 +290,13 @@ The scan drops the record when every one of those symlinks waits for a [protecte
 
 Missing-link recovery is separate from orphan cleanup. The agent menu's "Cleanup missing skills..." uses `sync:preview` / `sync:execute` with a required `agentId` to recreate only that agent's missing source-skill links. Existing symlinks and real folders are preserved. Global Sync and conflict replacement are unavailable; malformed or legacy requests are rejected before execution.
 
+### Skill Lock
+
+`View .skill-lock.json` on the source folder card opens the skill lock of the skills CLI in a read-only dialog: its path, the text with line numbers in the code theme from Settings, and `Copy`. The button is there only while the file is; launch and Refresh look for it.
+
+- `SourceStats.skillLockPath` holds the path, or `null`. The path is `$XDG_STATE_HOME/skills/.skill-lock.json` when that variable is set, else `~/.agents/.skill-lock.json`, as in the skills CLI.
+- `skills:lock:read` takes no argument, so the renderer cannot choose the file. It follows a symlink, reads text up to 512 KB, and never parses, repairs or writes.
+
 ### Skill Metadata
 
 Each skill displays:
@@ -699,7 +706,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │   │   ├── sync.ts           # Sync handlers (agent-scoped via `agentId`)
 │   │   │   │   │   ├── settings.ts       # settings:get / set / open IPC
 │   │   │   │   │   ├── protection.ts     # Protect: check, protect, repair, restore, unprotect
-│   │   │   │   │   └── skillLock.ts      # Stale lock entry scan / prune
+│   │   │   │   │   └── skillLock.ts      # Stale lock entry scan / prune, and the lock as text
 │   │   │   │   ├── updater.ts
 │   │   │   │   ├── constants.ts
 │   │   │   │   └── services/
