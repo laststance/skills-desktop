@@ -235,7 +235,7 @@ export const SourceCard = function SourceCard(): React.ReactElement {
                 (sourceStats.isUnreadable ? (
                   // A folder we could not open must never be reported as "0 skills" —
                   // that reads as "you have no skills" and sends users reinstalling.
-                  // `text-needs-review` is DESIGN.md's needs-review status-text hue;
+                  // `needs-review` is DESIGN.md's token for a state like this;
                   // the `text-amber-300` exception is only for badge text sitting
                   // on an amber tint, and this notice has no background.
                   <div className="mt-2 text-xs text-needs-review">

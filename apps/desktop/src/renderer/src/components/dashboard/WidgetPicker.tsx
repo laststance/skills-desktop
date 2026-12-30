@@ -180,7 +180,7 @@ export const WidgetPicker = function WidgetPicker({
                       {widgetDefinition.experimental && (
                         <span
                           title="Experimental widget"
-                          className="shrink-0 text-micro font-mono uppercase tracking-wide text-needs-review bg-needs-review/10 px-1 py-0.5 rounded"
+                          className="shrink-0 text-micro font-mono uppercase tracking-wide text-muted-foreground bg-muted px-1 py-0.5 rounded"
                         >
                           exp
                         </span>
