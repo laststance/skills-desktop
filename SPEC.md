@@ -295,7 +295,7 @@ Missing-link recovery is separate from orphan cleanup. The agent menu's "Cleanup
 Each skill displays:
 
 - **name**: Skill identifier from `SKILL.md` frontmatter
-- **description**: Brief description from `SKILL.md` frontmatter
+- **description**: Brief description from `SKILL.md` frontmatter. Several YAML lines become one line, and text that is not valid YAML is shown as written
 - **path**: Full path to skill directory
 - **symlink count**: Number of active symlinks across agents
 
