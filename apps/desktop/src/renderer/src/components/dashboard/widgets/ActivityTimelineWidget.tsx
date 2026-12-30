@@ -25,7 +25,7 @@ const ACTION_VISUALS: Record<ActivityEventType, ActionVisual> = {
     label: 'removed',
   },
   // `synced` is a routine success event, NOT a needs-review/broken state, so it
-  // must NOT borrow `text-amber-400` (the app-wide broken/inaccessible hue).
+  // must NOT borrow `text-needs-review` (the app-wide broken/inaccessible hue).
   // DESIGN.md caps amber at exactly two meanings (broken + bookmark) and names
   // `text-foreground` as the safe default for a semantic with no dedicated hue.
   synced: { icon: RefreshCw, accentClass: 'text-foreground', label: 'synced' },
@@ -58,7 +58,7 @@ const TimelineRow = function TimelineRow({
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <span className="text-[11px] text-foreground truncate">
+        <span className="text-dense text-foreground truncate">
           <span className="font-medium">{event.skillName}</span>
           {/* Agent is only present for per-agent events (add/remove); a sync
                summary touches many agents, so the separator is omitted there. */}
@@ -67,7 +67,7 @@ const TimelineRow = function TimelineRow({
           )}
         </span>
         <span
-          className={`text-[10px] ${visual.accentClass} uppercase tracking-wide`}
+          className={`text-micro ${visual.accentClass} uppercase tracking-wide`}
         >
           {visual.label}
           {event.detail && (
@@ -103,7 +103,7 @@ export const ActivityTimelineWidget =
           />
 
           <p className="text-xs text-muted-foreground">No recent activity</p>
-          <p className="text-[10px] text-muted-foreground/70">
+          <p className="text-micro text-muted-foreground/70">
             Add, remove, or sync skills to see activity here.
           </p>
         </div>

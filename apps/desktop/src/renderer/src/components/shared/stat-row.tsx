@@ -7,7 +7,7 @@ import type React from 'react'
  *   (e.g. "Symlinks to create" when there is something to do).
  * - `amber`: warning hue; used for conflict or skipped counts.
  */
-type StatRowTone = 'default' | 'primary' | 'amber'
+type StatRowTone = 'default' | 'primary' | 'warning'
 
 /**
  * Map of tone → utility classes applied to the value `<span>`. Centralised
@@ -16,7 +16,7 @@ type StatRowTone = 'default' | 'primary' | 'amber'
 const VALUE_CLASS_BY_TONE: Record<StatRowTone, string> = {
   default: 'font-medium',
   primary: 'font-medium text-primary',
-  amber: 'font-medium text-amber-500',
+  warning: 'font-medium text-warning',
 }
 
 interface StatRowProps {
@@ -38,7 +38,7 @@ interface StatRowProps {
  * @example
  * <StatRow label="Symlinks to create" value={missingCount} tone="primary" />
  * @example
- * <StatRow label="Conflicts (skipped)" value={conflictCount} tone="amber" />
+ * <StatRow label="Conflicts (skipped)" value={conflictCount} tone="warning" />
  */
 export const StatRow = function StatRow({
   label,

@@ -69,33 +69,32 @@ Status colors must remain semantically stable:
 | Status                | Color                    |
 | --------------------- | ------------------------ |
 | Valid / linked        | `--success` fixed green  |
-| Broken / inaccessible | Amber (see amber shades) |
+| Broken / inaccessible | `--needs-review`         |
 | Missing               | `--muted-foreground`     |
 | Orphan / destructive  | `--destructive`          |
-| Local skill type      | Emerald                  |
+| Local skill type      | `--local`                |
 | G-Stack skill type    | `--gstack`               |
 | Unique skill type     | Violet (theme-invariant) |
 
-Amber shades — Tailwind ships several amber steps; pin them by role so the
-"needs review" hue stays consistent and reviews don't churn:
+Each meaning has one token. Write the token, never the palette color:
 
-| Role                                                       | Class                     |
-| ---------------------------------------------------------- | ------------------------- |
-| Broken / inaccessible / needs-review status text + icons   | `text-amber-400`          |
-| Warning-dialog icon glyphs, bookmark / star, stat emphasis | `text-amber-500`          |
-| Amber tint backgrounds (badges, status chips, fills)       | `bg-amber-500/{10,15,20}` |
+| Token          | Meaning                                                                     | Hue           |
+| -------------- | --------------------------------------------------------------------------- | ------------- |
+| `needs-review` | Broken, inaccessible, a protection that needs repair: text, icons, bars     | `amber-400`   |
+| `warning`      | Icon of a dialog that warns, and every amber tint (`bg-warning/{10,15,20}`) | `amber-500`   |
+| `local`        | `Local` skill type                                                          | `emerald-400` |
 
-`text-amber-400` is the app-wide needs-review hue (`SymlinkStatus`, `badge`
-broken variant, `HealthWidget`); `text-amber-500` is the slightly stronger amber
-for warning affordances and the bookmark accent. Tint backgrounds always use the
-`amber-500` base at low alpha regardless of which text shade sits on them. The
-lone exception is `text-amber-300` for badge text on a denser amber tint, where
-the lighter step is needed for contrast.
+A tint is always `warning`, also under `text-needs-review`. The one exception is
+`text-amber-300` for badge text on a dense amber tint, where the lighter step is
+needed for contrast. A color with a single use keeps its palette name, and
+`designTokens.test.ts` lists each of them; a second use of the same meaning needs a
+token. The test fails for any other palette color or fixed text size in the renderer.
 
 Status text needs 4.5:1 in both themes, also on its own tint. The hues above are
 picked for dark surfaces, so in the light theme `globals.css` caps their lightness
-as text: `text-success`, `text-emerald-*` and `text-sky-300` at 0.38
-(`--status-text-max-l`), `text-amber-*` at 0.45 (`--status-amber-text-max-l`).
+as text: `text-success`, `text-local` and `text-sky-300` at 0.38
+(`--status-text-max-l`), `text-needs-review`, `text-warning` and `text-amber-300` at
+0.45 (`--status-amber-text-max-l`).
 Amber has its own cap because it turns dark brown at 0.38. Keep one class per
 role: the caps need no `dark:` pair. Fills (`bg-*`) keep the full color.
 `windowSurface.test.ts` checks every theme.
@@ -104,7 +103,7 @@ Rules:
 
 - Do not make status colors follow user theme hue.
 - Pair color with text, icon, position, or count; do not rely on color alone.
-- **Amber semantic cap** — amber carries exactly two meanings: broken/inaccessible status (`text-amber-400`), which includes a protection that needs repair or lost its folder, and the bookmark accent (`text-amber-500`). A third semantic (e.g. `Protected`, a state that works) must use a different hue — `text-foreground` is the safe default. Adding a third amber role degrades both existing meanings.
+- **Amber semantic cap** — amber carries exactly two meanings: a state that `needs-review`, which includes a protection that needs repair or lost its folder, and a dialog that gives a `warning`. A third semantic (e.g. `Protected`, a state that works) must use a different hue — `text-foreground` is the safe default. Adding a third amber role degrades both existing meanings.
 - Keep backgrounds low-chroma and accents high-chroma.
 - In neutral themes, linked state must never collapse to gray.
 - Avoid single-hue UIs. Theme presets can tint the app, but surfaces should
@@ -148,6 +147,17 @@ Rules:
 | Dialog titles    | SF Pro (system-ui)  | 16-20px       | Keep compact and direct                    |
 | Paths and code   | JetBrains Mono      | 11-13px       | Paths, previews, technical identifiers     |
 | Numbers          | SF Pro tabular nums | inherit       | Counts, ratios, status metrics             |
+
+Sizes below `text-xs`, and the 13px of controls, have names. They set no line height,
+so a text keeps the one of its parent:
+
+| Class          | Size | Use                                         |
+| -------------- | ---- | ------------------------------------------- |
+| `text-control` | 13px | Buttons, toggles, rows of the Tree          |
+| `text-dense`   | 11px | Counts, widget labels, chips in a dialog    |
+| `text-micro`   | 10px | Key hints, badges of a card, uppercase tags |
+
+A new size also goes into the merge list of `cn()` (see Settings typography).
 
 Rules:
 
@@ -353,6 +363,21 @@ Rules:
 - Keep repeated rows more compact than standalone cards.
 - Favor borders, separators, and subtle surface shifts over extra padding.
 - Add explicit bottom spacing inside scroll areas when content can be clipped.
+
+### Container tiers
+
+A pane, a card or a toolbar drops words by its own width, not by the width of the
+window. Two tiers have names, so the same width means the same thing everywhere:
+
+| Tier    | Below | What goes                                                    |
+| ------- | ----- | ------------------------------------------------------------ |
+| narrow  | 30rem | Second-rank words: `Copy to…`, the words of the `+N` notes   |
+| compact | 24rem | Icons beside words, or words beside icons; one meaning stays |
+
+Write `@max-narrow:` and `@max-compact:` (`@max-compact/toolbar:` for a named
+container), and `@container (width < theme(--container-compact))` in `globals.css`.
+A tier that only one component needs, such as the 9rem of `HealthWidget`, stays a
+number there.
 
 ## Shape and Radius
 
@@ -566,7 +591,7 @@ inline style (see Target sizing).
 | `lg`      | `h-9 px-4`   | 36px   | Prominent / isolated hero CTAs                 |
 | `icon`    | `size-7`     | 28px   | Icon-only buttons (close, settings, row tools) |
 
-Base (all variants): `text-[13px]`, `rounded-md`, 16px glyphs (`[&_svg]:size-4`),
+Base (all variants): `text-control`, `rounded-md`, 16px glyphs (`[&_svg]:size-4`),
 `focus-visible:ring-1`.
 
 Rules:
@@ -737,22 +762,21 @@ Rules:
   row checkbox gutter leaves the text column narrowest. Space stacked blocks
   with padding where a margin could collapse into a neighbor's, since a
   collapsed margin quietly shortens the card against its row slot.
-- A skill card is a `@container`, and its title row has an icon tier below
+- A skill card is a `@container`, and its title row has a compact tier below
   24rem (384px) of card content width — `@max-` queries the content box, so
   the border-box trigger is ~386px. Cards that share a line are usually in this
   tier: 342px, 379px and 347px in a 1728px window with 2, 3 and 4 columns. The
   widest single column in it is a ~418px panel, and at the 264px panel floor the
-  card is ~232px. ("Icon tier", not "narrow tier" — the header already calls its
-  24–30rem band "narrow".) In it the word badges
-  (`inaccessible`, `orphan`, `unreadable`) and the `Add` /
-  `G-Stack` labels collapse to icons — the words go `sr-only`, so accessible
+  card is ~232px. In it the word badges
+  (`inaccessible`, `orphan`, `unreadable`) and the
+  `G-Stack` label collapse to icons — the words go `sr-only`, so accessible
   names and `title` tooltips carry the meaning, mirroring the list header's
   tier contract. The `Protected` and `Needs repair` badges go away instead: as an
   icon each would repeat the shield button of the same row, and at 232px that
   second shield cut the name `rex` to `r…`. A badge may never cost the name what
   another control in the row already says. Collapse horizontally only: the card's height must never
   depend on its width.
-- In the icon tier the title line belongs to the name and the corner buttons. `Add`
+- In the compact tier the title line belongs to the name and the corner buttons. `Add`
   and `G-Stack` stand at the end of the last line instead: the status line, or the
   source line where an agent view has no status. `Add` keeps its word there until
   17rem, so only the cards of the smallest windows show a bare `+`. A bookmark without
@@ -902,7 +926,7 @@ on it: `foreground` falls to 2.5:1 and `muted-foreground` to 1.2:1.
 Inline `<kbd>` badges communicate keyboard shortcuts without changing behavior.
 Use them on toolbar buttons where the shortcut is non-obvious:
 
-- Typography: `text-[10px] font-mono leading-none`
+- Typography: `text-micro font-mono leading-none`
 - Surface: `rounded border border-current/25 px-1 py-0.5`, with no fill. The
   chip takes the control's text color, so it stays legible on the control's
   hover and pressed fills; a `bg-muted` chip turns into a dark smudge on a
@@ -975,8 +999,8 @@ Row-level controls (Protect, bookmark) that exist to guard or save state use a t
 
 - **Rest (off):** `opacity-40` always-visible — non-destructive value-add actions remain discoverable at rest per the visibility-asymmetry rule. Hover-only discovery is below the quality bar set by top-tier apps.
 - **Hover (off):** `opacity-70` — mid-state gives the interaction hint before commit.
-- **Active (on):** `opacity-100` + semantic color (`text-foreground` for Protected, `text-amber-500` for bookmark) — the engaged state must be unambiguous. Protected also adds a compact `Protected` badge beside the item name wherever its word fits; a shield alone is too easy to misread as a passive icon.
-- **Broken (on, but not working):** `opacity-100` + `text-amber-400`, with an amber badge that names the problem (`Needs repair`).
+- **Active (on):** `opacity-100` + semantic color (`text-foreground` for Protected, `text-primary` for bookmark) — the engaged state must be unambiguous. Protected also adds a compact `Protected` badge beside the item name wherever its word fits; a shield alone is too easy to misread as a passive icon.
+- **Broken (on, but not working):** `opacity-100` + `text-needs-review`, with an amber badge that names the problem (`Needs repair`).
 
 One name per state, everywhere: `Protect` / `Unprotect` / `Protected`. Never `Lock`: the skill lock is another thing.
 
@@ -994,7 +1018,7 @@ In the global Skills view, a protected row keeps its destructive action slot vis
 
 A strip above the list says something that no row can say, because the thing has no row: a protected skill whose folder is missing, or a backup record that cannot be read. It sits below the filter strips and shares their shape: `px-4 py-2`, one short sentence, its actions at the trailing edge.
 
-- Amber (`bg-amber-500/10`, icon `text-amber-400`) for something that needs a decision. It stays until the cause is gone, so it has no close button.
+- Amber (`bg-warning/10`, icon `text-needs-review`) for something that needs a decision. It stays until the cause is gone, so it has no close button.
 - `bg-primary/5` for something to read once, such as the result of an upgrade. It has a close button.
 - The skill lock notice of the Dashboard follows the same idea in the Inspector: below
   24rem its text gets the full line and the button goes below it.

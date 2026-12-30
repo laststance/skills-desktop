@@ -42,6 +42,11 @@ const config: Config = {
           DEFAULT: 'var(--success)',
           foreground: 'var(--success-foreground)',
         },
+        // Meanings that several screens share (DESIGN.md "Color System"). Never
+        // write the palette color itself: designTokens.test.ts rejects it.
+        'needs-review': 'var(--needs-review)',
+        warning: 'var(--warning)',
+        local: 'var(--local)',
         // Theme-axis accent used for the G-Stack skill-type filter dot.
         gstack: {
           DEFAULT: 'var(--gstack)',
@@ -82,6 +87,11 @@ const config: Config = {
         // nested sub-labels. Same size as the row label (14/20): Settings
         // is a reading surface; weight and color carry the hierarchy.
         'settings-description': ['0.875rem', { lineHeight: '1.25rem' }],
+        // Sizes below `text-xs`, and the 13px of controls. They set no line
+        // height, so a text keeps the one of its parent.
+        control: '13px',
+        dense: '11px',
+        micro: '10px',
       },
       borderRadius: {
         '2xl': '1.25rem',

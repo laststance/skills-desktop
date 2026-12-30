@@ -139,7 +139,7 @@ export function BookmarkCategoryPicker({
                 {/* "Set cate…" said less than the icon and cut the repository. */}
                 <span
                   ref={label}
-                  className={cn('truncate', !current && '@max-[24rem]:sr-only')}
+                  className={cn('truncate', !current && '@max-compact:sr-only')}
                 >
                   {title}
                 </span>

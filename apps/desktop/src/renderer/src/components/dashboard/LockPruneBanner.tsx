@@ -40,14 +40,14 @@ export const LockPruneBanner =
       <div className="@container rounded-lg border border-border bg-muted/40">
         {/* In a narrow Inspector the button goes below the text. Beside it, the
             text got 46px of an 800px window and broke after almost every word. */}
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-2 py-2.5 pr-1.5 pl-3 @min-[24rem]:grid-cols-[auto_minmax(0,1fr)_auto_auto] @min-[24rem]:items-center">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-2 py-2.5 pr-1.5 pl-3 @min-compact:grid-cols-[auto_minmax(0,1fr)_auto_auto] @min-compact:items-center">
           <FileWarning
-            className="mt-0.5 h-4 w-4 text-foreground @min-[24rem]:mt-0"
+            className="mt-0.5 h-4 w-4 text-foreground @min-compact:mt-0"
             aria-hidden="true"
           />
           <p className="text-xs text-foreground">
             The skill lock has {copy.subject} you deleted.{' '}
-            <code className="text-[11px] whitespace-nowrap">
+            <code className="text-dense whitespace-nowrap">
               skills -g update
             </code>{' '}
             reinstalls {copy.pronoun}.
@@ -57,7 +57,7 @@ export const LockPruneBanner =
             size="sm"
             variant="secondary"
             onClick={() => dispatch(openLockPruneDialog())}
-            className="col-start-2 row-start-2 justify-self-start @min-[24rem]:col-start-3 @min-[24rem]:row-start-1"
+            className="col-start-2 row-start-2 justify-self-start @min-compact:col-start-3 @min-compact:row-start-1"
           >
             Prune lock
           </Button>
@@ -65,7 +65,7 @@ export const LockPruneBanner =
             type="button"
             onClick={() => dispatch(dismissLockPruneBanner())}
             aria-label="Dismiss skill lock announcement"
-            className="col-start-3 row-start-1 -mt-1.5 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @min-[24rem]:col-start-4 @min-[24rem]:mt-0"
+            className="col-start-3 row-start-1 -mt-1.5 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @min-compact:col-start-4 @min-compact:mt-0"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>

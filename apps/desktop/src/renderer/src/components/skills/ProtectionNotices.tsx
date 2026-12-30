@@ -159,9 +159,12 @@ function NoticeStrip({
   actions,
 }: NoticeStripProps): React.ReactElement {
   return (
-    <div className="@container border-b border-border bg-amber-500/10 px-4 py-2">
+    <div className="@container border-b border-border bg-warning/10 px-4 py-2">
       <div className="flex items-center gap-3">
-        <Icon className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+        <Icon
+          className="h-4 w-4 shrink-0 text-needs-review"
+          aria-hidden="true"
+        />
         <p className="min-w-0 flex-1 text-sm break-words">{text}</p>
         <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
       </div>

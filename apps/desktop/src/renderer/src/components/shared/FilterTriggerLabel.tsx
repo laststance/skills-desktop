@@ -3,11 +3,11 @@ import type React from 'react'
 /**
  * Classes of every filter button in the Installed toolbar, so they look like one
  * group. The toolbar (`@container/toolbar`) is 232px wide in an 800px window;
- * below 24rem the buttons drop their icons and use the short label, so three of
+ * in the compact tier the buttons drop their icons and use the short label, so three of
  * them still fit on one line.
  */
 export const FILTER_TRIGGER_CLASS =
-  'min-w-0 @max-[24rem]/toolbar:gap-1 @max-[24rem]/toolbar:px-1.5 @max-[24rem]/toolbar:text-xs'
+  'min-w-0 @max-compact/toolbar:gap-1 @max-compact/toolbar:px-1.5 @max-compact/toolbar:text-xs'
 
 /**
  * An active filter: the tint of a selected segment with full-strength text.
@@ -17,7 +17,7 @@ export const FILTER_TRIGGER_CLASS =
 export const FILTER_TRIGGER_ACTIVE_CLASS = 'bg-primary/20'
 
 /** For the decorative icon at the start of a filter button. */
-export const FILTER_TRIGGER_ICON_CLASS = '@max-[24rem]/toolbar:hidden'
+export const FILTER_TRIGGER_ICON_CLASS = '@max-compact/toolbar:hidden'
 
 /**
  * Text of a filter button, for {@link BookmarkCategoryFilter} and the filters of
@@ -38,8 +38,8 @@ export const FilterTriggerLabel = function FilterTriggerLabel({
   if (shortLabel === undefined) return <span className="truncate">{label}</span>
   return (
     <>
-      <span className="truncate @max-[24rem]/toolbar:hidden">{label}</span>
-      <span className="hidden @max-[24rem]/toolbar:inline">{shortLabel}</span>
+      <span className="truncate @max-compact/toolbar:hidden">{label}</span>
+      <span className="hidden @max-compact/toolbar:inline">{shortLabel}</span>
     </>
   )
 }

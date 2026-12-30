@@ -201,7 +201,7 @@ export const AgentItem = function AgentItem({
             {skillCountText && (
               <span
                 className={cn(
-                  'min-w-0 shrink-[999] truncate text-[11px]',
+                  'min-w-0 shrink-[999] truncate text-dense',
                   // Muted text is 4.44:1 on the selected tint of the tinted dark themes.
                   isSelected ? 'text-foreground' : 'text-muted-foreground',
                 )}

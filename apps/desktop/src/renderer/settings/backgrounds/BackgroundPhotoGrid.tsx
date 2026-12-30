@@ -204,7 +204,7 @@ function PhotoRow({
                     </span>
                   ) : null}
                   {appliedKey === key ? (
-                    <span className="opaque-surface absolute bottom-2 left-2 rounded bg-background px-2 py-0.5 text-[11px] text-foreground">
+                    <span className="opaque-surface absolute bottom-2 left-2 rounded bg-background px-2 py-0.5 text-dense text-foreground">
                       Applied
                     </span>
                   ) : null}

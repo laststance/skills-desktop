@@ -1307,13 +1307,13 @@ const CleanupRow = function CleanupRow({
         <Icon
           className={cn(
             'h-4 w-4',
-            isOrphan ? 'text-destructive' : 'text-amber-400',
+            isOrphan ? 'text-destructive' : 'text-needs-review',
           )}
           aria-hidden="true"
         />
 
         <span className="min-w-0 truncate font-medium">{label}</span>
-        <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">
+        <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-dense text-muted-foreground">
           {isOrphan
             ? `${item.symlinkCount} ${pluralize(item.symlinkCount, 'symlink')} in ${agentLabel}`
             : agentLabel}

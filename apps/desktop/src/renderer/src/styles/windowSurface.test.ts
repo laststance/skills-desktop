@@ -18,10 +18,9 @@ const surfaces = ['background', 'card', 'muted', 'secondary']
 const statusRoles = [
   'success',
   'amber-300',
-  'amber-400',
-  'amber-500',
-  'emerald-400',
-  'emerald-500',
+  'needs-review',
+  'warning',
+  'local',
   'sky-300',
 ]
 const roles = [
@@ -36,8 +35,8 @@ const roles = [
 /** Status text on its own tint, as the badges and the G-Stack link paint it. */
 const tintedBadges = [
   { text: 'text-success', tint: 'bg-success/20' },
-  { text: 'text-amber-300', tint: 'bg-amber-500/15' },
-  { text: 'text-amber-400', tint: 'bg-amber-500/20' },
+  { text: 'text-amber-300', tint: 'bg-warning/15' },
+  { text: 'text-needs-review', tint: 'bg-warning/20' },
   { text: 'text-sky-300', tint: 'bg-sky-500/25' },
 ]
 
@@ -326,34 +325,43 @@ test('keeps warnings in the light theme a lighter amber than the green and blue 
 
   // Assert — green on its own tint needs 0.38; amber would turn dark brown there
   expect(lightness('amber-300')).toBeCloseTo(0.45, 3)
-  expect(lightness('amber-400')).toBeCloseTo(0.45, 3)
-  expect(lightness('amber-500')).toBeCloseTo(0.45, 3)
+  expect(lightness('needs-review')).toBeCloseTo(0.45, 3)
+  expect(lightness('warning')).toBeCloseTo(0.45, 3)
   expect(lightness('success')).toBeCloseTo(0.38, 3)
-  expect(lightness('emerald-400')).toBeCloseTo(0.38, 3)
+  expect(lightness('local')).toBeCloseTo(0.38, 3)
   expect(lightness('sky-300')).toBeCloseTo(0.38, 3)
 })
 
 test('leaves status text in the dark theme at its own color', async () => {
-  // Arrange / Act
-  const colors = await page.evaluate((statusRoles) => {
+  // Arrange — the fill of each role, which no theme changes
+  const fills: Record<string, string> = {
+    success: '--success',
+    'amber-300': '--color-amber-300',
+    'needs-review': '--color-amber-400',
+    warning: '--color-amber-500',
+    local: '--color-emerald-400',
+    'sky-300': '--color-sky-300',
+  }
+
+  // Act
+  const colors = await page.evaluate((fills) => {
     document.documentElement.className = 'dark'
     document.body.innerHTML = '<span>Shown</span><b>Source</b>'
     const shown = document.querySelector('span')!
     const source = document.querySelector('b')!
-    return statusRoles.map((role) => {
+    return Object.entries(fills).map(([role, fill]) => {
       shown.className = `text-${role}`
-      source.style.color =
-        role === 'success' ? 'var(--success)' : `var(--color-${role})`
+      source.style.color = `var(${fill})`
       return {
         role,
         shown: getComputedStyle(shown).color,
         source: getComputedStyle(source).color,
       }
     })
-  }, statusRoles)
+  }, fills)
 
   // Assert
-  expect(colors).toHaveLength(7)
+  expect(colors.map(({ role }) => role)).toEqual(statusRoles)
   for (const { role, shown, source } of colors) expect(shown, role).toBe(source)
 })
 

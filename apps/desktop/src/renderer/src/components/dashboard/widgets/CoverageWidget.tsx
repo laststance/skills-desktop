@@ -98,7 +98,7 @@ const CoverageRowView = function CoverageRowView({
           />
         </div>
       </div>
-      <div className="flex items-center gap-2 text-[11px] shrink-0 tabular-nums">
+      <div className="flex items-center gap-2 text-dense shrink-0 tabular-nums">
         {linked > 0 && (
           <span className="inline-flex items-center gap-0.5 text-success">
             <Link2 className="h-3 w-3" aria-hidden="true" />
@@ -106,7 +106,7 @@ const CoverageRowView = function CoverageRowView({
           </span>
         )}
         {local > 0 && (
-          <span className="inline-flex items-center gap-0.5 text-emerald-400">
+          <span className="inline-flex items-center gap-0.5 text-local">
             <FolderDot className="h-3 w-3" aria-hidden="true" />
             {local}
           </span>

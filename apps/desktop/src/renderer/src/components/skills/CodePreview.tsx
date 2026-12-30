@@ -153,7 +153,7 @@ const FilesUnavailableNotice = function FilesUnavailableNotice({
 }): React.ReactElement {
   return (
     <div className="flex flex-col items-center justify-center h-full p-6 text-center">
-      <FolderX className="size-10 text-amber-400 mb-3" aria-hidden />
+      <FolderX className="size-10 text-needs-review mb-3" aria-hidden />
       <h3 className="text-sm font-medium text-foreground mb-1">
         Cannot read this skill&apos;s files
       </h3>

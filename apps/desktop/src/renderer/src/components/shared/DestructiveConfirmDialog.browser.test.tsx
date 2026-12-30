@@ -79,7 +79,7 @@ describe('DestructiveConfirmDialog', () => {
   })
 
   test('tints the icon amber for the warning severity', async () => {
-    // Arrange + Act — the warning variant takes the text-amber-500 branch.
+    // Arrange + Act — the warning variant takes the text-warning branch.
     const screen = await render(
       <DestructiveConfirmDialog
         open={true}
@@ -95,7 +95,7 @@ describe('DestructiveConfirmDialog', () => {
     // Assert — the alert icon carries the amber severity class.
     const dialog = screen.getByRole('dialog', { name: /Heads Up/i })
     await expect.element(dialog).toBeInTheDocument()
-    const amberIcon = dialog.element().querySelector('.text-amber-500')
+    const amberIcon = dialog.element().querySelector('.text-warning')
     expect(amberIcon).not.toBeNull()
   })
 

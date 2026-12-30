@@ -12,7 +12,7 @@ import { DialogTitle } from '@/renderer/src/components/ui/dialog'
  *   (broken/inaccessible status, bookmark accent), so a third semantic like
  *   the lock-prune flow takes `text-foreground` instead of a new hue.
  */
-type DialogIconHeaderTone = 'primary' | 'amber' | 'neutral'
+type DialogIconHeaderTone = 'primary' | 'warning' | 'neutral'
 
 /**
  * Map of tone → text colour utility for the icon. Kept here so dialogs
@@ -20,7 +20,7 @@ type DialogIconHeaderTone = 'primary' | 'amber' | 'neutral'
  */
 const ICON_CLASS_BY_TONE: Record<DialogIconHeaderTone, string> = {
   primary: 'text-primary',
-  amber: 'text-amber-500',
+  warning: 'text-warning',
   neutral: 'text-foreground',
 }
 
@@ -42,7 +42,7 @@ interface DialogIconHeaderProps {
  *   <DialogDescription>…</DialogDescription>
  * </DialogHeader>
  * @example
- * <DialogIconHeader icon={AlertTriangle} title="Sync Conflicts" tone="amber" />
+ * <DialogIconHeader icon={AlertTriangle} title="Sync Conflicts" tone="warning" />
  */
 export const DialogIconHeader = function DialogIconHeader({
   icon: Icon,
