@@ -1,9 +1,11 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import '@/renderer/src/styles/globals.css'
+import { focusedOpener } from '@/renderer/src/test-utils/focusedOpener'
 import type { StaleLockScanResult } from '@/shared/types'
 import { toSkillName } from '@/shared/types'
 
@@ -394,5 +396,18 @@ describe('LockPruneDialog', () => {
       screen.getByRole('button', { name: 'Close' }).elements(),
     ).toHaveLength(0)
     releasePrune({ pruned: ['old-skill'], skipped: [], failed: [] })
+  })
+
+  test('gives the focus back to the button that opened it after Escape', async () => {
+    // Arrange
+    const opener = focusedOpener()
+    const { screen } = await renderDialog(['old-skill'])
+    await expect.element(screen.getByRole('dialog')).toBeVisible()
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect.element(opener).toHaveFocus()
   })
 })

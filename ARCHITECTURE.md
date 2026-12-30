@@ -145,7 +145,7 @@ Main process      ──image bytes (fetch)──▶ Unsplash image CDN (validat
 - Fallow dead-code, duplication and health checks over the whole workspace
 - the Storybook build
 
-`pnpm test:e2e` then drives the built Electron app with Playwright under an isolated `HOME`. CI runs the same gates as separate required checks, plus CodeQL, Dependency Review, a production dependency audit and Socket.
+`pnpm test:e2e` then drives the built Electron app with Playwright under an isolated `HOME`. CI runs the same gates as separate required checks, plus `codecov/patch`, CodeQL, Dependency Review, a production dependency audit and Socket.
 
 Run the isolated migration, retry and cross-window regression suite from the root:
 

@@ -861,7 +861,6 @@ export const SkillItem = function SkillItem({
 
   const handleCopyClick = (): void => {
     dispatch(setSkillToCopy(skill))
-    setContextOpen(false)
   }
 
   const handleContextOpenChange = (open: boolean): void => {
@@ -1087,7 +1086,7 @@ export const SkillItem = function SkillItem({
         </Card>
       </DropdownMenuTrigger>
       <DropdownMenuContent>
-        <DropdownMenuItem onClick={handleCopyClick}>
+        <DropdownMenuItem onSelect={handleCopyClick}>
           <Copy className="h-4 w-4 mr-2" />
           Copy to…
         </DropdownMenuItem>

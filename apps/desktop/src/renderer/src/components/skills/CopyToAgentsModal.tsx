@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/renderer/src/components/ui/dialog'
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
+import { useDialogFocusReturn } from '@/renderer/src/hooks/useDialogFocusReturn'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   clearCopyAgentSelection,
@@ -38,6 +39,7 @@ import { copyToAgentsWithToast } from './copyToAgentsWithToast'
 export const CopyToAgentsModal =
   function CopyToAgentsModal(): React.ReactElement {
     const dispatch = useAppDispatch()
+    const focusReturn = useDialogFocusReturn()
     const { skillToCopy, copying } = useAppSelector((state) => state.skills)
     const selectedAgents = useAppSelector(selectSelectedCopyAgentIds)
     const { selectedAgentId } = useAppSelector((state) => state.ui)
@@ -113,7 +115,7 @@ export const CopyToAgentsModal =
 
     return (
       <Dialog open={!!skillToCopy} onOpenChange={handleOpenChange}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" {...focusReturn}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Copy className="h-4 w-4" />

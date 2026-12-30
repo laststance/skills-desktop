@@ -1,9 +1,11 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import '@/renderer/src/styles/globals.css'
+import { focusedOpener } from '@/renderer/src/test-utils/focusedOpener'
 import type { SyncExecuteResult } from '@/shared/types'
 import { toAbsolutePath, toSkillName, toSymlinkCount } from '@/shared/types'
 
@@ -232,5 +234,18 @@ describe('SyncResultDialog', () => {
     expect(mockSkillsGetAll).not.toHaveBeenCalled()
     expect(mockAgentsGetAll).not.toHaveBeenCalled()
     expect(mockSourceGetStats).not.toHaveBeenCalled()
+  })
+
+  test('gives the focus back to the button that opened it after Escape', async () => {
+    // Arrange
+    const opener = focusedOpener()
+    const { screen } = await renderWithResult(RESULT_NO_CHANGES)
+    await expect.element(screen.getByRole('dialog')).toBeVisible()
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect.element(opener).toHaveFocus()
   })
 })

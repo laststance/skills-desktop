@@ -13,6 +13,7 @@ import {
   DialogHeader,
 } from '@/renderer/src/components/ui/dialog'
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
+import { useDialogFocusReturn } from '@/renderer/src/hooks/useDialogFocusReturn'
 import { useExecuteSync } from '@/renderer/src/hooks/useExecuteSync'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
@@ -46,6 +47,7 @@ import type { AgentName } from '@/shared/types'
 export const CleanupAgentDialog =
   function CleanupAgentDialog(): React.ReactElement | null {
     const dispatch = useAppDispatch()
+    const focusReturn = useDialogFocusReturn()
     const cleanupAgentTarget = useAppSelector(selectCleanupAgentTarget)
     const syncPreview = useAppSelector(selectSyncPreview)
     const isSyncing = useAppSelector((state) => state.ui.isSyncing)
@@ -115,7 +117,7 @@ export const CleanupAgentDialog =
 
     return (
       <Dialog open onOpenChange={handleClose}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md" {...focusReturn}>
           <DialogHeader>
             <DialogIconHeader
               icon={Eraser}

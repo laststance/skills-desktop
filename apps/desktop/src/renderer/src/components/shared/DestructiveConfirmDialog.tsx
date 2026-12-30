@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/renderer/src/components/ui/dialog'
+import { useDialogFocusReturn } from '@/renderer/src/hooks/useDialogFocusReturn'
 
 interface DestructiveConfirmDialogProps {
   /** Whether the dialog is open */
@@ -18,7 +19,7 @@ interface DestructiveConfirmDialogProps {
   onClose: () => void
   /** Called when the user confirms the destructive action */
   onConfirm: () => void
-  /** Restores focus to a non-dialog trigger such as a closed overflow menu. */
+  /** Where the focus goes on close. By default to what opened the dialog. */
   onCloseAutoFocus?: React.ComponentProps<
     typeof DialogContent
   >['onCloseAutoFocus']
@@ -63,6 +64,7 @@ export const DestructiveConfirmDialog = function DestructiveConfirmDialog({
   loadingLabel = 'Removing...',
   iconVariant = 'destructive',
 }: DestructiveConfirmDialogProps): React.ReactElement {
+  const focusReturn = useDialogFocusReturn()
   const iconColor =
     iconVariant === 'warning' ? 'text-amber-500' : 'text-destructive'
 
@@ -70,7 +72,8 @@ export const DestructiveConfirmDialog = function DestructiveConfirmDialog({
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent
         className="sm:max-w-100"
-        onCloseAutoFocus={onCloseAutoFocus}
+        onOpenAutoFocus={focusReturn.onOpenAutoFocus}
+        onCloseAutoFocus={onCloseAutoFocus ?? focusReturn.onCloseAutoFocus}
       >
         <DialogHeader>
           <div className="flex items-center gap-2">

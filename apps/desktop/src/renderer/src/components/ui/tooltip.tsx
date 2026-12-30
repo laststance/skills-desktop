@@ -5,7 +5,28 @@ import { cn } from '@/renderer/src/lib/utils'
 
 const TooltipProvider = TooltipPrimitive.Provider
 const Tooltip = TooltipPrimitive.Root
-const TooltipTrigger = TooltipPrimitive.Trigger
+
+/**
+ * Opens its tooltip on hover and on keyboard focus. A closing dialog or menu
+ * returns the focus to its button; after a pointer that is no request for help,
+ * and the tooltip would stay open over the page.
+ * @param onFocus - Runs first, as on any element.
+ */
+const TooltipTrigger = function TooltipTrigger({
+  onFocus,
+  ...props
+}: React.ComponentPropsWithRef<typeof TooltipPrimitive.Trigger>) {
+  return (
+    <TooltipPrimitive.Trigger
+      onFocus={(event) => {
+        onFocus?.(event)
+        // The trigger can be a wrapper, so ask the element that has the focus.
+        if (!event.target.matches(':focus-visible')) event.preventDefault()
+      }}
+      {...props}
+    />
+  )
+}
 
 /**
  * Tooltip content with elevated background and subtle border.

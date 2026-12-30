@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/renderer/src/components/ui/dialog'
+import { useDialogFocusReturn } from '@/renderer/src/hooks/useDialogFocusReturn'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   createSymlinks,
@@ -35,6 +36,7 @@ import { copyToAgentsWithToast } from './copyToAgentsWithToast'
  */
 export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
   const dispatch = useAppDispatch()
+  const focusReturn = useDialogFocusReturn()
   const { skillToAddSymlinks, selectedAddAgentIds, addingSymlinks, copying } =
     useAppSelector((state) => state.skills)
   const { items: agents } = useAppSelector((state) => state.agents)
@@ -101,7 +103,7 @@ export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
 
   return (
     <Dialog open={!!skillToAddSymlinks} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md" {...focusReturn}>
         <DialogHeader>
           <div className="flex items-center gap-2">
             <Plus className="h-5 w-5 text-primary" />

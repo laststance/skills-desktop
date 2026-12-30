@@ -178,15 +178,7 @@ export const SourceCard = function SourceCard(): React.ReactElement {
               <div className="flex items-center gap-1">
                 {skillLockPath && (
                   <Tooltip>
-                    <TooltipTrigger
-                      asChild
-                      onFocus={(event) => {
-                        // Closing the dialog with the pointer returns the focus
-                        // here; the tooltip would then cover the path below.
-                        if (!event.currentTarget.matches(':focus-visible'))
-                          event.preventDefault()
-                      }}
-                    >
+                    <TooltipTrigger asChild>
                       <Button
                         ref={skillLockButtonRef}
                         variant="ghost"
