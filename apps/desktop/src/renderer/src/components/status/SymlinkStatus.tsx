@@ -16,13 +16,13 @@ const STATUS_STYLES = {
   },
   broken: {
     icon: AlertCircle,
-    iconClass: 'text-amber-400',
-    bgClass: 'bg-amber-500/10',
+    iconClass: 'text-needs-review',
+    bgClass: 'bg-warning/10',
   },
   inaccessible: {
     icon: AlertCircle,
-    iconClass: 'text-amber-400',
-    bgClass: 'bg-amber-500/10',
+    iconClass: 'text-needs-review',
+    bgClass: 'bg-warning/10',
   },
   missing: {
     icon: Circle,

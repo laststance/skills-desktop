@@ -93,7 +93,7 @@ export function SkillTreeActions({
         (protection?.state === 'needs-repair' ? (
           <ShieldAlert
             aria-label={protectionLabel}
-            className="size-3 text-amber-400"
+            className="size-3 text-needs-review"
           />
         ) : (
           <ShieldCheck

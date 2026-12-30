@@ -316,7 +316,7 @@ function DeletedGroup({
       className="[contain-intrinsic-size:auto_300px] [content-visibility:auto]"
     >
       {group.label !== '' && (
-        <header className="sticky top-0 z-10 border-b bg-card px-3 py-1.5 text-[13px]">
+        <header className="sticky top-0 z-10 border-b bg-card px-3 py-1.5 text-control">
           <div className="flex items-baseline gap-2">
             <h3 className="min-w-0 truncate font-medium">{group.label}</h3>
             {group.folderPath && (

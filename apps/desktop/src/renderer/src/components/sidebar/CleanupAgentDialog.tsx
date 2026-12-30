@@ -155,7 +155,7 @@ export const CleanupAgentDialog =
                 <StatRow
                   label="Conflicts (skipped)"
                   value={conflictCount}
-                  tone="amber"
+                  tone="warning"
                 />
               )}
               {!hasWork && conflictCount === 0 && (

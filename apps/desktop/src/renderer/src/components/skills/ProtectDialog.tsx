@@ -157,7 +157,7 @@ function describeView({ skillName, state, folders }: ProtectView): {
     case 'needs-repair':
       return {
         icon: ShieldAlert,
-        iconClass: 'text-amber-400',
+        iconClass: 'text-needs-review',
         title: `${skillName} needs repair`,
         description:
           'The folder permissions changed, or a restore did not finish. Until you press Repair, another program can delete this skill, and no new backup is saved.',
@@ -165,7 +165,7 @@ function describeView({ skillName, state, folders }: ProtectView): {
     case 'missing':
       return {
         icon: ShieldAlert,
-        iconClass: 'text-amber-400',
+        iconClass: 'text-needs-review',
         title: `${skillName} is missing`,
         description:
           'Its folder is gone. Restore brings back the files of the backup you pick, and the agent links.',
@@ -474,7 +474,7 @@ function FolderSection({
       ) : null}
 
       {record?.saveError ? (
-        <p className="text-sm text-amber-400">
+        <p className="text-sm text-needs-review">
           The last change could not be saved as a backup: {record.saveError}
         </p>
       ) : null}

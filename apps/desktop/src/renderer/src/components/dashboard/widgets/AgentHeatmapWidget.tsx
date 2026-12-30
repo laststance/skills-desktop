@@ -29,8 +29,8 @@ const MAX_SKILL_ROWS = 20
  */
 const STATUS_FILL: Record<SymlinkStatus, string> = {
   valid: 'bg-success',
-  broken: 'bg-amber-400',
-  inaccessible: 'bg-amber-400',
+  broken: 'bg-needs-review',
+  inaccessible: 'bg-needs-review',
   missing: 'bg-muted',
 }
 
@@ -94,7 +94,7 @@ const HeatmapCell = function HeatmapCell({
 }: HeatmapCellProps): React.ReactElement {
   // No explicit symlink entry == the skill isn't known to this agent at all.
   const status: SymlinkStatus = link?.status ?? 'missing'
-  const fillClass = link?.isLocal ? 'bg-emerald-400' : STATUS_FILL[status]
+  const fillClass = link?.isLocal ? 'bg-local' : STATUS_FILL[status]
   const label = link?.isLocal
     ? `${skillName} — local to ${agentName}`
     : `${skillName} — ${status} in ${agentName}`
@@ -128,7 +128,7 @@ const HeatmapRow = function HeatmapRow({
 }: HeatmapRowProps): React.ReactElement {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 py-0.5">
-      <span className="truncate text-[11px] font-mono text-muted-foreground">
+      <span className="truncate text-dense font-mono text-muted-foreground">
         {skillName}
       </span>
       <div className="flex items-center gap-1">
@@ -194,7 +194,7 @@ export const AgentHeatmapWidget =
         <div
           className="
           grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 py-1
-          text-[10px] font-mono uppercase tracking-wide
+          text-micro font-mono uppercase tracking-wide
           text-muted-foreground border-b border-border/60
         "
         >

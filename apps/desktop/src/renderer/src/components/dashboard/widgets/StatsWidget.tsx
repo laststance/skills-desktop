@@ -85,7 +85,7 @@ const StatTile = function StatTile({
       >
         {value}
       </span>
-      <span className="max-w-16 text-[11px] leading-[13px] text-muted-foreground @min-[12rem]:text-center">
+      <span className="max-w-16 text-dense leading-[13px] text-muted-foreground @min-[12rem]:text-center">
         {label}
       </span>
     </div>
@@ -149,7 +149,7 @@ export const StatsWidget = function StatsWidget(): React.ReactElement {
           icon={Users}
           label={`${pluralize(activeAgents, 'agent')} installed`}
           value={activeAgents}
-          accentClass="text-emerald-400"
+          accentClass="text-foreground"
         />
       </div>
     </div>

@@ -11,7 +11,7 @@ import { useAppSelector } from '@/renderer/src/redux/hooks'
  * themed border — while inheriting sonner's default border-radius/padding/layout.
  *
  * Pre-fix the Toaster passed `toastOptions.className` (a single string),
- * styling the outer container with `bg-slate-800 border-slate-700 text-white`.
+ * styling the outer container with fixed slate colors and white text.
  * That clobbered sonner's themed tokens but left the action button and the
  * countdown row untouched, so the `Undo` button rendered as a generic
  * light-grey pill and the `2s` countdown sat unaligned. `classNames` exposes

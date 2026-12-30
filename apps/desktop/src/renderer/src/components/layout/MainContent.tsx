@@ -186,7 +186,7 @@ interface SkillTypeFilterOption {
 const SKILL_TYPE_FILTER_OPTIONS: SkillTypeFilterOption[] = [
   { value: 'all', label: 'All types' },
   { value: 'symlinked', label: 'Symlinked', dotClass: 'bg-success' },
-  { value: 'local', label: 'Local', dotClass: 'bg-emerald-400' },
+  { value: 'local', label: 'Local', dotClass: 'bg-local' },
   { value: 'gstack', label: 'G-Stack', dotClass: 'bg-gstack' },
   { value: 'orphan', label: 'Orphan', dotClass: 'bg-destructive' },
   {
@@ -1012,12 +1012,12 @@ function getProtectedSkippedCount(
  * @returns Tailwind text-color class for the AlertTriangle glyph.
  * @example
  * bulkConfirmIconColorClass({ kind: 'delete', ... }) // => 'text-destructive'
- * bulkConfirmIconColorClass({ kind: 'unlink', ... }) // => 'text-amber-500'
+ * bulkConfirmIconColorClass({ kind: 'unlink', ... }) // => 'text-warning'
  */
 function bulkConfirmIconColorClass(
   bulkConfirm: BulkConfirmState | null,
 ): string {
-  return bulkConfirm?.kind === 'delete' ? 'text-destructive' : 'text-amber-500'
+  return bulkConfirm?.kind === 'delete' ? 'text-destructive' : 'text-warning'
 }
 
 /**
@@ -1381,7 +1381,7 @@ const InstalledToolbar = function InstalledToolbar({
         </div>
 
         {/* One box, so the filters go to the next line together, never one alone. */}
-        <div className="flex min-w-0 max-w-full items-center gap-2 @max-[24rem]/toolbar:gap-1">
+        <div className="flex min-w-0 max-w-full items-center gap-2 @max-compact/toolbar:gap-1">
           <BookmarkCategoryFilter surface="installed" />
           <SourceRepositoryFilterMenu
             sourceFilter={sourceFilter}
@@ -1577,7 +1577,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
             'max-w-44',
             sourceFilter.selectedSources.length === 0 && 'shrink-0',
             // `Repo` cannot truncate, so the category beside it gives way.
-            narrowLabel !== undefined && '@max-[24rem]/toolbar:shrink-0',
+            narrowLabel !== undefined && '@max-compact/toolbar:shrink-0',
             sourceFilter.selectedSources.length > 0 &&
               !disabled &&
               FILTER_TRIGGER_ACTIVE_CLASS,
@@ -1780,7 +1780,7 @@ const SkillTypeFilterMenu = function SkillTypeFilterMenu({
               ) : null}
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
               {unavailableReason ? (
-                <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+                <span className="ml-auto shrink-0 text-dense text-muted-foreground">
                   {unavailableReason}
                 </span>
               ) : null}

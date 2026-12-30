@@ -66,7 +66,7 @@ describe('cn', () => {
 
   test('keeps the link color when an inline link button inherits the sentence size', () => {
     // Arrange — Button base size + link variant color, then the inline override.
-    const linkButtonDefaults = 'text-[13px] text-primary'
+    const linkButtonDefaults = 'text-control text-primary'
     const inlineOverride = 'text-[length:inherit]'
 
     // Act
@@ -91,7 +91,21 @@ describe('cn', () => {
     // Assert
     expect(mergedBySize).toEqual([
       'text-muted-foreground text-settings-description',
+      'text-muted-foreground text-control',
+      'text-muted-foreground text-dense',
+      'text-muted-foreground text-micro',
     ])
+  })
+
+  test('lets a caller replace a dense label size with another size', () => {
+    // Arrange
+    const denseLabel = 'text-dense text-muted-foreground'
+
+    // Act
+    const merged = cn(denseLabel, 'text-xs')
+
+    // Assert
+    expect(merged).toBe('text-muted-foreground text-xs')
   })
 })
 

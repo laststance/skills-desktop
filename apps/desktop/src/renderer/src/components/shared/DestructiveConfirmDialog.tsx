@@ -66,7 +66,7 @@ export const DestructiveConfirmDialog = function DestructiveConfirmDialog({
 }: DestructiveConfirmDialogProps): React.ReactElement {
   const focusReturn = useDialogFocusReturn()
   const iconColor =
-    iconVariant === 'warning' ? 'text-amber-500' : 'text-destructive'
+    iconVariant === 'warning' ? 'text-warning' : 'text-destructive'
 
   return (
     <Dialog open={open} onOpenChange={onClose}>

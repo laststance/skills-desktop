@@ -17,7 +17,7 @@ export function BackgroundCredit({
   const photographerUrl = referralUrl(credit.photographerUrl)
   const photoUrl = referralUrl(credit.photoUrl)
   return (
-    <span className="opaque-surface flex min-w-0 items-center gap-1 bg-background text-[11px] text-muted-foreground">
+    <span className="opaque-surface flex min-w-0 items-center gap-1 bg-background text-dense text-muted-foreground">
       <span>by</span>
       {photographerUrl ? (
         <a

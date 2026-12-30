@@ -169,7 +169,7 @@ function SkillTreeRow({
       data-focused={row.isFocused || undefined}
       className={cn(
         // Every row keeps the accent's 2px, so inspecting one does not move its content.
-        'group flex min-w-0 items-center gap-1 overflow-hidden rounded-sm border-l-2 border-transparent pr-1 text-[13px]',
+        'group flex min-w-0 items-center gap-1 overflow-hidden rounded-sm border-l-2 border-transparent pr-1 text-control',
         getRowTint({ isInspected: inspected, isCurrent: current, isChecked }),
         row.isFocused && 'tree-row-focused',
       )}
@@ -806,7 +806,7 @@ function TreeRowLabel({
         aria-hidden
         className={cn(
           'size-3.5 shrink-0 text-muted-foreground',
-          node.skill.isOrphan && 'text-amber-400',
+          node.skill.isOrphan && 'text-needs-review',
         )}
       />
       <div className="min-w-0 flex-1 truncate" title={node.label}>

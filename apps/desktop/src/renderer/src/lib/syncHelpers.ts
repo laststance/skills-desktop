@@ -40,7 +40,7 @@ export interface SyncResultPresentation {
  * - `description`: Human-readable summary (e.g. "Created 3 symlinks, 1 failed") or "No changes were made"
  * @example
  * getSyncResultPresentation({ created: 3, skipped: 0, errors: [], ... })
- * // => { HeaderIcon: CheckCircle2, iconColor: 'text-emerald-500', description: 'Created 3 symlinks' }
+ * // => { HeaderIcon: CheckCircle2, iconColor: 'text-success', description: 'Created 3 symlinks' }
  * @example
  * getSyncResultPresentation({ created: 0, skipped: 0, errors: [{...}], ... })
  * // => { HeaderIcon: XCircle, iconColor: 'text-destructive', description: '1 failed' }
@@ -59,7 +59,7 @@ export function getSyncResultPresentation(
   const { HeaderIcon, iconColor } = match({ hasErrors, hasSuccess })
     .with({ hasErrors: true, hasSuccess: true }, () => ({
       HeaderIcon: AlertTriangle,
-      iconColor: 'text-amber-500',
+      iconColor: 'text-warning',
     }))
     .with({ hasErrors: true, hasSuccess: false }, () => ({
       HeaderIcon: XCircle,
@@ -67,7 +67,7 @@ export function getSyncResultPresentation(
     }))
     .with({ hasErrors: false }, () => ({
       HeaderIcon: CheckCircle2,
-      iconColor: 'text-emerald-500',
+      iconColor: 'text-success',
     }))
     .exhaustive()
 

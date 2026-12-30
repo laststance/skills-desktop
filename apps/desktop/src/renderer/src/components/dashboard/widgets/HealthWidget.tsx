@@ -123,13 +123,13 @@ const HealthBar = function HealthBar({
       />
 
       <div
-        className="bg-amber-400 transition-[width] duration-300"
+        className="bg-needs-review transition-[width] duration-300"
         style={{ width: `${cleanupPct}%` }}
       />
 
-      {/* Manual-review shares cleanup's amber-400 (broken + inaccessible = one needs-review hue app-wide; see SymlinkStatus). */}
+      {/* Manual-review shares `needs-review` (broken + inaccessible = one needs-review hue app-wide; see SymlinkStatus). */}
       <div
-        className="bg-amber-400 transition-[width] duration-300"
+        className="bg-needs-review transition-[width] duration-300"
         style={{ width: `${manualPct}%` }}
       />
     </div>
@@ -214,14 +214,14 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
           </span>
           <div className="flex flex-wrap items-center gap-x-3 @min-[9rem]:gap-y-1">
             {totals.broken > 0 ? (
-              <span className="inline-flex flex-wrap items-center gap-x-1 text-amber-400">
+              <span className="inline-flex flex-wrap items-center gap-x-1 text-needs-review">
                 <AlertCircle className="h-3 w-3" aria-hidden="true" />
                 <span className="tabular-nums">{totals.broken}</span>
                 <span className="text-muted-foreground">broken</span>
               </span>
             ) : null}
             {totals.inaccessible > 0 ? (
-              <span className="inline-flex flex-wrap items-center gap-x-1 text-amber-400">
+              <span className="inline-flex flex-wrap items-center gap-x-1 text-needs-review">
                 <AlertCircle className="h-3 w-3" aria-hidden="true" />
                 <span className="tabular-nums">{totals.inaccessible}</span>
                 <span className="text-muted-foreground">manual</span>
@@ -265,7 +265,7 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
               size="sm"
               variant="secondary"
               onClick={handleScanIssues}
-              className="px-2 text-[11px]"
+              className="px-2 text-dense"
               data-symlink-cleanup-trigger="true"
             >
               <Search className={actionIconClass} aria-hidden="true" />
@@ -280,7 +280,7 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
               size="sm"
               variant="secondary"
               onClick={handlePruneLock}
-              className="px-2 text-[11px]"
+              className="px-2 text-dense"
             >
               <FileWarning className={actionIconClass} aria-hidden="true" />
               {/* Nothing to prune means the dialog is pure explanation, and a
@@ -292,10 +292,10 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
             </Button>
           ) : null}
           {hasManualReview ? (
-            <span className="text-[11px] text-amber-400">Manual review</span>
+            <span className="text-dense text-needs-review">Manual review</span>
           ) : null}
           {isHealthy ? (
-            <span className="text-[11px] text-muted-foreground">Healthy</span>
+            <span className="text-dense text-muted-foreground">Healthy</span>
           ) : null}
         </div>
       </div>

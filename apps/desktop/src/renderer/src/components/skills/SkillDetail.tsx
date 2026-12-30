@@ -166,7 +166,7 @@ export const SkillDetail = function SkillDetail({
 const OrphanNotice = function OrphanNotice(): React.ReactElement {
   return (
     <div className="flex flex-col items-center justify-center h-full p-6 text-center">
-      <Unlink2 className="size-10 text-amber-400 mb-3" aria-hidden />
+      <Unlink2 className="size-10 text-needs-review mb-3" aria-hidden />
       <h3 className="text-sm font-medium text-foreground mb-1">
         Source skill is missing
       </h3>
@@ -270,7 +270,7 @@ const InfoView = function InfoView({
           <span
             className={cn(
               'ml-1',
-              brokenCount > 0 ? 'text-amber-400' : 'text-muted-foreground',
+              brokenCount > 0 ? 'text-needs-review' : 'text-muted-foreground',
             )}
           >
             {brokenCount}
@@ -282,7 +282,7 @@ const InfoView = function InfoView({
             className={cn(
               'ml-1',
               inaccessibleCount > 0
-                ? 'text-amber-400'
+                ? 'text-needs-review'
                 : 'text-muted-foreground',
             )}
           >

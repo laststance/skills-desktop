@@ -10,7 +10,29 @@
   initial-value: 1;
 }
 
-/* Inline expressions resolve at each painted element, so opaque boundaries also reset text correction. */
+/* Lightness of a text color on a see-through window: as the surface gets thinner,
+ * it moves into the range that stays readable over any desktop. The call resolves
+ * at each painted element, so an opaque boundary also resets it. The CSS optimizer
+ * of the build does not know `@function`: it warns and keeps the rule as it is. */
+@function --window-text(--color <color>) returns <color> {
+  result: oklch(
+    from var(--color)
+      calc(
+        l +
+          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
+          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
+      )
+      c h
+  );
+}
+
+/* Widths where a pane, a card or a toolbar has no room for words: narrow first,
+ * then compact (DESIGN.md "Spacing and Layout"). `@max-compact:` reads them. */
+@theme {
+  --container-compact: 24rem;
+  --container-narrow: 30rem;
+}
+
 @theme inline {
   --background-color-background: oklch(
     from var(--background) l c h / var(--window-surface-opacity, 1)
@@ -24,122 +46,20 @@
   --background-color-secondary: oklch(
     from var(--secondary) l c h / var(--window-surface-opacity, 1)
   );
-  --text-color-muted-foreground: oklch(
-    from var(--muted-foreground)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
-  --text-color-primary: oklch(
-    from var(--primary)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
-  --text-color-accent: oklch(
-    from var(--accent)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
-  --text-color-success: oklch(
-    from var(--status-success)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
+  --text-color-muted-foreground: --window-text(var(--muted-foreground));
+  --text-color-primary: --window-text(var(--primary));
+  --text-color-accent: --window-text(var(--accent));
+  --text-color-success: --window-text(var(--status-success));
   /* Red text needs more contrast than red fills, so it has its own lightness. */
-  --text-color-destructive: oklch(
-    from var(--destructive)
-      calc(
-        var(--destructive-text-l) +
-          (
-            clamp(
-                var(--window-text-floor),
-                var(--destructive-text-l),
-                var(--window-text-ceiling)
-              ) -
-              var(--destructive-text-l)
-          ) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
+  --text-color-destructive: --window-text(
+    oklch(from var(--destructive) var(--destructive-text-l) c h)
   );
-  --text-color-gstack: oklch(
-    from var(--gstack)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
-  --text-color-amber-300: oklch(
-    from var(--status-amber-300)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
-  --text-color-amber-400: oklch(
-    from var(--status-amber-400)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
-  --text-color-amber-500: oklch(
-    from var(--status-amber-500)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
-  --text-color-emerald-400: oklch(
-    from var(--status-emerald-400)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
-  --text-color-emerald-500: oklch(
-    from var(--status-emerald-500)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
-  --text-color-sky-300: oklch(
-    from var(--status-sky-300)
-      calc(
-        l +
-          (clamp(var(--window-text-floor), l, var(--window-text-ceiling)) - l) *
-          min(1, (1 - var(--window-surface-opacity, 1)) / 0.15)
-      )
-      c h
-  );
+  --text-color-gstack: --window-text(var(--gstack));
+  --text-color-amber-300: --window-text(var(--status-amber-300));
+  --text-color-needs-review: --window-text(var(--status-needs-review));
+  --text-color-warning: --window-text(var(--status-warning));
+  --text-color-local: --window-text(var(--status-local));
+  --text-color-sky-300: --window-text(var(--status-sky-300));
 }
 
 @layer utilities {
@@ -316,23 +236,23 @@
    * these tokens: fills keep the full color. */
   .dark,
   .light {
+    --needs-review: var(--color-amber-400);
+    --warning: var(--color-amber-500);
+    --local: var(--color-emerald-400);
     --status-success: oklch(
       from var(--success) min(l, var(--status-text-max-l)) c h
     );
     --status-amber-300: oklch(
       from var(--color-amber-300) min(l, var(--status-amber-text-max-l)) c h
     );
-    --status-amber-400: oklch(
-      from var(--color-amber-400) min(l, var(--status-amber-text-max-l)) c h
+    --status-needs-review: oklch(
+      from var(--needs-review) min(l, var(--status-amber-text-max-l)) c h
     );
-    --status-amber-500: oklch(
-      from var(--color-amber-500) min(l, var(--status-amber-text-max-l)) c h
+    --status-warning: oklch(
+      from var(--warning) min(l, var(--status-amber-text-max-l)) c h
     );
-    --status-emerald-400: oklch(
-      from var(--color-emerald-400) min(l, var(--status-text-max-l)) c h
-    );
-    --status-emerald-500: oklch(
-      from var(--color-emerald-500) min(l, var(--status-text-max-l)) c h
+    --status-local: oklch(
+      from var(--local) min(l, var(--status-text-max-l)) c h
     );
     --status-sky-300: oklch(
       from var(--color-sky-300) min(l, var(--status-text-max-l)) c h
@@ -676,7 +596,7 @@
 .bookmark-card-status {
   grid-row: 4;
 }
-@container (width >= 30rem) {
+@container (width >= theme(--container-narrow)) {
   .bookmark-card-category {
     grid-row: 1;
     align-self: start;
@@ -701,8 +621,8 @@
     justify-self: end;
   }
 }
-/* The title line has no room for a name, a full category and `Add` until 30rem. */
-@container (width < 30rem) {
+/* The title line has no room for a name, a full category and `Add` below the narrow tier. */
+@container (width < theme(--container-narrow)) {
   .bookmark-card-category {
     grid-row: 3;
     align-self: end;
@@ -712,10 +632,10 @@
     grid-column: 1;
   }
 }
-/* Icon tier: the title line keeps only the name and the corner buttons. `Add` and
+/* Compact tier: the title line keeps only the name and the corner buttons. `Add` and
  * `G-Stack` go to the end of the last line: the status line or, without one, the
  * source line. */
-@container (width < 24rem) {
+@container (width < theme(--container-compact)) {
   .bookmark-card-layout {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }

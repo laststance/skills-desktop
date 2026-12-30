@@ -55,14 +55,14 @@ import { getPrimaryActionState } from './bulkDeleteHelpers'
  * button's hover fill; the Button's own gap spaces it from the label.
  */
 const KBD_HINT_CLASS =
-  'rounded border border-current/25 px-1 py-0.5 font-mono text-[10px] leading-none opacity-60'
+  'rounded border border-current/25 px-1 py-0.5 font-mono text-micro leading-none opacity-60'
 
 /**
  * `<kbd>` hint styling inside a tooltip. The tooltip is always slate-700 with
  * white text, so the hint uses white alphas instead of the theme's muted tokens.
  */
 const TOOLTIP_KBD_HINT_CLASS =
-  'ml-1.5 rounded border border-white/20 bg-white/10 px-1 py-0.5 font-mono text-[10px] leading-none text-white/80'
+  'ml-1.5 rounded border border-white/20 bg-white/10 px-1 py-0.5 font-mono text-micro leading-none text-white/80'
 
 /** Radix checkbox value: unchecked, checked, or the mixed state. */
 type MasterCheckedState = boolean | 'indeterminate'
@@ -480,7 +480,7 @@ const SelectedHeaderContent = function SelectedHeaderContent({
           readers only. No min-w-0: its content-based minimum is the count plus
           the `+N` numbers, so a crowded row drops the indicator words first,
           then truncates the primary label. */}
-      <p className="flex flex-1 items-baseline text-sm @max-[24rem]:sr-only">
+      <p className="flex flex-1 items-baseline text-sm @max-compact:sr-only">
         <span
           aria-live="polite"
           className="shrink-0 whitespace-nowrap font-medium tabular-nums"
@@ -544,10 +544,10 @@ const SelectedHeaderContent = function SelectedHeaderContent({
                   aria-label={
                     copyDisabledReason ?? 'Copy selected skills to agents'
                   }
-                  className="shrink-0 @max-[30rem]:size-6 @max-[30rem]:px-0"
+                  className="shrink-0 @max-narrow:size-6 @max-narrow:px-0"
                 >
                   <Copy />
-                  <span className="@max-[30rem]:hidden">Copy to…</span>
+                  <span className="@max-narrow:hidden">Copy to…</span>
                 </Button>
               </span>
             </TooltipTrigger>
@@ -607,13 +607,13 @@ const SelectedHeaderContent = function SelectedHeaderContent({
               onClick={handleClear}
               disabled={isBulkOpBusy}
               aria-label="Clear selection"
-              className="shrink-0 @max-[24rem]:size-6 @max-[24rem]:px-0"
+              className="shrink-0 @max-compact:size-6 @max-compact:px-0"
             >
-              <X className="hidden @max-[24rem]:block" />
-              <span className="@max-[24rem]:hidden">Clear</span>
+              <X className="hidden @max-compact:block" />
+              <span className="@max-compact:hidden">Clear</span>
               {/* Esc stands down while a bulk op settles, so the hint goes too. */}
               {!isBulkOpBusy ? (
-                <kbd className={cn(KBD_HINT_CLASS, '@max-[24rem]:hidden')}>
+                <kbd className={cn(KBD_HINT_CLASS, '@max-compact:hidden')}>
                   Esc
                 </kbd>
               ) : null}
@@ -637,15 +637,15 @@ const SelectedHeaderContent = function SelectedHeaderContent({
  * was cut to "Delete 9 s…", so the short one takes over at 30rem and not at 24rem.
  * @param noteCount - Rows that the `+N` notes of the summary count.
  * @returns Classes for the long and for the short label.
- * @example getPrimaryLabelClasses(128).long // => '@max-[30rem]:hidden'
+ * @example getPrimaryLabelClasses(128).long // => '@max-narrow:hidden'
  */
 function getPrimaryLabelClasses(noteCount: number): {
   long: string
   short: string
 } {
   return noteCount > 0
-    ? { long: '@max-[30rem]:hidden', short: '@max-[30rem]:inline' }
-    : { long: '@max-[24rem]:hidden', short: '@max-[24rem]:inline' }
+    ? { long: '@max-narrow:hidden', short: '@max-narrow:inline' }
+    : { long: '@max-compact:hidden', short: '@max-compact:inline' }
 }
 
 interface SelectionIndicatorProps {
@@ -698,19 +698,19 @@ const SelectionIndicator = function SelectionIndicator({
             replaces the `+` as the number's leading mark — it is inline (real
             width, never overlapping a sibling `+N`) and smaller than `+N`
             alone would grow the span. */}
-        <span aria-hidden="true" className="@max-[30rem]:hidden">
+        <span aria-hidden="true" className="@max-narrow:hidden">
           +
         </span>
         <Icon
           aria-hidden="true"
-          className="hidden @max-[30rem]:inline-block size-2.5 mr-px -mb-px"
+          className="hidden @max-narrow:inline-block size-2.5 mr-px -mb-px"
         />
         {count}
       </span>
       {/* w-0 keeps the words out of the summary's minimum width, and
           max-w-fit stops them growing past their own text. The nbsp survives
           the line-start whitespace collapse a flex item applies. */}
-      <span className="w-0 max-w-fit grow truncate @max-[30rem]:sr-only">
+      <span className="w-0 max-w-fit grow truncate @max-narrow:sr-only">
         &nbsp;{words}
       </span>
     </span>

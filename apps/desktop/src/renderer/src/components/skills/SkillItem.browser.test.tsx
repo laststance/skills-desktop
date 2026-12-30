@@ -2461,11 +2461,11 @@ describe('SkillItem unreadable badge', () => {
 const FLOOR_CARD_WIDTH_PX = 232
 /** Outer card width whose content box is 382px < 24rem once the 1px border
  * is subtracted — the tightest wrapper that must already collapse. */
-const ICON_TIER_BOUNDARY_WIDTH_PX = 384
-/** Card width comfortably above the icon tier for the wide-tier spec. */
+const COMPACT_BOUNDARY_WIDTH_PX = 384
+/** Card width comfortably above the compact tier for the wide-tier spec. */
 const WIDE_CARD_WIDTH_PX = 480
 
-describe('SkillItem icon tier (card under 24rem)', () => {
+describe('SkillItem compact tier (card under 24rem)', () => {
   test('collapses word badges and action labels to icons so the title row never clips at the 232px floor card', async () => {
     // Arrange — protected + unreadable + the always-on Add button is the
     // busiest realistic title row; 232px is the card width at the 264px
@@ -2565,7 +2565,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
   })
 
   test('collapses at a 384px card because the 24rem query measures the content box inside the border', async () => {
-    // Arrange — `@max-[24rem]` compiles to `width < 24rem` on the container's
+    // Arrange — `@max-compact` compiles to `width < 24rem` on the container's
     // CONTENT box, so a 384px card (382px inside its 1px border) must already
     // be icon-only. Pins the boundary so a future breakpoint change or a
     // border/padding tweak can't silently shift the tier.
@@ -2574,7 +2574,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
     const screen = await render(
       <Provider store={store}>
         <TooltipProvider>
-          <div style={{ width: ICON_TIER_BOUNDARY_WIDTH_PX }}>
+          <div style={{ width: COMPACT_BOUNDARY_WIDTH_PX }}>
             <SkillItem skill={makeSkill({ isUnreadable: true })} />
           </div>
         </TooltipProvider>
@@ -2590,8 +2590,8 @@ describe('SkillItem icon tier (card under 24rem)', () => {
   })
 
   test('keeps the badge words and action labels rendered at the wide tier so the collapse stays bounded below 24rem', async () => {
-    // Arrange — the same busiest row as the icon-tier spec, but in a 480px
-    // card (above the 384px breakpoint). If `@max-[24rem]:sr-only` ever
+    // Arrange — the same busiest row as the compact-tier spec, but in a 480px
+    // card (above the 384px breakpoint). If `@max-compact:sr-only` ever
     // leaked into the wide tier — unconditional class, flipped breakpoint —
     // the aria-label assertions above would still pass because sr-only text
     // stays in the DOM; only a width check catches the words going missing.
@@ -2613,7 +2613,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
       .toBeInTheDocument()
 
     // Assert — each pill keeps its word, so it lands well past the <30px
-    // icon-only box the icon tier shrinks to. Poll because the global
+    // icon-only box the compact tier shrinks to. Poll because the global
     // stylesheet lands a tick after mount in the browser lane.
     const protectedBadge = screen
       .getByTestId('skill-protection-badge-task')
@@ -2705,7 +2705,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
     await expect.element(screen.getByTitle(name, { exact: true })).toBeVisible()
   })
 
-  test('collapses the G-Stack link to an icon-only anchor in the icon tier while keeping its repository name', async () => {
+  test('collapses the G-Stack link to an icon-only anchor in the compact tier while keeping its repository name', async () => {
     // Arrange — a gstack-managed slot for a badge-eligible agent is the only
     // row the link renders on; 232px is the floor-width card.
     const gstackSkill = makeSkill({
@@ -2759,7 +2759,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
     expect(addWord.getBoundingClientRect().width).toBeLessThan(5)
   })
 
-  test('collapses the orphan and inaccessible amber pills to icons in the icon tier', async () => {
+  test('collapses the orphan and inaccessible amber pills to icons in the compact tier', async () => {
     // Arrange — the three amber pills share AMBER_STATUS_BADGE_CLASS but are
     // separate JSX blocks; the first spec covered unreadable, so this one
     // exercises the other two. Orphan renders in any view; inaccessible
@@ -2807,7 +2807,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
     store.dispatch(selectAgent('claude-code'))
 
     // Assert — accessible names survive the collapse; both pills shrink to
-    // icon size (<30px, same bound as the first icon-tier spec).
+    // icon size (<30px, same bound as the first compact-tier spec).
     const orphanBadge = screen.getByTestId('skill-orphan-badge-task')
     await expect.element(orphanBadge).toBeInTheDocument()
     const inaccessibleBadge = screen.getByLabelText(
@@ -2823,7 +2823,7 @@ describe('SkillItem icon tier (card under 24rem)', () => {
   })
 
   test('keeps the card height identical between the icon and wide tiers so virtualized row slots stay aligned', async () => {
-    // Arrange — the same busy row at 232px (icon tier) and 480px (wide). The
+    // Arrange — the same busy row at 232px (compact tier) and 480px (wide). The
     // collapse is horizontal-only on purpose: SkillsList's getRowHeight
     // reserves one slot height, so a card that grew a line while collapsing
     // would misalign every virtualized row below it.

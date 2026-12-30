@@ -83,7 +83,7 @@ describe('getSyncResultPresentation', () => {
       getSyncResultPresentation(emptyResult)
     // Assert
     expect(HeaderIcon).toBe(CheckCircle2)
-    expect(iconColor).toBe('text-emerald-500')
+    expect(iconColor).toBe('text-success')
     expect(description).toBe('No changes were made')
   })
 
@@ -95,7 +95,7 @@ describe('getSyncResultPresentation', () => {
       getSyncResultPresentation(createdOnlyResult)
     // Assert
     expect(HeaderIcon).toBe(CheckCircle2)
-    expect(iconColor).toBe('text-emerald-500')
+    expect(iconColor).toBe('text-success')
     expect(description).toBe('Created 3 symlinks')
   })
 
@@ -146,7 +146,7 @@ describe('getSyncResultPresentation', () => {
       getSyncResultPresentation(partialFailureResult)
     // Assert
     expect(HeaderIcon).toBe(AlertTriangle)
-    expect(iconColor).toBe('text-amber-500')
+    expect(iconColor).toBe('text-warning')
   })
 
   test('shows a green success state saying nothing changed when everything was already up to date', () => {
@@ -157,7 +157,7 @@ describe('getSyncResultPresentation', () => {
       getSyncResultPresentation(skippedOnlyResult)
     // Assert
     expect(HeaderIcon).toBe(CheckCircle2)
-    expect(iconColor).toBe('text-emerald-500')
+    expect(iconColor).toBe('text-success')
     expect(description).toBe('No changes were made')
   })
 })

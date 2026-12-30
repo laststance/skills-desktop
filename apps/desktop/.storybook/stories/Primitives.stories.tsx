@@ -121,7 +121,7 @@ export const CardsTabsAndRows: Story = {
           </CardHeader>
           <CardContent className="space-y-2">
             <StatRow label="Valid links" value={12} tone="primary" />
-            <StatRow label="Broken links" value={2} tone="amber" />
+            <StatRow label="Broken links" value={2} tone="warning" />
           </CardContent>
           <CardFooter>
             <Button size="sm">Open report</Button>
@@ -236,7 +236,7 @@ export const FeedbackAndStatus: Story = {
           <DialogIconHeader
             icon={AlertTriangle}
             title="Sync Conflicts"
-            tone="amber"
+            tone="warning"
           />
         </div>
       </StoryCard>

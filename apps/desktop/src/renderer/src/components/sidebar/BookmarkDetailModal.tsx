@@ -140,7 +140,7 @@ function BookmarkDetail({ bookmark }: { bookmark: BookmarkForDetail }) {
         <Separator />
         <div className="flex items-center justify-between gap-3">
           {bookmark.installStatus === 'installed' ? (
-            <span className="flex items-center gap-1 text-sm text-emerald-500">
+            <span className="flex items-center gap-1 text-sm text-success">
               <Check className="size-4" />
               {INSTALL_STATUS_LABELS.installed}
             </span>

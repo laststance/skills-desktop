@@ -329,7 +329,7 @@ export const ThemeSelector = function ThemeSelector(): ReactElement {
                   }}
                 />
 
-                <span className="text-[10px] text-muted-foreground leading-none">
+                <span className="text-micro text-muted-foreground leading-none">
                   {family.label}
                 </span>
               </button>

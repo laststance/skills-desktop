@@ -141,7 +141,7 @@ const PROTECT_BUTTON_LOOKS: Record<
   },
   'needs-repair': {
     icon: ShieldAlert,
-    className: 'text-amber-400',
+    className: 'text-needs-review',
     label: 'Needs repair:',
     hint: 'Needs repair — open to protect it again',
   },
@@ -349,21 +349,21 @@ const GlobalStatusBadges = function GlobalStatusBadges({
  * drift apart visually when one of them is restyled.
  */
 // gap-0.5 spaces the glyph from the word at the wide tier; the sr-only word
-// leaves the flow in the icon tier so the gap collapses with it.
+// leaves the flow in the compact tier so the gap collapses with it.
 const AMBER_STATUS_BADGE_CLASS =
-  'inline-flex items-center gap-0.5 rounded-md border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 shrink-0'
+  'inline-flex items-center gap-0.5 rounded-md border border-needs-review/50 bg-warning/15 px-1.5 py-0.5 text-micro font-semibold text-amber-300 shrink-0'
 
 /**
- * Hides a title-row word below the 24rem "icon tier" card width while
+ * Hides a title-row word in the compact tier of a card while
  * keeping it in the a11y tree (`@max-` compiles to `width < 24rem`, measured
  * on the card's content box). Single-sourced so the collapsing labels
  * can't drift onto different breakpoints ({@link SkillTitleRow}).
  */
-const ICON_TIER_WORD_CLASS = '@max-[24rem]:sr-only'
+const COMPACT_WORD_CLASS = '@max-compact:sr-only'
 
 /**
  * One amber "this row needs a look" pill on the title row — a glyph plus a
- * word that collapses to icon-only in the card's icon tier while `role="img"`
+ * word that collapses to icon-only in the card's compact tier while `role="img"`
  * keeps the accessible name. Exists so the three sibling badges
  * (inaccessible / orphan / unreadable) share one implementation.
  * @param props.icon - Lucide glyph shown at every tier.
@@ -398,7 +398,7 @@ function AmberStatusBadge({
       title={title}
     >
       <Icon className="h-2.5 w-2.5" aria-hidden="true" />
-      <span className={ICON_TIER_WORD_CLASS}>{word}</span>
+      <span className={COMPACT_WORD_CLASS}>{word}</span>
     </span>
   )
 }
@@ -423,7 +423,7 @@ function ProtectionBadge({
   if (label === null) return null
   if (protection.state === 'needs-repair') {
     return (
-      <span className="contents @max-[24rem]:hidden">
+      <span className="contents @max-compact:hidden">
         <AmberStatusBadge
           icon={ShieldAlert}
           word={label}
@@ -445,7 +445,7 @@ function ProtectionBadge({
       data-testid={testId}
       className={cn(
         badgeVariants({ variant: 'outline' }),
-        'h-5 shrink-0 gap-1 border-border bg-muted px-1.5 py-0 text-[10px] font-semibold leading-none text-foreground @max-[24rem]:hidden',
+        'h-5 shrink-0 gap-1 border-border bg-muted px-1.5 py-0 text-micro font-semibold leading-none text-foreground @max-compact:hidden',
       )}
       aria-label={explanation}
       title={explanation}
@@ -470,14 +470,12 @@ interface SkillTitleRowProps {
 /**
  * Renders skill identity and compact row actions without merging controls into the heading.
  *
- * Icon tier: below a 24rem card width (`@max-[24rem]` compiles to `width <
- * 24rem` on the card's content box, so with the 1px border it engages once
- * the outer width drops under ~386px) the word badges (`inaccessible`,
- * `orphan`, `unreadable`) and the `G-Stack` label
- * collapse to icon-only — the words go `sr-only` and each element keeps its
+ * Compact tier: `@max-compact` compiles to `width < 24rem` on the card's content
+ * box, so with the 1px border it engages once the outer width drops under ~386px.
+ * There the word badges (`inaccessible`, `orphan`, `unreadable`) and the `G-Stack`
+ * label collapse to icon-only — the words go `sr-only` and each element keeps its
  * accessible name / `title`, the same words→glyph pattern as
- * {@link SelectionIndicator}. ("Icon tier" not "narrow tier" — the list
- * header already calls its 24–30rem band "narrow".) The tier covers the cards
+ * {@link SelectionIndicator}. The tier covers the cards
  * of two, three and four columns in the usual windows, where the words would
  * cut the skill name: 336px is the narrowest card that shares a row, and a
  * single column goes down to ~232px at the {@link PANEL_MIN_WIDTH_PX} floor.
@@ -510,7 +508,7 @@ const SkillTitleRow = function SkillTitleRow({
         )}
         {isLocalSkill && (
           <FolderDot
-            className="h-3.5 w-3.5 shrink-0 text-emerald-400/70"
+            className="h-3.5 w-3.5 shrink-0 text-local/70"
             aria-label="Local skill"
           />
         )}
@@ -567,7 +565,7 @@ const SkillTitleRow = function SkillTitleRow({
               aria-label={`Add ${skill.name} to an agent`}
               title={`Add ${skill.name} to an agent`}
             >
-              {/* The word stays in the icon tier, where Add has moved to the last
+              {/* The word stays in the compact tier, where Add has moved to the last
                   line; only a card in the smallest window has no room for it.
                   mr-0.5 separates icon from word and goes with the word. */}
               <Plus
@@ -583,13 +581,13 @@ const SkillTitleRow = function SkillTitleRow({
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-400/40 bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/25"
+              className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-400/40 bg-sky-500/15 px-1.5 text-micro font-semibold text-sky-300 transition-colors hover:bg-sky-500/25"
               // aria-label starts with the visible "G-Stack" word (WCAG 2.5.3),
               // matching the Add button's convention in this same row.
               aria-label="G-Stack — open GitHub repository"
               title="G-Stack — open GitHub repository"
             >
-              <span className={ICON_TIER_WORD_CLASS}>G-Stack</span>
+              <span className={COMPACT_WORD_CLASS}>G-Stack</span>
               <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
             </a>
           )}
@@ -939,7 +937,7 @@ export const SkillItem = function SkillItem({
           data-bookmark-category={category?.id}
           style={categoryAppearance(category)}
           className={cn(
-            // `@container` so {@link SkillTitleRow}'s icon tier keys off the
+            // `@container` so {@link SkillTitleRow}'s compact tier keys off the
             // card's own width (panel-driven), not the window — same pattern
             // as {@link InstalledListHeader} / {@link StatsWidget}.
             // `h-full`: cards that share a row of the grid end on one line.
@@ -956,18 +954,16 @@ export const SkillItem = function SkillItem({
             // precedence explicit, rather than relying on tailwind-merge
             // class-order to let the red override cyan/emerald.
             !didPartialFail && isLinked && 'border-l-2 border-l-success/40',
-            !didPartialFail &&
-              isLocalSkill &&
-              'border-l-2 border-l-emerald-400/40',
+            !didPartialFail && isLocalSkill && 'border-l-2 border-l-local/40',
             !didPartialFail &&
               isInaccessibleSkill &&
-              'border-l-2 border-l-amber-400/60',
+              'border-l-2 border-l-needs-review/60',
             // Orphan and unreadable share one amber "needs a look" accent. Orphan
             // is mutually exclusive with linked/local rows by definition, so the
             // order here is purely for the partial-fail override.
             !didPartialFail &&
               (skill.isOrphan || skill.isUnreadable) &&
-              'border-l-2 border-l-amber-400/60',
+              'border-l-2 border-l-needs-review/60',
             // In-flight fade while the row is part of an active bulk op.
             isInFlight && 'opacity-50 duration-150',
             // Partial-failure red edge ({@link FAILED_ROW_FLASH_MS}).
