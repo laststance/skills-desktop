@@ -1,6 +1,6 @@
 import type React from 'react'
 import { Activity } from 'react'
-import { Panel, Group, Separator } from 'react-resizable-panels'
+import { Panel, Group } from 'react-resizable-panels'
 
 import {
   SIDEBAR_DEFAULT_WIDTH_PX,
@@ -38,8 +38,11 @@ import { selectDeletedItems } from './redux/slices/uiSlice'
 import { checkProtectionAfterFocus, startProtection } from './redux/thunks'
 import { getWindowSurfaceStyle } from './utils/getWindowSurfaceStyle'
 
-const separatorClass =
-  'bg-border hover:bg-primary/50 active:bg-primary transition-colors cursor-col-resize'
+/**
+ * How far around an edge a press still drags it. `fine` is the width of
+ * {@link ResizeSeparator}: the library's 10px would reach over the scrollbar beside it.
+ */
+const EDGE_HIT_AREA_PX = { fine: 8, coarse: 20 }
 
 /**
  * Keep the protection state in line with the disk: check at launch and whenever
@@ -130,8 +133,7 @@ const App = function App(): React.ReactElement {
             className="flex-1 h-full"
             elementRef={sidebar.attachGroup}
             onLayoutChanged={sidebar.onLayoutChanged}
-            // The library's 10px would reach over the sidebar's scrollbar.
-            resizeTargetMinimumSize={{ fine: 8, coarse: 20 }}
+            resizeTargetMinimumSize={EDGE_HIT_AREA_PX}
           >
             <Panel
               id={SIDEBAR_PANEL_ID}
@@ -165,6 +167,7 @@ const App = function App(): React.ReactElement {
                 className="h-full"
                 elementRef={inspector.attachGroup}
                 onLayoutChanged={inspector.onLayoutChanged}
+                resizeTargetMinimumSize={EDGE_HIT_AREA_PX}
               >
                 <Panel defaultSize="50%" minSize={inspector.minSize}>
                   <div
@@ -179,10 +182,9 @@ const App = function App(): React.ReactElement {
                     <MainContent />
                   </div>
                 </Panel>
-                <Separator
+                <ResizeSeparator
                   id={INSPECTOR_SEPARATOR_ID}
                   aria-label="Resize Inspector"
-                  className={separatorClass}
                   disabled={!inspector.isOpen}
                 />
                 {/* Both panels keep the 50% default: a double-click on the separator
