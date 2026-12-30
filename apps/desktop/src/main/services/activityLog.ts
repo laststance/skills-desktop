@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'path'
 
 import { app } from 'electron'
+import { match, P } from 'ts-pattern'
 
 import {
   ActivityLogSchema,
@@ -154,27 +155,32 @@ async function appendActivityEventsUnsafe(
   inputs: ActivityEventInput[],
 ): Promise<ActivityLog> {
   const current = getActivityLog()
-  if (inputs.length === 0) return current
-  // One instant for the whole batch: the events are simultaneous from the
-  // user's point of view, and a shared timestamp keeps a regenerated fixture
-  // deterministic. Each event still gets its own uuid for a stable React key.
-  const recordedAt = new Date().toISOString()
-  const stamped: ActivityEvent[] = inputs.map((input) => ({
-    ...input,
-    id: randomUUID(),
-    timestamp: recordedAt,
-  }))
-  // Newest-first ring buffer: the new batch goes to the front (input order
-  // preserved within the batch), then the tail past the cap is dropped.
-  const next = [...stamped, ...current].slice(0, MAX_ACTIVITY_EVENTS)
-  const target = activityLogFilePath()
-  // Unique temp name per write (pid + counter) so an unexpected overlap can't
-  // have two writers racing on one `.tmp` before the atomic rename.
-  const tempPath = `${target}.${process.pid}.${(tempWriteCounter += 1)}.tmp`
-  // Ensure userData dir exists — first run on a fresh profile may lack it.
-  await fs.mkdir(app.getPath('userData'), { recursive: true })
-  await fs.writeFile(tempPath, JSON.stringify(next, null, 2), 'utf8')
-  await fs.rename(tempPath, target)
-  cache = next
-  return next
+  // inputs is ActivityEventInput[].
+  return match(inputs)
+    .with([], async () => current)
+    .with([P._, ...P.array()], async () => {
+      // One instant for the whole batch: the events are simultaneous from the
+      // user's point of view, and a shared timestamp keeps a regenerated fixture
+      // deterministic. Each event still gets its own uuid for a stable React key.
+      const recordedAt = new Date().toISOString()
+      const stamped: ActivityEvent[] = inputs.map((input) => ({
+        ...input,
+        id: randomUUID(),
+        timestamp: recordedAt,
+      }))
+      // Newest-first ring buffer: the new batch goes to the front (input order
+      // preserved within the batch), then the tail past the cap is dropped.
+      const next = [...stamped, ...current].slice(0, MAX_ACTIVITY_EVENTS)
+      const target = activityLogFilePath()
+      // Unique temp name per write (pid + counter) so an unexpected overlap can't
+      // have two writers racing on one `.tmp` before the atomic rename.
+      const tempPath = `${target}.${process.pid}.${(tempWriteCounter += 1)}.tmp`
+      // Ensure userData dir exists — first run on a fresh profile may lack it.
+      await fs.mkdir(app.getPath('userData'), { recursive: true })
+      await fs.writeFile(tempPath, JSON.stringify(next, null, 2), 'utf8')
+      await fs.rename(tempPath, target)
+      cache = next
+      return next
+    })
+    .exhaustive()
 }

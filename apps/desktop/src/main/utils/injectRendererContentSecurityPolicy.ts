@@ -4,6 +4,7 @@ import {
   UNSPLASH_IMAGE_ORIGIN,
   UNSPLASH_RPC_URL,
 } from '@skills-desktop/unsplash-contract'
+import { match, P } from 'ts-pattern'
 
 /** Injects a real file-compatible CSP after Vite transforms HTML, hashing only the build's trusted inline bootstraps.
  * @returns HTML with one policy before scripts; only development gains its actual renderer/HMR origins.
@@ -47,14 +48,22 @@ export function injectRendererContentSecurityPolicy(
         `'sha256-${createHash('sha256').update(match[2]).digest('base64')}'`,
     )
   const connections = ["'self'", new URL(UNSPLASH_RPC_URL).origin]
-  if (developmentUrl) {
-    const renderer = new URL(developmentUrl)
-    if (renderer.protocol !== 'http:' && renderer.protocol !== 'https:')
-      throw new Error('Development renderer must use HTTP or HTTPS')
-    connections.push(renderer.origin)
-    renderer.protocol = renderer.protocol === 'https:' ? 'wss:' : 'ws:'
-    connections.push(renderer.origin)
-  }
+  // developmentUrl is string | undefined.
+  match(developmentUrl)
+    .with(undefined, '', () => undefined)
+    .with(P.string, (developmentUrl) => {
+      const renderer = new URL(developmentUrl)
+      if (renderer.protocol !== 'http:' && renderer.protocol !== 'https:')
+        throw new Error('Development renderer must use HTTP or HTTPS')
+      connections.push(renderer.origin)
+      // renderer.protocol is 'http:' | 'https:'.
+      renderer.protocol = match(renderer.protocol)
+        .with('https:', () => 'wss:')
+        .with('http:', () => 'ws:')
+        .exhaustive()
+      connections.push(renderer.origin)
+    })
+    .exhaustive()
   const policy = [
     "default-src 'self' file: app:",
     "base-uri 'self'",

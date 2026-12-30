@@ -1,4 +1,5 @@
 import type { BrowserWindow } from 'electron'
+import { match, P } from 'ts-pattern'
 
 /**
  * Shared module-scoped reference to the application's main BrowserWindow.
@@ -39,7 +40,12 @@ export function setMainWindow(window: BrowserWindow | null): void {
  * const { width, height } = win.getContentBounds()
  */
 export function getMainWindow(): BrowserWindow | null {
-  if (mainWindowRef === null) return null
-  if (mainWindowRef.isDestroyed()) return null
-  return mainWindowRef
+  // mainWindowRef is BrowserWindow | null.
+  return match(mainWindowRef)
+    .with(null, () => null)
+    .with(P.nonNullable, (mainWindowRef) => {
+      if (mainWindowRef.isDestroyed()) return null
+      return mainWindowRef
+    })
+    .exhaustive()
 }

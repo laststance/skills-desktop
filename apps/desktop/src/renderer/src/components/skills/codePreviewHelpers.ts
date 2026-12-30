@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import type { AbsolutePath } from '@/shared/types'
 
 /**
@@ -45,8 +47,20 @@ export function resolvePreviewPaneState({
   loadFailed,
   activeFile,
 }: PreviewPaneInput): PreviewPaneState {
-  if (loading) return { kind: 'loading' }
-  if (loadFailed) return { kind: 'unavailable' }
-  if (!activeFile) return { kind: 'empty' }
-  return { kind: 'ready', activeFile }
+  // loading is boolean.
+  return match(loading)
+    .returnType<PreviewPaneState>()
+    .with(true, () => ({ kind: 'loading' }))
+    .with(false, () => {
+      // loadFailed is boolean.
+      return match(loadFailed)
+        .returnType<PreviewPaneState>()
+        .with(true, () => ({ kind: 'unavailable' }))
+        .with(false, () => {
+          if (!activeFile) return { kind: 'empty' }
+          return { kind: 'ready', activeFile }
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }

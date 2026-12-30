@@ -1,4 +1,5 @@
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Separator } from '@/renderer/src/components/ui/separator'
 
@@ -27,9 +28,17 @@ export const SectionFrame = function SectionFrame({
     <section className="max-w-2xl">
       <header className="mb-2">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        {description && (
-          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-        )}
+        {
+          // description is string | undefined.
+          match(description)
+            .with(undefined, '', () => null)
+            .with(P.string, (description) => (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {description}
+              </p>
+            ))
+            .exhaustive()
+        }
       </header>
       <Separator className="my-4" />
       <div className="flex flex-col gap-6">{children}</div>
@@ -61,11 +70,17 @@ export const SectionRow = function SectionRow({
     <div className="flex flex-col gap-2">
       <div>
         <div className="text-sm font-medium">{label}</div>
-        {description && (
-          <p className="mt-0.5 text-settings-description text-muted-foreground">
-            {description}
-          </p>
-        )}
+        {
+          // description is string | undefined.
+          match(description)
+            .with(undefined, '', () => null)
+            .with(P.string, (description) => (
+              <p className="mt-0.5 text-settings-description text-muted-foreground">
+                {description}
+              </p>
+            ))
+            .exhaustive()
+        }
       </div>
       <div>{children}</div>
     </div>

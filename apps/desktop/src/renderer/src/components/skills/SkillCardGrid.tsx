@@ -1,6 +1,7 @@
 import type React from 'react'
 import { useImperativeHandle, useState } from 'react'
 import { useVirtualizer } from 'react-window'
+import { match, P } from 'ts-pattern'
 
 import { useElementSize } from '@/renderer/src/hooks/useElementSize'
 import {
@@ -53,10 +54,14 @@ interface SkillCardGridProps {
  * getCardHeight(skillWithDescription, true) // => 170
  */
 function getCardHeight(skill: Skill, hasStatusBadges: boolean): number {
+  // hasStatusBadges is boolean.
   return (
     ROW_HEIGHT_BASE_PX +
     (skill.description ? ROW_HEIGHT_DESCRIPTION_PX : 0) +
-    (hasStatusBadges ? ROW_HEIGHT_BADGES_PX : 0)
+    match(hasStatusBadges)
+      .with(true, () => ROW_HEIGHT_BADGES_PX)
+      .with(false, () => 0)
+      .exhaustive()
   )
 }
 
@@ -163,11 +168,27 @@ export const SkillCardGrid = function SkillCardGrid({
       const isVisible =
         previousTops[row + 1] > previousScrollTop &&
         previousTops[row] < previousScrollTop + previousHeight
-      return isVisible ? name : null
+      // isVisible is boolean.
+      return match(isVisible)
+        .with(true, () => name)
+        .with(false, () => null)
+        .exhaustive()
     },
     scrollToItem: (name) => {
-      if (skills.length === 0) return
-      scrollToSkill(name === null ? 0 : findIndex(name), 'start')
+      // skills is Skill[].
+      return match(skills)
+        .with([], () => undefined)
+        .with([P._, ...P.array()], () => {
+          scrollToSkill(
+            // name is string | null.
+            match(name)
+              .with(null, () => 0)
+              .with(P.nonNullable, (name) => findIndex(name))
+              .exhaustive(),
+            'start',
+          )
+        })
+        .exhaustive()
     },
   })
 
@@ -175,7 +196,13 @@ export const SkillCardGrid = function SkillCardGrid({
   const handleCardActivity = (event: React.SyntheticEvent): void => {
     const name = findCardSkillName(event.target)
     // Focus inside a card's open menu lands outside every card; keep the card.
-    if (name !== null) setActiveName(name)
+    // name is string | null.
+    match(name)
+      .with(P.nonNullable, (name) => {
+        setActiveName(name)
+      })
+      .with(null, () => undefined)
+      .exhaustive()
   }
 
   const renderedRows = new Set(virtualizer.items.map((item) => item.index))

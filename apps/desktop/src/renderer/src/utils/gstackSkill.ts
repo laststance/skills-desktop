@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import { GSTACK_BADGE_AGENT_IDS } from '@/shared/constants'
 import type { AgentId, Skill, SymlinkInfo } from '@/shared/types'
 
@@ -74,15 +76,23 @@ export function isGStackManagedForAgent(
   skill: Pick<Skill, 'symlinks'>,
   selectedAgentId: AgentId | null,
 ): boolean {
-  if (selectedAgentId === null) return false
-
-  // Only agents known to host G-Stack-managed sibling skills get this UI.
-  const isGStackEligibleAgent = GSTACK_BADGE_AGENT_IDS.some(
-    (agentId) => agentId === selectedAgentId,
-  )
-  if (!isGStackEligibleAgent) return false
-
-  return getGStackPathCandidatesForAgent(skill.symlinks, selectedAgentId).some(
-    isGStackBundlePath,
-  )
+  // selectedAgentId is AgentId | null.
+  return match(selectedAgentId)
+    .with(null, () => false)
+    .with(P.nonNullable, (selectedAgentId) => {
+      // Only agents known to host G-Stack-managed sibling skills get this UI.
+      const isGStackEligibleAgent = GSTACK_BADGE_AGENT_IDS.some(
+        (agentId) => agentId === selectedAgentId,
+      )
+      // isGStackEligibleAgent is boolean.
+      return match(isGStackEligibleAgent)
+        .with(false, () => false)
+        .with(true, () =>
+          getGStackPathCandidatesForAgent(skill.symlinks, selectedAgentId).some(
+            isGStackBundlePath,
+          ),
+        )
+        .exhaustive()
+    })
+    .exhaustive()
 }

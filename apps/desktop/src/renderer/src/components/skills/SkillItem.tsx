@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import type React from 'react'
 import { useMemo, useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { StatusBadge } from '@/renderer/src/components/status/StatusBadge'
 import { badgeVariants } from '@/renderer/src/components/ui/badge'
@@ -164,12 +165,13 @@ const ProtectButton = function ProtectButton({
   const dispatch = useAppDispatch()
   const { icon: Icon, className, label, hint } = PROTECT_BUTTON_LOOKS[state]
 
-  const rightClass =
-    showBookmark && hasXButton
-      ? 'right-14'
-      : hasXButton || showBookmark
-        ? 'right-7'
-        : 'right-0'
+  // showBookmark is boolean, hasXButton is boolean.
+  const rightClass = match([showBookmark, hasXButton])
+    .with([true, true], () => 'right-14')
+    .with([false, P._], [true, false], () =>
+      hasXButton || showBookmark ? 'right-7' : 'right-0',
+    )
+    .exhaustive()
 
   return (
     <Tooltip>
@@ -250,16 +252,24 @@ function getSymlinkStatusBuckets(
   }
 
   for (const symlink of symlinks) {
-    if (symlink.status === 'valid') {
-      buckets.validCount = toSymlinkCount(buckets.validCount + 1)
-      buckets.validAgentNames.push(symlink.agentName)
-    } else if (symlink.status === 'broken') {
-      buckets.brokenCount = toSymlinkCount(buckets.brokenCount + 1)
-      buckets.brokenAgentNames.push(symlink.agentName)
-    } else if (symlink.status === 'inaccessible') {
-      buckets.inaccessibleCount = toSymlinkCount(buckets.inaccessibleCount + 1)
-      buckets.inaccessibleAgentNames.push(symlink.agentName)
-    }
+    // symlink.status is SymlinkStatus.
+    match(symlink.status)
+      .with('valid', () => {
+        buckets.validCount = toSymlinkCount(buckets.validCount + 1)
+        buckets.validAgentNames.push(symlink.agentName)
+      })
+      .with('broken', () => {
+        buckets.brokenCount = toSymlinkCount(buckets.brokenCount + 1)
+        buckets.brokenAgentNames.push(symlink.agentName)
+      })
+      .with('inaccessible', () => {
+        buckets.inaccessibleCount = toSymlinkCount(
+          buckets.inaccessibleCount + 1,
+        )
+        buckets.inaccessibleAgentNames.push(symlink.agentName)
+      })
+      .with('missing', () => undefined)
+      .exhaustive()
   }
 
   return buckets
@@ -284,8 +294,11 @@ function canBulkSelectRenderedSkill(
   eligibleNames: ReadonlySet<SkillName>,
   skillName: SkillName,
 ): boolean {
-  if (selectedAgentId === null) return true
-  return eligibleNames.has(skillName)
+  // selectedAgentId is AgentId | null.
+  return match(selectedAgentId)
+    .with(null, () => true)
+    .with(P.nonNullable, () => eligibleNames.has(skillName))
+    .exhaustive()
 }
 
 interface GlobalStatusBadgesProps {
@@ -330,15 +343,21 @@ const GlobalStatusBadges = function GlobalStatusBadges({
           agentNames={buckets.inaccessibleAgentNames}
         />
       )}
-      {hasNoLinks && (
-        // Short, because `Add` shares this line in a narrow card.
-        <span
-          className="truncate text-xs text-muted-foreground"
-          title="Not linked to any agent"
-        >
-          Not linked
-        </span>
-      )}
+      {
+        // hasNoLinks is boolean.
+        match(hasNoLinks)
+          .with(true, () => (
+            // Short, because `Add` shares this line in a narrow card.
+            <span
+              className="truncate text-xs text-muted-foreground"
+              title="Not linked to any agent"
+            >
+              Not linked
+            </span>
+          ))
+          .with(false, () => null)
+          .exhaustive()
+      }
     </div>
   )
 }
@@ -420,40 +439,48 @@ function ProtectionBadge({
   testId: string
 }): React.ReactElement | null {
   const label = getProtectionLabel(protection)
-  if (label === null) return null
-  if (protection.state === 'needs-repair') {
-    return (
-      <span className="contents @max-compact:hidden">
-        <AmberStatusBadge
-          icon={ShieldAlert}
-          word={label}
-          ariaLabel="Needs repair — this skill can be deleted by another program"
-          title="The folder permissions changed, or a restore did not finish"
-          testId={testId}
-        />
-      </span>
-    )
-  }
-  const explanation =
-    protection.state === 'partly-protected'
-      ? `${label} folders — the others can still be deleted outside this app`
-      : `${label} — deletion is blocked, also outside this app`
-  return (
-    <span
-      // react-doctor-disable-next-line react-doctor/prefer-tag-over-role -- composed "Protected" status pill collapsed to one labelled graphic via role="img"+aria-label. <img> needs a src and cannot contain the badge text.
-      role="img"
-      data-testid={testId}
-      className={cn(
-        badgeVariants({ variant: 'outline' }),
-        'h-5 shrink-0 gap-1 border-border bg-muted px-1.5 py-0 text-micro font-semibold leading-none text-foreground @max-compact:hidden',
-      )}
-      aria-label={explanation}
-      title={explanation}
-    >
-      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-      <span>{label}</span>
-    </span>
-  )
+  // label is string | null.
+  return match(label)
+    .with(null, () => null)
+    .with(P.nonNullable, (label) => {
+      // protection.state is one of 4 values.
+      return match(protection.state)
+        .with('needs-repair', () => (
+          <span className="contents @max-compact:hidden">
+            <AmberStatusBadge
+              icon={ShieldAlert}
+              word={label}
+              ariaLabel="Needs repair — this skill can be deleted by another program"
+              title="The folder permissions changed, or a restore did not finish"
+              testId={testId}
+            />
+          </span>
+        ))
+        .with('unprotected', 'protected', 'partly-protected', () => {
+          const explanation =
+            protection.state === 'partly-protected'
+              ? `${label} folders — the others can still be deleted outside this app`
+              : `${label} — deletion is blocked, also outside this app`
+          return (
+            <span
+              // react-doctor-disable-next-line react-doctor/prefer-tag-over-role -- composed "Protected" status pill collapsed to one labelled graphic via role="img"+aria-label. <img> needs a src and cannot contain the badge text.
+              role="img"
+              data-testid={testId}
+              className={cn(
+                badgeVariants({ variant: 'outline' }),
+                'h-5 shrink-0 gap-1 border-border bg-muted px-1.5 py-0 text-micro font-semibold leading-none text-foreground @max-compact:hidden',
+              )}
+              aria-label={explanation}
+              title={explanation}
+            >
+              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+              <span>{label}</span>
+            </span>
+          )
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 interface SkillTitleRowProps {
@@ -500,37 +527,61 @@ const SkillTitleRow = function SkillTitleRow({
   return (
     <div className="bookmark-card-title flex items-start gap-2">
       <h3 className="font-medium truncate flex min-w-0 flex-1 items-center gap-1.5">
-        {isLinked && (
-          <Link2
-            className="h-3.5 w-3.5 shrink-0 text-success/70"
-            aria-label="Linked skill"
-          />
-        )}
-        {isLocalSkill && (
-          <FolderDot
-            className="h-3.5 w-3.5 shrink-0 text-local/70"
-            aria-label="Local skill"
-          />
-        )}
+        {
+          // isLinked is boolean.
+          match(isLinked)
+            .with(true, () => (
+              <Link2
+                className="h-3.5 w-3.5 shrink-0 text-success/70"
+                aria-label="Linked skill"
+              />
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
+        {
+          // isLocalSkill is boolean.
+          match(isLocalSkill)
+            .with(true, () => (
+              <FolderDot
+                className="h-3.5 w-3.5 shrink-0 text-local/70"
+                aria-label="Local skill"
+              />
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
         {/* Narrow columns cut long names, so hovering shows the whole one. */}
         <span className="truncate" title={skill.name}>
           {skill.name}
         </span>
-        {protection && (
-          <ProtectionBadge
-            protection={protection}
-            testId={`skill-protection-badge-${skill.name}`}
-          />
-        )}
-        {isInaccessibleSkill && (
-          <AmberStatusBadge
-            icon={Link2Off}
-            word="inaccessible"
-            ariaLabel="Inaccessible link — manual review required"
-            title="Target cannot be verified — review this link before removing it"
-            testId={`skill-inaccessible-badge-${skill.name}`}
-          />
-        )}
+        {
+          // protection is SkillProtection | undefined.
+          match(protection)
+            .with(P.nonNullable, (protection) => (
+              <ProtectionBadge
+                protection={protection}
+                testId={`skill-protection-badge-${skill.name}`}
+              />
+            ))
+            .with(undefined, () => null)
+            .exhaustive()
+        }
+        {
+          // isInaccessibleSkill is boolean.
+          match(isInaccessibleSkill)
+            .with(true, () => (
+              <AmberStatusBadge
+                icon={Link2Off}
+                word="inaccessible"
+                ariaLabel="Inaccessible link — manual review required"
+                title="Target cannot be verified — review this link before removing it"
+                testId={`skill-inaccessible-badge-${skill.name}`}
+              />
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
         {skill.isOrphan && (
           <AmberStatusBadge
             icon={FolderX}
@@ -550,49 +601,70 @@ const SkillTitleRow = function SkillTitleRow({
           />
         )}
       </h3>
-      {(showAddButton || showGStackBadge) && (
-        <div className="bookmark-card-actions flex shrink-0 items-center gap-1">
-          {showAddButton && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onAddClick}
-              className="h-6 px-2 text-xs"
-              // aria-label names the row unambiguously once the "Add" word
-              // goes sr-only in the smallest window (starts with the visible
-              // label, WCAG 2.5.3); `title` keeps the action name available
-              // on hover when the word is hidden.
-              aria-label={`Add ${skill.name} to an agent`}
-              title={`Add ${skill.name} to an agent`}
-            >
-              {/* The word stays in the compact tier, where Add has moved to the last
+      {
+        // showAddButton is boolean, showGStackBadge is boolean.
+        match([showAddButton, showGStackBadge])
+          .with([true, P._], [false, true], () => (
+            <div className="bookmark-card-actions flex shrink-0 items-center gap-1">
+              {
+                // showAddButton is boolean.
+                match(showAddButton)
+                  .with(true, () => (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={onAddClick}
+                      className="h-6 px-2 text-xs"
+                      // aria-label names the row unambiguously once the "Add" word
+                      // goes sr-only in the smallest window (starts with the visible
+                      // label, WCAG 2.5.3); `title` keeps the action name available
+                      // on hover when the word is hidden.
+                      aria-label={`Add ${skill.name} to an agent`}
+                      title={`Add ${skill.name} to an agent`}
+                    >
+                      {/* The word stays in the compact tier, where Add has moved to the last
                   line; only a card in the smallest window has no room for it.
                   mr-0.5 separates icon from word and goes with the word. */}
-              <Plus
-                className="mr-0.5 h-3 w-3 @max-[17rem]:mr-0"
-                aria-hidden="true"
-              />
-              <span className="@max-[17rem]:sr-only">Add</span>
-            </Button>
-          )}
-          {showGStackBadge && (
-            <a
-              href={GSTACK_REPOSITORY_URL}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-400/40 bg-sky-500/15 px-1.5 text-micro font-semibold text-sky-300 transition-colors hover:bg-sky-500/25"
-              // aria-label starts with the visible "G-Stack" word (WCAG 2.5.3),
-              // matching the Add button's convention in this same row.
-              aria-label="G-Stack — open GitHub repository"
-              title="G-Stack — open GitHub repository"
-            >
-              <span className={COMPACT_WORD_CLASS}>G-Stack</span>
-              <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
-            </a>
-          )}
-        </div>
-      )}
+                      <Plus
+                        className="mr-0.5 h-3 w-3 @max-[17rem]:mr-0"
+                        aria-hidden="true"
+                      />
+                      <span className="@max-[17rem]:sr-only">Add</span>
+                    </Button>
+                  ))
+                  .with(false, () => null)
+                  .exhaustive()
+              }
+              {
+                // showGStackBadge is boolean.
+                match(showGStackBadge)
+                  .with(true, () => (
+                    <a
+                      href={GSTACK_REPOSITORY_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-400/40 bg-sky-500/15 px-1.5 text-micro font-semibold text-sky-300 transition-colors hover:bg-sky-500/25"
+                      // aria-label starts with the visible "G-Stack" word (WCAG 2.5.3),
+                      // matching the Add button's convention in this same row.
+                      aria-label="G-Stack — open GitHub repository"
+                      title="G-Stack — open GitHub repository"
+                    >
+                      <span className={COMPACT_WORD_CLASS}>G-Stack</span>
+                      <ExternalLink
+                        className="h-2.5 w-2.5"
+                        aria-hidden="true"
+                      />
+                    </a>
+                  ))
+                  .with(false, () => null)
+                  .exhaustive()
+              }
+            </div>
+          ))
+          .with([false, false], () => null)
+          .exhaustive()
+      }
     </div>
   )
 }
@@ -687,14 +759,18 @@ export const SkillItem = function SkillItem({
   // A disabled box reads as a glitch without a reason — name it for the
   // tooltip and the accessible label. Busy-disabled rows keep no reason:
   // their spinner already explains the state.
-  const bulkIneligibilityReason = isBulkSelectable
-    ? null
-    : getBulkIneligibilityReason({
+  // isBulkSelectable is boolean.
+  const bulkIneligibilityReason = match(isBulkSelectable)
+    .with(true, () => null)
+    .with(false, () =>
+      getBulkIneligibilityReason({
         isLinkedSource: isLinkedSourceSkill(skill),
         isProtected,
         isLocalSkill,
         selectedAgentSymlinkStatus: selectedAgentSymlink?.status ?? null,
-      })
+      }),
+    )
+    .exhaustive()
 
   // Get selected agent name for tooltip
   const selectedAgentName =
@@ -711,14 +787,28 @@ export const SkillItem = function SkillItem({
     e.stopPropagation()
     // A running header op may be removing this same link; a second unlink
     // would race it, and whichever side loses reports a spurious failure.
-    if (isBulkOpBusy) return
-    // Protection is enforced here too so future UI refactors cannot stage a
-    // protected skill for removal by accidentally showing the button.
-    if (isProtected) return
-    const targetSymlink = selectedAgentSymlink ?? selectedLocalSkillInfo
-    if (targetSymlink) {
-      dispatch(setSkillToUnlink({ skill, symlink: targetSymlink }))
-    }
+    // isBulkOpBusy is boolean.
+    return match(isBulkOpBusy)
+      .with(true, () => undefined)
+      .with(false, () => {
+        // Protection is enforced here too so future UI refactors cannot stage a
+        // protected skill for removal by accidentally showing the button.
+        // isProtected is boolean.
+        return match(isProtected)
+          .with(true, () => undefined)
+          .with(false, () => {
+            const targetSymlink = selectedAgentSymlink ?? selectedLocalSkillInfo
+            // targetSymlink is SymlinkInfo | null.
+            match(targetSymlink)
+              .with(P.nonNullable, (targetSymlink) => {
+                dispatch(setSkillToUnlink({ skill, symlink: targetSymlink }))
+              })
+              .with(null, () => undefined)
+              .exhaustive()
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   }
 
   const handleAddClick = (e: React.MouseEvent): void => {
@@ -741,53 +831,62 @@ export const SkillItem = function SkillItem({
     e.stopPropagation()
     // Bulk ops share one busy flag, so a second delete would end the running
     // header op's busy state early and its hand-off would drop newer ticks.
-    if (isBulkOpBusy) return
-    const {
-      deleteTargets,
-      orphanRecords,
-      staleDeleteErrors,
-      orphanErrors,
-      protectedErrors,
-      protectedPaths,
-    } = partitionGlobalDeleteTargets(
-      [skill],
-      [skill.name],
-      // Pass the real protection state so business logic enforces the guard
-      // even if the UI gate (showDeleteButton) is weakened in future refactors.
-      new Set<SkillName>(isProtected ? [skill.name] : []),
-    )
-    dispatch(
-      setBulkConfirm({
-        kind: 'delete',
-        // A card's own Delete leaves the other ticked rows alone when it settles.
-        origin: 'row',
-        skillNames: [skill.name],
-        agentId: null,
-        agentName: null,
-        // A single-row delete carries no repo-filter scope to report.
-        sourceSummary: null,
-        deleteTargets,
-        orphanRecords,
-        staleDeleteErrors,
-        orphanErrors,
-        protectedErrors,
-        protectedPaths,
-      }),
-    )
+    // isBulkOpBusy is boolean.
+    return match(isBulkOpBusy)
+      .with(true, () => undefined)
+      .with(false, () => {
+        const {
+          deleteTargets,
+          orphanRecords,
+          staleDeleteErrors,
+          orphanErrors,
+          protectedErrors,
+          protectedPaths,
+        } = partitionGlobalDeleteTargets(
+          [skill],
+          [skill.name],
+          // Pass the real protection state so business logic enforces the guard
+          // even if the UI gate (showDeleteButton) is weakened in future refactors.
+          new Set<SkillName>(isProtected ? [skill.name] : []),
+        )
+        dispatch(
+          setBulkConfirm({
+            kind: 'delete',
+            // A card's own Delete leaves the other ticked rows alone when it settles.
+            origin: 'row',
+            skillNames: [skill.name],
+            agentId: null,
+            agentName: null,
+            // A single-row delete carries no repo-filter scope to report.
+            sourceSummary: null,
+            deleteTargets,
+            orphanRecords,
+            staleDeleteErrors,
+            orphanErrors,
+            protectedErrors,
+            protectedPaths,
+          }),
+        )
+      })
+      .exhaustive()
   }
 
   const handleToggleBookmark = (e: React.MouseEvent): void => {
     e.stopPropagation()
-    if (isBookmarked) {
-      setPickerOpen(false)
-      if (e.detail === 0)
-        applyBookmarkEdit(() => dispatch(removeBookmark(skill.name)))
-      else dispatch(removeBookmark(skill.name))
-    } else {
-      const { repo, url } = skillToBookmarkData(skill)
-      dispatch(addBookmark({ name: skill.name, repo, url }))
-      setPickerOpen(true)
-    }
+    // isBookmarked is boolean.
+    match(isBookmarked)
+      .with(true, () => {
+        setPickerOpen(false)
+        if (e.detail === 0)
+          applyBookmarkEdit(() => dispatch(removeBookmark(skill.name)))
+        else dispatch(removeBookmark(skill.name))
+      })
+      .with(false, () => {
+        const { repo, url } = skillToBookmarkData(skill)
+        dispatch(addBookmark({ name: skill.name, repo, url }))
+        setPickerOpen(true)
+      })
+      .exhaustive()
   }
 
   /**
@@ -803,8 +902,13 @@ export const SkillItem = function SkillItem({
       visibleNames,
       eligibleNamesSet,
     )
-    if (namesInRange.length === 0) return
-    dispatch(selectRange(namesInRange))
+    // namesInRange is SkillName[].
+    return match(namesInRange)
+      .with([], () => undefined)
+      .with([P._, ...P.array()], () => {
+        dispatch(selectRange(namesInRange))
+      })
+      .exhaustive()
   }
 
   /**
@@ -821,28 +925,43 @@ export const SkillItem = function SkillItem({
     // A ⇧-press on the box reaches the card's text-selection guard, which
     // keeps focus in the search box or the Inspector.
     releaseKeyboardToList()
-    if (!event.shiftKey || selectionAnchor === null) return
-    event.preventDefault()
-    selectRangeToThisRow(selectionAnchor)
+    // event.shiftKey is boolean, selectionAnchor is SkillName | null.
+    return match([event.shiftKey, selectionAnchor])
+      .with([false, P._], [true, null], () => undefined)
+      .with([true, P.nonNullable], ([, selectionAnchor]) => {
+        event.preventDefault()
+        selectRangeToThisRow(selectionAnchor)
+      })
+      .exhaustive()
   }
 
   const handleCheckedChange = (checked: boolean | 'indeterminate'): void => {
     // Only fire when the user actually toggled — ignore the initial sync from props.
-    if (checked === 'indeterminate') return
-    // Toggle only when the slice disagrees with the box's new state, so a box
-    // that already matches the selection never flips the row twice.
-    const isCurrentlyTicked = selectedNamesSet.has(skill.name)
-    if (isCurrentlyTicked !== checked) {
-      dispatch(toggleSelection(skill.name))
-    }
+    // checked is boolean | 'indeterminate'.
+    return match(checked)
+      .with('indeterminate', () => undefined)
+      .with(false, true, () => {
+        // Toggle only when the slice disagrees with the box's new state, so a box
+        // that already matches the selection never flips the row twice.
+        const isCurrentlyTicked = selectedNamesSet.has(skill.name)
+        if (isCurrentlyTicked !== checked) {
+          dispatch(toggleSelection(skill.name))
+        }
+      })
+      .exhaustive()
   }
 
   const [contextOpen, setContextOpen] = useState(false)
 
   const handleContextMenu = (e: React.MouseEvent): void => {
     e.preventDefault()
-    if (!showCopyButton) return
-    setContextOpen(true)
+    // showCopyButton is boolean.
+    return match(showCopyButton)
+      .with(false, () => undefined)
+      .with(true, () => {
+        setContextOpen(true)
+      })
+      .exhaustive()
   }
 
   const handleCopyClick = (): void => {
@@ -863,27 +982,55 @@ export const SkillItem = function SkillItem({
     // focus. Hand the keyboard to the list, as a plain press does.
     releaseKeyboardToList()
     const clickIntent = getCardClickIntent(event)
-    if (clickIntent === 'open') {
-      dispatch(selectSkill(isSelected ? null : skill))
-      return
-    }
-    if (isBulkOpBusy) return
-    // ⇧ needs an anchor to measure from; without one it toggles like ⌘.
-    if (clickIntent === 'range' && selectionAnchor !== null) {
-      selectRangeToThisRow(selectionAnchor)
-      return
-    }
-    // An ineligible row can be let go but never picked up.
-    if (isBulkSelectable || isTicked) {
-      dispatch(toggleSelection(skill.name))
-    }
+    // clickIntent is CardClickIntent.
+    return match(clickIntent)
+      .with('open', () => {
+        dispatch(
+          selectSkill(
+            // isSelected is boolean.
+            match(isSelected)
+              .with(true, () => null)
+              .with(false, () => skill)
+              .exhaustive(),
+          ),
+        )
+        return
+      })
+      .with('toggle', 'range', () => {
+        // isBulkOpBusy is boolean.
+        return match(isBulkOpBusy)
+          .with(true, () => undefined)
+          .with(false, () => {
+            // ⇧ needs an anchor to measure from; without one it toggles like ⌘.
+            if (clickIntent === 'range' && selectionAnchor !== null) {
+              selectRangeToThisRow(selectionAnchor)
+              return
+            }
+            // An ineligible row can be let go but never picked up.
+            // isBulkSelectable is boolean, isTicked is boolean.
+            match([isBulkSelectable, isTicked])
+              .with([true, P._], [false, true], () => {
+                dispatch(toggleSelection(skill.name))
+              })
+              .with([false, false], () => undefined)
+              .exhaustive()
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   }
 
   const handleCardMouseDown = (
     event: React.MouseEvent<HTMLDivElement>,
   ): void => {
     // ⇧-click would otherwise drag the page's text selection across cards.
-    if (event.shiftKey) event.preventDefault()
+    // event.shiftKey is boolean.
+    match(event.shiftKey)
+      .with(true, () => {
+        event.preventDefault()
+      })
+      .with(false, () => undefined)
+      .exhaustive()
   }
 
   // When this row's failure flash ends; null while it is not flashing. Read on
@@ -916,14 +1063,19 @@ export const SkillItem = function SkillItem({
     }
   }, [skill.name])
   useCycleEffect(() => {
-    if (flashEndsAt === null) return
-    const flashEndTimer = setTimeout(() => {
-      setFlashEndsAt(null)
-    }, flashEndsAt - performance.now())
-    // A new failure replaces the deadline, and an unmount drops the timer.
-    return (): void => {
-      clearTimeout(flashEndTimer)
-    }
+    // flashEndsAt is number | null.
+    return match(flashEndsAt)
+      .with(null, () => undefined)
+      .with(P.nonNullable, (flashEndsAt) => {
+        const flashEndTimer = setTimeout(() => {
+          setFlashEndsAt(null)
+        }, flashEndsAt - performance.now())
+        // A new failure replaces the deadline, and an unmount drops the timer.
+        return (): void => {
+          clearTimeout(flashEndTimer)
+        }
+      })
+      .exhaustive()
   }, [flashEndsAt])
 
   return (
@@ -975,16 +1127,18 @@ export const SkillItem = function SkillItem({
         >
           <SkillItemOverlayActions
             skill={skill}
-            protectButton={
-              protection ? (
+            // protection is SkillProtection | undefined.
+            protectButton={match(protection)
+              .with(P.nonNullable, (protection) => (
                 <ProtectButton
                   skillName={skill.name}
                   state={protection.state}
                   showBookmark={showBookmark}
                   hasXButton={showUnlinkButtonBase || showDeleteButtonBase}
                 />
-              ) : null
-            }
+              ))
+              .with(undefined, () => null)
+              .exhaustive()}
             selectedAgentName={selectedAgentName}
             isLocalSkill={isLocalSkill}
             isProtected={isProtected}
@@ -1036,15 +1190,21 @@ export const SkillItem = function SkillItem({
                   onAddClick={handleAddClick}
                 />
 
-                {isBookmarked && (
-                  <BookmarkCategoryPicker
-                    className="bookmark-card-category"
-                    skillName={skill.name}
-                    open={pickerOpen}
-                    onOpenChange={(open) => setPickerOpen(open)}
-                    onChangeBookmark={applyBookmarkEdit}
-                  />
-                )}
+                {
+                  // isBookmarked is boolean.
+                  match(isBookmarked)
+                    .with(true, () => (
+                      <BookmarkCategoryPicker
+                        className="bookmark-card-category"
+                        skillName={skill.name}
+                        open={pickerOpen}
+                        onOpenChange={(open) => setPickerOpen(open)}
+                        onChangeBookmark={applyBookmarkEdit}
+                      />
+                    ))
+                    .with(false, () => null)
+                    .exhaustive()
+                }
                 {skill.description && (
                   <p className="bookmark-card-description text-sm text-muted-foreground line-clamp-2 mt-1 min-h-10">
                     {skill.description}
@@ -1116,34 +1276,52 @@ const SkillItemOverlayActions = function SkillItemOverlayActions({
   onDeleteClick,
   onToggleBookmark,
 }: SkillItemOverlayActionsProps): React.ReactElement {
-  const globalDeleteButton = showDeleteButton ? (
-    <button
-      type="button"
-      onClick={(event) => {
-        // aria-disabled keeps the recovery tooltip keyboard-accessible without activating the card.
-        if (isProtected) {
-          event.stopPropagation()
-          return
-        }
-        onDeleteClick(event)
-      }}
-      aria-disabled={isProtected}
-      aria-label={
-        isProtected
-          ? `Delete ${skill.name} unavailable while protected`
-          : `Delete ${skill.name}`
-      }
-      data-testid={`skill-delete-${skill.name}`}
-      className={cn(
-        'absolute top-3.5 right-0 size-7 flex items-center justify-center rounded-md z-10 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-        isProtected
-          ? 'cursor-not-allowed text-muted-foreground opacity-40'
-          : 'text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100',
-      )}
-    >
-      <X className="h-3.5 w-3.5" />
-    </button>
-  ) : null
+  // showDeleteButton is boolean.
+  const globalDeleteButton = match(showDeleteButton)
+    .with(true, () => (
+      <button
+        type="button"
+        onClick={(event) => {
+          // aria-disabled keeps the recovery tooltip keyboard-accessible without activating the card.
+          // isProtected is boolean.
+          return match(isProtected)
+            .with(true, () => {
+              event.stopPropagation()
+              return
+            })
+            .with(false, () => {
+              onDeleteClick(event)
+            })
+            .exhaustive()
+        }}
+        aria-disabled={isProtected}
+        // isProtected is boolean.
+        aria-label={match(isProtected)
+          .with(true, () => `Delete ${skill.name} unavailable while protected`)
+          .with(false, () => `Delete ${skill.name}`)
+          .exhaustive()}
+        data-testid={`skill-delete-${skill.name}`}
+        className={cn(
+          'absolute top-3.5 right-0 size-7 flex items-center justify-center rounded-md z-10 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+          // isProtected is boolean.
+          match(isProtected)
+            .with(
+              true,
+              () => 'cursor-not-allowed text-muted-foreground opacity-40',
+            )
+            .with(
+              false,
+              () =>
+                'text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100',
+            )
+            .exhaustive(),
+        )}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    ))
+    .with(false, () => null)
+    .exhaustive()
 
   return (
     <>
@@ -1153,36 +1331,68 @@ const SkillItemOverlayActions = function SkillItemOverlayActions({
             <button
               type="button"
               onClick={onUnlinkClick}
-              aria-label={
-                isLocalSkill
-                  ? `Delete ${skill.name} from ${selectedAgentName}`
-                  : `Unlink ${skill.name} from ${selectedAgentName}`
-              }
+              // isLocalSkill is boolean.
+              aria-label={match(isLocalSkill)
+                .with(
+                  true,
+                  () => `Delete ${skill.name} from ${selectedAgentName}`,
+                )
+                .with(
+                  false,
+                  () => `Unlink ${skill.name} from ${selectedAgentName}`,
+                )
+                .exhaustive()}
               className="absolute top-3.5 right-0 size-7 flex items-center justify-center rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive z-10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="left">
-            {isLocalSkill
-              ? `Delete from ${selectedAgentName}`
-              : `Remove from ${selectedAgentName}`}
+            {
+              // isLocalSkill is boolean.
+              match(isLocalSkill)
+                .with(true, () => `Delete from ${selectedAgentName}`)
+                .with(false, () => `Remove from ${selectedAgentName}`)
+                .exhaustive()
+            }
           </TooltipContent>
         </Tooltip>
       ) : null}
 
-      {globalDeleteButton ? (
-        <Tooltip>
-          <TooltipTrigger asChild>{globalDeleteButton}</TooltipTrigger>
-          {/* Keep the recovery hint clear of the adjacent shield. */}
-          <TooltipContent
-            side={isProtected ? 'bottom' : 'left'}
-            align={isProtected ? 'end' : 'center'}
-          >
-            {isProtected ? 'Unprotect to delete' : 'Delete'}
-          </TooltipContent>
-        </Tooltip>
-      ) : null}
+      {
+        // globalDeleteButton is Element | null.
+        match(globalDeleteButton)
+          .with(P.nonNullable, (globalDeleteButton) => (
+            <Tooltip>
+              <TooltipTrigger asChild>{globalDeleteButton}</TooltipTrigger>
+              {/* Keep the recovery hint clear of the adjacent shield. */}
+              <TooltipContent
+                // isProtected is boolean.
+                side={match(isProtected)
+                  .returnType<'top' | 'right' | 'bottom' | 'left' | undefined>()
+                  .with(true, () => 'bottom')
+                  .with(false, () => 'left')
+                  .exhaustive()}
+                // isProtected is boolean.
+                align={match(isProtected)
+                  .returnType<'end' | 'center' | 'start' | undefined>()
+                  .with(true, () => 'end')
+                  .with(false, () => 'center')
+                  .exhaustive()}
+              >
+                {
+                  // isProtected is boolean.
+                  match(isProtected)
+                    .with(true, () => 'Unprotect to delete')
+                    .with(false, () => 'Delete')
+                    .exhaustive()
+                }
+              </TooltipContent>
+            </Tooltip>
+          ))
+          .with(null, () => null)
+          .exhaustive()
+      }
 
       {protectButton}
 
@@ -1192,28 +1402,46 @@ const SkillItemOverlayActions = function SkillItemOverlayActions({
             <button
               type="button"
               onClick={onToggleBookmark}
-              aria-label={
-                isBookmarked
-                  ? `Remove bookmark from ${skill.name}`
-                  : `Bookmark ${skill.name}`
-              }
+              // isBookmarked is boolean.
+              aria-label={match(isBookmarked)
+                .with(true, () => `Remove bookmark from ${skill.name}`)
+                .with(false, () => `Bookmark ${skill.name}`)
+                .exhaustive()}
               className={cn(
                 'absolute top-3.5 size-7 flex items-center justify-center rounded-md z-10 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                showUnlinkButton || showDeleteButton ? 'right-7' : 'right-0',
-                isBookmarked
-                  ? 'text-primary'
-                  : 'text-muted-foreground hover:text-foreground opacity-40 group-hover:opacity-100 focus-visible:opacity-100',
+                // showUnlinkButton is boolean, showDeleteButton is boolean.
+                match([showUnlinkButton, showDeleteButton])
+                  .with([true, P._], [false, true], () => 'right-7')
+                  .with([false, false], () => 'right-0')
+                  .exhaustive(),
+                // isBookmarked is boolean.
+                match(isBookmarked)
+                  .with(true, () => 'text-primary')
+                  .with(
+                    false,
+                    () =>
+                      'text-muted-foreground hover:text-foreground opacity-40 group-hover:opacity-100 focus-visible:opacity-100',
+                  )
+                  .exhaustive(),
               )}
             >
-              {isBookmarked ? (
-                <BookmarkCheck className="h-3.5 w-3.5" />
-              ) : (
-                <BookmarkPlus className="h-3.5 w-3.5" />
-              )}
+              {
+                // isBookmarked is boolean.
+                match(isBookmarked)
+                  .with(true, () => <BookmarkCheck className="h-3.5 w-3.5" />)
+                  .with(false, () => <BookmarkPlus className="h-3.5 w-3.5" />)
+                  .exhaustive()
+              }
             </button>
           </TooltipTrigger>
           <TooltipContent side="left">
-            {isBookmarked ? 'Remove bookmark' : 'Bookmark'}
+            {
+              // isBookmarked is boolean.
+              match(isBookmarked)
+                .with(true, () => 'Remove bookmark')
+                .with(false, () => 'Bookmark')
+                .exhaustive()
+            }
           </TooltipContent>
         </Tooltip>
       ) : null}
@@ -1282,15 +1510,36 @@ const BulkSelectionCheckbox = function BulkSelectionCheckbox({
   // error screen emptied the eligible list while a row stayed mounted).
   // A ticked-but-ineligible row keeps the Deselect verb first (voice control)
   // and still names the reason — its tick is inert for the current bulk action.
-  const checkboxAriaLabel = isTicked
-    ? !isBulkSelectable && ineligibilityReason !== null
-      ? `Deselect ${skillName} — ${ineligibilityReason}`
-      : `Deselect ${skillName}`
-    : isBulkSelectable
-      ? `Select ${skillName}`
-      : ineligibilityReason !== null
-        ? `${skillName} is not eligible for bulk selection — ${ineligibilityReason}`
-        : `${skillName} is not eligible for bulk selection`
+  // isTicked is boolean.
+  // isBulkSelectable is boolean, ineligibilityReason is string | null.
+  // isBulkSelectable is boolean.
+  // ineligibilityReason is string | null.
+  const checkboxAriaLabel = match(isTicked)
+    .with(true, () =>
+      match([isBulkSelectable, ineligibilityReason])
+        .with(
+          [false, P.nonNullable],
+          () => `Deselect ${skillName} — ${ineligibilityReason}`,
+        )
+        .with([true, P._], [false, null], () => `Deselect ${skillName}`)
+        .exhaustive(),
+    )
+    .with(false, () =>
+      match(isBulkSelectable)
+        .with(true, () => `Select ${skillName}`)
+        .with(false, () =>
+          match(ineligibilityReason)
+            .with(
+              P.nonNullable,
+              (ineligibilityReason) =>
+                `${skillName} is not eligible for bulk selection — ${ineligibilityReason}`,
+            )
+            .with(null, () => `${skillName} is not eligible for bulk selection`)
+            .exhaustive(),
+        )
+        .exhaustive(),
+    )
+    .exhaustive()
 
   const checkboxLabel = (
     // react-doctor-disable-next-line react-doctor/label-has-associated-control, react-doctor/no-noninteractive-element-interactions -- the label wraps a Radix <Checkbox> (renders a real <input>) that react-doctor can't see as the control; the onClick is a stopPropagation guard, not an interactive handler.
@@ -1298,7 +1547,11 @@ const BulkSelectionCheckbox = function BulkSelectionCheckbox({
       className={cn(
         // -mt-0.5 centers the 16px box on the title's first line.
         'shrink-0 size-7 -mt-0.5 -ml-1.5 flex items-center justify-center',
-        isDisabled ? 'cursor-not-allowed' : 'cursor-pointer',
+        // isDisabled is boolean.
+        match(isDisabled)
+          .with(true, () => 'cursor-not-allowed')
+          .with(false, () => 'cursor-pointer')
+          .exhaustive(),
         // A disabled box cannot take focus, so it only needs the hover reveal.
         // It lives on the label because the checkbox's own
         // `disabled:opacity-50` would outrank an `opacity-0` on the box.

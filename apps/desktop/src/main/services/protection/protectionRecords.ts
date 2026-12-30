@@ -3,6 +3,7 @@ import type { BigIntStats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 
+import { match, P } from 'ts-pattern'
 import { z } from 'zod'
 
 import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
@@ -175,8 +176,15 @@ export async function readRecords(): Promise<StoredRecords> {
     const recordFolder = toAbsolutePath(join(storeFolder, name))
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a few small files; in order, so the list is stable.
     const file = await readRecordFile(recordFolder)
-    if (file) stored.records.push({ ...file, id, recordFolder })
-    else stored.unreadable.push({ id, path: recordFolder })
+    // file can be null.
+    match(file)
+      .with(P.nonNullable, (file) => {
+        stored.records.push({ ...file, id, recordFolder })
+      })
+      .with(null, () => {
+        stored.unreadable.push({ id, path: recordFolder })
+      })
+      .exhaustive()
   }
   return stored
 }
@@ -211,8 +219,13 @@ async function listStoreFolders(folder: AbsolutePath): Promise<string[]> {
       .map(({ name }) => name)
       .sort()
   } catch (error) {
-    if (isMissingPathError(error)) return []
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => [])
+      .with(false, () => {
+        throw error
+      })
+      .exhaustive()
   }
 }
 
@@ -305,6 +318,12 @@ export async function removeUnfinishedRecords(): Promise<void> {
     // Backups without a record are the user's only copy, so they stay and the
     // app shows them as unreadable.
     const holdsNothing = names.every((entry) => entry.endsWith('.tmp'))
-    if (holdsNothing) await fs.rm(folder, { recursive: true, force: true })
+    // holdsNothing is boolean.
+    await match(holdsNothing)
+      .with(true, async () => {
+        await fs.rm(folder, { recursive: true, force: true })
+      })
+      .with(false, async () => undefined)
+      .exhaustive()
   }
 }

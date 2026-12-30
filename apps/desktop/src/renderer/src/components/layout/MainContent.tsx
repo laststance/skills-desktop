@@ -8,6 +8,7 @@ import {
 import type React from 'react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import { BackgroundAttribution } from '@/renderer/src/components/background/BackgroundAttribution'
 import { LockPruneDialog } from '@/renderer/src/components/dashboard/LockPruneDialog'
@@ -283,45 +284,77 @@ function useInstalledBulkKeyboardShortcuts({
       // Radix prevents the Esc that dismisses a dialog or menu. By the time a
       // real keypress bubbles here React has already closed the overlay, so the
       // open-overlay query below would miss it and wipe the selection too.
-      if (event.defaultPrevented && !isTooltipOnlyEscape) return
+      // event.defaultPrevented is boolean, isTooltipOnlyEscape is boolean.
+      return match([event.defaultPrevented, isTooltipOnlyEscape])
+        .with([true, false], () => undefined)
+        .with([false, P._], [true, true], () => {
+          // ⌘⇧A is Deselect All in other Mac apps, so Shift opts out.
+          const isSelectAllChord =
+            (event.metaKey || event.ctrlKey) &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === 'a'
+          // With nothing selected, Esc is left alone.
+          const isClearKey =
+            event.key === 'Escape' && selectedCountRef.current > 0
+          // Cheap key checks first: every other keystroke skips the DOM queries.
+          // isSelectAllChord is boolean, isClearKey is boolean.
+          return match([isSelectAllChord, isClearKey])
+            .with([false, false], () => undefined)
+            .with([true, P._], [false, true], () => {
+              // Open dialogs, menus and listboxes own Escape/Cmd+A, so bulk selection stands down.
+              if (document.querySelector(OPEN_OVERLAY_SELECTOR)) return
 
-      // ⌘⇧A is Deselect All in other Mac apps, so Shift opts out.
-      const isSelectAllChord =
-        (event.metaKey || event.ctrlKey) &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === 'a'
-      // With nothing selected, Esc is left alone.
-      const isClearKey = event.key === 'Escape' && selectedCountRef.current > 0
-      // Cheap key checks first: every other keystroke skips the DOM queries.
-      if (!isSelectAllChord && !isClearKey) return
-
-      // Open dialogs, menus and listboxes own Escape/Cmd+A, so bulk selection stands down.
-      if (document.querySelector(OPEN_OVERLAY_SELECTOR)) return
-
-      // Editable surfaces, the search box included, keep native keyboard behavior.
-      if (isEditableTarget(document.activeElement)) return
-
-      if (isSelectAllChord) {
-        // The Inspector's file text keeps native select-all.
-        if (
-          isInspectorFocused(
-            document.activeElement,
-            document.getSelection()?.anchorNode ?? null,
-          )
-        ) {
-          return
-        }
-        event.preventDefault()
-        // Like the disabled header checkbox: nothing to select, or an op is settling.
-        if (isBulkOpBusyRef.current || eligibleNamesRef.current.length === 0) {
-          return
-        }
-        dispatch(selectAll(eligibleNamesRef.current))
-        return
-      }
-      event.preventDefault()
-      if (isBulkOpBusyRef.current) return
-      dispatch(clearSelection())
+              // Editable surfaces, the search box included, keep native keyboard behavior.
+              // isEditableTarget(document.activeElement) is boolean.
+              return match(isEditableTarget(document.activeElement))
+                .with(true, () => undefined)
+                .with(false, () => {
+                  // isSelectAllChord is boolean.
+                  return match(isSelectAllChord)
+                    .with(true, () => {
+                      // The Inspector's file text keeps native select-all.
+                      // isInspectorFocused() is boolean.
+                      return match(
+                        isInspectorFocused(
+                          document.activeElement,
+                          document.getSelection()?.anchorNode ?? null,
+                        ),
+                      )
+                        .with(true, () => undefined)
+                        .with(false, () => {
+                          event.preventDefault()
+                          // Like the disabled header checkbox: nothing to select, or an op is settling.
+                          // isBulkOpBusyRef.current is boolean, eligibleNamesRef.current is SkillName[].
+                          return match([
+                            isBulkOpBusyRef.current,
+                            eligibleNamesRef.current,
+                          ])
+                            .with([true, P._], [false, []], () => undefined)
+                            .with([false, [P._, ...P.array()]], () => {
+                              dispatch(selectAll(eligibleNamesRef.current))
+                              return
+                            })
+                            .exhaustive()
+                        })
+                        .exhaustive()
+                    })
+                    .with(false, () => {
+                      event.preventDefault()
+                      // isBulkOpBusyRef.current is boolean.
+                      return match(isBulkOpBusyRef.current)
+                        .with(true, () => undefined)
+                        .with(false, () => {
+                          dispatch(clearSelection())
+                        })
+                        .exhaustive()
+                    })
+                    .exhaustive()
+                })
+                .exhaustive()
+            })
+            .exhaustive()
+        })
+        .exhaustive()
     }
     window.addEventListener('keydown', recordTooltipOnlyEscape, true)
     document.addEventListener('keydown', handleKey)
@@ -365,61 +398,67 @@ function createPrimaryBulkAction({
   skills,
   protectedNamesSet,
 }: CreatePrimaryBulkActionOptions): PrimaryBulkActionResult {
-  if (selectedVisibleNames.length === 0) return { kind: 'empty' }
-  const sourceSummary = orphanMode ? null : sourceFilter.summary
+  // selectedVisibleNames is SkillName[].
+  return match(selectedVisibleNames)
+    .returnType<PrimaryBulkActionResult>()
+    .with([], () => ({ kind: 'empty' }))
+    .with([P._, ...P.array()], (selectedVisibleNames) => {
+      const sourceSummary = orphanMode ? null : sourceFilter.summary
 
-  if (selectedAgentId) {
-    const { targets, staleNames } = buildAgentUnlinkTargets(
-      skills,
-      selectedVisibleNames,
-      selectedAgentId,
-    )
-    if (staleNames.length > 0) {
-      return { kind: 'stale-unlink', staleNames }
-    }
-    return {
-      kind: 'confirm',
-      confirm: {
-        kind: 'unlink',
-        origin: 'selection',
-        skillNames: targets.map((target) => target.skillName),
-        agentId: selectedAgentId,
-        agentName: selectedAgentName,
-        sourceSummary,
-        unlinkTargets: targets,
-      },
-    }
-  }
+      if (selectedAgentId) {
+        const { targets, staleNames } = buildAgentUnlinkTargets(
+          skills,
+          selectedVisibleNames,
+          selectedAgentId,
+        )
+        if (staleNames.length > 0) {
+          return { kind: 'stale-unlink', staleNames }
+        }
+        return {
+          kind: 'confirm',
+          confirm: {
+            kind: 'unlink',
+            origin: 'selection',
+            skillNames: targets.map((target) => target.skillName),
+            agentId: selectedAgentId,
+            agentName: selectedAgentName,
+            sourceSummary,
+            unlinkTargets: targets,
+          },
+        }
+      }
 
-  const {
-    deleteTargets,
-    orphanRecords,
-    staleDeleteErrors,
-    orphanErrors,
-    protectedErrors,
-    protectedPaths,
-  } = partitionGlobalDeleteTargets(
-    skills,
-    selectedVisibleNames,
-    protectedNamesSet,
-  )
-  return {
-    kind: 'confirm',
-    confirm: {
-      kind: 'delete',
-      origin: 'selection',
-      skillNames: selectedVisibleNames,
-      agentId: null,
-      agentName: null,
-      sourceSummary,
-      deleteTargets,
-      orphanRecords,
-      staleDeleteErrors,
-      orphanErrors,
-      protectedErrors,
-      protectedPaths,
-    },
-  }
+      const {
+        deleteTargets,
+        orphanRecords,
+        staleDeleteErrors,
+        orphanErrors,
+        protectedErrors,
+        protectedPaths,
+      } = partitionGlobalDeleteTargets(
+        skills,
+        selectedVisibleNames,
+        protectedNamesSet,
+      )
+      return {
+        kind: 'confirm',
+        confirm: {
+          kind: 'delete',
+          origin: 'selection',
+          skillNames: selectedVisibleNames,
+          agentId: null,
+          agentName: null,
+          sourceSummary,
+          deleteTargets,
+          orphanRecords,
+          staleDeleteErrors,
+          orphanErrors,
+          protectedErrors,
+          protectedPaths,
+        },
+      }
+    })
+    .exhaustive()
 }
 
 /**
@@ -450,16 +489,21 @@ function usePrimaryBulkAction({
       skills,
       protectedNamesSet,
     })
-    if (result.kind === 'empty') return
-    if (result.kind === 'stale-unlink') {
-      flashFailedRows(result.staleNames)
-      toast.error('Bulk unlink failed', {
-        description: 'Selection changed. Rescan before unlinking.',
+    // result.kind is 'empty' | 'stale-unlink' | 'confirm'.
+    return match(result)
+      .with({ kind: 'empty' }, () => undefined)
+      .with({ kind: 'stale-unlink' }, (result) => {
+        flashFailedRows(result.staleNames)
+        toast.error('Bulk unlink failed', {
+          description: 'Selection changed. Rescan before unlinking.',
+        })
+        refreshAllData(dispatch)
+        return
       })
-      refreshAllData(dispatch)
-      return
-    }
-    dispatch(setBulkConfirm(result.confirm))
+      .with({ kind: 'confirm' }, (result) => {
+        dispatch(setBulkConfirm(result.confirm))
+      })
+      .exhaustive()
   }
 }
 
@@ -504,7 +548,13 @@ function useDeleteSelectionHandoff(): DeleteSelectionHandoff {
     )
     flashFailedRows(unresolvedNames)
     // A rejected thunk keeps its attempted targets ticked for a retry.
-    if (shouldHandOffSelection) dispatch(narrowSelection(unresolvedNames))
+    // shouldHandOffSelection is boolean.
+    match(shouldHandOffSelection)
+      .with(true, () => {
+        dispatch(narrowSelection(unresolvedNames))
+      })
+      .with(false, () => undefined)
+      .exhaustive()
   }
 
   const reconcileDeleteSelection = (
@@ -531,9 +581,13 @@ function useDeleteSelectionHandoff(): DeleteSelectionHandoff {
 
     flashFailedRows(uniqueFailedNames)
     // Only the retryable failures stay ticked; an all-success run clears.
-    if (shouldHandOffSelection) {
-      dispatch(narrowSelection(retryableFailedNames))
-    }
+    // shouldHandOffSelection is boolean.
+    match(shouldHandOffSelection)
+      .with(true, () => {
+        dispatch(narrowSelection(retryableFailedNames))
+      })
+      .with(false, () => undefined)
+      .exhaustive()
     return { rescanRequiredNames }
   }
 
@@ -576,14 +630,30 @@ function useConfirmBulkUnlink(): (confirm: BulkUnlinkConfirm) => Promise<void> {
         action.payload,
       )
       flashFailedRows(failedNames)
-      if (shouldHandOffSelection) dispatch(narrowSelection(failedNames))
-      if (deletedItems) {
-        toast.success(summary, viewDeletedItems(dispatch, deletedItems))
-      } else if (failedNames.length > 0) {
-        toast.error('Bulk unlink failed', { description: summary })
-      } else {
-        toast.info(summary)
-      }
+      // shouldHandOffSelection is boolean.
+      match(shouldHandOffSelection)
+        .with(true, () => {
+          dispatch(narrowSelection(failedNames))
+        })
+        .with(false, () => undefined)
+        .exhaustive()
+      // deletedItems is DeletedItems | null.
+      match(deletedItems)
+        .with(P.nonNullable, (deletedItems) => {
+          toast.success(summary, viewDeletedItems(dispatch, deletedItems))
+        })
+        .with(null, () => {
+          // failedNames is SkillName[].
+          match(failedNames)
+            .with([P._, ...P.array()], () => {
+              toast.error('Bulk unlink failed', { description: summary })
+            })
+            .with([], () => {
+              toast.info(summary)
+            })
+            .exhaustive()
+        })
+        .exhaustive()
     } else {
       const attemptedNames = confirm.unlinkTargets.map(
         (target) => target.skillName,
@@ -591,7 +661,13 @@ function useConfirmBulkUnlink(): (confirm: BulkUnlinkConfirm) => Promise<void> {
       // Every attempted row failed, so each one flashes like a per-item failure.
       flashFailedRows(attemptedNames)
       // A rejected thunk keeps its attempted targets ticked for a retry.
-      if (shouldHandOffSelection) dispatch(narrowSelection(attemptedNames))
+      // shouldHandOffSelection is boolean.
+      match(shouldHandOffSelection)
+        .with(true, () => {
+          dispatch(narrowSelection(attemptedNames))
+        })
+        .with(false, () => undefined)
+        .exhaustive()
       toast.error('Bulk unlink failed', {
         description: errorToastDescription(action),
       })
@@ -708,9 +784,13 @@ function useConfirmBulkDelete({
         })
         toast.error('Bulk delete failed', {
           // With removed links, View names the reason of each failure.
-          description: removedLinks
-            ? formatCascadeSummary({ items: deleteItems })
-            : message,
+          // removedLinks is DeletedItems | null.
+          description: match(removedLinks)
+            .with(P.nonNullable, () =>
+              formatCascadeSummary({ items: deleteItems }),
+            )
+            .with(null, () => message)
+            .exhaustive(),
           ...viewDeletedItems(dispatch, removedLinks),
         })
         refreshAllData(dispatch)
@@ -718,99 +798,134 @@ function useConfirmBulkDelete({
       }
     }
 
-    if (deleteItems.length === 0) return
-    const tombstoneIds = deleteItems
-      .filter(
-        (item): item is Extract<BulkDeleteItemResult, { outcome: 'deleted' }> =>
-          item.outcome === 'deleted',
-      )
-      .map((item) => item.tombstoneId)
-    // Reviewed links that a cleared record did not remove were already gone.
-    const missingOrphanCount = orphanRecords.reduce((count, record) => {
-      const outcome = deleteItems.find(
-        (item) =>
-          item.skillName === record.skillName &&
-          item.outcome === 'orphan-cleared',
-      )
-      return outcome?.outcome === 'orphan-cleared'
-        ? count + record.agents.length - outcome.removed.length
-        : count
-    }, 0)
-    const { rescanRequiredNames } = reconcileDeleteSelection(
-      deleteItems,
-      orphanCleanupNames,
-      shouldHandOffSelection,
-    )
-    refreshAllData(dispatch)
-    const summary = appendDeleteRescanSummary(
-      formatCascadeSummary({ items: deleteItems }, missingOrphanCount),
-      staleDeleteErrors.length,
-      rescanRequiredNames.length,
-    )
+    // deleteItems is BulkDeleteItemResult[].
+    return match(deleteItems)
+      .with([], () => undefined)
+      .with([P._, ...P.array()], () => {
+        const tombstoneIds = deleteItems
+          .filter(
+            (
+              item,
+            ): item is Extract<BulkDeleteItemResult, { outcome: 'deleted' }> =>
+              item.outcome === 'deleted',
+          )
+          .map((item) => item.tombstoneId)
+        // Reviewed links that a cleared record did not remove were already gone.
+        const missingOrphanCount = orphanRecords.reduce((count, record) => {
+          const outcome = deleteItems.find(
+            (item) =>
+              item.skillName === record.skillName &&
+              item.outcome === 'orphan-cleared',
+          )
+          // outcome?.outcome is 'error' | 'deleted' | 'orphan-cleared' | undefined.
+          return match(outcome)
+            .with(
+              { outcome: 'orphan-cleared' },
+              (outcome) =>
+                count + record.agents.length - outcome.removed.length,
+            )
+            .with(
+              undefined,
+              { outcome: 'error' },
+              { outcome: 'deleted' },
+              () => count,
+            )
+            .exhaustive()
+        }, 0)
+        const { rescanRequiredNames } = reconcileDeleteSelection(
+          deleteItems,
+          orphanCleanupNames,
+          shouldHandOffSelection,
+        )
+        refreshAllData(dispatch)
+        const summary = appendDeleteRescanSummary(
+          formatCascadeSummary({ items: deleteItems }, missingOrphanCount),
+          staleDeleteErrors.length,
+          rescanRequiredNames.length,
+        )
 
-    const toastId: ToastId = `bulk-delete-${Date.now()}`
-    const deletedItems = buildDeletedSkills({
-      items: deleteItems,
-      reviewedPaths,
-      kept: confirm.protectedPaths,
-      undo: undoExpiresAt ? { toastId, expiresAt: undoExpiresAt } : null,
-    })
+        const toastId: ToastId = `bulk-delete-${Date.now()}`
+        const deletedItems = buildDeletedSkills({
+          items: deleteItems,
+          reviewedPaths,
+          kept: confirm.protectedPaths,
+          undo: undoExpiresAt ? { toastId, expiresAt: undoExpiresAt } : null,
+        })
 
-    if (!deletedItems?.undo) {
-      // Nothing to undo: orphan links are gone for good, or nothing was removed.
-      const view = viewDeletedItems(dispatch, deletedItems)
-      const hasFailure = deleteItems.some((item) => item.outcome === 'error')
-      const hasSuccess = deleteItems.some((item) => item.outcome !== 'error')
-      if (deletedItems && hasSuccess) {
-        toast.success(summary, view)
-      } else if (hasFailure) {
-        // Also when a link went before the failure, so the list still opens.
-        toast.error('Bulk delete failed', { description: summary, ...view })
-      } else {
-        toast.info('The orphan symlinks were already gone')
-      }
-      return
-    }
+        if (!deletedItems?.undo) {
+          // Nothing to undo: orphan links are gone for good, or nothing was removed.
+          const view = viewDeletedItems(dispatch, deletedItems)
+          const hasFailure = deleteItems.some(
+            (item) => item.outcome === 'error',
+          )
+          const hasSuccess = deleteItems.some(
+            (item) => item.outcome !== 'error',
+          )
+          // deletedItems is DeletedItems | null, hasSuccess is boolean.
+          match([deletedItems, hasSuccess])
+            .with([P.nonNullable, true], () => {
+              toast.success(summary, view)
+            })
+            .with([null, P._], [P.nonNullable, false], () => {
+              // hasFailure is boolean.
+              match(hasFailure)
+                .with(true, () => {
+                  // Also when a link went before the failure, so the list still opens.
+                  toast.error('Bulk delete failed', {
+                    description: summary,
+                    ...view,
+                  })
+                })
+                .with(false, () => {
+                  toast.info('The orphan symlinks were already gone')
+                })
+                .exhaustive()
+            })
+            .exhaustive()
+          return
+        }
 
-    const deletedNames = deleteItems
-      .filter((item) => item.outcome === 'deleted')
-      .map((item) => item.skillName)
-    const { expiresAt } = deletedItems.undo
-    const handleToastDismissed = (): void => {
-      dispatch(clearUndoToastIfCurrent(toastId))
-    }
-    toast(
-      <UndoToast
-        skillNames={deletedNames}
-        tombstoneIds={tombstoneIds}
-        expiresAt={expiresAt}
-        summary={summary}
-        onUndo={async () => undoDeleteFromToast(deletedItems)}
-        onView={() => dispatch(showDeletedItems(deletedItems))}
-        toastId={toastId}
-      />,
+        const deletedNames = deleteItems
+          .filter((item) => item.outcome === 'deleted')
+          .map((item) => item.skillName)
+        const { expiresAt } = deletedItems.undo
+        const handleToastDismissed = (): void => {
+          dispatch(clearUndoToastIfCurrent(toastId))
+        }
+        toast(
+          <UndoToast
+            skillNames={deletedNames}
+            tombstoneIds={tombstoneIds}
+            expiresAt={expiresAt}
+            summary={summary}
+            onUndo={async () => undoDeleteFromToast(deletedItems)}
+            onView={() => dispatch(showDeletedItems(deletedItems))}
+            toastId={toastId}
+          />,
 
-      {
-        id: toastId,
-        // The main process set the deadline before its answer travelled here.
-        duration: Math.max(1, new Date(expiresAt).getTime() - Date.now()),
-        // Only the summary line is beside the close button, and it makes its own
-        // room. The countdown row below needs the full width.
-        style: { paddingRight: '16px' },
-        onDismiss: handleToastDismissed,
-        onAutoClose: handleToastDismissed,
-      },
-    )
-    dispatch(
-      setUndoToast({
-        id: toastId,
-        kind: 'delete',
-        skillNames: deletedNames,
-        tombstoneIds,
-        expiresAt,
-        summary,
-      }),
-    )
+          {
+            id: toastId,
+            // The main process set the deadline before its answer travelled here.
+            duration: Math.max(1, new Date(expiresAt).getTime() - Date.now()),
+            // Only the summary line is beside the close button, and it makes its own
+            // room. The countdown row below needs the full width.
+            style: { paddingRight: '16px' },
+            onDismiss: handleToastDismissed,
+            onAutoClose: handleToastDismissed,
+          },
+        )
+        dispatch(
+          setUndoToast({
+            id: toastId,
+            kind: 'delete',
+            skillNames: deletedNames,
+            tombstoneIds,
+            expiresAt,
+            summary,
+          }),
+        )
+      })
+      .exhaustive()
   }
 }
 
@@ -843,11 +958,16 @@ function useBulkConfirmActions(
     if (!bulkConfirm) return
     const confirm = bulkConfirm
     dispatch(clearBulkConfirm())
-    if (confirm.kind === 'unlink') {
-      await confirmBulkUnlink(confirm)
-      return
-    }
-    await confirmBulkDelete(confirm)
+    // confirm.kind is 'delete' | 'unlink'.
+    return match(confirm)
+      .with({ kind: 'unlink' }, async (confirm) => {
+        await confirmBulkUnlink(confirm)
+        return
+      })
+      .with({ kind: 'delete' }, async (confirm) => {
+        await confirmBulkDelete(confirm)
+      })
+      .exhaustive()
   }
 
   const handleCancelBulkConfirm = (): void => {
@@ -1018,7 +1138,11 @@ function getProtectedSkippedCount(
 function bulkConfirmIconColorClass(
   bulkConfirm: BulkConfirmState | null,
 ): string {
-  return bulkConfirm?.kind === 'delete' ? 'text-destructive' : 'text-warning'
+  // bulkConfirm?.kind is 'delete' | 'unlink' | undefined.
+  return match(bulkConfirm?.kind)
+    .with('delete', () => 'text-destructive')
+    .with(undefined, 'unlink', () => 'text-warning')
+    .exhaustive()
 }
 
 /**
@@ -1033,11 +1157,16 @@ function isBulkDeleteConfirmPrimaryDisabled(
   bulkConfirm: BulkConfirmState | null,
   summary: PartitionedGlobalDeleteTargets | null,
 ): boolean {
-  if (bulkConfirm?.kind !== 'delete' || summary === null) return false
-  // Disable when nothing can actually be deleted (all protected, all stale, or empty).
-  return (
-    summary.deleteTargets.length === 0 && summary.orphanRecords.length === 0
-  )
+  // bulkConfirm?.kind is 'delete' | 'unlink' | undefined, summary is PartitionedGlobalDeleteTargets | null.
+  return match([bulkConfirm?.kind, summary])
+    .with([P.union(undefined, 'unlink'), P._], ['delete', null], () => false)
+    .with(['delete', P.nonNullable], ([, summary]) => {
+      // Disable when nothing can actually be deleted (all protected, all stale, or empty).
+      return (
+        summary.deleteTargets.length === 0 && summary.orphanRecords.length === 0
+      )
+    })
+    .exhaustive()
 }
 
 /**
@@ -1106,9 +1235,14 @@ function appendDeleteRescanSummary(
       `${orphanRescanCount} orphan ${pluralize(orphanRescanCount, 'skill')} ${pluralize(orphanRescanCount, 'needs', 'need')} a rescan before cleanup.`,
     )
   }
-  if (guidance.length === 0) return summary
-  const suffix = guidance.join(' ')
-  return summary.length > 0 ? `${summary} ${suffix}` : suffix
+  // guidance is string[].
+  return match(guidance)
+    .with([], () => summary)
+    .with([P._, ...P.array()], () => {
+      const suffix = guidance.join(' ')
+      return summary.length > 0 ? `${summary} ${suffix}` : suffix
+    })
+    .exhaustive()
 }
 
 /**
@@ -1155,10 +1289,15 @@ export const MainContent = function MainContent(): React.ReactElement {
     SKILL_TYPE_FILTER_OPTIONS.find((option) => option.value === skillTypeFilter)
       ?.label ?? 'All types'
   const availableExcludeTypes = getAvailableExcludeTypes(skillTypeFilter)
-  const skillTypeTriggerLabel =
-    excludedSkillTypeFilters.length === 0
-      ? selectedSkillTypeLabel
-      : `${selectedSkillTypeLabel} · ${excludedSkillTypeFilters.length} excluded`
+  // excludedSkillTypeFilters is ExcludableSkillTypeFilter[].
+  const skillTypeTriggerLabel = match(excludedSkillTypeFilters)
+    .with([], () => selectedSkillTypeLabel)
+    .with(
+      [P._, ...P.array()],
+      () =>
+        `${selectedSkillTypeLabel} · ${excludedSkillTypeFilters.length} excluded`,
+    )
+    .exhaustive()
   useInstalledBulkKeyboardShortcuts({
     selectedCount: selectedAllNames.length,
     eligibleNames,
@@ -1244,12 +1383,18 @@ export const MainContent = function MainContent(): React.ReactElement {
                 toggle's right edge lines up with the cards below. Padding, not
                 a clipped gutter: clipping would cut the buttons' focus rings. */}
         <div className="flex h-9 shrink-0 items-center pr-[11px]">
-          {mode === 'tree' && (
-            <CollapseAllButton
-              hasOpenSkill={treeExpanded}
-              onCollapse={() => setCollapseToken((value) => value + 1)}
-            />
-          )}
+          {
+            // mode is 'list' | 'tree'.
+            match(mode)
+              .with('tree', () => (
+                <CollapseAllButton
+                  hasOpenSkill={treeExpanded}
+                  onCollapse={() => setCollapseToken((value) => value + 1)}
+                />
+              ))
+              .with('list', () => null)
+              .exhaustive()
+          }
           {/* ml-auto: in List this group is alone in the strip. */}
           <div className="ml-auto flex items-center gap-1">
             <SegmentedControl
@@ -1273,32 +1418,47 @@ export const MainContent = function MainContent(): React.ReactElement {
             onCopyAction={handleCopyAction}
             // Orphan rows have no real directory — `path` is a dead agent
             // symlink — so copying one would replicate the broken link.
-            copyDisabledReason={
-              orphanMode
-                ? 'Orphaned skills have no source directory to copy'
-                : undefined
-            }
+            // orphanMode is boolean.
+            copyDisabledReason={match(orphanMode)
+              .with(
+                true,
+                () => 'Orphaned skills have no source directory to copy',
+              )
+              .with(false, () => undefined)
+              .exhaustive()}
             agentDisplayName={selectedAgent?.name}
           />
         </div>
         <div className="flex-1 min-h-0 pt-3">
           <SkillsList>
-            {mode === 'tree' ? (
-              <SkillTreeBoundary
-                useList={() => dispatch(setSkillsViewMode('list'))}
-              >
-                <SkillsTree
-                  collapseToken={collapseToken}
-                  onExpandedChange={(expanded) => setTreeExpanded(expanded)}
-                />
-              </SkillTreeBoundary>
-            ) : undefined}
+            {
+              // mode is 'list' | 'tree'.
+              match(mode)
+                .with('tree', () => (
+                  <SkillTreeBoundary
+                    useList={() => dispatch(setSkillsViewMode('list'))}
+                  >
+                    <SkillsTree
+                      collapseToken={collapseToken}
+                      onExpandedChange={(expanded) => setTreeExpanded(expanded)}
+                    />
+                  </SkillTreeBoundary>
+                ))
+                .with('list', () => undefined)
+                .exhaustive()
+            }
           </SkillsList>
         </div>
       </div>
 
       {/* The credit belongs in the window's bottom-right corner, whichever pane is there. */}
-      {isInspectorOpen ? null : <BackgroundAttribution />}
+      {
+        // isInspectorOpen is boolean.
+        match(isInspectorOpen)
+          .with(true, () => null)
+          .with(false, () => <BackgroundAttribution />)
+          .exhaustive()
+      }
 
       <UnlinkDialog />
       <AddSymlinkModal />
@@ -1398,13 +1558,19 @@ const InstalledToolbar = function InstalledToolbar({
               toolbar carries no permanent chrome for a normally-empty state. While
               active, the "marked as orphaned" FilterPill below keeps a labeled
               exit even if cleanup drops the count to zero. */}
-          {shouldShowOrphanToggle(selectedAgentId, orphanCount) ? (
-            <OrphanModeToggle
-              orphanCount={orphanCount}
-              active={orphanMode}
-              onToggle={onSkillTypeFilterChange}
-            />
-          ) : null}
+          {
+            // shouldShowOrphanToggle() is boolean.
+            match(shouldShowOrphanToggle(selectedAgentId, orphanCount))
+              .with(true, () => (
+                <OrphanModeToggle
+                  orphanCount={orphanCount}
+                  active={orphanMode}
+                  onToggle={onSkillTypeFilterChange}
+                />
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
 
           {selectedAgentId ? (
             <SkillTypeFilterMenu
@@ -1467,12 +1633,29 @@ const OrphanModeToggle = function OrphanModeToggle({
           aria-pressed={active}
           // WCAG 2.5.3 (Label in Name): the accessible name must start with
           // the visible "Orphan" text so voice control can target it.
-          aria-label={
-            active
-              ? `Orphan view on, showing ${orphanCount} ${pluralize(orphanCount, 'orphan')} — show source skills`
-              : `Orphan view, show ${orphanCount} ${pluralize(orphanCount, 'orphaned skill')}`
+          // active is boolean.
+          aria-label={match(active)
+            .with(
+              true,
+              () =>
+                `Orphan view on, showing ${orphanCount} ${pluralize(orphanCount, 'orphan')} — show source skills`,
+            )
+            .with(
+              false,
+              () =>
+                `Orphan view, show ${orphanCount} ${pluralize(orphanCount, 'orphaned skill')}`,
+            )
+            .exhaustive()}
+          onClick={() =>
+            onToggle(
+              // active is boolean.
+              match(active)
+                .returnType<'all' | 'orphan'>()
+                .with(true, () => 'all')
+                .with(false, () => 'orphan')
+                .exhaustive(),
+            )
           }
-          onClick={() => onToggle(active ? 'all' : 'orphan')}
           className={cn(
             FILTER_TRIGGER_CLASS,
             'shrink-0',
@@ -1534,9 +1717,15 @@ function getNarrowRepoLabel({
   selectedSources,
 }: Pick<SourceFilterViewModel, 'mode' | 'selectedSources'>):
   'Repo' | undefined {
-  if (selectedSources.length === 0) return 'Repo'
-  if (mode === 'exclude' || selectedSources.length > 1) return undefined
-  return selectedSources[0] === LOCAL_SOURCE_LABEL ? undefined : 'Repo'
+  // selectedSources is SourceKey[].
+  return match(selectedSources)
+    .returnType<'Repo' | undefined>()
+    .with([], () => 'Repo')
+    .with([P._, ...P.array()], (selectedSources) => {
+      if (mode === 'exclude' || selectedSources.length > 1) return undefined
+      return selectedSources[0] === LOCAL_SOURCE_LABEL ? undefined : 'Repo'
+    })
+    .exhaustive()
 }
 
 /**
@@ -1568,11 +1757,15 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
           // While disabled (orphan mode), the narrowing is paused — announce
           // the pause rather than claiming a filter that isn't running, and
           // drop the active-filter tint for the same reason the pills hide.
-          aria-label={
-            disabled
-              ? `${sourceFilter.triggerLabel}. Filter by source repository (paused while viewing orphans)`
-              : sourceFilter.triggerAriaLabel
-          }
+          // disabled is boolean.
+          aria-label={match(disabled)
+            .with(
+              true,
+              () =>
+                `${sourceFilter.triggerLabel}. Filter by source repository (paused while viewing orphans)`,
+            )
+            .with(false, () => sourceFilter.triggerAriaLabel)
+            .exhaustive()}
           className={cn(
             FILTER_TRIGGER_CLASS,
             'max-w-44',
@@ -1598,72 +1791,82 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
         className="flex max-h-(--radix-dropdown-menu-content-available-height) w-72 flex-col"
       >
         <DropdownMenuLabel>Source repository</DropdownMenuLabel>
-        {sourceFilter.dropdownRows.length === 0 ? (
-          <DropdownMenuItem disabled>No source repositories</DropdownMenuItem>
-        ) : (
-          <>
-            <DropdownMenuRadioGroup
-              value={sourceFilter.mode}
-              // Radix types this callback as `(value: string) => void`. The
-              // cast is sound because Radix only echoes the value of an item
-              // below, each drawn from {@link SOURCE_FILTER_MODE_OPTIONS}.
-              onValueChange={(value) =>
-                onSourceFilterModeChange(value as SourceFilterMode)
-              }
-            >
-              {SOURCE_FILTER_MODE_OPTIONS.map((option) => (
-                <DropdownMenuRadioItem
-                  key={option.value}
-                  value={option.value}
-                  onSelect={onKeepDropdownOpen}
-                  className="gap-2"
-                >
-                  {option.label}
-                  <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
-                    {option.hint}
-                  </span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator className="shrink-0" />
-            <DropdownMenuItem
-              disabled={sourceFilter.selectedSources.length === 0}
-              onSelect={onSelectShowAllRepos}
-            >
-              Show all repos
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={sourceFilter.isSelectAllDisabled}
-              onSelect={onSelectAllRepos}
-            >
-              Select all repos
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className="shrink-0" />
-            <DropdownMenuGroup className="min-h-0 overflow-y-auto">
-              {/* Each source row consumes the menu handlers here, avoiding a relay-only component. */}
-              {sourceFilter.dropdownRows.map((row) => (
-                <DropdownMenuCheckboxItem
-                  key={row.source}
-                  checked={row.checked}
-                  onCheckedChange={() => onToggleSource(row.source)}
-                  onSelect={onKeepDropdownOpen}
-                  aria-label={`${row.source}, ${row.count} ${pluralize(row.count, 'skill')}`}
-                  title={
-                    row.source === LOCAL_SOURCE_LABEL
-                      ? 'Skills with no recorded repository'
-                      : undefined
+        {
+          // sourceFilter.dropdownRows is SourceFilterRow[].
+          match(sourceFilter.dropdownRows)
+            .with([], () => (
+              <DropdownMenuItem disabled>
+                No source repositories
+              </DropdownMenuItem>
+            ))
+            .with([P._, ...P.array()], () => (
+              <>
+                <DropdownMenuRadioGroup
+                  value={sourceFilter.mode}
+                  // Radix types this callback as `(value: string) => void`. The
+                  // cast is sound because Radix only echoes the value of an item
+                  // below, each drawn from {@link SOURCE_FILTER_MODE_OPTIONS}.
+                  onValueChange={(value) =>
+                    onSourceFilterModeChange(value as SourceFilterMode)
                   }
-                  className="gap-2"
                 >
-                  <span className="min-w-0 flex-1 truncate">{row.source}</span>
-                  <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
-                    {row.count}
-                  </span>
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuGroup>
-          </>
-        )}
+                  {SOURCE_FILTER_MODE_OPTIONS.map((option) => (
+                    <DropdownMenuRadioItem
+                      key={option.value}
+                      value={option.value}
+                      onSelect={onKeepDropdownOpen}
+                      className="gap-2"
+                    >
+                      {option.label}
+                      <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
+                        {option.hint}
+                      </span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator className="shrink-0" />
+                <DropdownMenuItem
+                  disabled={sourceFilter.selectedSources.length === 0}
+                  onSelect={onSelectShowAllRepos}
+                >
+                  Show all repos
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={sourceFilter.isSelectAllDisabled}
+                  onSelect={onSelectAllRepos}
+                >
+                  Select all repos
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="shrink-0" />
+                <DropdownMenuGroup className="min-h-0 overflow-y-auto">
+                  {/* Each source row consumes the menu handlers here, avoiding a relay-only component. */}
+                  {sourceFilter.dropdownRows.map((row) => (
+                    <DropdownMenuCheckboxItem
+                      key={row.source}
+                      checked={row.checked}
+                      onCheckedChange={() => onToggleSource(row.source)}
+                      onSelect={onKeepDropdownOpen}
+                      aria-label={`${row.source}, ${row.count} ${pluralize(row.count, 'skill')}`}
+                      title={
+                        row.source === LOCAL_SOURCE_LABEL
+                          ? 'Skills with no recorded repository'
+                          : undefined
+                      }
+                      className="gap-2"
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {row.source}
+                      </span>
+                      <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
+                        {row.count}
+                      </span>
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </DropdownMenuGroup>
+              </>
+            ))
+            .exhaustive()
+        }
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -1707,20 +1910,32 @@ const SkillTypeFilterMenu = function SkillTypeFilterMenu({
         <Button
           variant="outline"
           size="sm"
-          aria-label={
-            excludedSkillTypeFilters.length === 0
-              ? `Skill type filter: ${selectedSkillTypeLabel}`
-              : `Skill type filter: ${selectedSkillTypeLabel}, excluding ${excludedSkillTypeFilters.length} types`
-          }
+          // excludedSkillTypeFilters is ExcludableSkillTypeFilter[].
+          aria-label={match(excludedSkillTypeFilters)
+            .with([], () => `Skill type filter: ${selectedSkillTypeLabel}`)
+            .with(
+              [P._, ...P.array()],
+              () =>
+                `Skill type filter: ${selectedSkillTypeLabel}, excluding ${excludedSkillTypeFilters.length} types`,
+            )
+            .exhaustive()}
           className={cn(
             FILTER_TRIGGER_CLASS,
             'max-w-48',
-            isFiltering ? FILTER_TRIGGER_ACTIVE_CLASS : 'shrink-0',
+            // isFiltering is boolean.
+            match(isFiltering)
+              .with(true, () => FILTER_TRIGGER_ACTIVE_CLASS)
+              .with(false, () => 'shrink-0')
+              .exhaustive(),
           )}
         >
           <FilterTriggerLabel
             label={skillTypeTriggerLabel}
-            shortLabel={isFiltering ? undefined : 'Type'}
+            // isFiltering is boolean.
+            shortLabel={match(isFiltering)
+              .with(true, () => undefined)
+              .with(false, () => 'Type')
+              .exhaustive()}
           />
           <ChevronDown aria-hidden className="size-3!" />
         </Button>
@@ -1745,11 +1960,15 @@ const SkillTypeFilterMenu = function SkillTypeFilterMenu({
               title={option.hint}
               className="gap-2"
             >
-              {option.dotClass ? (
-                <span className={`h-2 w-2 rounded-full ${option.dotClass}`} />
-              ) : (
-                <span className="h-2 w-2" />
-              )}
+              {
+                // option.dotClass is string | undefined.
+                match(option.dotClass)
+                  .with(undefined, '', () => <span className="h-2 w-2" />)
+                  .with(P.string, (dotClass) => (
+                    <span className={`h-2 w-2 rounded-full ${dotClass}`} />
+                  ))
+                  .exhaustive()
+              }
               {option.label}
             </DropdownMenuRadioItem>
           ))}
@@ -1769,22 +1988,38 @@ const SkillTypeFilterMenu = function SkillTypeFilterMenu({
               disabled={!isAvailable}
               onCheckedChange={excludedSkillTypeToggleHandlers[option.value]}
               onSelect={onKeepDropdownOpen}
-              aria-label={
-                unavailableReason
-                  ? `${option.label}, unavailable: ${unavailableReason}`
-                  : option.label
-              }
+              // unavailableReason is string | null.
+              aria-label={match(unavailableReason)
+                .with(null, '', () => option.label)
+                .with(
+                  P.string,
+                  (unavailableReason) =>
+                    `${option.label}, unavailable: ${unavailableReason}`,
+                )
+                .exhaustive()}
               className="gap-2"
             >
-              {option.dotClass ? (
-                <span className={`h-2 w-2 rounded-full ${option.dotClass}`} />
-              ) : null}
+              {
+                // option.dotClass is string | undefined.
+                match(option.dotClass)
+                  .with(undefined, '', () => null)
+                  .with(P.string, (dotClass) => (
+                    <span className={`h-2 w-2 rounded-full ${dotClass}`} />
+                  ))
+                  .exhaustive()
+              }
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              {unavailableReason ? (
-                <span className="ml-auto shrink-0 text-dense text-muted-foreground">
-                  {unavailableReason}
-                </span>
-              ) : null}
+              {
+                // unavailableReason is string | null.
+                match(unavailableReason)
+                  .with(null, '', () => null)
+                  .with(P.string, (unavailableReason) => (
+                    <span className="ml-auto shrink-0 text-dense text-muted-foreground">
+                      {unavailableReason}
+                    </span>
+                  ))
+                  .exhaustive()
+              }
             </DropdownMenuCheckboxItem>
           )
         })}
@@ -1825,17 +2060,24 @@ const InstalledFilterPills = function InstalledFilterPills({
 }: InstalledFilterPillsProps): React.ReactElement {
   return (
     <>
-      {selectedAgent ? (
-        <FilterPill
-          label={
-            <>
-              for <strong className="text-primary">{selectedAgent.name}</strong>
-            </>
-          }
-          onClear={onClearAgent}
-          testId="agent-filter-pill"
-        />
-      ) : null}
+      {
+        // selectedAgent is Agent | undefined.
+        match(selectedAgent)
+          .with(P.nonNullable, (selectedAgent) => (
+            <FilterPill
+              label={
+                <>
+                  for{' '}
+                  <strong className="text-primary">{selectedAgent.name}</strong>
+                </>
+              }
+              onClear={onClearAgent}
+              testId="agent-filter-pill"
+            />
+          ))
+          .with(undefined, () => null)
+          .exhaustive()
+      }
 
       {/* Orphan-mode banner — always rendered while the source-view toggle is
           on so a labeled exit survives the orphan count dropping to zero (the
@@ -1881,61 +2123,69 @@ const SourceFilterPills = function SourceFilterPills({
 }): React.ReactElement | null {
   const dispatch = useAppDispatch()
   const { selectedSources, mode, excludedCount } = sourceFilter
-  if (selectedSources.length === 0) return null
-
-  if (mode === 'exclude') {
-    const count = `${excludedCount} hidden`
-    return (
-      <FilterPill
-        label={
-          <>
-            except{' '}
-            <strong className="text-primary">
-              {formatSourceNames(selectedSources)}
-            </strong>
-          </>
-        }
-        count={count}
-        title={`Showing skills except ${formatAllSourceNames(selectedSources)} · ${count}`}
-        onClear={() => dispatch(clearSelectedSources())}
-        testId="source-exclusion-strip"
-      />
-    )
-  }
-
-  if (selectedSources.length > SOURCE_FILTER_MAX_VISIBLE_REPOS) {
-    return (
-      <FilterPill
-        label={
-          <>
-            from{' '}
-            <strong className="text-primary">
-              {formatSourceNames(selectedSources)}
-            </strong>
-          </>
-        }
-        onClear={() => dispatch(clearSelectedSources())}
-        testId="source-filter-pill"
-      />
-    )
-  }
-
-  return (
-    <>
-      {selectedSources.map((source) => (
-        <FilterPill
-          key={source}
-          label={
-            <>
-              from <strong className="text-primary">{source}</strong>
-            </>
+  // selectedSources is SourceKey[].
+  return match(selectedSources)
+    .with([], () => null)
+    .with([P._, ...P.array()], () => {
+      // mode is SourceFilterMode.
+      return match(mode)
+        .with('exclude', () => {
+          const count = `${excludedCount} hidden`
+          return (
+            <FilterPill
+              label={
+                <>
+                  except{' '}
+                  <strong className="text-primary">
+                    {formatSourceNames(selectedSources)}
+                  </strong>
+                </>
+              }
+              count={count}
+              title={`Showing skills except ${formatAllSourceNames(selectedSources)} · ${count}`}
+              onClear={() => dispatch(clearSelectedSources())}
+              testId="source-exclusion-strip"
+            />
+          )
+        })
+        .with('include', () => {
+          if (selectedSources.length > SOURCE_FILTER_MAX_VISIBLE_REPOS) {
+            return (
+              <FilterPill
+                label={
+                  <>
+                    from{' '}
+                    <strong className="text-primary">
+                      {formatSourceNames(selectedSources)}
+                    </strong>
+                  </>
+                }
+                onClear={() => dispatch(clearSelectedSources())}
+                testId="source-filter-pill"
+              />
+            )
           }
-          onClear={() => dispatch(toggleSource(source))}
-          testId="source-filter-pill"
-        />
-      ))}
-    </>
-  )
+
+          return (
+            <>
+              {selectedSources.map((source) => (
+                <FilterPill
+                  key={source}
+                  label={
+                    <>
+                      from <strong className="text-primary">{source}</strong>
+                    </>
+                  }
+                  onClear={() => dispatch(toggleSource(source))}
+                  testId="source-filter-pill"
+                />
+              ))}
+            </>
+          )
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 interface BulkConfirmDialogProps {
@@ -1999,8 +2249,10 @@ function getBulkConfirmCopy(
   const listNames = (targets: { skillName: SkillName }[]): SkillName[] =>
     skillNames.length === 1 ? [] : targets.map((target) => target.skillName)
 
-  if (bulkConfirm?.kind === 'delete') {
-    return {
+  // bulkConfirm?.kind is 'delete' | 'unlink' | undefined.
+  return match(bulkConfirm)
+    .returnType<BulkConfirmCopy>()
+    .with({ kind: 'delete' }, (bulkConfirm) => ({
       title: `Delete ${subject}?`,
       listedNames: listNames([
         ...bulkConfirm.deleteTargets,
@@ -2008,14 +2260,14 @@ function getBulkConfirmCopy(
       ]),
       listLabel: 'Skills to delete',
       confirmLabel: 'Delete',
-    }
-  }
-  return {
-    title: `Unlink ${subject} from ${bulkConfirm?.agentName ?? 'agent'}?`,
-    listedNames: listNames(bulkConfirm?.unlinkTargets ?? []),
-    listLabel: 'Skills to unlink',
-    confirmLabel: 'Unlink',
-  }
+    }))
+    .with(null, { kind: 'unlink' }, (bulkConfirm) => ({
+      title: `Unlink ${subject} from ${bulkConfirm?.agentName ?? 'agent'}?`,
+      listedNames: listNames(bulkConfirm?.unlinkTargets ?? []),
+      listLabel: 'Skills to unlink',
+      confirmLabel: 'Unlink',
+    }))
+    .exhaustive()
 }
 
 /**
@@ -2072,15 +2324,35 @@ const BulkConfirmDialog = function BulkConfirmDialog({
               : `This removes only the ${pluralize(skillCount, 'symlink')} in ${shown?.agentName ?? 'this agent'}. The skill files stay where they are.`}
           </DialogDescription>
         </DialogHeader>
-        {copy.listedNames.length > 0 ? (
-          <SkillNameList names={copy.listedNames} label={copy.listLabel} />
-        ) : null}
+        {
+          // copy.listedNames is SkillName[].
+          match(copy.listedNames)
+            .with([P._, ...P.array()], () => (
+              <SkillNameList names={copy.listedNames} label={copy.listLabel} />
+            ))
+            .with([], () => null)
+            .exhaustive()
+        }
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>
             Cancel
           </Button>
           <Button
-            variant={shown?.kind === 'delete' ? 'destructive' : 'default'}
+            // shown?.kind is 'delete' | 'unlink' | undefined.
+            variant={match(shown?.kind)
+              .returnType<
+                | 'default'
+                | 'link'
+                | 'destructive'
+                | 'outline'
+                | 'secondary'
+                | 'ghost'
+                | null
+                | undefined
+              >()
+              .with('delete', () => 'destructive')
+              .with(undefined, 'unlink', () => 'default')
+              .exhaustive()}
             disabled={isPrimaryDisabled}
             onClick={onConfirm}
           >

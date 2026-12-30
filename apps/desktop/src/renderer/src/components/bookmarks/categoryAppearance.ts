@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { match, P } from 'ts-pattern'
 
 import {
   bookmarkSwatch,
@@ -12,6 +13,11 @@ import { THEME_PRESETS } from '@/shared/constants'
 export function categoryAppearance(
   category?: BookmarkCategory,
 ): (CSSProperties & { '--bookmark-hue': number }) | undefined {
-  if (!category) return undefined
-  return { '--bookmark-hue': THEME_PRESETS[bookmarkSwatch(category.color)].hue }
+  // category is BookmarkCategory | undefined.
+  return match(category)
+    .with(undefined, () => undefined)
+    .with(P.nonNullable, (category) => ({
+      '--bookmark-hue': THEME_PRESETS[bookmarkSwatch(category.color)].hue,
+    }))
+    .exhaustive()
 }

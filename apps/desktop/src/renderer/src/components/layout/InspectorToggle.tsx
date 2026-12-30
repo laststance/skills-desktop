@@ -1,5 +1,6 @@
 import { PanelRightClose, PanelRightOpen } from 'lucide-react'
 import type React from 'react'
+import { match } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -26,8 +27,16 @@ export const INSPECTOR_TOGGLE_ID = 'inspector-toggle'
 export const InspectorToggle = function InspectorToggle(): React.ReactElement {
   const dispatch = useAppDispatch()
   const isOpen = useAppSelector(selectIsInspectorOpen)
-  const label = isOpen ? 'Hide Inspector' : 'Show Inspector'
-  const Icon = isOpen ? PanelRightClose : PanelRightOpen
+  // isOpen is boolean.
+  const label = match(isOpen)
+    .with(true, () => 'Hide Inspector')
+    .with(false, () => 'Show Inspector')
+    .exhaustive()
+  // isOpen is boolean.
+  const Icon = match(isOpen)
+    .with(true, () => PanelRightClose)
+    .with(false, () => PanelRightOpen)
+    .exhaustive()
   return (
     <Tooltip>
       <TooltipTrigger asChild>

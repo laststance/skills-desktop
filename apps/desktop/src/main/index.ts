@@ -1,6 +1,7 @@
 import { join } from 'path'
 
 import { app, BrowserWindow, Menu, screen } from 'electron'
+import { match, P } from 'ts-pattern'
 
 import { MACOS_TRAFFIC_LIGHT_POSITION_PX } from '@/shared/constants'
 import { toAbsolutePath, toPixelHeight, toPixelWidth } from '@/shared/types'
@@ -39,9 +40,13 @@ process.on('unhandledRejection', (reason, promise) => {
 // the isolated tree on first read. `setPath` is undocumented-but-safe to
 // call this early — Electron resolves the path lazily on first use.
 const e2eUserDataDir = process.env['E2E_USERDATA_DIR']
-if (e2eUserDataDir) {
-  app.setPath('userData', e2eUserDataDir)
-}
+// e2eUserDataDir is string | undefined.
+match(e2eUserDataDir)
+  .with(undefined, '', () => undefined)
+  .with(P.string, (e2eUserDataDir) => {
+    app.setPath('userData', e2eUserDataDir)
+  })
+  .exhaustive()
 
 /**
  * Whether this process won the single-instance lock. Requested here, after the
@@ -54,17 +59,26 @@ if (e2eUserDataDir) {
  * Undo toast, deleting staged skill data the user can still see a button for.
  */
 const isPrimaryInstance = app.requestSingleInstanceLock()
-if (!isPrimaryInstance) {
-  app.quit()
-}
+// isPrimaryInstance is boolean.
+match(isPrimaryInstance)
+  .with(false, () => {
+    app.quit()
+  })
+  .with(true, () => undefined)
+  .exhaustive()
 
 // Someone launched the app again while this instance owns the lock — surface
 // the window we already have instead of leaving them with a dead click.
 app.on('second-instance', () => {
   const existingWindow = getMainWindow()
-  if (existingWindow === null) return
-  if (existingWindow.isMinimized()) existingWindow.restore()
-  existingWindow.focus()
+  // existingWindow is BrowserWindow | null.
+  return match(existingWindow)
+    .with(null, () => undefined)
+    .with(P.nonNullable, (existingWindow) => {
+      if (existingWindow.isMinimized()) existingWindow.restore()
+      existingWindow.focus()
+    })
+    .exhaustive()
 })
 
 /**
@@ -129,14 +143,23 @@ function createWindow(): void {
     // show() prevents the OS from rendering the window at all — Playwright
     // still drives the renderer through webContents, which is loaded
     // independently of window visibility.
-    if (isE2EBackgroundLaunch) return
-    // When the user has chosen a custom size in Settings we honor it
-    // verbatim — calling `maximize()` here would override their choice.
-    // No-preference still maximizes (preserves prior launch behavior).
-    if (!hasCustomSize) {
-      window.maximize()
-    }
-    window.show()
+    // isE2EBackgroundLaunch is boolean.
+    return match(isE2EBackgroundLaunch)
+      .with(true, () => undefined)
+      .with(false, () => {
+        // When the user has chosen a custom size in Settings we honor it
+        // verbatim — calling `maximize()` here would override their choice.
+        // No-preference still maximizes (preserves prior launch behavior).
+        // hasCustomSize is boolean.
+        match(hasCustomSize)
+          .with(false, () => {
+            window.maximize()
+          })
+          .with(true, () => undefined)
+          .exhaustive()
+        window.show()
+      })
+      .exhaustive()
   })
 
   attachExternalLinkHandler(window)
@@ -284,80 +307,118 @@ function createMenu(): void {
 app.whenReady().then(async () => {
   // Lost the single-instance race. `app.quit()` above does not stop a pending
   // `ready`, so bail before any init runs — startupCleanup especially.
-  if (!isPrimaryInstance) return
+  // isPrimaryInstance is boolean.
+  return match(isPrimaryInstance)
+    .with(false, async () => undefined)
+    .with(true, async () => {
+      // E2E: hide from Dock / Cmd-Tab BEFORE any other init runs. Done first
+      // because `applyAppIcon()` below calls `app.dock.setIcon()`,
+      // which would briefly flash the Dock icon if the policy is still
+      // `regular`. macOS-only API; guard with platform check to avoid
+      // runtime errors on Linux/Windows CI runners.
+      // isE2EBackgroundLaunch is boolean, process.platform is Platform.
+      match([isE2EBackgroundLaunch, process.platform])
+        .with([true, 'darwin'], () => {
+          app.setActivationPolicy('accessory')
+        })
+        .with(
+          [false, P._],
+          [
+            true,
+            P.union(
+              'aix',
+              'android',
+              'freebsd',
+              'haiku',
+              'linux',
+              'openbsd',
+              'sunos',
+              'win32',
+              'cygwin',
+              'netbsd',
+            ),
+          ],
+          () => undefined,
+        )
+        .exhaustive()
 
-  // E2E: hide from Dock / Cmd-Tab BEFORE any other init runs. Done first
-  // because `applyAppIcon()` below calls `app.dock.setIcon()`,
-  // which would briefly flash the Dock icon if the policy is still
-  // `regular`. macOS-only API; guard with platform check to avoid
-  // runtime errors on Linux/Windows CI runners.
-  if (isE2EBackgroundLaunch && process.platform === 'darwin') {
-    app.setActivationPolicy('accessory')
-  }
+      // Protect must know its records before any handler can delete something.
+      openRecordStore(toAbsolutePath(app.getPath('userData')))
+      // Takes its place in the protection queue now, so the first check of the
+      // window already runs behind it.
+      void finishInterruptedWork()
 
-  // Protect must know its records before any handler can delete something.
-  openRecordStore(toAbsolutePath(app.getPath('userData')))
-  // Takes its place in the protection queue now, so the first check of the
-  // window already runs behind it.
-  void finishInterruptedWork()
+      // Register IPC handlers before creating window
+      registerAllHandlers()
 
-  // Register IPC handlers before creating window
-  registerAllHandlers()
+      // Dev-only: load React/Redux DevTools before renderer windows exist so
+      // Cmd+Opt+I opens with the extension panels already registered.
+      await installDevelopmentDevToolsExtensions()
 
-  // Dev-only: load React/Redux DevTools before renderer windows exist so
-  // Cmd+Opt+I opens with the extension panels already registered.
-  await installDevelopmentDevToolsExtensions()
+      // Hydrate settings cache before any window opens so the first
+      // `settings:get` from the renderer returns persisted values rather
+      // than racing the disk read. Must be awaited: `getSettings()`
+      // populates cache with `DEFAULT_SETTINGS` on first call when cache is
+      // still null, and the later `loadSettings()` resolution does not
+      // broadcast `settings:changed`, so a fast renderer mount would lock
+      // in defaults until the user manually flips a setting. loadSettings
+      // swallows its own errors and falls back to defaults internally.
+      await loadSettings()
+      await initializeBackgrounds()
 
-  // Hydrate settings cache before any window opens so the first
-  // `settings:get` from the renderer returns persisted values rather
-  // than racing the disk read. Must be awaited: `getSettings()`
-  // populates cache with `DEFAULT_SETTINGS` on first call when cache is
-  // still null, and the later `loadSettings()` resolution does not
-  // broadcast `settings:changed`, so a fast renderer mount would lock
-  // in defaults until the user manually flips a setting. loadSettings
-  // swallows its own errors and falls back to defaults internally.
-  await loadSettings()
-  await initializeBackgrounds()
+      // Sweep every orphan trash entry. Fire-and-forget: errors per entry are
+      // caught + logged inside trashService; we never block startup.
+      void runTrashStartupCleanup()
 
-  // Sweep every orphan trash entry. Fire-and-forget: errors per entry are
-  // caught + logged inside trashService; we never block startup.
-  void runTrashStartupCleanup()
+      // Configure the About panel before the menu wires up `role: 'about'`
+      configureAboutPanel()
+      createMenu()
+      createWindow()
 
-  // Configure the About panel before the menu wires up `role: 'about'`
-  configureAboutPanel()
-  createMenu()
-  createWindow()
+      // Initialize the auto updater.
+      //
+      // First branch: a TEST-ONLY seam. `E2E_UPDATE_FEED_URL` is injected only by
+      // the Electron update-detection e2e spec to point the updater at a localhost
+      // feed for a deterministic, offline detection check. It is NEVER set in
+      // production, so this branch is dead code in shipped builds. `app.isPackaged`
+      // is deliberately NOT required here because the e2e build runs unpacked.
+      //
+      // Else branch: preserves the EXACT original packaged gate — the updater runs
+      // only in a packaged build, and E2E_DISABLE_UPDATE=1 lets the other Playwright
+      // specs launch a packaged-shaped build without the updater hitting the network
+      // or showing toasts.
+      const e2eUpdateFeedUrl = process.env['E2E_UPDATE_FEED_URL']
+      // e2eUpdateFeedUrl is string | undefined.
+      match(e2eUpdateFeedUrl)
+        .with(undefined, '', () => {
+          if (app.isPackaged && process.env['E2E_DISABLE_UPDATE'] !== '1') {
+            initAutoUpdater()
+          }
+        })
+        .with(P.string, (e2eUpdateFeedUrl) => {
+          initAutoUpdaterForE2E({
+            feedUrl: e2eUpdateFeedUrl,
+            currentVersion: process.env['E2E_UPDATE_CURRENT_VERSION'],
+          })
+        })
+        .exhaustive()
 
-  // Initialize the auto updater.
-  //
-  // First branch: a TEST-ONLY seam. `E2E_UPDATE_FEED_URL` is injected only by
-  // the Electron update-detection e2e spec to point the updater at a localhost
-  // feed for a deterministic, offline detection check. It is NEVER set in
-  // production, so this branch is dead code in shipped builds. `app.isPackaged`
-  // is deliberately NOT required here because the e2e build runs unpacked.
-  //
-  // Else branch: preserves the EXACT original packaged gate — the updater runs
-  // only in a packaged build, and E2E_DISABLE_UPDATE=1 lets the other Playwright
-  // specs launch a packaged-shaped build without the updater hitting the network
-  // or showing toasts.
-  const e2eUpdateFeedUrl = process.env['E2E_UPDATE_FEED_URL']
-  if (e2eUpdateFeedUrl) {
-    initAutoUpdaterForE2E({
-      feedUrl: e2eUpdateFeedUrl,
-      currentVersion: process.env['E2E_UPDATE_CURRENT_VERSION'],
+      // Recreate ONLY the main window if it has been closed — the Settings
+      // window may still be open, so checking `getAllWindows().length === 0`
+      // would incorrectly leave a Settings-only state without a main window
+      // when the user clicks the dock icon. `getMainWindow()` already returns
+      // null for both the never-created and post-destroy cases.
+      app.on('activate', () => {
+        // getMainWindow() is BrowserWindow | null.
+        match(getMainWindow())
+          .with(null, () => {
+            createWindow()
+          })
+          .with(P.nonNullable, () => undefined)
+          .exhaustive()
+      })
     })
-  } else if (app.isPackaged && process.env['E2E_DISABLE_UPDATE'] !== '1') {
-    initAutoUpdater()
-  }
-
-  // Recreate ONLY the main window if it has been closed — the Settings
-  // window may still be open, so checking `getAllWindows().length === 0`
-  // would incorrectly leave a Settings-only state without a main window
-  // when the user clicks the dock icon. `getMainWindow()` already returns
-  // null for both the never-created and post-destroy cases.
-  app.on('activate', () => {
-    if (getMainWindow() === null) createWindow()
-  })
+    .exhaustive()
 })
 
 app.on('window-all-closed', () => {

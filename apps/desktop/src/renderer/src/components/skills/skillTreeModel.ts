@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import type { SkillFilesListing } from '@/shared/skillFiles'
 import type { Skill, SkillFile } from '@/shared/types'
 
@@ -78,10 +80,20 @@ export function buildSkillTree(
       nodes.set(notice, {
         kind: 'notice',
         skill,
-        label:
-          issue.code === 'depth'
-            ? 'Preview depth limit reached'
-            : 'Folder could not be listed',
+        // issue.code is SkillFilesCode | 'depth'.
+        label: match(issue.code)
+          .with('depth', () => 'Preview depth limit reached')
+          .with(
+            'denied',
+            'missing',
+            'unavailable',
+            'cancelled',
+            'timeout',
+            'busy',
+            'limit',
+            () => 'Folder could not be listed',
+          )
+          .exhaustive(),
       })
     }
   }
@@ -96,20 +108,28 @@ function getListingNotice(
 ): string {
   if (listing?.pending) return 'Loading files…'
   const result = listing?.result
-  if (!result) return 'Expand to load files'
-  switch (result.code) {
-    case 'missing':
-      return 'Skill folder is missing · Rescan'
-    case 'denied':
-      return 'Folder access denied'
-    case 'limit':
-      return 'Showing a limited set of files'
-    case 'busy':
-      return 'Collapse another skill, then Retry'
-    default:
-      break
-  }
-  if (result.status === 'error') return 'Files unavailable · Retry'
-  if (result.status === 'partial') return 'Some folders could not be listed'
-  return 'No previewable files'
+  // result is SkillFilesListing | undefined.
+  return match(result)
+    .with(undefined, () => 'Expand to load files')
+    .with(P.nonNullable, (result) => {
+      switch (result.code) {
+        case 'missing':
+          return 'Skill folder is missing · Rescan'
+        case 'denied':
+          return 'Folder access denied'
+        case 'limit':
+          return 'Showing a limited set of files'
+        case 'busy':
+          return 'Collapse another skill, then Retry'
+        default:
+          break
+      }
+      // result.status is 'complete' | 'partial' | 'error'.
+      return match(result.status)
+        .with('error', () => 'Files unavailable · Retry')
+        .with('partial', () => 'Some folders could not be listed')
+        .with('complete', () => 'No previewable files')
+        .exhaustive()
+    })
+    .exhaustive()
 }

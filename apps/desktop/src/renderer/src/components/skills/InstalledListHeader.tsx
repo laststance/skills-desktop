@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import type React from 'react'
 import { useRef } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'
@@ -144,14 +145,17 @@ export const InstalledListHeader = function InstalledListHeader({
   const rememberFocusBeforeSwap = (
     swappedContent: HTMLDivElement | null,
   ): (() => void) | undefined => {
-    if (swappedContent === null) return undefined
-    return (): void => {
-      const { activeElement } = document
-      focusedBeforeSwapRef.current =
-        activeElement !== null && swappedContent.contains(activeElement)
-          ? activeElement
-          : null
-    }
+    // swappedContent is HTMLDivElement | null.
+    return match(swappedContent)
+      .with(null, () => undefined)
+      .with(P.nonNullable, (swappedContent) => (): void => {
+        const { activeElement } = document
+        focusedBeforeSwapRef.current =
+          activeElement !== null && swappedContent.contains(activeElement)
+            ? activeElement
+            : null
+      })
+      .exhaustive()
   }
 
   useUpdateEffect(() => {
@@ -201,18 +205,24 @@ export const InstalledListHeader = function InstalledListHeader({
         ref={rememberFocusBeforeSwap}
         className="contents"
       >
-        {hasSelection ? (
-          <SelectedHeaderContent
-            selectedCount={selectedCount}
-            isBulkOpBusy={isBulkOpBusy}
-            onPrimaryAction={onPrimaryAction}
-            onCopyAction={onCopyAction}
-            copyDisabledReason={copyDisabledReason}
-            agentDisplayName={agentDisplayName}
-          />
-        ) : (
-          <RestHeaderContent isBulkOpBusy={isBulkOpBusy} />
-        )}
+        {
+          // hasSelection is boolean.
+          match(hasSelection)
+            .with(true, () => (
+              <SelectedHeaderContent
+                selectedCount={selectedCount}
+                isBulkOpBusy={isBulkOpBusy}
+                onPrimaryAction={onPrimaryAction}
+                onCopyAction={onCopyAction}
+                copyDisabledReason={copyDisabledReason}
+                agentDisplayName={agentDisplayName}
+              />
+            ))
+            .with(false, () => (
+              <RestHeaderContent isBulkOpBusy={isBulkOpBusy} />
+            ))
+            .exhaustive()
+        }
       </div>
     </div>
   )
@@ -257,8 +267,18 @@ function getMasterShortcutHint(
   checkedState: MasterCheckedState,
   isDisabled: boolean,
 ): '⌘A' | 'Esc' | null {
-  if (isDisabled) return null
-  return checkedState === true ? 'Esc' : '⌘A'
+  // isDisabled is boolean.
+  // checkedState is MasterCheckedState.
+  return match(isDisabled)
+    .with(true, () => null)
+    .with(false, () =>
+      match(checkedState)
+        .returnType<'⌘A' | 'Esc' | null>()
+        .with(true, () => 'Esc')
+        .with(false, 'indeterminate', () => '⌘A')
+        .exhaustive(),
+    )
+    .exhaustive()
 }
 
 /**
@@ -283,8 +303,21 @@ function getMasterLabel(
   | 'Deselect all'
   | `Select all ${number} visible ${string}` {
   if (eligibleCount === 0) return 'No skills to select'
-  if (checkedState === true) return 'Deselect all'
-  return `Select all ${eligibleCount} visible ${pluralize(eligibleCount, 'skill')}`
+  // checkedState is MasterCheckedState.
+  return match(checkedState)
+    .returnType<
+      | 'No skills to select'
+      | 'Deselect all'
+      | `Select all ${number} visible ${string}`
+    >()
+    .with(true, () => 'Deselect all')
+    .with(
+      false,
+      'indeterminate',
+      () =>
+        `Select all ${eligibleCount} visible ${pluralize(eligibleCount, 'skill')}`,
+    )
+    .exhaustive()
 }
 
 interface MasterSelectionCheckboxProps {
@@ -320,11 +353,16 @@ const MasterSelectionCheckbox = function MasterSelectionCheckbox({
 
   const handleCheckedChange = (nextChecked: MasterCheckedState): void => {
     // Radix moves unchecked and mixed to true, and checked to false.
-    if (nextChecked === true) {
-      dispatch(selectAll(eligibleVisibleNames))
-      return
-    }
-    dispatch(clearSelection())
+    // nextChecked is MasterCheckedState.
+    return match(nextChecked)
+      .with(true, () => {
+        dispatch(selectAll(eligibleVisibleNames))
+        return
+      })
+      .with(false, 'indeterminate', () => {
+        dispatch(clearSelection())
+      })
+      .exhaustive()
   }
 
   return (
@@ -337,7 +375,11 @@ const MasterSelectionCheckbox = function MasterSelectionCheckbox({
             // the row's gap-2 matches a card's gap-3, so the text after the box
             // starts on the skill titles' column.
             'shrink-0 size-7 -ml-1.5 mr-1 flex items-center justify-center',
-            isDisabled ? 'cursor-not-allowed' : 'cursor-pointer',
+            // isDisabled is boolean.
+            match(isDisabled)
+              .with(true, () => 'cursor-not-allowed')
+              .with(false, () => 'cursor-pointer')
+              .exhaustive(),
           )}
         >
           <Checkbox
@@ -357,9 +399,15 @@ const MasterSelectionCheckbox = function MasterSelectionCheckbox({
       </TooltipTrigger>
       <TooltipContent side="bottom">
         {label}
-        {shortcutHint !== null ? (
-          <kbd className={TOOLTIP_KBD_HINT_CLASS}>{shortcutHint}</kbd>
-        ) : null}
+        {
+          // shortcutHint is '⌘A' | 'Esc' | null.
+          match(shortcutHint)
+            .with(P.nonNullable, (shortcutHint) => (
+              <kbd className={TOOLTIP_KBD_HINT_CLASS}>{shortcutHint}</kbd>
+            ))
+            .with(null, () => null)
+            .exhaustive()
+        }
       </TooltipContent>
     </Tooltip>
   )
@@ -396,17 +444,23 @@ const RestHeaderContent = function RestHeaderContent({
         onClick={handleToggleSortOrder}
         disabled={isBulkOpBusy}
         // Starts with the visible "Name" so voice control can target it (WCAG 2.5.3).
-        aria-label={
-          sortOrder === 'asc'
-            ? 'Name, sorted A to Z, click to reverse'
-            : 'Name, sorted Z to A, click to reverse'
-        }
+        // sortOrder is SortOrder.
+        aria-label={match(sortOrder)
+          .with('asc', () => 'Name, sorted A to Z, click to reverse')
+          .with('desc', () => 'Name, sorted Z to A, click to reverse')
+          .exhaustive()}
         // Ghost hover supplies `text-accent-foreground`, readable on `bg-accent`.
         className="-ml-2 gap-1 text-xs text-muted-foreground [&_svg]:size-3.5"
       >
         Name
         {/* The arrow flips with the order; swapped letters alone are unreadable at 14px. */}
-        {sortOrder === 'asc' ? <ArrowDownAZ /> : <ArrowUpAZ />}
+        {
+          // sortOrder is SortOrder.
+          match(sortOrder)
+            .with('asc', () => <ArrowDownAZ />)
+            .with('desc', () => <ArrowUpAZ />)
+            .exhaustive()
+        }
       </Button>
       <p
         className="ml-auto shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
@@ -488,35 +542,41 @@ const SelectedHeaderContent = function SelectedHeaderContent({
           {selectedCount} selected
         </span>
         {/* While a large batch runs, its progress replaces the indicators. */}
-        {progressText !== null ? (
-          <span
-            aria-live="polite"
-            className="ml-2 shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
-          >
-            {progressText}
-          </span>
-        ) : (
-          <>
-            {/* Warns that ticked rows outside the filter will not be affected. */}
-            {hiddenSelectedCount > 0 ? (
-              <SelectionIndicator
-                count={hiddenSelectedCount}
-                words="hidden by filter"
-                icon={Funnel}
-                title={`${hiddenSelectedCount} selected ${pluralize(hiddenSelectedCount, 'row is', 'rows are')} hidden by the current filter and will not be affected`}
-              />
-            ) : null}
-            {/* Separates on-screen rows the action skips from hidden ones. */}
-            {visibleIneligibleSelectedCount > 0 ? (
-              <SelectionIndicator
-                count={visibleIneligibleSelectedCount}
-                words="not eligible"
-                icon={Ban}
-                title={`${visibleIneligibleSelectedCount} selected ${pluralize(visibleIneligibleSelectedCount, 'row is', 'rows are')} visible but cannot use this bulk action`}
-              />
-            ) : null}
-          </>
-        )}
+        {
+          // progressText is string | null.
+          match(progressText)
+            .with(P.nonNullable, (progressText) => (
+              <span
+                aria-live="polite"
+                className="ml-2 shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              >
+                {progressText}
+              </span>
+            ))
+            .with(null, () => (
+              <>
+                {/* Warns that ticked rows outside the filter will not be affected. */}
+                {hiddenSelectedCount > 0 ? (
+                  <SelectionIndicator
+                    count={hiddenSelectedCount}
+                    words="hidden by filter"
+                    icon={Funnel}
+                    title={`${hiddenSelectedCount} selected ${pluralize(hiddenSelectedCount, 'row is', 'rows are')} hidden by the current filter and will not be affected`}
+                  />
+                ) : null}
+                {/* Separates on-screen rows the action skips from hidden ones. */}
+                {visibleIneligibleSelectedCount > 0 ? (
+                  <SelectionIndicator
+                    count={visibleIneligibleSelectedCount}
+                    words="not eligible"
+                    icon={Ban}
+                    title={`${visibleIneligibleSelectedCount} selected ${pluralize(visibleIneligibleSelectedCount, 'row is', 'rows are')} visible but cannot use this bulk action`}
+                  />
+                ) : null}
+              </>
+            ))
+            .exhaustive()
+        }
       </p>
 
       {/* min-w-0 lets the primary label give up room before the count does. */}
@@ -531,7 +591,13 @@ const SelectedHeaderContent = function SelectedHeaderContent({
                   without it the reason tooltip would never open. tabIndex
                   gives keyboard users the same affordance — disabled buttons
                   are not focusable, the wrapper span is. */}
-              <span tabIndex={copyDisabledReason !== undefined ? 0 : undefined}>
+              <span
+                // copyDisabledReason is string | undefined.
+                tabIndex={match(copyDisabledReason)
+                  .with(P.nonNullable, () => 0)
+                  .with(undefined, () => undefined)
+                  .exhaustive()}
+              >
                 <Button
                   variant="outline"
                   size="xs"
@@ -563,25 +629,49 @@ const SelectedHeaderContent = function SelectedHeaderContent({
                 the tooltip has to say why. */}
             <span
               className="flex min-w-0"
-              tabIndex={primaryActionState.isPrimaryDisabled ? 0 : undefined}
+              // primaryActionState.isPrimaryDisabled is boolean.
+              tabIndex={match(primaryActionState.isPrimaryDisabled)
+                .with(true, () => 0)
+                .with(false, () => undefined)
+                .exhaustive()}
             >
               <Button
-                variant={
-                  primaryActionState.isDestructive ? 'destructive' : 'default'
-                }
+                // primaryActionState.isDestructive is boolean.
+                variant={match(primaryActionState.isDestructive)
+                  .returnType<
+                    | 'default'
+                    | 'link'
+                    | 'destructive'
+                    | 'outline'
+                    | 'secondary'
+                    | 'ghost'
+                    | null
+                    | undefined
+                  >()
+                  .with(true, () => 'destructive')
+                  .with(false, () => 'default')
+                  .exhaustive()}
                 size="xs"
                 onClick={onPrimaryAction}
                 disabled={primaryActionState.isPrimaryDisabled || isBulkOpBusy}
                 aria-label={primaryActionState.primaryAriaLabel}
                 className="min-w-0"
               >
-                {isBulkOpBusy ? (
-                  <Loader2 className="animate-spin motion-reduce:animate-none" />
-                ) : primaryActionState.isDestructive ? (
-                  <Trash2 />
-                ) : (
-                  <Unlink />
-                )}
+                {
+                  // isBulkOpBusy is boolean.
+                  // primaryActionState.isDestructive is boolean.
+                  match(isBulkOpBusy)
+                    .with(true, () => (
+                      <Loader2 className="animate-spin motion-reduce:animate-none" />
+                    ))
+                    .with(false, () =>
+                      match(primaryActionState.isDestructive)
+                        .with(true, () => <Trash2 />)
+                        .with(false, () => <Unlink />)
+                        .exhaustive(),
+                    )
+                    .exhaustive()
+                }
                 {/* A long agent name truncates instead of wrapping the row. */}
                 <span
                   className={cn('min-w-0 max-w-48 truncate', labelClasses.long)}
@@ -612,18 +702,30 @@ const SelectedHeaderContent = function SelectedHeaderContent({
               <X className="hidden @max-compact:block" />
               <span className="@max-compact:hidden">Clear</span>
               {/* Esc stands down while a bulk op settles, so the hint goes too. */}
-              {!isBulkOpBusy ? (
-                <kbd className={cn(KBD_HINT_CLASS, '@max-compact:hidden')}>
-                  Esc
-                </kbd>
-              ) : null}
+              {
+                // isBulkOpBusy is boolean.
+                match(isBulkOpBusy)
+                  .with(false, () => (
+                    <kbd className={cn(KBD_HINT_CLASS, '@max-compact:hidden')}>
+                      Esc
+                    </kbd>
+                  ))
+                  .with(true, () => null)
+                  .exhaustive()
+              }
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
             Clear selection
-            {!isBulkOpBusy ? (
-              <kbd className={TOOLTIP_KBD_HINT_CLASS}>Esc</kbd>
-            ) : null}
+            {
+              // isBulkOpBusy is boolean.
+              match(isBulkOpBusy)
+                .with(false, () => (
+                  <kbd className={TOOLTIP_KBD_HINT_CLASS}>Esc</kbd>
+                ))
+                .with(true, () => null)
+                .exhaustive()
+            }
           </TooltipContent>
         </Tooltip>
       </div>

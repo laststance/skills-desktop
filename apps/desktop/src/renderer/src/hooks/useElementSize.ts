@@ -1,4 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
+import { match, P } from 'ts-pattern'
 
 /** Inner size of an element in whole CSS pixels, without its scrollbar. */
 interface ElementSize {
@@ -30,16 +31,21 @@ function createSizeStore(element: HTMLElement | null): SizeStore {
   return {
     getSize: () => size,
     subscribe: (notify) => {
-      if (element === null) return (): void => {}
-      const observer = new ResizeObserver(() => {
-        const { clientWidth: width, clientHeight: height } = element
-        // The first report repeats the size read above; a new object would render again.
-        if (width === size.width && height === size.height) return
-        size = { width, height }
-        notify()
-      })
-      observer.observe(element)
-      return (): void => observer.disconnect()
+      // element is HTMLElement | null.
+      return match(element)
+        .with(null, () => (): void => {})
+        .with(P.nonNullable, (element) => {
+          const observer = new ResizeObserver(() => {
+            const { clientWidth: width, clientHeight: height } = element
+            // The first report repeats the size read above; a new object would render again.
+            if (width === size.width && height === size.height) return
+            size = { width, height }
+            notify()
+          })
+          observer.observe(element)
+          return (): void => observer.disconnect()
+        })
+        .exhaustive()
     },
   }
 }

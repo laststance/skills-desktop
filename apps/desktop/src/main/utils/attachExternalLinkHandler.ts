@@ -1,4 +1,5 @@
 import { type BrowserWindow, shell } from 'electron'
+import { match } from 'ts-pattern'
 
 /**
  * Tell whether a navigation stays on the page a window already shows. A page
@@ -55,8 +56,12 @@ export function attachExternalLinkHandler(window: BrowserWindow): void {
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (details) => {
-    if (!isSamePage(details.url, window.webContents.getURL())) {
-      details.preventDefault()
-    }
+    // isSamePage() is boolean.
+    match(isSamePage(details.url, window.webContents.getURL()))
+      .with(false, () => {
+        details.preventDefault()
+      })
+      .with(true, () => undefined)
+      .exhaustive()
   })
 }

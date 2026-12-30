@@ -1,5 +1,6 @@
 import type React from 'react'
 import { useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { CopyButton } from '@/renderer/src/components/shared/CopyButton'
 import { PathText } from '@/renderer/src/components/shared/PathText'
@@ -86,11 +87,19 @@ function SkillLockFile({ path }: { path: AbsolutePath }): React.ReactElement {
           </p>
         </div>
         <CopyButton
-          text={
-            read?.status === 'ready' && read.kind === 'text'
-              ? read.data.content
-              : null
-          }
+          // read is SkillFileRead | null.
+          text={match(read)
+            .with(
+              { status: 'ready', kind: 'text' },
+              (read) => read.data.content,
+            )
+            .with(
+              null,
+              { status: 'error' },
+              { status: 'ready', kind: 'image' },
+              () => null,
+            )
+            .exhaustive()}
           failureMessage="Could not copy the file"
           size="sm"
           onSettled={(message) => setCopyError(message)}
@@ -98,17 +107,29 @@ function SkillLockFile({ path }: { path: AbsolutePath }): React.ReactElement {
           Copy
         </CopyButton>
       </div>
-      {read === null ? (
-        <div role="status" className="p-4 text-sm text-muted-foreground">
-          Loading preview…
-        </div>
-      ) : read.status === 'error' ? (
-        <div role="alert" className="p-4 text-sm text-muted-foreground">
-          {describeReadError(read.code)}
-        </div>
-      ) : (
-        <FileContent content={read} {...appearance} />
-      )}
+      {
+        // read is SkillFileRead | null.
+        // read.status is 'error' | 'ready'.
+        match(read)
+          .with(null, () => (
+            <div role="status" className="p-4 text-sm text-muted-foreground">
+              Loading preview…
+            </div>
+          ))
+          .with(P.nonNullable, (read) =>
+            match(read)
+              .with({ status: 'error' }, (read) => (
+                <div role="alert" className="p-4 text-sm text-muted-foreground">
+                  {describeReadError(read.code)}
+                </div>
+              ))
+              .with({ status: 'ready' }, (read) => (
+                <FileContent content={read} {...appearance} />
+              ))
+              .exhaustive(),
+          )
+          .exhaustive()
+      }
     </>
   )
 }
@@ -120,8 +141,20 @@ function SkillLockFile({ path }: { path: AbsolutePath }): React.ReactElement {
  * @example describeReadError('limit') // => 'This file exceeds the preview size limit.'
  */
 function describeReadError(code: SkillFilesCode): string {
-  if (code === 'missing')
-    return 'This file is no longer available. Refresh to update the list.'
-  if (code === 'limit') return 'This file exceeds the preview size limit.'
-  return 'This file could not be read.'
+  // code is SkillFilesCode.
+  return match(code)
+    .with(
+      'missing',
+      () => 'This file is no longer available. Refresh to update the list.',
+    )
+    .with('limit', () => 'This file exceeds the preview size limit.')
+    .with(
+      'denied',
+      'unavailable',
+      'cancelled',
+      'timeout',
+      'busy',
+      () => 'This file could not be read.',
+    )
+    .exhaustive()
 }

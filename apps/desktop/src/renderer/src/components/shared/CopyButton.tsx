@@ -1,6 +1,7 @@
 import { Check, Copy } from 'lucide-react'
 import type React from 'react'
 import { useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
@@ -37,23 +38,33 @@ export const CopyButton = function CopyButton({
   const [isCopied, setIsCopied] = useState(false)
 
   useCycleEffect(() => {
-    if (!isCopied) return
-    const timer = setTimeout(
-      () => setIsCopied(false),
-      COPIED_FEEDBACK_DURATION_MS,
-    )
-    return (): void => clearTimeout(timer)
+    // isCopied is boolean.
+    return match(isCopied)
+      .with(false, () => undefined)
+      .with(true, () => {
+        const timer = setTimeout(
+          () => setIsCopied(false),
+          COPIED_FEEDBACK_DURATION_MS,
+        )
+        return (): void => clearTimeout(timer)
+      })
+      .exhaustive()
   }, [isCopied])
 
   const handleCopy = async (): Promise<void> => {
-    if (text === null) return
-    try {
-      await navigator.clipboard.writeText(text)
-      onSettled('')
-      setIsCopied(true)
-    } catch {
-      onSettled(failureMessage)
-    }
+    // text is string | null.
+    return match(text)
+      .with(null, async () => undefined)
+      .with(P.nonNullable, async (text) => {
+        try {
+          await navigator.clipboard.writeText(text)
+          onSettled('')
+          setIsCopied(true)
+        } catch {
+          onSettled(failureMessage)
+        }
+      })
+      .exhaustive()
   }
 
   return (
@@ -64,7 +75,13 @@ export const CopyButton = function CopyButton({
       disabled={text === null}
       className="tabular-nums"
     >
-      {isCopied ? <Check /> : <Copy />}
+      {
+        // isCopied is boolean.
+        match(isCopied)
+          .with(true, () => <Check />)
+          .with(false, () => <Copy />)
+          .exhaustive()
+      }
       {isCopied ? 'Copied' : children}
     </Button>
   )

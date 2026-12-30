@@ -1,4 +1,5 @@
 import { ChevronDown, Tags } from 'lucide-react'
+import { match } from 'ts-pattern'
 
 import {
   FILTER_TRIGGER_ACTIVE_CLASS,
@@ -34,9 +35,11 @@ export function BookmarkCategoryFilter({
   const dispatch = useAppDispatch()
   const categories = useAppSelector(selectBookmarkCategories)
   const id = useAppSelector((state) =>
-    surface === 'installed'
-      ? state.ui.installedCategoryFilter
-      : state.ui.sidebarCategoryFilter,
+    // surface is 'installed' | 'sidebar'.
+    match(surface)
+      .with('installed', () => state.ui.installedCategoryFilter)
+      .with('sidebar', () => state.ui.sidebarCategoryFilter)
+      .exhaustive(),
   )
   const options = [
     { id: ALL_CATEGORIES, name: 'All categories' },
@@ -52,7 +55,11 @@ export function BookmarkCategoryFilter({
           variant="outline"
           size="sm"
           id={surface + '-bookmark-category-filter'}
-          aria-label={`${surface === 'installed' ? 'Installed' : 'Bookmarks'} category filter: ${name}`}
+          // surface is 'installed' | 'sidebar'.
+          aria-label={`${match(surface)
+            .with('installed', () => 'Installed')
+            .with('sidebar', () => 'Bookmarks')
+            .exhaustive()} category filter: ${name}`}
           title={name}
           className={cn(
             FILTER_TRIGGER_CLASS,

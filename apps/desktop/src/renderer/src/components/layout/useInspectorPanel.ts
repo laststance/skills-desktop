@@ -6,6 +6,7 @@ import {
   type PanelImperativeHandle,
   usePanelRef,
 } from 'react-resizable-panels'
+import { match, P } from 'ts-pattern'
 
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
 import { useElementSize } from '@/renderer/src/hooks/useElementSize'
@@ -60,7 +61,13 @@ function isFocusLostWithInspector(): boolean {
 function closeInspector(dispatch: AppDispatch): void {
   const isFocusLost = isFocusLostWithInspector()
   dispatch(setInspectorOpen(false))
-  if (isFocusLost) document.getElementById(INSPECTOR_TOGGLE_ID)?.focus()
+  // isFocusLost is boolean.
+  match(isFocusLost)
+    .with(true, () => {
+      document.getElementById(INSPECTOR_TOGGLE_ID)?.focus()
+    })
+    .with(false, () => undefined)
+    .exhaustive()
 }
 
 /**
@@ -88,7 +95,11 @@ export function useInspectorPanel(): InspectorPanel {
     groupWidth === 0 || groupWidth >= 2 * PANEL_MIN_WIDTH_PX
   // With too little space for both floors the library would close the panel on
   // its own. Half each keeps both open and still lets the user hide it.
-  const minSize = doBothPanesFit ? PANEL_MIN_WIDTH_PX : '50%'
+  // doBothPanesFit is boolean.
+  const minSize = match(doBothPanesFit)
+    .with(true, () => PANEL_MIN_WIDTH_PX)
+    .with(false, () => '50%' as const)
+    .exhaustive()
   /** The smallest size the library works with; it takes a new one a render later. */
   const [appliedMinSize, setAppliedMinSize] = useState(minSize)
 
@@ -103,16 +114,26 @@ export function useInspectorPanel(): InspectorPanel {
       setAppliedMinSize(minSize)
       return
     }
-    if (!isOpen) {
-      panel.collapse()
-      return
-    }
-    if (savedWidth !== null && doBothPanesFit) {
-      panel.resize(Math.min(savedWidth, groupWidth - PANEL_MIN_WIDTH_PX))
-      return
-    }
-    // `expand()` has no size to go back to after a launch with it closed.
-    if (panel.isCollapsed()) panel.resize('50%')
+    // isOpen is boolean.
+    return match(isOpen)
+      .with(false, () => {
+        panel.collapse()
+        return
+      })
+      .with(true, () => {
+        // savedWidth is number | null, doBothPanesFit is boolean.
+        return match([savedWidth, doBothPanesFit])
+          .with([P.nonNullable, true], ([savedWidth]) => {
+            panel.resize(Math.min(savedWidth, groupWidth - PANEL_MIN_WIDTH_PX))
+            return
+          })
+          .with([null, P._], [P.nonNullable, false], () => {
+            // `expand()` has no size to go back to after a launch with it closed.
+            if (panel.isCollapsed()) panel.resize('50%')
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   }, [
     isOpen,
     savedWidth,
@@ -129,14 +150,25 @@ export function useInspectorPanel(): InspectorPanel {
       window.electron.view.onToggleInspector(() => {
         // A dialog or menu of the Dashboard would vanish with the Inspector and
         // come back with it. Only the details modal expects this command.
-        const expectedOverlays = isDetailDialogOpen ? 1 : 0
+        // isDetailDialogOpen is boolean.
+        const expectedOverlays = match(isDetailDialogOpen)
+          .with(true, () => 1)
+          .with(false, () => 0)
+          .exhaustive()
         if (
           document.querySelectorAll(OPEN_OVERLAY_SELECTOR).length >
           expectedOverlays
         )
           return
-        if (isOpen) closeInspector(dispatch)
-        else dispatch(setInspectorOpen(true))
+        // isOpen is boolean.
+        match(isOpen)
+          .with(true, () => {
+            closeInspector(dispatch)
+          })
+          .with(false, () => {
+            dispatch(setInspectorOpen(true))
+          })
+          .exhaustive()
       }),
     [isOpen, isDetailDialogOpen, dispatch],
   )
@@ -162,8 +194,12 @@ export function useInspectorPanel(): InspectorPanel {
     attachGroup,
     panelRef,
     minSize,
-    groupResizeBehavior:
-      savedWidth === null ? 'preserve-relative-size' : 'preserve-pixel-size',
+    // savedWidth is number | null.
+    groupResizeBehavior: match(savedWidth)
+      .returnType<'preserve-relative-size' | 'preserve-pixel-size'>()
+      .with(null, () => 'preserve-relative-size')
+      .with(P.nonNullable, () => 'preserve-pixel-size')
+      .exhaustive(),
     onLayoutChanged: handleLayoutChanged,
   }
 }

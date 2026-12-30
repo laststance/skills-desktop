@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 
+import { match, P } from 'ts-pattern'
+
 import { broadcastTypedEvent } from '@/main/ipc/typedSend'
 import type {
   BackgroundRequestId,
@@ -109,38 +111,49 @@ async function restoreBackgroundDisplay(
   settings: Settings,
 ): Promise<BackgroundDisplay | null> {
   const selection = settings.background.selected
-  if (!selection) return null
-  const { source } = selection
-  if (source.kind === 'unsplash') {
-    return {
-      selection,
-      image: {
-        url: backgroundPhotoUrl(source.photo, false),
-        width: toPixelWidth(source.photo.width),
-        height: toPixelHeight(source.photo.height),
-      },
-      crop: selection.crop,
-      title:
-        source.photo.altDescription ??
-        source.photo.description ??
-        'Unsplash photo',
-      credit: backgroundPhotoCredit(source.photo),
-    }
-  }
-  try {
-    const info = getBackgroundSourceInfo(source, settings.background.uploads)
-    if (!selection.displayId) return null
-    return {
-      selection,
-      image: await readBackgroundDisplay(selection.displayId),
-      crop: DEFAULT_BACKGROUND_CROP,
-      title: info.title,
-      credit: info.credit,
-    }
-  } catch {
-    // Missing/corrupt settings or files never authorize sweeping the library.
-    return null
-  }
+  // selection can be null.
+  return match(selection)
+    .with(null, async () => null)
+    .with(P.nonNullable, async (selection) => {
+      const { source } = selection
+      // source.kind is 'builtin' | 'upload' | 'unsplash'.
+      return match(source)
+        .with({ kind: 'unsplash' }, async (source) => ({
+          selection,
+          image: {
+            url: backgroundPhotoUrl(source.photo, false),
+            width: toPixelWidth(source.photo.width),
+            height: toPixelHeight(source.photo.height),
+          },
+          crop: selection.crop,
+          title:
+            source.photo.altDescription ??
+            source.photo.description ??
+            'Unsplash photo',
+          credit: backgroundPhotoCredit(source.photo),
+        }))
+        .with({ kind: 'builtin' }, { kind: 'upload' }, async (source) => {
+          try {
+            const info = getBackgroundSourceInfo(
+              source,
+              settings.background.uploads,
+            )
+            if (!selection.displayId) return null
+            return {
+              selection,
+              image: await readBackgroundDisplay(selection.displayId),
+              crop: DEFAULT_BACKGROUND_CROP,
+              title: info.title,
+              credit: info.credit,
+            }
+          } catch {
+            // Missing/corrupt settings or files never authorize sweeping the library.
+            return null
+          }
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /** Hydrates the selected display after {@link loadSettings}, preserving newer selections while a local file is read.
@@ -275,22 +288,27 @@ function supersedeApplication(): void {
 function retryApplication(
   input: BackgroundApplyInput,
 ): BackgroundApplication | null {
-  if (input.retryOperationId === undefined) return null
-  const previous = currentApplication
-  if (
-    !previous ||
-    previous.record.status !== 'failed' ||
-    previous.record.operationId !== input.retryOperationId ||
-    !isDeepStrictEqual(input.source, previous.input.source) ||
-    !isDeepStrictEqual(input.crop, previous.input.crop) ||
-    input.aspect !== previous.input.aspect
-  ) {
-    throw new BackgroundImageError(
-      'source-missing',
-      'This background retry is no longer current. Choose the image again.',
-    )
-  }
-  return previous
+  // input.retryOperationId is number | undefined.
+  return match(input.retryOperationId)
+    .with(undefined, () => null)
+    .with(P.nonNullable, (retryOperationId) => {
+      const previous = currentApplication
+      if (
+        !previous ||
+        previous.record.status !== 'failed' ||
+        previous.record.operationId !== retryOperationId ||
+        !isDeepStrictEqual(input.source, previous.input.source) ||
+        !isDeepStrictEqual(input.crop, previous.input.crop) ||
+        input.aspect !== previous.input.aspect
+      ) {
+        throw new BackgroundImageError(
+          'source-missing',
+          'This background retry is no longer current. Choose the image again.',
+        )
+      }
+      return previous
+    })
+    .exhaustive()
 }
 
 /** Accepts/claims an Apply synchronously before IPC replies, then lets Main finish without either renderer window.
@@ -302,49 +320,69 @@ export function applyBackground(
 ): BackgroundApplyAcceptance {
   const input = BackgroundApplyInputSchema.parse(rawInput)
   const accepted = acceptedRequests.get(input.requestId)
-  if (accepted) return accepted
-  const retry = retryApplication(input)
-  const draftId =
-    input.source.kind === 'upload-draft' ? input.source.draftId : null
-  const retainedInput =
-    retry ??
-    (draftId &&
-    currentApplication?.record.status === 'failed' &&
-    currentApplication.draftId === draftId
-      ? currentApplication
-      : null)
-  const upload =
-    retainedInput?.upload ?? (draftId ? claimBackgroundDraft(draftId) : null)
-  // Edited failed uploads reuse their input too; only an exact retry inherits provider acknowledgement below.
-  if (retainedInput) retainedInput.draftId = null
-  supersedeApplication()
-  const record: BackgroundOperation = {
-    operationId: ++nextOperationId,
-    requestId: input.requestId,
-    source: input.source,
-    crop: input.crop,
-    aspect: input.aspect,
-    status: 'applying',
-  }
-  const application: BackgroundApplication = {
-    input,
-    record,
-    draftId,
-    upload,
-    notificationAcknowledged: retry?.notificationAcknowledged ?? false,
-    committing: false,
-    committed: false,
-    settled: false,
-  }
-  currentApplication = application
-  const acceptance = {
-    operationId: record.operationId,
-    requestId: record.requestId,
-  }
-  acceptedRequests.set(input.requestId, acceptance)
-  publishBackgroundSnapshot()
-  void runBackgroundApplication(application)
-  return acceptance
+  // accepted is BackgroundApplyAcceptance | undefined.
+  return match(accepted)
+    .with(P.nonNullable, (accepted) => accepted)
+    .with(undefined, () => {
+      const retry = retryApplication(input)
+      // input.source.kind is 'builtin' | 'upload' | 'unsplash' | 'upload-draft'.
+      const draftId = match(input.source)
+        .with({ kind: 'upload-draft' }, (source) => source.draftId)
+        .with(
+          { kind: 'builtin' },
+          { kind: 'upload' },
+          { kind: 'unsplash' },
+          () => null,
+        )
+        .exhaustive()
+      const retainedInput =
+        retry ??
+        (draftId &&
+        currentApplication?.record.status === 'failed' &&
+        currentApplication.draftId === draftId
+          ? currentApplication
+          : null)
+      const upload =
+        retainedInput?.upload ??
+        (draftId ? claimBackgroundDraft(draftId) : null)
+      // Edited failed uploads reuse their input too; only an exact retry inherits provider acknowledgement below.
+      // retainedInput is BackgroundApplication | null.
+      match(retainedInput)
+        .with(P.nonNullable, (retainedInput) => {
+          retainedInput.draftId = null
+        })
+        .with(null, () => undefined)
+        .exhaustive()
+      supersedeApplication()
+      const record: BackgroundOperation = {
+        operationId: ++nextOperationId,
+        requestId: input.requestId,
+        source: input.source,
+        crop: input.crop,
+        aspect: input.aspect,
+        status: 'applying',
+      }
+      const application: BackgroundApplication = {
+        input,
+        record,
+        draftId,
+        upload,
+        notificationAcknowledged: retry?.notificationAcknowledged ?? false,
+        committing: false,
+        committed: false,
+        settled: false,
+      }
+      currentApplication = application
+      const acceptance = {
+        operationId: record.operationId,
+        requestId: record.requestId,
+      }
+      acceptedRequests.set(input.requestId, acceptance)
+      publishBackgroundSnapshot()
+      void runBackgroundApplication(application)
+      return acceptance
+    })
+    .exhaustive()
 }
 
 /** Prepares real crop pixels outside the settings queue; local publication happens before any persistent reference.
@@ -356,49 +394,75 @@ async function prepareApplicationDisplay(
 ): Promise<BackgroundDisplay | null> {
   const { source, crop, aspect } = application.input
   if (!isCurrentApplication(application)) return null
-  if (source.kind === 'unsplash') {
-    const image = await prepareOnlineBackground(source.photo, crop, () =>
-      isCurrentApplication(application),
+  // source.kind is 'builtin' | 'upload' | 'unsplash' | 'upload-draft'.
+  return match(source)
+    .with({ kind: 'unsplash' }, async (source) => {
+      const image = await prepareOnlineBackground(source.photo, crop, () =>
+        isCurrentApplication(application),
+      )
+      return {
+        selection: { source, crop, aspect },
+        image,
+        crop,
+        title:
+          source.photo.altDescription ??
+          source.photo.description ??
+          'Unsplash photo',
+        credit: backgroundPhotoCredit(source.photo),
+      }
+    })
+    .with(
+      { kind: 'builtin' },
+      { kind: 'upload' },
+      { kind: 'upload-draft' },
+      async (source) => {
+        const uploads = getSettings().background.uploads
+        const info = getBackgroundSourceInfo(source, uploads)
+        const prepared = await prepareBackgroundDisplay(
+          source,
+          crop,
+          uploads,
+          () => isCurrentApplication(application),
+        )
+        // prepared is PreparedBackgroundDisplay | null.
+        return match(prepared)
+          .with(null, () => null)
+          .with(P.nonNullable, (prepared) => {
+            // Publication failures still leave this output owned by the operation's finally cleanup.
+            const selectedSource =
+              source.kind === 'upload-draft' && application.upload
+                ? { kind: 'upload' as const, uploadId: application.upload.id }
+                : source
+            // selectedSource.kind is 'builtin' | 'upload' | 'upload-draft'.
+            return match(selectedSource)
+              .with({ kind: 'upload-draft' }, () => {
+                throw new BackgroundImageError(
+                  'source-missing',
+                  'The upload draft has expired.',
+                )
+              })
+              .with(
+                { kind: 'builtin' },
+                { kind: 'upload' },
+                (selectedSource) => ({
+                  selection: {
+                    source: selectedSource,
+                    crop,
+                    aspect,
+                    displayId: prepared.displayId,
+                  },
+                  image: prepared.image,
+                  crop: DEFAULT_BACKGROUND_CROP,
+                  title: info.title,
+                  credit: info.credit,
+                }),
+              )
+              .exhaustive()
+          })
+          .exhaustive()
+      },
     )
-    return {
-      selection: { source, crop, aspect },
-      image,
-      crop,
-      title:
-        source.photo.altDescription ??
-        source.photo.description ??
-        'Unsplash photo',
-      credit: backgroundPhotoCredit(source.photo),
-    }
-  }
-  const uploads = getSettings().background.uploads
-  const info = getBackgroundSourceInfo(source, uploads)
-  const prepared = await prepareBackgroundDisplay(source, crop, uploads, () =>
-    isCurrentApplication(application),
-  )
-  if (!prepared) return null
-  // Publication failures still leave this output owned by the operation's finally cleanup.
-  const selectedSource =
-    source.kind === 'upload-draft' && application.upload
-      ? { kind: 'upload' as const, uploadId: application.upload.id }
-      : source
-  if (selectedSource.kind === 'upload-draft')
-    throw new BackgroundImageError(
-      'source-missing',
-      'The upload draft has expired.',
-    )
-  return {
-    selection: {
-      source: selectedSource,
-      crop,
-      aspect,
-      displayId: prepared.displayId,
-    },
-    image: prepared.image,
-    crop: DEFAULT_BACKGROUND_CROP,
-    title: info.title,
-    credit: info.credit,
-  }
+    .exhaustive()
 }
 
 /** Adjusts active opacity once, only when every active value is still opaque at the successful commit boundary.
@@ -406,30 +470,42 @@ async function prepareApplicationDisplay(
  * @example firstApplicationOpacity(settings) // Entire 100 becomes 60 on the first successful image.
  */
 function firstApplicationOpacity(settings: Settings): Settings {
-  if (settings.background.hasAppliedImage) return settings
-  if (settings.windowOpacityMode === 'entire') {
-    return settings.windowBackgroundOpacityPercent ===
-      WINDOW_OPACITY_MAX_PERCENT
-      ? {
-          ...settings,
-          windowBackgroundOpacityPercent:
-            BACKGROUND_FIRST_APPLY_OPACITY_PERCENT,
-        }
-      : settings
-  }
-  const sections = [
-    settings.leftSectionOpacityPercent,
-    settings.centerSectionOpacityPercent,
-    settings.rightSectionOpacityPercent,
-  ]
-  return sections.every((value) => value === WINDOW_OPACITY_MAX_PERCENT)
-    ? {
-        ...settings,
-        leftSectionOpacityPercent: BACKGROUND_FIRST_APPLY_OPACITY_PERCENT,
-        centerSectionOpacityPercent: BACKGROUND_FIRST_APPLY_OPACITY_PERCENT,
-        rightSectionOpacityPercent: BACKGROUND_FIRST_APPLY_OPACITY_PERCENT,
-      }
-    : settings
+  // settings.background.hasAppliedImage is boolean.
+  return match(settings.background.hasAppliedImage)
+    .with(true, () => settings)
+    .with(false, () => {
+      // settings.windowOpacityMode is 'entire' | 'section'.
+      return match(settings.windowOpacityMode)
+        .with('entire', () =>
+          settings.windowBackgroundOpacityPercent === WINDOW_OPACITY_MAX_PERCENT
+            ? {
+                ...settings,
+                windowBackgroundOpacityPercent:
+                  BACKGROUND_FIRST_APPLY_OPACITY_PERCENT,
+              }
+            : settings,
+        )
+        .with('section', () => {
+          const sections = [
+            settings.leftSectionOpacityPercent,
+            settings.centerSectionOpacityPercent,
+            settings.rightSectionOpacityPercent,
+          ]
+          return sections.every((value) => value === WINDOW_OPACITY_MAX_PERCENT)
+            ? {
+                ...settings,
+                leftSectionOpacityPercent:
+                  BACKGROUND_FIRST_APPLY_OPACITY_PERCENT,
+                centerSectionOpacityPercent:
+                  BACKGROUND_FIRST_APPLY_OPACITY_PERCENT,
+                rightSectionOpacityPercent:
+                  BACKGROUND_FIRST_APPLY_OPACITY_PERCENT,
+              }
+            : settings
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /** Sends existing settings synchronization before the background snapshot, while still inside the durable save queue.
@@ -454,54 +530,69 @@ async function commitApplication(
   let opacityAdjusted = false
   await updateSettings(
     (current) => {
-      if (!isCurrentApplication(application)) return current
-      const source = application.input.source
-      if (
-        source.kind === 'upload' &&
-        !current.background.uploads.some(
-          (upload) => upload.id === source.uploadId,
-        )
-      ) {
-        throw new BackgroundImageError(
-          'source-missing',
-          'This image was removed from your library. Choose another image.',
-        )
-      }
-      // This final check is the commit boundary: Clear/Remove/new Apply now order after the complete atomic write.
-      application.committing = true
-      previousDisplayId = current.background.selected?.displayId
-      const adjusted = firstApplicationOpacity(current)
-      opacityAdjusted = adjusted !== current
-      const uploads =
-        application.upload &&
-        !current.background.uploads.some(
-          (upload) => upload.id === application.upload?.id,
-        )
-          ? [...current.background.uploads, application.upload]
-          : current.background.uploads
-      return {
-        ...adjusted,
-        background: {
-          ...current.background,
-          uploads,
-          selected: display.selection,
-          hasAppliedImage: true,
-        },
-      }
+      // isCurrentApplication(application) is boolean.
+      return match(isCurrentApplication(application))
+        .with(false, () => current)
+        .with(true, () => {
+          const source = application.input.source
+          if (
+            source.kind === 'upload' &&
+            !current.background.uploads.some(
+              (upload) => upload.id === source.uploadId,
+            )
+          ) {
+            throw new BackgroundImageError(
+              'source-missing',
+              'This image was removed from your library. Choose another image.',
+            )
+          }
+          // This final check is the commit boundary: Clear/Remove/new Apply now order after the complete atomic write.
+          application.committing = true
+          previousDisplayId = current.background.selected?.displayId
+          const adjusted = firstApplicationOpacity(current)
+          opacityAdjusted = adjusted !== current
+          const uploads =
+            application.upload &&
+            !current.background.uploads.some(
+              (upload) => upload.id === application.upload?.id,
+            )
+              ? [...current.background.uploads, application.upload]
+              : current.background.uploads
+          return {
+            ...adjusted,
+            background: {
+              ...current.background,
+              uploads,
+              selected: display.selection,
+              hasAppliedImage: true,
+            },
+          }
+        })
+        .exhaustive()
     },
     (next, previous) => {
-      if (!application.committing) return
-      application.committed = true
-      snapshot = { ...snapshot, display }
-      if (isCurrentApplication(application))
-        application.record = {
-          ...application.record,
-          status: 'succeeded',
-          opacityAdjusted,
-        }
-      publishBackgroundSettings(next, previous)
-      // An unchanged online selection still completes a newly accepted Apply in both windows.
-      if (next === previous) publishBackgroundSnapshot()
+      // application.committing is boolean.
+      return match(application.committing)
+        .with(false, () => undefined)
+        .with(true, () => {
+          application.committed = true
+          snapshot = { ...snapshot, display }
+          // isCurrentApplication(application) is boolean.
+          match(isCurrentApplication(application))
+            .with(true, () => {
+              application.record = {
+                ...application.record,
+                status: 'succeeded',
+                opacityAdjusted,
+              }
+            })
+            .with(false, () => undefined)
+            .exhaustive()
+          publishBackgroundSettings(next, previous)
+          // An unchanged online selection still completes a newly accepted Apply in both windows.
+          if (next === previous) publishBackgroundSnapshot()
+        })
+        .exhaustive()
     },
   )
   await discardUnusedDisplay(previousDisplayId)
@@ -544,18 +635,27 @@ async function runBackgroundApplication(
     await notifyApplicationIfNeeded(application)
     await commitApplication(application, display)
   } catch (error) {
-    if (isCurrentApplication(application)) {
-      application.record = {
-        ...application.record,
-        status: 'failed',
-        error: backgroundOperationError(error),
-      }
-      publishBackgroundSnapshot()
-    }
+    // isCurrentApplication(application) is boolean.
+    match(isCurrentApplication(application))
+      .with(true, () => {
+        application.record = {
+          ...application.record,
+          status: 'failed',
+          error: backgroundOperationError(error),
+        }
+        publishBackgroundSnapshot()
+      })
+      .with(false, () => undefined)
+      .exhaustive()
   } finally {
     application.settled = true
-    if (!application.committed)
-      await discardUnusedDisplay(display?.selection.displayId)
+    // application.committed is boolean.
+    await match(application.committed)
+      .with(false, async () => {
+        await discardUnusedDisplay(display?.selection.displayId)
+      })
+      .with(true, async () => undefined)
+      .exhaustive()
     await releaseApplicationInput(application)
   }
 }
@@ -602,26 +702,40 @@ export async function removeUploadedBackground(
       removed = current.background.uploads.some(
         (upload) => upload.id === uploadId,
       )
-      if (!removed) return current
-      const selected = current.background.selected
-      const clearSelected =
-        selected?.source.kind === 'upload' &&
-        selected.source.uploadId === uploadId
-      if (clearSelected) previousDisplayId = selected.displayId
-      return {
-        ...current,
-        background: {
-          ...current.background,
-          uploads: current.background.uploads.filter(
-            (upload) => upload.id !== uploadId,
-          ),
-          selected: clearSelected ? null : selected,
-        },
-      }
+      // removed is boolean.
+      return match(removed)
+        .with(false, () => current)
+        .with(true, () => {
+          const selected = current.background.selected
+          const clearSelected =
+            selected?.source.kind === 'upload' &&
+            selected.source.uploadId === uploadId
+          if (clearSelected) previousDisplayId = selected.displayId
+          return {
+            ...current,
+            background: {
+              ...current.background,
+              uploads: current.background.uploads.filter(
+                (upload) => upload.id !== uploadId,
+              ),
+              // clearSelected is boolean.
+              selected: match(clearSelected)
+                .with(true, () => null)
+                .with(false, () => selected)
+                .exhaustive(),
+            },
+          }
+        })
+        .exhaustive()
     },
     (saved, previous) => {
-      if (saved.background.selected === null)
-        snapshot = { ...snapshot, display: null }
+      // saved.background.selected can be null.
+      match(saved.background.selected)
+        .with(null, () => {
+          snapshot = { ...snapshot, display: null }
+        })
+        .with(P.nonNullable, () => undefined)
+        .exhaustive()
       publishBackgroundSettings(saved, previous)
     },
   )

@@ -1,4 +1,4 @@
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import type {
   ExcludableSkillTypeFilter,
@@ -79,10 +79,17 @@ function withExcludeContext(
   message: string,
   excludedSkillTypeFilters: ExcludableSkillTypeFilter[],
 ): string {
-  if (excludedSkillTypeFilters.length === 0) return message
-  return `${message} while excluding ${formatExcludedSkillTypeFilters(
-    excludedSkillTypeFilters,
-  )}`
+  // excludedSkillTypeFilters is ExcludableSkillTypeFilter[].
+  return match(excludedSkillTypeFilters)
+    .with([], () => message)
+    .with(
+      [P._, ...P.array()],
+      () =>
+        `${message} while excluding ${formatExcludedSkillTypeFilters(
+          excludedSkillTypeFilters,
+        )}`,
+    )
+    .exhaustive()
 }
 
 /**
@@ -157,11 +164,16 @@ export function getEmptyListMessage(ctx: EmptyMessageContext): string {
         // Not "this agent has no skills": some agents read ~/.agents/skills too.
         'No skills in the folder of this agent. You can link the ones in ~/.agents/skills to it.',
     )
-    .otherwise(() => 'No skills match your filter')
+    .with({ hasSelectedAgent: false }, () => 'No skills match your filter')
+    .exhaustive()
 
   // Excludes only apply in agent view — never append the suffix in source
   // view, where a persisted exclude is inert and the claim would be false.
-  return ctx.selectedAgentId !== null
-    ? withExcludeContext(baseMessage, ctx.excludedSkillTypeFilters ?? [])
-    : baseMessage
+  // ctx.selectedAgentId is AgentId | null.
+  return match(ctx.selectedAgentId)
+    .with(P.nonNullable, () =>
+      withExcludeContext(baseMessage, ctx.excludedSkillTypeFilters ?? []),
+    )
+    .with(null, () => baseMessage)
+    .exhaustive()
 }

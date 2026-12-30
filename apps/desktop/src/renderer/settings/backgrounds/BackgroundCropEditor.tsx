@@ -1,6 +1,7 @@
 import { Minus, Plus, RotateCcw } from 'lucide-react'
 import { useState, type ReactElement } from 'react'
 import Cropper from 'react-easy-crop'
+import { match, P } from 'ts-pattern'
 
 import { SegmentedControl } from '@/renderer/src/components/shared/segmented-control'
 import { Button } from '@/renderer/src/components/ui/button'
@@ -63,11 +64,21 @@ export function BackgroundCropEditor({
       ? draft.preview.width / draft.preview.height
       : CROP_FIXED_ASPECTS[editor.aspect]
   const initialCrop = editor.reset === 0 ? draft.crop : DEFAULT_BACKGROUND_CROP
-  const error = sourceUnavailable
-    ? 'This uploaded image was removed. Select another image.'
-    : editor.error
-      ? 'Image preview unavailable. Cancel and choose another image, or retry.'
-      : quality.error
+  // sourceUnavailable is boolean.
+  // editor.error is boolean.
+  const error = match(sourceUnavailable)
+    .with(true, () => 'This uploaded image was removed. Select another image.')
+    .with(false, () =>
+      match(editor.error)
+        .with(
+          true,
+          () =>
+            'Image preview unavailable. Cancel and choose another image, or retry.',
+        )
+        .with(false, () => quality.error)
+        .exhaustive(),
+    )
+    .exhaustive()
   const changeZoom = (zoom: number): void =>
     setEditor((current) => ({
       ...current,
@@ -183,11 +194,17 @@ export function BackgroundCropEditor({
           Selected area: {quality.width} × {quality.height} px
         </p>
         <div id="background-crop-error" role="status">
-          {error ? (
-            <p className="mt-2 text-settings-description text-destructive">
-              {error}
-            </p>
-          ) : null}
+          {
+            // error is string | null.
+            match(error)
+              .with(null, '', () => null)
+              .with(P.string, (error) => (
+                <p className="mt-2 text-settings-description text-destructive">
+                  {error}
+                </p>
+              ))
+              .exhaustive()
+          }
         </div>
         <Button
           className="mt-3"
@@ -213,11 +230,21 @@ export function BackgroundCropEditor({
       </div>
       <footer className="flex shrink-0 items-center justify-end gap-2 border-t px-4 py-3">
         <Button variant="outline" onClick={onCancel}>
-          {accepted ? 'Close' : 'Cancel'}
+          {
+            // accepted is boolean.
+            match(accepted)
+              .with(true, () => 'Close')
+              .with(false, () => 'Cancel')
+              .exhaustive()
+          }
         </Button>
         <Button
           disabled={busy || Boolean(error)}
-          aria-describedby={error ? 'background-crop-error' : undefined}
+          // error is string | null.
+          aria-describedby={match(error)
+            .with(null, '', () => undefined)
+            .with(P.string, () => 'background-crop-error')
+            .exhaustive()}
           onClick={() =>
             onApply({ ...draft, crop: editor.area, aspect: editor.aspect })
           }

@@ -2,6 +2,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+import { configure } from 'vitest-browser-react/pure'
 
 import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings'
 import type {
@@ -9,6 +10,9 @@ import type {
   CliCommandStatus,
 } from '@/shared/types'
 import { toAbsolutePath, toPixelHeight, toPixelWidth } from '@/shared/types'
+
+// These tests count what runs on mount, and `StrictMode` mounts twice.
+configure({ reactStrictMode: false })
 
 const mockSettingsSet = vi.fn()
 const mockWindowGetMainBounds = vi.fn()

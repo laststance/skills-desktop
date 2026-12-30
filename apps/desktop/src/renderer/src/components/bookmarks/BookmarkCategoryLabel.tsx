@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import type { BookmarkCategory } from '@/renderer/src/redux/bookmarkCategories'
 
 /** Shows the saved category on read-only rows in Tree, the sidebar and the dashboard.
@@ -8,10 +10,13 @@ export function BookmarkCategoryLabel({
 }: {
   category?: BookmarkCategory
 }) {
-  if (!category) return null
-  return (
-    <span className="bookmark-category-label" title={category.name}>
-      {category.name}
-    </span>
-  )
+  // category is BookmarkCategory | undefined.
+  return match(category)
+    .with(undefined, () => null)
+    .with(P.nonNullable, (category) => (
+      <span className="bookmark-category-label" title={category.name}>
+        {category.name}
+      </span>
+    ))
+    .exhaustive()
 }

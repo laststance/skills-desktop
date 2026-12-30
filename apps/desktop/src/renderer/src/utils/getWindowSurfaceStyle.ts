@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { match } from 'ts-pattern'
 
 import { WINDOW_OPACITY_MAX_PERCENT } from '@/shared/constants'
 import type { Settings } from '@/shared/settings'
@@ -14,8 +15,11 @@ export function getWindowSurfaceStyle(
   entirePercent: number,
 ): CSSProperties & { '--window-surface-opacity': number } {
   return {
+    // opacityMode is 'entire' | 'section'.
     '--window-surface-opacity':
-      (opacityMode === 'section' ? sectionPercent : entirePercent) /
-      WINDOW_OPACITY_MAX_PERCENT,
+      match(opacityMode)
+        .with('section', () => sectionPercent)
+        .with('entire', () => entirePercent)
+        .exhaustive() / WINDOW_OPACITY_MAX_PERCENT,
   }
 }

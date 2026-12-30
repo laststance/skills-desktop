@@ -1,6 +1,8 @@
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { match } from 'ts-pattern'
+
 import { SOURCE_DIR } from '@/main/constants'
 import { extractErrorMessage } from '@/main/utils/errors'
 import {
@@ -229,16 +231,26 @@ export async function removeSkills(
 
         // 1) Agent-side slots first, so a failure later never leaves them
         //    dangling behind a removed source.
-        if (!siblingClaimsTree) await removeAgentSlots(sanitized)
+        // siblingClaimsTree is boolean.
+        await match(siblingClaimsTree)
+          .with(false, async () => {
+            await removeAgentSlots(sanitized)
+          })
+          .with(true, async () => undefined)
+          .exhaustive()
 
         // 2) Canonical source. The CLI skips this when an agent outside the
         //    target set still uses the skill; this implementation targets
         //    every known agent, so nothing can still use it — unless another
         //        lock row sanitizes onto this same directory: then the tree stays
         //    because removal must never strand the sibling record.
-        if (!siblingClaimsTree) {
-          await fs.rm(canonicalDir, { recursive: true, force: true })
-        }
+        // siblingClaimsTree is boolean.
+        await match(siblingClaimsTree)
+          .with(false, async () => {
+            await fs.rm(canonicalDir, { recursive: true, force: true })
+          })
+          .with(true, async () => undefined)
+          .exhaustive()
 
         // 3) Lock entry last, so a crash before this point still leaves the
         //    record pointing at whatever cleanup did not finish. The exact
@@ -251,11 +263,17 @@ export async function removeSkills(
         // Only a row that is gone leaves the owner set: a failed removal, or a
         // skill installed again meanwhile, must keep claiming its share of any
         // sanitization-colliding directory.
-        if (removal.isRecordedAgain) {
-          recordedAgain.push(key)
-        } else {
-          remainingLockKeys = remainingLockKeys.filter((other) => other !== key)
-        }
+        // removal.isRecordedAgain is true | undefined.
+        match(removal.isRecordedAgain)
+          .with(true, () => {
+            recordedAgain.push(key)
+          })
+          .with(undefined, () => {
+            remainingLockKeys = remainingLockKeys.filter(
+              (other) => other !== key,
+            )
+          })
+          .exhaustive()
       }
       if (recordedAgain.length > 0) {
         throw new Error(

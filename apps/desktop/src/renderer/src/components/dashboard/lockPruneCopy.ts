@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import { pluralize } from '@/renderer/src/utils/pluralize'
 import type {
   SkillName,
@@ -39,12 +41,22 @@ export interface LockPruneCopy {
 export function describeLockPruneTarget(count: number): LockPruneCopy {
   const isSingular = count === 1
   return {
-    subject: isSingular
-      ? '1 record for a skill'
-      : `${count} records for skills`,
+    // isSingular is boolean.
+    subject: match(isSingular)
+      .with(true, () => '1 record for a skill')
+      .with(false, () => `${count} records for skills`)
+      .exhaustive(),
     recordNoun: pluralize(count, 'record'),
-    recordVerb: isSingular ? 'is' : 'are',
-    pronoun: isSingular ? 'it' : 'them',
+    // isSingular is boolean.
+    recordVerb: match(isSingular)
+      .with(true, () => 'is')
+      .with(false, () => 'are')
+      .exhaustive(),
+    // isSingular is boolean.
+    pronoun: match(isSingular)
+      .with(true, () => 'it')
+      .with(false, () => 'them')
+      .exhaustive(),
     confirmLabel: `Remove ${count} ${pluralize(count, 'record')}`,
   }
 }
@@ -89,8 +101,15 @@ export function groupByReason(
   const groups: UnprunableGroup[] = []
   for (const { name, reason } of entries) {
     const group = groups.find((candidate) => candidate.reason === reason)
-    if (group) group.names.push(name)
-    else groups.push({ reason, names: [name] })
+    // group is UnprunableGroup | undefined.
+    match(group)
+      .with(P.nonNullable, (group) => {
+        group.names.push(name)
+      })
+      .with(undefined, () => {
+        groups.push({ reason, names: [name] })
+      })
+      .exhaustive()
   }
   return groups
 }
@@ -109,16 +128,19 @@ export function describeUnprunableReason(
   reason: UnprunableReason,
   count: number,
 ): string {
-  switch (reason) {
-    case 'name-collision':
-      return count === 1
+  // reason is UnprunableReason.
+  return match(reason)
+    .with('name-collision', () =>
+      count === 1
         ? 'Another lock record maps to the same folder, so removing either one could remove the wrong record.'
-        : 'Other lock records map to the same folders, so removing one could remove the wrong record.'
-    case 'agent-copy':
-      return count === 1
+        : 'Other lock records map to the same folders, so removing one could remove the wrong record.',
+    )
+    .with('agent-copy', () =>
+      count === 1
         ? 'An agent has a real folder with this name, not a link. Removing the record would delete that folder too.'
-        : 'Agents have real folders with these names, not links. Removing the records would delete those folders too.'
-  }
+        : 'Agents have real folders with these names, not links. Removing the records would delete those folders too.',
+    )
+    .exhaustive()
 }
 
 /**

@@ -1,11 +1,15 @@
 import { describe, expect, test, vi } from 'vitest'
 import { renderHook } from 'vitest-browser-react'
+import { configure } from 'vitest-browser-react/pure'
 
 import { useCycleEffect } from './useCycleEffect'
 import { useInitialEffect } from './useInitialEffect'
 import { useRenderEffect } from './useRenderEffect'
 import { useUnmountEffect } from './useUnmountEffect'
 import { useUpdateEffect } from './useUpdateEffect'
+
+// These tests count what runs on mount, and `StrictMode` mounts twice.
+configure({ reactStrictMode: false })
 
 describe('lifecycle effect hooks', () => {
   describe('useInitialEffect', () => {

@@ -1,6 +1,7 @@
 import { Check, Copy, Unlink2 } from 'lucide-react'
 import React, { Activity } from 'react'
 import { toast } from 'sonner'
+import { match } from 'ts-pattern'
 
 import { PathText } from '@/renderer/src/components/shared/PathText'
 import { SymlinkStatus } from '@/renderer/src/components/status/SymlinkStatus'
@@ -82,13 +83,19 @@ export const SkillDetail = function SkillDetail({
     // Fill DetailPanel's remaining height after its drag strip so tab scrollers are not clipped.
     <div className="flex min-h-0 flex-1 flex-col">
       <div className={cn('p-4 border-b border-border', isInDialog && 'pr-14')}>
-        {isInDialog ? (
-          <DialogTitle className="truncate leading-7 tracking-normal">
-            {skill.name}
-          </DialogTitle>
-        ) : (
-          <h2 className="text-lg font-semibold truncate">{skill.name}</h2>
-        )}
+        {
+          // isInDialog is boolean.
+          match(isInDialog)
+            .with(true, () => (
+              <DialogTitle className="truncate leading-7 tracking-normal">
+                {skill.name}
+              </DialogTitle>
+            ))
+            .with(false, () => (
+              <h2 className="text-lg font-semibold truncate">{skill.name}</h2>
+            ))
+            .exhaustive()
+        }
         {skill.description && (
           <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
             {skill.description}
@@ -103,9 +110,15 @@ export const SkillDetail = function SkillDetail({
           onClick={() => handleTabChange('files')}
           className={cn(
             'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-            activeTab === 'files'
-              ? 'text-primary border-primary'
-              : 'text-muted-foreground border-transparent hover:text-foreground',
+            // activeTab is 'files' | 'info'.
+            match(activeTab)
+              .with('files', () => 'text-primary border-primary')
+              .with(
+                'info',
+                () =>
+                  'text-muted-foreground border-transparent hover:text-foreground',
+              )
+              .exhaustive(),
           )}
         >
           Files
@@ -116,9 +129,15 @@ export const SkillDetail = function SkillDetail({
           onClick={() => handleTabChange('info')}
           className={cn(
             'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-            activeTab === 'info'
-              ? 'text-primary border-primary'
-              : 'text-muted-foreground border-transparent hover:text-foreground',
+            // activeTab is 'files' | 'info'.
+            match(activeTab)
+              .with('info', () => 'text-primary border-primary')
+              .with(
+                'files',
+                () =>
+                  'text-muted-foreground border-transparent hover:text-foreground',
+              )
+              .exhaustive(),
           )}
         >
           Info
@@ -134,14 +153,30 @@ export const SkillDetail = function SkillDetail({
            InfoView still works — it shows the broken symlinks per agent,
            which is exactly what the user needs to decide on cleanup. */}
       <div className="flex-1 min-h-0 relative">
-        <Activity mode={activeTab === 'files' ? 'visible' : 'hidden'}>
-          {skill.isOrphan ? (
-            <OrphanNotice />
-          ) : (
-            <CodePreview skillPath={skill.path} />
-          )}
+        <Activity
+          // activeTab is 'files' | 'info'.
+          mode={match(activeTab)
+            .returnType<'hidden' | 'visible' | undefined>()
+            .with('files', () => 'visible')
+            .with('info', () => 'hidden')
+            .exhaustive()}
+        >
+          {
+            // skill.isOrphan is boolean.
+            match(skill.isOrphan)
+              .with(true, () => <OrphanNotice />)
+              .with(false, () => <CodePreview skillPath={skill.path} />)
+              .exhaustive()
+          }
         </Activity>
-        <Activity mode={activeTab === 'info' ? 'visible' : 'hidden'}>
+        <Activity
+          // activeTab is 'files' | 'info'.
+          mode={match(activeTab)
+            .returnType<'hidden' | 'visible' | undefined>()
+            .with('info', () => 'visible')
+            .with('files', () => 'hidden')
+            .exhaustive()}
+        >
           <InfoView
             skill={skill}
             // react-doctor-disable-next-line react-doctor/jsx-no-new-array-as-prop -- InfoView lives in a hidden <Activity>; deriving this array inline is a render micro-opt deferred to /simplify (P8).
@@ -382,17 +417,23 @@ const LocationPathRow = function LocationPathRow({
           aria-label={`Copy ${copyName}`}
           className="h-7 shrink-0 px-2 text-xs text-muted-foreground"
         >
-          {isCopied ? (
-            <>
-              <Check className="h-3.5 w-3.5" aria-hidden />
-              Copied
-            </>
-          ) : (
-            <>
-              <Copy className="h-3.5 w-3.5" aria-hidden />
-              Copy
-            </>
-          )}
+          {
+            // isCopied is boolean.
+            match(isCopied)
+              .with(true, () => (
+                <>
+                  <Check className="h-3.5 w-3.5" aria-hidden />
+                  Copied
+                </>
+              ))
+              .with(false, () => (
+                <>
+                  <Copy className="h-3.5 w-3.5" aria-hidden />
+                  Copy
+                </>
+              ))
+              .exhaustive()
+          }
         </Button>
       </div>
     </div>

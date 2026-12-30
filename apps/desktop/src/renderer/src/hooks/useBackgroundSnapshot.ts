@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import type { BackgroundSnapshot } from '@/shared/backgrounds'
 
@@ -38,7 +39,14 @@ function receiveSnapshot(next: BackgroundSnapshot): void {
       id: 'background-operation',
       description: operation.error.message,
     })
-  else if (operationChanged) toast.dismiss('background-operation')
+  else
+    // operationChanged is boolean.
+    match(operationChanged)
+      .with(true, () => {
+        toast.dismiss('background-operation')
+      })
+      .with(false, () => undefined)
+      .exhaustive()
   listeners.forEach((listener) => listener())
 }
 
@@ -48,17 +56,21 @@ function receiveSnapshot(next: BackgroundSnapshot): void {
  */
 function subscribeBackground(listener: () => void): () => void {
   listeners.add(listener)
-  if (!stopListening) {
-    stopListening = window.electron.backgrounds.onChanged(receiveSnapshot)
-    void window.electron.backgrounds
-      .getSnapshot()
-      .then(receiveSnapshot)
-      .catch(() =>
-        toast.error('Background status unavailable', {
-          description: 'Reopen Settings to try again.',
-        }),
-      )
-  }
+  // stopListening is (() => void) | undefined.
+  match(stopListening)
+    .with(undefined, () => {
+      stopListening = window.electron.backgrounds.onChanged(receiveSnapshot)
+      void window.electron.backgrounds
+        .getSnapshot()
+        .then(receiveSnapshot)
+        .catch(() =>
+          toast.error('Background status unavailable', {
+            description: 'Reopen Settings to try again.',
+          }),
+        )
+    })
+    .with(P.nonNullable, () => undefined)
+    .exhaustive()
   return (): void => {
     listeners.delete(listener)
     if (listeners.size === 0) {

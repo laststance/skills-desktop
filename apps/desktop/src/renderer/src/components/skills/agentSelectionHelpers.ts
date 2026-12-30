@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import type { Agent, AgentId, SymlinkInfo } from '@/shared/types'
 
 /**
@@ -52,10 +54,13 @@ export function getTargetAgentsForSelection(
   options: { excludeAgentId?: AgentId | null } = {},
 ): Agent[] {
   const { excludeAgentId = null } = options
-  const filteredAgents =
-    excludeAgentId === null
-      ? agents
-      : agents.filter((agent) => agent.id !== excludeAgentId)
+  // excludeAgentId is AgentId | null.
+  const filteredAgents = match(excludeAgentId)
+    .with(null, () => agents)
+    .with(P.nonNullable, (excludeAgentId) =>
+      agents.filter((agent) => agent.id !== excludeAgentId),
+    )
+    .exhaustive()
   const installedAgents = filteredAgents.filter((agent) => agent.exists)
   const notInstalledAgents = filteredAgents.filter((agent) => !agent.exists)
 
@@ -83,9 +88,13 @@ export function getOccupiedAgentReasonById(
 
   for (const symlink of symlinks) {
     const occupiedReason = getOccupiedAgentReason(symlink)
-    if (occupiedReason) {
-      occupiedAgentReasonById.set(symlink.agentId, occupiedReason)
-    }
+    // occupiedReason is OccupiedAgentReason | null.
+    match(occupiedReason)
+      .with('linked', 'local', 'broken', 'inaccessible', (occupiedReason) => {
+        occupiedAgentReasonById.set(symlink.agentId, occupiedReason)
+      })
+      .with(null, () => undefined)
+      .exhaustive()
   }
 
   return occupiedAgentReasonById
@@ -121,15 +130,19 @@ export function getAddAgentSecondaryLabel(params: {
 }): string | undefined {
   const { occupiedReason, exists } = params
 
-  if (occupiedReason !== undefined) {
-    return getOccupiedAgentReasonLabel(occupiedReason)
-  }
-
-  if (!exists) {
-    return 'not installed'
-  }
-
-  return undefined
+  // occupiedReason is OccupiedAgentReason | undefined.
+  return match(occupiedReason)
+    .with(P.nonNullable, (occupiedReason) =>
+      getOccupiedAgentReasonLabel(occupiedReason),
+    )
+    .with(undefined, () => {
+      // exists is boolean.
+      return match(exists)
+        .with(false, () => 'not installed')
+        .with(true, () => undefined)
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -187,23 +200,21 @@ export function buildCopyAgentOptionViewModel(
 function getOccupiedAgentReason(
   symlink: SymlinkInfo,
 ): OccupiedAgentReason | null {
-  if (symlink.isLocal) {
-    return 'local'
-  }
-
-  if (symlink.status === 'valid') {
-    return 'linked'
-  }
-
-  if (symlink.status === 'broken') {
-    return 'broken'
-  }
-
-  if (symlink.status === 'inaccessible') {
-    return 'inaccessible'
-  }
-
-  return null
+  // symlink.isLocal is boolean.
+  return match(symlink.isLocal)
+    .returnType<OccupiedAgentReason | null>()
+    .with(true, () => 'local')
+    .with(false, () => {
+      // symlink.status is SymlinkStatus.
+      return match(symlink.status)
+        .returnType<OccupiedAgentReason | null>()
+        .with('valid', () => 'linked')
+        .with('broken', () => 'broken')
+        .with('inaccessible', () => 'inaccessible')
+        .with('missing', () => null)
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**

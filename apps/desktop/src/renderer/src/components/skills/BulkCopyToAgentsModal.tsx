@@ -2,6 +2,7 @@ import { Copy, Loader2 } from 'lucide-react'
 import type React from 'react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -73,13 +74,24 @@ export const BulkCopyToAgentsModal =
     // Dismiss path (Cancel / Esc / overlay). Blocked mid-copy so a half-finished
     // batch is never abandoned; resets checks so the next open starts clean.
     const handleDismiss = (): void => {
-      if (bulkCopying) return
-      setCheckedAgentIds([])
-      dispatch(setBulkCopyModalOpen(false))
+      // bulkCopying is boolean.
+      return match(bulkCopying)
+        .with(true, () => undefined)
+        .with(false, () => {
+          setCheckedAgentIds([])
+          dispatch(setBulkCopyModalOpen(false))
+        })
+        .exhaustive()
     }
 
     const handleDialogOpenChange = (next: boolean): void => {
-      if (!next) handleDismiss()
+      // next is boolean.
+      match(next)
+        .with(false, () => {
+          handleDismiss()
+        })
+        .with(true, () => undefined)
+        .exhaustive()
     }
 
     const handleCopy = async (): Promise<void> => {
@@ -87,32 +99,51 @@ export const BulkCopyToAgentsModal =
       // fast double-click can fire two handlers before React re-renders the
       // disabled state. Bail here so a single click never dispatches twice and
       // races itself in main (lstat-then-write would see its own half-write).
-      if (bulkCopying) return
-      if (selectedSkills.length === 0 || checkedAgentIds.length === 0) return
-      const items = selectedSkills.map((skill) => ({
-        skillName: skill.name,
-        sourcePath: skill.path,
-      }))
-      const result = await dispatch(
-        bulkCopyToAgents({ items, agentIds: checkedAgentIds }),
-      )
-      if (bulkCopyToAgents.fulfilled.match(result)) {
-        const content = summarizeBulkCopyResult(
-          result.payload.perSkill,
-          toAgentCount(checkedAgentIds.length),
-        )
-        toast[content.tone](content.title, { description: content.description })
-      } else {
-        toast.error('Failed to copy skills', {
-          description: result.error?.message || 'An unexpected error occurred',
+      // bulkCopying is boolean.
+      return match(bulkCopying)
+        .with(true, async () => undefined)
+        .with(false, async () => {
+          // selectedSkills is Skill[], checkedAgentIds is an array, empty or not.
+          return match([selectedSkills, checkedAgentIds])
+            .with([[], P._], [[P._, ...P.array()], []], async () => undefined)
+            .with(
+              [
+                [P._, ...P.array()],
+                [P._, ...P.array()],
+              ],
+              async () => {
+                const items = selectedSkills.map((skill) => ({
+                  skillName: skill.name,
+                  sourcePath: skill.path,
+                }))
+                const result = await dispatch(
+                  bulkCopyToAgents({ items, agentIds: checkedAgentIds }),
+                )
+                if (bulkCopyToAgents.fulfilled.match(result)) {
+                  const content = summarizeBulkCopyResult(
+                    result.payload.perSkill,
+                    toAgentCount(checkedAgentIds.length),
+                  )
+                  toast[content.tone](content.title, {
+                    description: content.description,
+                  })
+                } else {
+                  toast.error('Failed to copy skills', {
+                    description:
+                      result.error?.message || 'An unexpected error occurred',
+                  })
+                }
+                // refreshAllData on success pulls the new symlinks; on failure it clears
+                // any stale skills error so the list does not stay stuck on the error view.
+                refreshAllData(dispatch)
+                // Selection is preserved (non-destructive); only the local checks reset.
+                setCheckedAgentIds([])
+                dispatch(setBulkCopyModalOpen(false))
+              },
+            )
+            .exhaustive()
         })
-      }
-      // refreshAllData on success pulls the new symlinks; on failure it clears
-      // any stale skills error so the list does not stay stuck on the error view.
-      refreshAllData(dispatch)
-      // Selection is preserved (non-destructive); only the local checks reset.
-      setCheckedAgentIds([])
-      dispatch(setBulkCopyModalOpen(false))
+        .exhaustive()
     }
 
     const skillCount = selectedSkills.length
@@ -159,10 +190,26 @@ export const BulkCopyToAgentsModal =
               Cancel
             </Button>
             <Button onClick={handleCopy} disabled={!canCopy}>
-              {bulkCopying && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {bulkCopying
-                ? 'Copying…'
-                : `Copy ${skillCount} ${skillWord} to ${checkedAgentIds.length} ${pluralize(checkedAgentIds.length, 'agent')}`}
+              {
+                // bulkCopying is boolean.
+                match(bulkCopying)
+                  .with(true, () => (
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  ))
+                  .with(false, () => null)
+                  .exhaustive()
+              }
+              {
+                // bulkCopying is boolean.
+                match(bulkCopying)
+                  .with(true, () => 'Copying…')
+                  .with(
+                    false,
+                    () =>
+                      `Copy ${skillCount} ${skillWord} to ${checkedAgentIds.length} ${pluralize(checkedAgentIds.length, 'agent')}`,
+                  )
+                  .exhaustive()
+              }
             </Button>
           </DialogFooter>
         </DialogContent>

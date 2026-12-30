@@ -78,13 +78,34 @@ export const SettingsApp = function SettingsApp(): React.ReactElement {
               <li key={item.id}>
                 <button
                   type="button"
-                  aria-current={isActive ? 'page' : undefined}
+                  // isActive is boolean.
+                  aria-current={match(isActive)
+                    .returnType<
+                      | boolean
+                      | 'date'
+                      | 'true'
+                      | 'false'
+                      | 'time'
+                      | 'page'
+                      | 'step'
+                      | 'location'
+                      | undefined
+                    >()
+                    .with(true, () => 'page')
+                    .with(false, () => undefined)
+                    .exhaustive()}
                   onClick={() => setActiveSection(item.id)}
                   className={cn(
                     'flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                    isActive
-                      ? 'bg-accent text-accent-foreground'
-                      : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+                    // isActive is boolean.
+                    match(isActive)
+                      .with(true, () => 'bg-accent text-accent-foreground')
+                      .with(
+                        false,
+                        () =>
+                          'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+                      )
+                      .exhaustive(),
                   )}
                 >
                   <Icon className="h-4 w-4" />

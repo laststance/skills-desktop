@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { match } from 'ts-pattern'
 
 import type { BackgroundLayout } from '@/shared/backgrounds'
 import type { backgroundCropPixels } from '@/shared/utils/backgroundCropPixels'
@@ -14,19 +15,33 @@ export function backgroundImageLayout(
   crop: NonNullable<ReturnType<typeof backgroundCropPixels>>,
 ) {
   return {
-    mode: layout === 'tile' ? ('tile' as const) : ('image' as const),
+    // layout is BackgroundLayout.
+    mode: match(layout)
+      .with('tile', () => 'tile' as const)
+      .with('fill', 'fit', () => 'image' as const)
+      .exhaustive(),
     viewBox: `${crop.left} ${crop.top} ${crop.width} ${crop.height}`,
     imageStyle: {
       display: 'block',
       // Fit sizes the cropped image's own box; object-fit:contain can paint excluded pixels in its bars.
-      width:
-        layout === 'fill'
-          ? '100%'
-          : `min(100cqw, calc(100cqh * ${crop.width / crop.height}))`,
-      height:
-        layout === 'fill'
-          ? '100%'
-          : `min(100cqh, calc(100cqw * ${crop.height / crop.width}))`,
+      // layout is BackgroundLayout.
+      width: match(layout)
+        .with('fill', () => '100%')
+        .with(
+          'fit',
+          'tile',
+          () => `min(100cqw, calc(100cqh * ${crop.width / crop.height}))`,
+        )
+        .exhaustive(),
+      // layout is BackgroundLayout.
+      height: match(layout)
+        .with('fill', () => '100%')
+        .with(
+          'fit',
+          'tile',
+          () => `min(100cqh, calc(100cqw * ${crop.height / crop.width}))`,
+        )
+        .exhaustive(),
       objectFit: 'cover',
       objectViewBox: `xywh(${crop.left}px ${crop.top}px ${crop.width}px ${crop.height}px)`,
     } satisfies CSSProperties,

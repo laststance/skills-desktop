@@ -4,7 +4,7 @@ import {
   XCircle,
   type LucideIcon,
 } from 'lucide-react'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import type { SyncExecuteResult } from '@/shared/types'
 
@@ -76,10 +76,19 @@ export function getSyncResultPresentation(
     parts.push(
       `Created ${result.created} symlink${result.created !== 1 ? 's' : ''}`,
     )
-  if (result.errors.length > 0) parts.push(`${result.errors.length} failed`)
+  // result.errors is { path: AbsolutePath; error: string; }[].
+  match(result.errors)
+    .with([P._, ...P.array()], () => {
+      parts.push(`${result.errors.length} failed`)
+    })
+    .with([], () => undefined)
+    .exhaustive()
 
-  const description =
-    parts.length > 0 ? parts.join(', ') : 'No changes were made'
+  // parts is string[].
+  const description = match(parts)
+    .with([P._, ...P.array()], () => parts.join(', '))
+    .with([], () => 'No changes were made')
+    .exhaustive()
 
   return { HeaderIcon, iconColor, description }
 }

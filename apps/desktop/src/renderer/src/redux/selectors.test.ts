@@ -11,10 +11,12 @@ import {
   toBookmarkCategoryId,
   repositoryId,
   toAbsolutePath,
+  toFileSizeBytes,
   toHttpUrl,
   toIsoTimestamp,
   toSkillName,
   toSymlinkCount,
+  toUnixTimestampMs,
 } from '@/shared/types'
 import type {
   AgentId,
@@ -1454,6 +1456,30 @@ describe('selectBulkSelectableVisibleSkillNames', () => {
 
     // Assert
     expect(bulkSelectableNames).toEqual(['task', 'theme'])
+  })
+
+  test('does not offer a source folder that is itself a link, because the app never deletes through it', () => {
+    // Arrange
+    const linked: Skill = {
+      ...makeSkill('linked', 'claude-code'),
+      filesystemIdentity: {
+        kind: 'symlink',
+        dev: 1,
+        ino: 2,
+        size: toFileSizeBytes(64),
+        ctimeMs: toUnixTimestampMs(1),
+        mtimeMs: toUnixTimestampMs(1),
+      },
+    }
+    const state = buildState({ skills: [linked, makeSkill('theme', 'cursor')] })
+
+    // Act
+    const bulkSelectableNames = selectBulkSelectableVisibleSkillNames(
+      state as never,
+    )
+
+    // Assert
+    expect(bulkSelectableNames).toEqual(['theme'])
   })
 
   test('keeps broken agent rows visible but excludes them from bulk unlink names', () => {

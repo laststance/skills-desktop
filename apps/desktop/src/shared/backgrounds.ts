@@ -1,4 +1,5 @@
 import { UnsplashPhotoSchema } from '@skills-desktop/unsplash-contract'
+import { match, P } from 'ts-pattern'
 import { z } from 'zod'
 
 import {
@@ -152,9 +153,11 @@ const BackgroundSelectionSchema = z
   })
   .refine(
     (selection) =>
-      selection.source.kind === 'unsplash'
-        ? selection.displayId === undefined
-        : selection.displayId !== undefined,
+      // selection.source.kind is 'builtin' | 'upload' | 'unsplash'.
+      match(selection.source.kind)
+        .with('unsplash', () => selection.displayId === undefined)
+        .with('builtin', 'upload', () => selection.displayId !== undefined)
+        .exhaustive(),
     'Only local backgrounds must reference a prepared display image',
   )
 
@@ -182,12 +185,21 @@ export const BackgroundSettingsSchema = z
         message: 'Selected upload is missing from the library',
       })
     }
-    if (background.selected !== null && !background.hasAppliedImage) {
-      context.addIssue({
-        code: 'custom',
-        message: 'A selected background must retain its first-application flag',
+    // background.selected can be null, background.hasAppliedImage is boolean.
+    match(background)
+      .with({ selected: P.nonNullable, hasAppliedImage: false }, () => {
+        context.addIssue({
+          code: 'custom',
+          message:
+            'A selected background must retain its first-application flag',
+        })
       })
-    }
+      .with(
+        { selected: null },
+        { selected: P.nonNullable, hasAppliedImage: true },
+        () => undefined,
+      )
+      .exhaustive()
   })
 
 /** The same request ID deduplicates double Apply; retry retains acknowledged provider side effects. */

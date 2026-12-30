@@ -1,6 +1,7 @@
 import { LayoutGrid, Pencil, PencilOff, Plus, RotateCcw } from 'lucide-react'
 import type React from 'react'
 import { useRef, useState } from 'react'
+import { match } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
@@ -66,10 +67,14 @@ export const DashboardEditToolbar =
       const userConfirmed = window.confirm(
         'Reset dashboard to default layout? Your current arrangement will be lost.',
       )
-      if (userConfirmed) {
-        dispatch(closeSymlinkCleanupDialog())
-        dispatch(resetToDefaults())
-      }
+      // userConfirmed is boolean.
+      match(userConfirmed)
+        .with(true, () => {
+          dispatch(closeSymlinkCleanupDialog())
+          dispatch(resetToDefaults())
+        })
+        .with(false, () => undefined)
+        .exhaustive()
     }
 
     const handleToggleEditMode = (): void => {

@@ -1,6 +1,7 @@
 import { MoreVertical, Trash2 } from 'lucide-react'
 import type React from 'react'
 import { useRef } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { DestructiveConfirmDialog } from '@/renderer/src/components/shared/DestructiveConfirmDialog'
 import { PathText } from '@/renderer/src/components/shared/PathText'
@@ -45,54 +46,80 @@ export function AgentFoldersMenu({
 
   return (
     <>
-      {agents.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              ref={triggerRef}
-              variant="ghost"
-              size="icon"
-              className="absolute right-0 top-0 size-6 text-muted-foreground"
-              aria-label={
-                isUnused
-                  ? 'Not installed agent actions'
-                  : 'Hidden agent actions'
-              }
-              disabled={deletion.isDeleting}
-            >
-              <MoreVertical aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            onCloseAutoFocus={(event) => {
-              // Let the confirmation receive focus instead of the closing menu trigger.
-              if (deletion.review) event.preventDefault()
-            }}
-          >
-            <DropdownMenuItem
-              onSelect={() => {
-                confirmedRef.current = false
-                deletion.openReview()
-              }}
-              disabled={!deletion.canDelete}
-              className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
-              title={
-                deletion.canDelete
-                  ? undefined
-                  : isUnused
-                    ? 'No empty agent folders can be deleted'
-                    : 'No separate skills folders can be deleted'
-              }
-            >
-              <Trash2 aria-hidden="true" />
-              {isUnused
-                ? 'Delete empty agent folders…'
-                : 'Delete skills folders…'}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+      {
+        // agents is Agent[].
+        match(agents)
+          .with([P._, ...P.array()], () => (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  ref={triggerRef}
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-0 top-0 size-6 text-muted-foreground"
+                  // isUnused is boolean.
+                  aria-label={match(isUnused)
+                    .with(true, () => 'Not installed agent actions')
+                    .with(false, () => 'Hidden agent actions')
+                    .exhaustive()}
+                  disabled={deletion.isDeleting}
+                >
+                  <MoreVertical aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                onCloseAutoFocus={(event) => {
+                  // Let the confirmation receive focus instead of the closing menu trigger.
+                  // deletion.review can be null.
+                  match(deletion.review)
+                    .with(P.nonNullable, () => {
+                      event.preventDefault()
+                    })
+                    .with(null, () => undefined)
+                    .exhaustive()
+                }}
+              >
+                <DropdownMenuItem
+                  onSelect={() => {
+                    confirmedRef.current = false
+                    deletion.openReview()
+                  }}
+                  disabled={!deletion.canDelete}
+                  className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
+                  // deletion.canDelete is boolean.
+                  // isUnused is boolean.
+                  title={match(deletion.canDelete)
+                    .with(true, () => undefined)
+                    .with(false, () =>
+                      match(isUnused)
+                        .with(
+                          true,
+                          () => 'No empty agent folders can be deleted',
+                        )
+                        .with(
+                          false,
+                          () => 'No separate skills folders can be deleted',
+                        )
+                        .exhaustive(),
+                    )
+                    .exhaustive()}
+                >
+                  <Trash2 aria-hidden="true" />
+                  {
+                    // isUnused is boolean.
+                    match(isUnused)
+                      .with(true, () => 'Delete empty agent folders…')
+                      .with(false, () => 'Delete skills folders…')
+                      .exhaustive()
+                  }
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ))
+          .with([], () => null)
+          .exhaustive()
+      }
       <DestructiveConfirmDialog
         open={Boolean(deletion.review)}
         onClose={deletion.closeReview}
@@ -103,17 +130,19 @@ export function AgentFoldersMenu({
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           // Cleanup can remove the trigger during the rescan; the heading persists.
-          const focusTarget = confirmedRef.current
-            ? (focusFallbackRef?.current ?? triggerRef.current)
-            : (triggerRef.current ?? focusFallbackRef?.current)
+          // confirmedRef.current is boolean.
+          const focusTarget = match(confirmedRef.current)
+            .with(true, () => focusFallbackRef?.current ?? triggerRef.current)
+            .with(false, () => triggerRef.current ?? focusFallbackRef?.current)
+            .exhaustive()
           focusTarget?.focus()
         }}
         loading={deletion.isDeleting}
-        title={
-          isUnused
-            ? 'Delete empty agent folders?'
-            : 'Delete hidden agents’ skills folders?'
-        }
+        // isUnused is boolean.
+        title={match(isUnused)
+          .with(true, () => 'Delete empty agent folders?')
+          .with(false, () => 'Delete hidden agents’ skills folders?')
+          .exhaustive()}
         description={
           <div className="space-y-3">
             {notices.map((notice) => (
@@ -121,29 +150,44 @@ export function AgentFoldersMenu({
             ))}
             <p>{getAgentFolderDeleteDescription(group, folderCount)}</p>
             <ul
-              aria-label={
-                isUnused
-                  ? 'Empty agent folders to delete'
-                  : 'Skills folders to delete'
-              }
+              // isUnused is boolean.
+              aria-label={match(isUnused)
+                .with(true, () => 'Empty agent folders to delete')
+                .with(false, () => 'Skills folders to delete')
+                .exhaustive()}
               className="max-h-48 overflow-y-auto space-y-2 rounded-md border p-3"
             >
               {deletion.review?.agents.map((agent) => (
                 <li key={agent.id}>
                   <span className="block text-foreground">{agent.name}</span>
                   <PathText
+                    // isUnused is boolean.
                     path={
-                      (isUnused ? agent.emptyParentFolder?.path : agent.path) ??
-                      ''
+                      match(isUnused)
+                        .with(true, () => agent.emptyParentFolder?.path)
+                        .with(false, () => agent.path)
+                        .exhaustive() ?? ''
                     }
                   />
                 </li>
               ))}
             </ul>
             <p>
-              {isUnused
-                ? 'Only empty, separate parent folders are removed. You can restore deleted folders from Trash.'
-                : 'Shared source skills and visible agents are kept. You can restore deleted folders from Trash.'}
+              {
+                // isUnused is boolean.
+                match(isUnused)
+                  .with(
+                    true,
+                    () =>
+                      'Only empty, separate parent folders are removed. You can restore deleted folders from Trash.',
+                  )
+                  .with(
+                    false,
+                    () =>
+                      'Shared source skills and visible agents are kept. You can restore deleted folders from Trash.',
+                  )
+                  .exhaustive()
+              }
             </p>
           </div>
         }

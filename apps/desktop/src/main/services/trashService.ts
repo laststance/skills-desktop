@@ -3,7 +3,7 @@ import { constants, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 import type { z } from 'zod'
 
 import {
@@ -260,59 +260,76 @@ async function resolveDeleteIdentity(
     try {
       return toAbsolutePath(resolve(await fs.realpath(path)))
     } catch (error) {
-      if (isMissingPathError(error)) return undefined
-      /* v8 ignore next -- a non-ENOENT realpath failure is a kernel-level I/O fault (EACCES on a system root, EIO); the isolated agent-root catch below is separately tested, while the reviewed-path and SOURCE_DIR comparisons are deliberately fail-closed */
-      throw error
+      // isMissingPathError(error) is boolean.
+      return match(isMissingPathError(error))
+        .with(true, () => undefined)
+        .with(false, () => {
+          /* v8 ignore next -- a non-ENOENT realpath failure is a kernel-level I/O fault (EACCES on a system root, EIO); the isolated agent-root catch below is separately tested, while the reviewed-path and SOURCE_DIR comparisons are deliberately fail-closed */
+          throw error
+        })
+        .exhaustive()
     }
   }
   const reviewedParent = await physicalPath(
     toAbsolutePath(dirname(normalizedPath)),
   )
-  if (reviewedParent === undefined) {
-    throw new TrashError('Reviewed skill path parent does not exist')
-  }
-  const sourceParent = await physicalPath(SOURCE_DIR)
-  if (sourceParent !== undefined && reviewedParent === sourceParent) {
-    return classifySource()
-  }
+  // reviewedParent is AbsolutePath | undefined.
+  return match(reviewedParent)
+    .with(undefined, async () => {
+      throw new TrashError('Reviewed skill path parent does not exist')
+    })
+    .with(P.nonNullable, async (reviewedParent) => {
+      const sourceParent = await physicalPath(SOURCE_DIR)
+      if (sourceParent !== undefined && reviewedParent === sourceParent) {
+        return classifySource()
+      }
 
-  const agent = (
-    await Promise.all(
-      AGENTS.map(async (agent) => ({
-        agent,
-        // A match requires positive physical proof, so an unrelated agent root
-        // that cannot be resolved at all (EACCES, ENOENT) simply cannot match:
-        // treating it as a non-candidate never widens authorization, while a
-        // hard failure here would block deleting a reviewed path whose own
-        // agent root resolved correctly.
-        physicalParent: await physicalPath(agent.path).catch(
-          (error: unknown) => {
-            console.warn(
-              `trashService: could not resolve agent root ${agent.path}: ${extractErrorMessage(error)}`,
-            )
-            return undefined
-          },
-        ),
-      })),
-    )
-  ).find(
-    ({ physicalParent }) =>
-      physicalParent !== undefined && reviewedParent === physicalParent,
-  )?.agent
-  if (agent) {
-    validatePath(normalizedPath, [agent.path])
-    const filesystemSkillName = skillNameFromPathBasename(normalizedPath)
-    return {
-      kind: 'agent-local',
-      filesystemSkillName,
-      reviewedLocalCopy: {
-        agentId: agent.id,
-        linkPath: normalizedPath,
-      },
-    }
-  }
-
-  throw new TrashError('Reviewed skill path is outside known skill directories')
+      const agent = (
+        await Promise.all(
+          AGENTS.map(async (agent) => ({
+            agent,
+            // A match requires positive physical proof, so an unrelated agent root
+            // that cannot be resolved at all (EACCES, ENOENT) simply cannot match:
+            // treating it as a non-candidate never widens authorization, while a
+            // hard failure here would block deleting a reviewed path whose own
+            // agent root resolved correctly.
+            physicalParent: await physicalPath(agent.path).catch(
+              (error: unknown) => {
+                console.warn(
+                  `trashService: could not resolve agent root ${agent.path}: ${extractErrorMessage(error)}`,
+                )
+                return undefined
+              },
+            ),
+          })),
+        )
+      ).find(
+        ({ physicalParent }) =>
+          physicalParent !== undefined && reviewedParent === physicalParent,
+      )?.agent
+      // agent can be undefined.
+      return match(agent)
+        .returnType<DeleteIdentity>()
+        .with(P.nonNullable, (agent) => {
+          validatePath(normalizedPath, [agent.path])
+          const filesystemSkillName = skillNameFromPathBasename(normalizedPath)
+          return {
+            kind: 'agent-local',
+            filesystemSkillName,
+            reviewedLocalCopy: {
+              agentId: agent.id,
+              linkPath: normalizedPath,
+            },
+          }
+        })
+        .with(undefined, () => {
+          throw new TrashError(
+            'Reviewed skill path is outside known skill directories',
+          )
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -348,17 +365,27 @@ async function assertReviewedSkillDirectory(
   }
   // Pre-staging gate: reject a same-path rm+mkdir replacement even when the
   // OS recycled the inode number (ext4/CI), which dev+ino alone would miss.
-  if (!isReviewedEntryUnchanged(stats, reviewedIdentity)) {
-    throw new TrashError('Reviewed skill folder changed since review', 'ESTALE')
-  }
-  if (!(await isValidSkillDir(reviewedPath))) {
-    throw new TrashError(
-      'Reviewed skill directory is no longer a valid skill',
-      'ESTALE',
-    )
-  }
-
-  return stats
+  // isReviewedEntryUnchanged() is boolean.
+  return match(isReviewedEntryUnchanged(stats, reviewedIdentity))
+    .with(false, async () => {
+      throw new TrashError(
+        'Reviewed skill folder changed since review',
+        'ESTALE',
+      )
+    })
+    .with(true, async () => {
+      // await isValidSkillDir(reviewedPath) is boolean.
+      return match(await isValidSkillDir(reviewedPath))
+        .with(false, () => {
+          throw new TrashError(
+            'Reviewed skill directory is no longer a valid skill',
+            'ESTALE',
+          )
+        })
+        .with(true, () => stats)
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -818,8 +845,15 @@ async function rollbackRemovedSymlinks(
       lostPaths.push(link.linkPath)
     }
   }
-  if (lostPaths.length === 0) return ''
-  return `; ${lostPaths.length} symlink${lostPaths.length === 1 ? '' : 's'} could not be put back: ${lostPaths.join(', ')}`
+  // lostPaths is AbsolutePath[].
+  return match(lostPaths)
+    .with([], () => '')
+    .with(
+      [P._, ...P.array()],
+      () =>
+        `; ${lostPaths.length} symlink${lostPaths.length === 1 ? '' : 's'} could not be put back: ${lostPaths.join(', ')}`,
+    )
+    .exhaustive()
 }
 
 /**
@@ -948,13 +982,21 @@ export async function readReviewedDanglingSymlink(options: {
   try {
     rawTarget = toRawSymlinkTarget(await fs.readlink(options.linkPath))
   } catch (error) {
-    if (isMissingPathError(error)) {
-      throw new TrashError('Reviewed cleanup slot is already missing', 'ENOENT')
-    }
-    throw new TrashError(
-      'Reviewed cleanup slot is no longer a symlink',
-      'ESTALE',
-    )
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => {
+        throw new TrashError(
+          'Reviewed cleanup slot is already missing',
+          'ENOENT',
+        )
+      })
+      .with(false, () => {
+        throw new TrashError(
+          'Reviewed cleanup slot is no longer a symlink',
+          'ESTALE',
+        )
+      })
+      .exhaustive()
   }
 
   const resolvedTarget = await resolveRawSymlinkTarget(
@@ -1010,13 +1052,18 @@ async function readReviewedSourceSymlink(
   try {
     stats = await fs.lstat(linkPath)
   } catch (error) {
-    if (isMissingPathError(error)) {
-      throw new TrashError(
-        'Source-backed agent symlink is already missing',
-        'ENOENT',
-      )
-    }
-    throw new TrashError(extractErrorMessage(error), errorCode(error))
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => {
+        throw new TrashError(
+          'Source-backed agent symlink is already missing',
+          'ENOENT',
+        )
+      })
+      .with(false, () => {
+        throw new TrashError(extractErrorMessage(error), errorCode(error))
+      })
+      .exhaustive()
   }
 
   if (!stats.isSymbolicLink()) {
@@ -1030,27 +1077,34 @@ async function readReviewedSourceSymlink(
   try {
     rawTarget = toRawSymlinkTarget(await fs.readlink(linkPath))
   } catch (error) {
-    if (isMissingPathError(error)) {
-      throw new TrashError(
-        'Source-backed agent symlink is already missing',
-        'ENOENT',
-      )
-    }
-    throw new TrashError(
-      'Source-backed agent slot is no longer a symlink',
-      'ESTALE',
-    )
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => {
+        throw new TrashError(
+          'Source-backed agent symlink is already missing',
+          'ENOENT',
+        )
+      })
+      .with(false, () => {
+        throw new TrashError(
+          'Source-backed agent slot is no longer a symlink',
+          'ESTALE',
+        )
+      })
+      .exhaustive()
   }
 
   const resolvedTarget = await resolveRawSymlinkTarget(linkPath, rawTarget)
-  if (!(await pathsReferenceSameTarget(resolvedTarget, sourcePath))) {
-    throw new TrashError(
-      'Source-backed agent symlink no longer points to the source being deleted',
-      'ESTALE',
-    )
-  }
-
-  return { rawTarget, resolvedTarget }
+  // pathsReferenceSameTarget() is boolean.
+  return match(await pathsReferenceSameTarget(resolvedTarget, sourcePath))
+    .with(false, () => {
+      throw new TrashError(
+        'Source-backed agent symlink no longer points to the source being deleted',
+        'ESTALE',
+      )
+    })
+    .with(true, () => ({ rawTarget, resolvedTarget }))
+    .exhaustive()
 }
 
 /**
@@ -1209,17 +1263,23 @@ export async function unlinkReviewedDanglingSymlink(options: {
 
     return await commitReviewedDanglingSymlink(options)
   } catch (error) {
-    if (isMissingPathError(error)) return 'missing'
-    if (error instanceof TrashError) throw error
-    const code = errorCode(error)
-    // A concurrent folder replacement should never be moved or removed.
-    if (code === 'EISDIR' || code === 'EPERM' || code === 'EINVAL') {
-      throw new TrashError(
-        'Reviewed cleanup slot is no longer a symlink',
-        'ESTALE',
-      )
-    }
-    throw new TrashError(extractErrorMessage(error), code)
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<'missing' | 'unlinked'>()
+      .with(true, () => 'missing')
+      .with(false, () => {
+        if (error instanceof TrashError) throw error
+        const code = errorCode(error)
+        // A concurrent folder replacement should never be moved or removed.
+        if (code === 'EISDIR' || code === 'EPERM' || code === 'EINVAL') {
+          throw new TrashError(
+            'Reviewed cleanup slot is no longer a symlink',
+            'ESTALE',
+          )
+        }
+        throw new TrashError(extractErrorMessage(error), code)
+      })
+      .exhaustive()
   }
 }
 
@@ -1263,31 +1323,35 @@ export async function moveToTrash(
   // one; display metadata can differ from the source/slot folder basename.
   const deleteIdentity = await resolveDeleteIdentity(reviewedSkillPath)
 
-  if (deleteIdentity.kind === 'agent-local') {
-    await assertReviewedSkillDirectory(
-      deleteIdentity.reviewedLocalCopy.linkPath,
-      reviewedIdentity,
-    )
-    // Local rows are reviewed one folder at a time; never sweep sibling agent
-    // folders that merely share the same basename.
-    return moveLocalOnlyToTrash(skillName, [
-      {
-        ...deleteIdentity.reviewedLocalCopy,
-        filesystemIdentity: reviewedIdentity,
-      },
-    ])
-  }
+  // deleteIdentity.kind is 'source' | 'agent-local'.
+  return match(deleteIdentity)
+    .with({ kind: 'agent-local' }, async (deleteIdentity) => {
+      await assertReviewedSkillDirectory(
+        deleteIdentity.reviewedLocalCopy.linkPath,
+        reviewedIdentity,
+      )
+      // Local rows are reviewed one folder at a time; never sweep sibling agent
+      // folders that merely share the same basename.
+      return moveLocalOnlyToTrash(skillName, [
+        {
+          ...deleteIdentity.reviewedLocalCopy,
+          filesystemIdentity: reviewedIdentity,
+        },
+      ])
+    })
+    .with({ kind: 'source' }, async (deleteIdentity) => {
+      const { sourcePath } = deleteIdentity
 
-  const { sourcePath } = deleteIdentity
-
-  // Source-backed deletion can remove the canonical tree a pending publication
-  // journal still needs for verification. Serialize with lock mutations so the
-  // journal reconciles first, then revalidate the exact reviewed identity inside
-  // that serialized operation before touching links or source bytes.
-  return runLockWrite(async () => {
-    await assertReviewedSkillDirectory(sourcePath, reviewedIdentity)
-    return moveSourceBackedToTrash(skillName, sourcePath, reviewedIdentity)
-  })
+      // Source-backed deletion can remove the canonical tree a pending publication
+      // journal still needs for verification. Serialize with lock mutations so the
+      // journal reconciles first, then revalidate the exact reviewed identity inside
+      // that serialized operation before touching links or source bytes.
+      return runLockWrite(async () => {
+        await assertReviewedSkillDirectory(sourcePath, reviewedIdentity)
+        return moveSourceBackedToTrash(skillName, sourcePath, reviewedIdentity)
+      })
+    })
+    .exhaustive()
 }
 
 /**
@@ -1422,133 +1486,155 @@ async function moveSourceBackedToTrash(
     entrySourceDir,
     reviewedIdentity,
   )
-  if (sourceMoveFailure !== null) {
-    // Rollback symlinks, but never delete an entry that now holds the only
-    // surviving copy. Which path the hint names is decided here, not inside the
-    // move: only this side knows where the publish rename landed, and a
-    // data-loss message pointing at an empty path is worse than no path at all.
-    const lostLinks = await rollbackRemovedSymlinks(recordedSymlinks)
-    const { manualRecovery } = sourceMoveFailure
-    if (manualRecovery !== undefined && 'inEntry' in manualRecovery) {
-      // The copy sits in the staged entry, so publish it — marker readers only
-      // ever scan published entry names.
-      const recoveryDir = await publishManualRecoveryEntry(
-        stagingDir,
-        entryDir,
-        manualRecovery.reason,
-      )
-      throw new TrashError(
-        `${sourceMoveFailure.error.message}; source copy preserved in ${join(recoveryDir, 'source')}${lostLinks}`,
-        sourceMoveFailure.error.code,
-      )
-    }
-    /* v8 ignore next 3 -- best-effort cleanup: any fs.rm rejection (EPERM/EBUSY/EACCES — force only suppresses ENOENT) is intentionally swallowed by .catch, and no suite stages a writable-but-unremovable dir, so this recovery arm is unreachable under test */
-    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {
-      // Staged cleanup is best-effort — caller already has the real error.
-    })
-    if (manualRecovery !== undefined) {
-      // Nothing publishable was ever built: the reviewed source is parked
-      // beside its original path, so that is the path the user needs.
-      throw new TrashError(
-        `${sourceMoveFailure.error.message}; source preserved in ${manualRecovery.strandedAt}${lostLinks}`,
-        sourceMoveFailure.error.code,
-      )
-    }
-    if (lostLinks !== '') {
-      throw new TrashError(
-        `${sourceMoveFailure.error.message}${lostLinks}`,
-        sourceMoveFailure.error.code,
-      )
-    }
-    throw sourceMoveFailure.error
-  }
-
-  // Write the manifest, then publish. Both run against the staged entry, so a
-  // kill at any point up to the rename leaves the source parked under a name
-  // startupCleanup skips and `restore` never sees — recoverable, never swept.
-  // A *failure* still rolls back (source → original path, re-create symlinks,
-  // drop the staged entry) rather than leaving the user half-deleted.
-  const manifest = {
-    schemaVersion: 2 as const,
-    kind: 'source-backed' as const,
-    deletedAt: Date.now(),
-    skillName,
-    sourcePath,
-    symlinks: recordedSymlinks,
-  }
-  try {
-    await writeManifestThenPublish(manifest, stagingDir, entryDir)
-  } catch (entryPublishError) {
-    const entryPublishCode = errorCode(entryPublishError)
-    const entryPublishMessage = extractErrorMessage(entryPublishError)
-
-    // Step 1: restore the source back without clobbering a recreated slot.
-    let restoreSourceFailed = false
-    try {
-      await moveDirectoryNoOverwrite(entrySourceDir, sourcePath)
-    } catch (restoreError) {
-      restoreSourceFailed = true
-      console.error(
-        'trashService: entry publish rollback — failed to restore source',
-        {
-          skillName,
-          entryName,
-          code: errorCode(restoreError),
-          message: extractErrorMessage(restoreError),
-        },
-      )
-    }
-
-    // Step 2: re-create the symlinks we removed. Best-effort; already logs per link.
-    const lostLinks = await rollbackRemovedSymlinks(recordedSymlinks)
-
-    // Step 3: drop only fully rolled-back entries. If source restore failed,
-    // entrySourceDir is the manual recovery path and must survive this error —
-    // publish it so the marker readers can find it under a tombstone name.
-    let strandedSourceDir = entrySourceDir
-    if (!restoreSourceFailed) {
+  // sourceMoveFailure is SourceMoveFailure | null.
+  return match(sourceMoveFailure)
+    .returnType<Promise<Extract<MoveToTrashResult, { kind: 'tombstoned' }>>>()
+    .with(P.nonNullable, async (sourceMoveFailure) => {
+      // Rollback symlinks, but never delete an entry that now holds the only
+      // surviving copy. Which path the hint names is decided here, not inside the
+      // move: only this side knows where the publish rename landed, and a
+      // data-loss message pointing at an empty path is worse than no path at all.
+      const lostLinks = await rollbackRemovedSymlinks(recordedSymlinks)
+      const { manualRecovery } = sourceMoveFailure
+      if (manualRecovery !== undefined && 'inEntry' in manualRecovery) {
+        // The copy sits in the staged entry, so publish it — marker readers only
+        // ever scan published entry names.
+        const recoveryDir = await publishManualRecoveryEntry(
+          stagingDir,
+          entryDir,
+          manualRecovery.reason,
+        )
+        throw new TrashError(
+          `${sourceMoveFailure.error.message}; source copy preserved in ${join(recoveryDir, 'source')}${lostLinks}`,
+          sourceMoveFailure.error.code,
+        )
+      }
       /* v8 ignore next 3 -- best-effort cleanup: any fs.rm rejection (EPERM/EBUSY/EACCES — force only suppresses ENOENT) is intentionally swallowed by .catch, and no suite stages a writable-but-unremovable dir, so this recovery arm is unreachable under test */
       await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {
         // Staged cleanup is best-effort — caller already has the real error.
       })
-    } else {
-      const recoveryDir = await publishManualRecoveryEntry(
-        stagingDir,
-        entryDir,
-        'source entry publish rollback failed to restore original path',
-      )
-      strandedSourceDir = toAbsolutePath(join(recoveryDir, 'source'))
-    }
+      // manualRecovery is { strandedAt: AbsolutePath; } | undefined.
+      return match(manualRecovery)
+        .with(P.nonNullable, (manualRecovery) => {
+          // Nothing publishable was ever built: the reviewed source is parked
+          // beside its original path, so that is the path the user needs.
+          throw new TrashError(
+            `${sourceMoveFailure.error.message}; source preserved in ${manualRecovery.strandedAt}${lostLinks}`,
+            sourceMoveFailure.error.code,
+          )
+        })
+        .with(undefined, () => {
+          if (lostLinks !== '') {
+            throw new TrashError(
+              `${sourceMoveFailure.error.message}${lostLinks}`,
+              sourceMoveFailure.error.code,
+            )
+          }
+          throw sourceMoveFailure.error
+        })
+        .exhaustive()
+    })
+    .with(null, async () => {
+      // Write the manifest, then publish. Both run against the staged entry, so a
+      // kill at any point up to the rename leaves the source parked under a name
+      // startupCleanup skips and `restore` never sees — recoverable, never swept.
+      // A *failure* still rolls back (source → original path, re-create symlinks,
+      // drop the staged entry) rather than leaving the user half-deleted.
+      const manifest = {
+        schemaVersion: 2 as const,
+        kind: 'source-backed' as const,
+        deletedAt: Date.now(),
+        skillName,
+        sourcePath,
+        symlinks: recordedSymlinks,
+      }
+      try {
+        await writeManifestThenPublish(manifest, stagingDir, entryDir)
+      } catch (entryPublishError) {
+        const entryPublishCode = errorCode(entryPublishError)
+        const entryPublishMessage = extractErrorMessage(entryPublishError)
 
-    // If we couldn't put the source back the user is in a broken state. Flag
-    // it in the thrown error so the caller surfaces "manual recovery" to the UI.
-    const prefix = restoreSourceFailed
-      ? `Failed to finalize trash entry; source is stranded in ${strandedSourceDir}`
-      : 'Failed to finalize trash entry'
-    throw new TrashError(
-      `${prefix}: ${entryPublishMessage}${lostLinks}`,
-      entryPublishCode,
-    )
-  }
+        // Step 1: restore the source back without clobbering a recreated slot.
+        let restoreSourceFailed = false
+        try {
+          await moveDirectoryNoOverwrite(entrySourceDir, sourcePath)
+        } catch (restoreError) {
+          restoreSourceFailed = true
+          console.error(
+            'trashService: entry publish rollback — failed to restore source',
+            {
+              skillName,
+              entryName,
+              code: errorCode(restoreError),
+              message: extractErrorMessage(restoreError),
+            },
+          )
+        }
 
-  console.info('trashService: moveToTrash (source-backed)', {
-    skillName,
-    entryName,
-    symlinkCount: recordedSymlinks.length,
-    durationMs: Date.now() - startTime,
-  })
+        // Step 2: re-create the symlinks we removed. Best-effort; already logs per link.
+        const lostLinks = await rollbackRemovedSymlinks(recordedSymlinks)
 
-  return {
-    kind: 'tombstoned',
-    tombstoneId: tombstoneId(entryName),
-    removed: [
-      { path: sourcePath, kind: 'folder' },
-      ...recordedSymlinks.map(({ linkPath }): RemovedEntry => ({
-        path: linkPath,
-        kind: 'symlink',
-      })),
-    ],
-  }
+        // Step 3: drop only fully rolled-back entries. If source restore failed,
+        // entrySourceDir is the manual recovery path and must survive this error —
+        // publish it so the marker readers can find it under a tombstone name.
+        let strandedSourceDir = entrySourceDir
+        // restoreSourceFailed is boolean.
+        await match(restoreSourceFailed)
+          .with(false, async () => {
+            /* v8 ignore next 3 -- best-effort cleanup: any fs.rm rejection (EPERM/EBUSY/EACCES — force only suppresses ENOENT) is intentionally swallowed by .catch, and no suite stages a writable-but-unremovable dir, so this recovery arm is unreachable under test */
+            await fs
+              .rm(stagingDir, { recursive: true, force: true })
+              .catch(() => {
+                // Staged cleanup is best-effort — caller already has the real error.
+              })
+          })
+          .with(true, async () => {
+            const recoveryDir = await publishManualRecoveryEntry(
+              stagingDir,
+              entryDir,
+              'source entry publish rollback failed to restore original path',
+            )
+            strandedSourceDir = toAbsolutePath(join(recoveryDir, 'source'))
+          })
+          .exhaustive()
+
+        // If we couldn't put the source back the user is in a broken state. Flag
+        // it in the thrown error so the caller surfaces "manual recovery" to the UI.
+        // restoreSourceFailed is boolean.
+        const prefix = match(restoreSourceFailed)
+          .with(
+            true,
+            () =>
+              `Failed to finalize trash entry; source is stranded in ${strandedSourceDir}`,
+          )
+          .with(false, () => 'Failed to finalize trash entry')
+          .exhaustive()
+        throw new TrashError(
+          `${prefix}: ${entryPublishMessage}${lostLinks}`,
+          entryPublishCode,
+        )
+      }
+
+      console.info('trashService: moveToTrash (source-backed)', {
+        skillName,
+        entryName,
+        symlinkCount: recordedSymlinks.length,
+        durationMs: Date.now() - startTime,
+      })
+
+      return {
+        kind: 'tombstoned',
+        tombstoneId: tombstoneId(entryName),
+        removed: [
+          { path: sourcePath, kind: 'folder' },
+          ...recordedSymlinks.map(({ linkPath }): RemovedEntry => ({
+            path: linkPath,
+            kind: 'symlink',
+          })),
+        ],
+      }
+    })
+    .exhaustive()
 }
 
 /**
@@ -1598,19 +1684,25 @@ async function moveLocalOnlyToTrash(
     if (!copy.filesystemIdentity) {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- sequential move loop accumulates the moved array and must rename already-moved copies back in order on failure (also an unreachable v8-ignored guard).
       const unrestoredCopies = await rollbackMovedLocalCopies(stagingDir, moved)
-      if (unrestoredCopies.length === 0) {
-        await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {
-          // best-effort cleanup
+      // unrestoredCopies is RecordedLocalCopy[].
+      await match(unrestoredCopies)
+        .with([], async () => {
+          await fs
+            .rm(stagingDir, { recursive: true, force: true })
+            .catch(() => {
+              // best-effort cleanup
+            })
         })
-      } else {
-        // Return discarded on purpose: this arm's throw names no path, so the
-        // published location has no reader to hand it to.
-        await publishManualRecoveryEntry(
-          stagingDir,
-          entryDir,
-          'local-only rollback left staged copies in trash',
-        )
-      }
+        .with([P._, ...P.array()], async () => {
+          // Return discarded on purpose: this arm's throw names no path, so the
+          // published location has no reader to hand it to.
+          await publishManualRecoveryEntry(
+            stagingDir,
+            entryDir,
+            'local-only rollback left staged copies in trash',
+          )
+        })
+        .exhaustive()
       throw new TrashError(
         'Reviewed local skill folder is missing filesystem identity',
         'ESTALE',
@@ -1678,20 +1770,27 @@ async function moveLocalOnlyToTrash(
             // dir answers EACCES, not ENOENT -- which would name a path that
             // was never created while the folder sat untouched at linkPath.
             let strandedOriginalPath: AbsolutePath | null = null
-            if (siblingStageCreated) {
-              try {
-                await moveDirectoryNoOverwrite(siblingStagePath, copy.linkPath)
-              } catch (restoreError) {
-                // ENOENT means the staged folder is gone too, so there is
-                // nothing parked to send anyone to. Any other failure means it
-                // is still sitting there under the bookkeeping name. Reading
-                // this off the restore itself rather than a separate lstat
-                // probe closes the window where the answer changes in between.
-                if (errorCode(restoreError) !== 'ENOENT') {
-                  strandedOriginalPath = siblingStagePath
+            // siblingStageCreated is boolean.
+            await match(siblingStageCreated)
+              .with(true, async () => {
+                try {
+                  await moveDirectoryNoOverwrite(
+                    siblingStagePath,
+                    copy.linkPath,
+                  )
+                } catch (restoreError) {
+                  // ENOENT means the staged folder is gone too, so there is
+                  // nothing parked to send anyone to. Any other failure means it
+                  // is still sitting there under the bookkeeping name. Reading
+                  // this off the restore itself rather than a separate lstat
+                  // probe closes the window where the answer changes in between.
+                  if (errorCode(restoreError) !== 'ENOENT') {
+                    strandedOriginalPath = siblingStagePath
+                  }
                 }
-              }
-            }
+              })
+              .with(false, async () => undefined)
+              .exhaustive()
             // Two survivors, tracked apart on purpose: folding the failed
             // restore back into `stagedCopyCreated` would claim a copy reached
             // the staged entry when the copy step is exactly what failed, and
@@ -1703,9 +1802,14 @@ async function moveLocalOnlyToTrash(
             // original is publish-independent, so its path is named here, the
             // same split {@link ManualRecoveryLocation} draws for the
             // source-backed twin.
-            const stagedCopyHint = stagedCopyCreated
-              ? '; staged copy preserved in trash for manual recovery'
-              : ''
+            // stagedCopyCreated is boolean.
+            const stagedCopyHint = match(stagedCopyCreated)
+              .with(
+                true,
+                () => '; staged copy preserved in trash for manual recovery',
+              )
+              .with(false, () => '')
+              .exhaustive()
             const strandedOriginalHint = strandedOriginalPath
               ? `; original folder left at ${strandedOriginalPath}`
               : ''
@@ -1761,9 +1865,11 @@ async function moveLocalOnlyToTrash(
         const strandedAgents = Array.from(
           new Set([
             ...unrestoredCopies.map((copy) => copy.agentId),
-            ...(recoveryOutcome.preserveStagedEntry
-              ? [recoveryOutcome.strandedAgentId]
-              : []),
+            // recoveryOutcome.preserveStagedEntry is boolean.
+            ...match(recoveryOutcome.preserveStagedEntry)
+              .with(true, () => [recoveryOutcome.strandedAgentId])
+              .with(false, () => [])
+              .exhaustive(),
           ]),
         ).join(', ')
         throw new TrashError(
@@ -1771,79 +1877,101 @@ async function moveLocalOnlyToTrash(
           recoveryOutcome.error.code,
         )
       }
-      if (recoveryOutcome.kind === 'moved') {
-        moved.push(copy)
-      }
+      // recoveryOutcome.kind is 'moved' | 'race-skip'.
+      match(recoveryOutcome.kind)
+        .with('moved', () => {
+          moved.push(copy)
+        })
+        .with('race-skip', () => undefined)
+        .exhaustive()
       // race-skip: copy vanished, leave moved unchanged.
     }
   }
 
-  if (moved.length === 0) {
-    // Every copy raced away — nothing to tombstone.
-    /* v8 ignore next 3 -- best-effort cleanup: any fs.rm rejection (EPERM/EBUSY/EACCES — force only suppresses ENOENT) is intentionally swallowed by .catch, and no suite stages a writable-but-unremovable dir, so this recovery arm is unreachable under test */
-    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {
-      // best-effort cleanup
-    })
-    throw new TrashError('Skill not found (already deleted?)', 'ENOENT')
-  }
-
-  const manifest = {
-    schemaVersion: 2 as const,
-    kind: 'local-only' as const,
-    deletedAt: Date.now(),
-    skillName,
-    localCopies: moved.map(({ agentId, linkPath }) => ({ agentId, linkPath })),
-  }
-  try {
-    await writeManifestThenPublish(manifest, stagingDir, entryDir)
-  } catch (entryPublishError) {
-    const entryPublishCode = errorCode(entryPublishError)
-    const entryPublishMessage = extractErrorMessage(entryPublishError)
-
-    const unrestoredCopies = await rollbackMovedLocalCopies(stagingDir, moved)
-    if (unrestoredCopies.length === 0) {
-      // All copies restored — safe to drop the staged entry dir.
+  // moved is RecordedLocalCopy[].
+  return match(moved)
+    .returnType<Promise<Extract<MoveToTrashResult, { kind: 'tombstoned' }>>>()
+    .with([], async () => {
+      // Every copy raced away — nothing to tombstone.
       /* v8 ignore next 3 -- best-effort cleanup: any fs.rm rejection (EPERM/EBUSY/EACCES — force only suppresses ENOENT) is intentionally swallowed by .catch, and no suite stages a writable-but-unremovable dir, so this recovery arm is unreachable under test */
       await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {
         // best-effort cleanup
       })
-      throw new TrashError(
-        `Failed to finalize trash entry: ${entryPublishMessage}`,
-        entryPublishCode,
-      )
-    }
-    // Publish failed AND rollback could not restore every copy. The staged
-    // folder is the ONLY remaining copy of the user's data, so publish it under
-    // the tombstone name the marker readers scan and report where it landed.
-    const recoveryDir = await publishManualRecoveryEntry(
-      stagingDir,
-      entryDir,
-      'local-only manifest rollback left staged copies in trash',
-    )
-    const strandedAgents = unrestoredCopies
-      .map((copy) => copy.agentId)
-      .join(', ')
-    throw new TrashError(
-      `Failed to finalize trash entry: ${entryPublishMessage}; ${unrestoredCopies.length} local copy/copies stranded in ${join(recoveryDir, 'local-copies')} (agents: ${strandedAgents})`,
-      entryPublishCode,
-    )
-  }
+      throw new TrashError('Skill not found (already deleted?)', 'ENOENT')
+    })
+    .with([P._, ...P.array()], async (moved) => {
+      const manifest = {
+        schemaVersion: 2 as const,
+        kind: 'local-only' as const,
+        deletedAt: Date.now(),
+        skillName,
+        localCopies: moved.map(({ agentId, linkPath }) => ({
+          agentId,
+          linkPath,
+        })),
+      }
+      try {
+        await writeManifestThenPublish(manifest, stagingDir, entryDir)
+      } catch (entryPublishError) {
+        const entryPublishCode = errorCode(entryPublishError)
+        const entryPublishMessage = extractErrorMessage(entryPublishError)
 
-  console.info('trashService: moveToTrash (local-only)', {
-    skillName,
-    entryName,
-    localCopyCount: moved.length,
-    durationMs: Date.now() - startTime,
-  })
+        const unrestoredCopies = await rollbackMovedLocalCopies(
+          stagingDir,
+          moved,
+        )
+        // unrestoredCopies is RecordedLocalCopy[].
+        return await match(unrestoredCopies)
+          .with([], async () => {
+            // All copies restored — safe to drop the staged entry dir.
+            /* v8 ignore next 3 -- best-effort cleanup: any fs.rm rejection (EPERM/EBUSY/EACCES — force only suppresses ENOENT) is intentionally swallowed by .catch, and no suite stages a writable-but-unremovable dir, so this recovery arm is unreachable under test */
+            await fs
+              .rm(stagingDir, { recursive: true, force: true })
+              .catch(() => {
+                // best-effort cleanup
+              })
+            throw new TrashError(
+              `Failed to finalize trash entry: ${entryPublishMessage}`,
+              entryPublishCode,
+            )
+          })
+          .with([P._, ...P.array()], async () => {
+            // Publish failed AND rollback could not restore every copy. The staged
+            // folder is the ONLY remaining copy of the user's data, so publish it under
+            // the tombstone name the marker readers scan and report where it landed.
+            const recoveryDir = await publishManualRecoveryEntry(
+              stagingDir,
+              entryDir,
+              'local-only manifest rollback left staged copies in trash',
+            )
+            const strandedAgents = unrestoredCopies
+              .map((copy) => copy.agentId)
+              .join(', ')
+            throw new TrashError(
+              `Failed to finalize trash entry: ${entryPublishMessage}; ${unrestoredCopies.length} local copy/copies stranded in ${join(recoveryDir, 'local-copies')} (agents: ${strandedAgents})`,
+              entryPublishCode,
+            )
+          })
+          .exhaustive()
+      }
 
-  return {
-    kind: 'tombstoned',
-    tombstoneId: tombstoneId(entryName),
-    removed: moved.map(({ linkPath }): RemovedEntry => ({
-      path: linkPath,
-      kind: 'folder',
-    })),
-  }
+      console.info('trashService: moveToTrash (local-only)', {
+        skillName,
+        entryName,
+        localCopyCount: moved.length,
+        durationMs: Date.now() - startTime,
+      })
+
+      return {
+        kind: 'tombstoned',
+        tombstoneId: tombstoneId(entryName),
+        removed: moved.map(({ linkPath }): RemovedEntry => ({
+          path: linkPath,
+          kind: 'folder',
+        })),
+      }
+    })
+    .exhaustive()
 }
 
 /**
@@ -1921,14 +2049,18 @@ async function readEvictedLockKey(
     // Missing or corrupt manifest: the entry is still removed, just not pruned.
     return null
   }
-  if (manifest.kind !== 'source-backed') return null
-
-  // The manifest's `skillName` is the DISPLAY name from SKILL.md frontmatter,
-  // which need not match either the directory or the lock key. The source
-  // path's basename is the directory, which maps back to one lock key.
-  return resolveLockKeyForDirectory(
-    toSkillFolderName(basename(manifest.sourcePath)),
-  )
+  // manifest.kind is 'source-backed' | 'local-only'.
+  return match(manifest)
+    .with({ kind: 'local-only' }, () => null)
+    .with({ kind: 'source-backed' }, async (manifest) => {
+      // The manifest's `skillName` is the DISPLAY name from SKILL.md frontmatter,
+      // which need not match either the directory or the lock key. The source
+      // path's basename is the directory, which maps back to one lock key.
+      return resolveLockKeyForDirectory(
+        toSkillFolderName(basename(manifest.sourcePath)),
+      )
+    })
+    .exhaustive()
 }
 
 /**
@@ -1991,7 +2123,13 @@ async function restoreClaimedSkills(
       toAbsolutePath(join(TRASH_DIR, id)),
       'undo started',
     )
-    if (!isMarked) unmarkedIds.add(id)
+    // isMarked is boolean.
+    match(isMarked)
+      .with(false, () => {
+        unmarkedIds.add(id)
+      })
+      .with(true, () => undefined)
+      .exhaustive()
   }
 
   const items: RestoreDeletedSkillsResult['items'] = []
@@ -2071,9 +2209,11 @@ async function restoreFailure(
   reason: string,
   code?: string,
 ): Promise<RestoreDeletedSkillResult> {
-  const place = (await hasTrashEntryPayload(entryDir))
-    ? `The files are in ${entryDir}`
-    : 'The files are gone'
+  // await hasTrashEntryPayload(entryDir) is boolean.
+  const place = match(await hasTrashEntryPayload(entryDir))
+    .with(true, () => `The files are in ${entryDir}`)
+    .with(false, () => 'The files are gone')
+    .exhaustive()
   return { outcome: 'error', error: { message: `${reason}. ${place}`, code } }
 }
 
@@ -2213,12 +2353,16 @@ async function restoreSourceBacked(
   for (const link of manifest.symlinks) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial link creation keeps each reason attributable to one link and never races two links on one agent folder.
     const skipReason = await restoreSymlink(link)
-    if (skipReason !== null) {
-      notRestored.push({
-        path: toAbsolutePath(link.linkPath),
-        message: skipReason,
+    // skipReason is string | null.
+    match(skipReason)
+      .with(P.nonNullable, (skipReason) => {
+        notRestored.push({
+          path: toAbsolutePath(link.linkPath),
+          message: skipReason,
+        })
       })
-    }
+      .with(null, () => undefined)
+      .exhaustive()
   }
 
   await finalizeRestore(id, entryDir)
@@ -2278,54 +2422,69 @@ async function restoreSymlink(
   >['symlinks'][number],
 ): Promise<string | null> {
   const agent = AGENTS.find((a) => a.id === link.agentId)
-  if (!agent) return 'This agent is no longer supported'
-  // Re-validate linkPath against agent base (defense against tampered manifest).
-  if (!isInAgentFolder(link.linkPath, agent.path)) {
-    return 'The recorded path is outside the agent folder'
-  }
-  // Ensure the parent exists before resolving relative targets. Devin-style
-  // symlinked config parents need a real directory for realpath(dirname).
-  try {
-    await fs.mkdir(agent.path, { recursive: true })
-  } catch (error) {
-    return extractErrorMessage(error)
-  }
+  // agent can be undefined.
+  return match(agent)
+    .with(undefined, async () => 'This agent is no longer supported')
+    .with(P.nonNullable, async (agent) => {
+      // Re-validate linkPath against agent base (defense against tampered manifest).
+      // isInAgentFolder(link.linkPath, agent.path) is boolean.
+      return match(isInAgentFolder(link.linkPath, agent.path))
+        .with(
+          false,
+          async () => 'The recorded path is outside the agent folder',
+        )
+        .with(true, async () => {
+          // Ensure the parent exists before resolving relative targets. Devin-style
+          // symlinked config parents need a real directory for realpath(dirname).
+          try {
+            await fs.mkdir(agent.path, { recursive: true })
+          } catch (error) {
+            return extractErrorMessage(error)
+          }
 
-  // Re-validate target stays inside SOURCE_DIR. Per-link resolver failures
-  // skip the link instead of aborting after the source has already restored.
-  let resolvedTarget: AbsolutePath
-  try {
-    resolvedTarget = await resolveRawSymlinkTarget(
-      toAbsolutePath(link.linkPath),
-      toRawSymlinkTarget(link.target),
-    )
-    validatePath(resolvedTarget, [SOURCE_DIR])
-  } catch {
-    return 'The recorded target is outside the shared skills folder'
-  }
-  // Target exists? Use the already-resolved absolute path so relative
-  // symlink targets (e.g. '../skills/foo') are checked against the actual
-  // location on disk, not accidentally against CWD.
-  try {
-    await fs.access(resolvedTarget)
-  } catch {
-    return `${resolvedTarget} does not exist`
-  }
-  // linkPath free?
-  try {
-    await fs.lstat(link.linkPath)
-    return (await isLinkTo(toAbsolutePath(link.linkPath), resolvedTarget))
-      ? null
-      : 'Something else is at this path now'
-  } catch (error) {
-    if (errorCode(error) !== 'ENOENT') return extractErrorMessage(error)
-  }
-  try {
-    await fs.symlink(link.target, link.linkPath)
-    return null
-  } catch (error) {
-    return extractErrorMessage(error)
-  }
+          // Re-validate target stays inside SOURCE_DIR. Per-link resolver failures
+          // skip the link instead of aborting after the source has already restored.
+          let resolvedTarget: AbsolutePath
+          try {
+            resolvedTarget = await resolveRawSymlinkTarget(
+              toAbsolutePath(link.linkPath),
+              toRawSymlinkTarget(link.target),
+            )
+            validatePath(resolvedTarget, [SOURCE_DIR])
+          } catch {
+            return 'The recorded target is outside the shared skills folder'
+          }
+          // Target exists? Use the already-resolved absolute path so relative
+          // symlink targets (e.g. '../skills/foo') are checked against the actual
+          // location on disk, not accidentally against CWD.
+          try {
+            await fs.access(resolvedTarget)
+          } catch {
+            return `${resolvedTarget} does not exist`
+          }
+          // linkPath free?
+          try {
+            await fs.lstat(link.linkPath)
+            // isLinkTo() is boolean.
+            return match(
+              await isLinkTo(toAbsolutePath(link.linkPath), resolvedTarget),
+            )
+              .with(true, () => null)
+              .with(false, () => 'Something else is at this path now')
+              .exhaustive()
+          } catch (error) {
+            if (errorCode(error) !== 'ENOENT') return extractErrorMessage(error)
+          }
+          try {
+            await fs.symlink(link.target, link.linkPath)
+            return null
+          } catch (error) {
+            return extractErrorMessage(error)
+          }
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -2346,36 +2505,45 @@ async function restoreLocalOnly(
   for (const copy of manifest.localCopies) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each copy checks its destination before it moves; serial runs keep the reason attributable to one copy.
     const skipReason = await restoreLocalCopy(localCopiesRoot, copy)
-    if (skipReason !== null) {
-      notRestored.push({
-        path: toAbsolutePath(copy.linkPath),
-        message: skipReason,
+    // skipReason is string | null.
+    match(skipReason)
+      .with(P.nonNullable, (skipReason) => {
+        notRestored.push({
+          path: toAbsolutePath(copy.linkPath),
+          message: skipReason,
+        })
       })
-    }
+      .with(null, () => undefined)
+      .exhaustive()
   }
 
-  if (notRestored.length > 0) {
-    // Keep local-copies/<agentId> entries that could not be restored.
-    cancelEvictTimer(id)
-    await markManualRecoveryEntry(
-      entryDir,
-      'local-only restore skipped one or more staged copies',
-    )
-    if (notRestored.length === manifest.localCopies.length) {
-      return restoreFailure(entryDir, notRestored[0].message)
-    }
-    return {
-      outcome: 'restored',
-      notRestored: notRestored.map(({ path, message }) => ({
-        path,
-        message: `${message}. The files are in ${entryDir}`,
-      })),
-    }
-  }
+  // notRestored is FailedEntry[].
+  return match(notRestored)
+    .returnType<Promise<RestoreDeletedSkillResult>>()
+    .with([P._, ...P.array()], async (notRestored) => {
+      // Keep local-copies/<agentId> entries that could not be restored.
+      cancelEvictTimer(id)
+      await markManualRecoveryEntry(
+        entryDir,
+        'local-only restore skipped one or more staged copies',
+      )
+      if (notRestored.length === manifest.localCopies.length) {
+        return restoreFailure(entryDir, notRestored[0].message)
+      }
+      return {
+        outcome: 'restored',
+        notRestored: notRestored.map(({ path, message }) => ({
+          path,
+          message: `${message}. The files are in ${entryDir}`,
+        })),
+      }
+    })
+    .with([], async () => {
+      await finalizeRestore(id, entryDir)
 
-  await finalizeRestore(id, entryDir)
-
-  return { outcome: 'restored', notRestored: [] }
+      return { outcome: 'restored', notRestored: [] }
+    })
+    .exhaustive()
 }
 
 /**
@@ -2393,31 +2561,42 @@ async function restoreLocalCopy(
   >['localCopies'][number],
 ): Promise<string | null> {
   const agent = AGENTS.find((a) => a.id === copy.agentId)
-  if (!agent) return 'This agent is no longer supported'
-  // Re-validate linkPath stays inside this agent's base. Tampered manifest
-  // could otherwise plant the folder somewhere outside the agent dir.
-  if (!isInAgentFolder(copy.linkPath, agent.path)) {
-    return 'The recorded path is outside the agent folder'
-  }
-  // linkPath free?
-  try {
-    await fs.lstat(copy.linkPath)
-    // Something already exists at the destination; skip rather than overwrite.
-    return 'Something else is at this path now'
-  } catch (error) {
-    if (errorCode(error) !== 'ENOENT') return extractErrorMessage(error)
-    // ENOENT = free, proceed.
-  }
-  try {
-    await fs.mkdir(agent.path, { recursive: true })
-    await undoDirectoryMove(
-      toAbsolutePath(join(localCopiesRoot, copy.agentId)),
-      toAbsolutePath(copy.linkPath),
-    )
-    return null
-  } catch (error) {
-    return extractErrorMessage(error)
-  }
+  // agent can be undefined.
+  return match(agent)
+    .with(undefined, async () => 'This agent is no longer supported')
+    .with(P.nonNullable, async (agent) => {
+      // Re-validate linkPath stays inside this agent's base. Tampered manifest
+      // could otherwise plant the folder somewhere outside the agent dir.
+      // isInAgentFolder(copy.linkPath, agent.path) is boolean.
+      return match(isInAgentFolder(copy.linkPath, agent.path))
+        .with(
+          false,
+          async () => 'The recorded path is outside the agent folder',
+        )
+        .with(true, async () => {
+          // linkPath free?
+          try {
+            await fs.lstat(copy.linkPath)
+            // Something already exists at the destination; skip rather than overwrite.
+            return 'Something else is at this path now'
+          } catch (error) {
+            if (errorCode(error) !== 'ENOENT') return extractErrorMessage(error)
+            // ENOENT = free, proceed.
+          }
+          try {
+            await fs.mkdir(agent.path, { recursive: true })
+            await undoDirectoryMove(
+              toAbsolutePath(join(localCopiesRoot, copy.agentId)),
+              toAbsolutePath(copy.linkPath),
+            )
+            return null
+          } catch (error) {
+            return extractErrorMessage(error)
+          }
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -2428,9 +2607,14 @@ async function restoreLocalCopy(
  */
 function cancelEvictTimer(id: TombstoneId): boolean {
   const pendingTimer = evictTimers.get(id)
-  if (!pendingTimer) return false
-  clearTimeout(pendingTimer)
-  return evictTimers.delete(id)
+  // pendingTimer is Timeout | undefined.
+  return match(pendingTimer)
+    .with(undefined, () => false)
+    .with(P.nonNullable, (pendingTimer) => {
+      clearTimeout(pendingTimer)
+      return evictTimers.delete(id)
+    })
+    .exhaustive()
 }
 
 /**
@@ -2503,23 +2687,32 @@ async function hasTrashEntryPayload(entryDir: AbsolutePath): Promise<boolean> {
 async function classifyEntryForSweep(
   entryDir: AbsolutePath,
 ): Promise<'sweep' | 'manual-recovery' | 'unreadable-manifest'> {
-  if (await hasManualRecoveryMarker(entryDir)) return 'manual-recovery'
-  try {
-    const parsedJson: unknown = JSON.parse(
-      await fs.readFile(join(entryDir, 'manifest.json'), 'utf-8'),
-    )
-    manifestSchema.parse(parsedJson)
-    return 'sweep'
-  } catch {
-    // Without a readable manifest {@link restore} can never bring the entry
-    // back, so sweeping it is a permanent delete rather than an expiry. A
-    // manifest written just before the publish rename is not guaranteed to
-    // have reached stable storage, so treat the payload as the user's only
-    // copy and keep it for manual recovery.
-    return (await hasTrashEntryPayload(entryDir))
-      ? 'unreadable-manifest'
-      : 'sweep'
-  }
+  // await hasManualRecoveryMarker(entryDir) is boolean.
+  return match(await hasManualRecoveryMarker(entryDir))
+    .returnType<Promise<'sweep' | 'manual-recovery' | 'unreadable-manifest'>>()
+    .with(true, async () => 'manual-recovery')
+    .with(false, async () => {
+      try {
+        const parsedJson: unknown = JSON.parse(
+          await fs.readFile(join(entryDir, 'manifest.json'), 'utf-8'),
+        )
+        manifestSchema.parse(parsedJson)
+        return 'sweep'
+      } catch {
+        // Without a readable manifest {@link restore} can never bring the entry
+        // back, so sweeping it is a permanent delete rather than an expiry. A
+        // manifest written just before the publish rename is not guaranteed to
+        // have reached stable storage, so treat the payload as the user's only
+        // copy and keep it for manual recovery.
+        // await hasTrashEntryPayload(entryDir) is boolean.
+        return match(await hasTrashEntryPayload(entryDir))
+          .returnType<'sweep' | 'manual-recovery' | 'unreadable-manifest'>()
+          .with(true, () => 'unreadable-manifest')
+          .with(false, () => 'sweep')
+          .exhaustive()
+      }
+    })
+    .exhaustive()
 }
 
 /**

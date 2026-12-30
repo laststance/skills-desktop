@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 
 import type { IpcMainInvokeEvent } from 'electron'
 import { shell } from 'electron'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import {
   AGENTS,
@@ -207,12 +207,17 @@ async function trashReviewedFilesystemEntry(
     return basename(quarantinePath)
   } catch (error) {
     const restored = await restoreQuarantinedPath(quarantinePath, entryPath)
-    if (!restored) {
-      throw new Error(
-        `${extractErrorMessage(error)}; quarantined folder could not be restored from ${quarantinePath}`,
-      )
-    }
-    throw error
+    // restored is boolean.
+    return match(restored)
+      .with(false, () => {
+        throw new Error(
+          `${extractErrorMessage(error)}; quarantined folder could not be restored from ${quarantinePath}`,
+        )
+      })
+      .with(true, () => {
+        throw error
+      })
+      .exhaustive()
   }
 }
 
@@ -345,21 +350,32 @@ async function removeLinkPathByKind(
           )
           return {
             success: false as const,
-            error: restored
-              ? 'Reviewed symlink target changed since review.'
-              : `Reviewed symlink target changed since review; quarantined symlink could not be restored from ${quarantinePath}`,
+            // restored is boolean.
+            error: match(restored)
+              .with(true, () => 'Reviewed symlink target changed since review.')
+              .with(
+                false,
+                () =>
+                  `Reviewed symlink target changed since review; quarantined symlink could not be restored from ${quarantinePath}`,
+              )
+              .exhaustive(),
             code: 'ESTALE',
           }
         }
         await fs.unlink(quarantinePath)
       } catch (error) {
         const restored = await restoreQuarantinedPath(quarantinePath, linkPath)
-        if (!restored) {
-          throw new Error(
-            `${extractErrorMessage(error)}; quarantined symlink could not be restored from ${quarantinePath}`,
-          )
-        }
-        throw error
+        // restored is boolean.
+        return match(restored)
+          .with(false, () => {
+            throw new Error(
+              `${extractErrorMessage(error)}; quarantined symlink could not be restored from ${quarantinePath}`,
+            )
+          })
+          .with(true, () => {
+            throw error
+          })
+          .exhaustive()
       }
       return { success: true } as const
     })
@@ -372,10 +388,11 @@ async function removeLinkPathByKind(
             'Cannot unlink a local skill. Use Delete to move it to trash instead.',
         }) satisfies AgentPathRemovalResult,
     )
-    .otherwise(async () => ({
+    .with({ isSymlink: false, isDirectory: false }, async () => ({
       success: false as const,
       error: 'Cannot remove: path is neither a symlink nor a directory',
     }))
+    .exhaustive()
 }
 
 /**
@@ -454,56 +471,63 @@ async function clearReviewedBrokenSymlinkSlot(item: {
 }): Promise<ClearBrokenSymlinkSlotItemResult> {
   try {
     const agent = findAgentById(item.agentId)
-    if (!agent) throw new TrashError('Agent not found', 'ENOENT')
+    // agent can be undefined.
+    return await match(agent)
+      .returnType<Promise<ClearBrokenSymlinkSlotItemResult>>()
+      .with(undefined, async () => {
+        throw new TrashError('Agent not found', 'ENOENT')
+      })
+      .with(P.nonNullable, async (agent) => {
+        const expectedLinkPath = resolve(agent.path, item.linkName)
+        if (resolve(item.linkPath) !== expectedLinkPath) {
+          throw new TrashError(
+            'Reviewed broken link path no longer matches agent slot',
+            'ESTALE',
+          )
+        }
 
-    const expectedLinkPath = resolve(agent.path, item.linkName)
-    if (resolve(item.linkPath) !== expectedLinkPath) {
-      throw new TrashError(
-        'Reviewed broken link path no longer matches agent slot',
-        'ESTALE',
-      )
-    }
+        assertAgentSlotPath(item.linkPath, agent.path)
+        await assertNotProtected(item.linkPath)
 
-    assertAgentSlotPath(item.linkPath, agent.path)
-    await assertNotProtected(item.linkPath)
+        let stats: Stats
+        try {
+          stats = await fs.lstat(item.linkPath)
+        } catch (error) {
+          if (isMissingPathError(error)) {
+            return {
+              agentId: item.agentId,
+              skillName: item.linkName,
+              linkPath: item.linkPath,
+              outcome: 'unlinked',
+            }
+          }
+          throw new TrashError(extractErrorMessage(error), errorCode(error))
+        }
 
-    let stats: Stats
-    try {
-      stats = await fs.lstat(item.linkPath)
-    } catch (error) {
-      if (isMissingPathError(error)) {
+        if (!stats.isSymbolicLink()) {
+          throw new TrashError(
+            'Reviewed broken slot is no longer a symlink',
+            'ESTALE',
+          )
+        }
+
+        await unlinkReviewedDanglingSymlink({
+          linkPath: item.linkPath,
+          targetPath: item.targetPath,
+          targetChangedMessage:
+            'Reviewed broken link target changed. Rescan before cleanup.',
+          targetExistsMessage:
+            'Reviewed broken link target now exists. Rescan before cleanup.',
+          targetProbePrefix: 'Cannot verify broken link target',
+        })
         return {
           agentId: item.agentId,
           skillName: item.linkName,
           linkPath: item.linkPath,
           outcome: 'unlinked',
         }
-      }
-      throw new TrashError(extractErrorMessage(error), errorCode(error))
-    }
-
-    if (!stats.isSymbolicLink()) {
-      throw new TrashError(
-        'Reviewed broken slot is no longer a symlink',
-        'ESTALE',
-      )
-    }
-
-    await unlinkReviewedDanglingSymlink({
-      linkPath: item.linkPath,
-      targetPath: item.targetPath,
-      targetChangedMessage:
-        'Reviewed broken link target changed. Rescan before cleanup.',
-      targetExistsMessage:
-        'Reviewed broken link target now exists. Rescan before cleanup.',
-      targetProbePrefix: 'Cannot verify broken link target',
-    })
-    return {
-      agentId: item.agentId,
-      skillName: item.linkName,
-      linkPath: item.linkPath,
-      outcome: 'unlinked',
-    }
+      })
+      .exhaustive()
   } catch (error) {
     const { message, code } = describeError(error)
     return {
@@ -573,54 +597,73 @@ async function clearReviewedOrphanLink(
   },
 ): Promise<RemovedEntry | null> {
   const agent = findAgentById(reviewedLink.agentId)
-  if (!agent) {
-    throw new TrashError('Agent not found', 'ENOENT')
-  }
-
-  const expectedLinkPath = resolve(agent.path, skillName)
-  if (resolve(reviewedLink.linkPath) !== expectedLinkPath) {
-    throw new TrashError(
-      'Reviewed link path no longer matches agent slot',
-      'ESTALE',
-    )
-  }
-
-  assertAgentSlotPath(reviewedLink.linkPath, agent.path)
-  await assertNotProtected(reviewedLink.linkPath)
-
-  let stats: Stats
-  try {
-    stats = await fs.lstat(reviewedLink.linkPath)
-  } catch (error) {
-    if (isMissingPathError(error)) return null
-    throw new TrashError(extractErrorMessage(error), errorCode(error))
-  }
-  if (!stats.isSymbolicLink()) {
-    throw new TrashError(
-      'Reviewed orphan slot is no longer a symlink',
-      'ESTALE',
-    )
-  }
-
-  const outcome = await unlinkReviewedDanglingSymlink({
-    linkPath: reviewedLink.linkPath,
-    targetPath: reviewedLink.targetPath,
-    targetChangedMessage:
-      'Reviewed orphan link target changed. Rescan before cleanup.',
-    targetExistsMessage:
-      'Reviewed orphan link target now exists. Rescan before cleanup.',
-    targetProbePrefix: 'Cannot verify orphan target',
-    beforeTargetProbe: async () => {
-      const blocker = await findOrphanCleanupBlocker(skillName)
-      if (blocker) {
-        throw new TrashError(blocker, 'ESTALE')
+  // agent can be undefined.
+  return match(agent)
+    .with(undefined, async () => {
+      throw new TrashError('Agent not found', 'ENOENT')
+    })
+    .with(P.nonNullable, async (agent) => {
+      const expectedLinkPath = resolve(agent.path, skillName)
+      if (resolve(reviewedLink.linkPath) !== expectedLinkPath) {
+        throw new TrashError(
+          'Reviewed link path no longer matches agent slot',
+          'ESTALE',
+        )
       }
-    },
-  })
 
-  return outcome === 'missing'
-    ? null
-    : { path: reviewedLink.linkPath, kind: 'symlink' }
+      assertAgentSlotPath(reviewedLink.linkPath, agent.path)
+      await assertNotProtected(reviewedLink.linkPath)
+
+      let stats: Stats
+      try {
+        stats = await fs.lstat(reviewedLink.linkPath)
+      } catch (error) {
+        // isMissingPathError(error) is boolean.
+        return match(isMissingPathError(error))
+          .with(true, () => null)
+          .with(false, () => {
+            throw new TrashError(extractErrorMessage(error), errorCode(error))
+          })
+          .exhaustive()
+      }
+      if (!stats.isSymbolicLink()) {
+        throw new TrashError(
+          'Reviewed orphan slot is no longer a symlink',
+          'ESTALE',
+        )
+      }
+
+      const outcome = await unlinkReviewedDanglingSymlink({
+        linkPath: reviewedLink.linkPath,
+        targetPath: reviewedLink.targetPath,
+        targetChangedMessage:
+          'Reviewed orphan link target changed. Rescan before cleanup.',
+        targetExistsMessage:
+          'Reviewed orphan link target now exists. Rescan before cleanup.',
+        targetProbePrefix: 'Cannot verify orphan target',
+        beforeTargetProbe: async () => {
+          const blocker = await findOrphanCleanupBlocker(skillName)
+          // blocker is string | null.
+          return match(blocker)
+            .with(null, '', () => undefined)
+            .with(P.string, (blocker) => {
+              throw new TrashError(blocker, 'ESTALE')
+            })
+            .exhaustive()
+        },
+      })
+
+      // outcome is 'unlinked' | 'missing'.
+      return match(outcome)
+        .returnType<RemovedEntry | null>()
+        .with('missing', () => null)
+        .with('unlinked', () => ({
+          path: reviewedLink.linkPath,
+          kind: 'symlink',
+        }))
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -643,30 +686,48 @@ async function clearReviewedOrphanRecord(item: {
   const removed: RemovedEntry[] = []
   try {
     const blocker = await findOrphanCleanupBlocker(item.skillName)
-    if (blocker) {
-      throw new TrashError(blocker, 'ESTALE')
-    }
+    // blocker is string | null.
+    return await match(blocker)
+      .returnType<Promise<ClearOrphanSymlinkItemResult>>()
+      .with(null, '', async () => {
+        for (const reviewedLink of item.agents) {
+          // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each iteration unlinks a symlink and pushes to the shared removed array; serial run is required so a mid-loop throw still reports the unlinks already committed.
+          const entry = await clearReviewedOrphanLink(
+            item.skillName,
+            reviewedLink,
+          )
+          // entry is RemovedEntry | null.
+          match(entry)
+            .with(P.nonNullable, (entry) => {
+              removed.push(entry)
+            })
+            .with(null, () => undefined)
+            .exhaustive()
+        }
 
-    for (const reviewedLink of item.agents) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each iteration unlinks a symlink and pushes to the shared removed array; serial run is required so a mid-loop throw still reports the unlinks already committed.
-      const entry = await clearReviewedOrphanLink(item.skillName, reviewedLink)
-      if (entry) removed.push(entry)
-    }
-
-    return {
-      skillName: item.skillName,
-      outcome: 'orphan-cleared',
-      removed,
-    }
+        return {
+          skillName: item.skillName,
+          outcome: 'orphan-cleared',
+          removed,
+        }
+      })
+      .with(P.string, async (blocker) => {
+        throw new TrashError(blocker, 'ESTALE')
+      })
+      .exhaustive()
   } catch (error) {
     const { message, code } = describeError(error)
     // Surface any partial cleanup so the summary mirrors disk state instead of
     // reporting zero removed when N-1 of N agents already unlinked.
+    // removed is RemovedEntry[].
     return {
       skillName: item.skillName,
       outcome: 'error',
       error: code ? { message, code } : { message },
-      ...(removed.length > 0 ? { removed } : {}),
+      ...match(removed)
+        .with([P._, ...P.array()], () => ({ removed }))
+        .with([], () => ({}))
+        .exhaustive(),
     }
   }
 }
@@ -704,68 +765,86 @@ async function removeAllFromAgent(
 
   try {
     const agent = findAgentById(agentId)
-    if (!agent) return refuse('Agent not found')
-
-    const derivedAgentPath = assertDerivedPathMatch(
-      agentPath,
-      agent.path,
-      'agent path',
-    )
-
-    const agentBases = AGENTS.map((a) => a.path)
-    // validatePath throws on traversal attempts. We discard the return
-    // value intentionally: SHARED_AGENT_PATHS is keyed by the resolve()-
-    // normalized join() form, NOT by realpath, to avoid macOS firmlink
-    // (/var → /private/var) false negatives. isSharedAgentPath handles
-    // symlink aliases itself via its realpathSync fallback. Using the
-    // derived raw agent path for trashItem is also safer: trashItem on a
-    // symlink moves the symlink, not its target.
-    validatePath(derivedAgentPath, agentBases)
-
-    if (isSharedAgentPath(derivedAgentPath)) {
-      return refuse(
-        'Refusing to delete a shared skills folder. This directory is used by the Universal source and/or multiple agents — deleting it would cascade beyond the selected agent.',
-      )
-    }
-
-    // Idempotent missing-dir handling: lstat first because shell.trashItem
-    // throws ENOENT and follows no reviewed identity by itself.
-    let stats: Stats
-    try {
-      stats = await fs.lstat(derivedAgentPath)
-    } catch (error) {
-      if (errorCode(error) === 'ENOENT') {
-        return { removed: [], kept: [], failed: [] }
-      }
-      throw error
-    }
-    if (!stats.isDirectory() || stats.isSymbolicLink()) {
-      return refuse('Reviewed agent skills path is no longer a real directory.')
-    }
-    // Pre-rename gate: catch a same-path replacement before quarantining,
-    // including the reused-inode case dev+ino alone misses on ext4/CI.
-    if (!isReviewedEntryUnchanged(stats, options.filesystemIdentity)) {
-      return refuse('Reviewed agent skills folder changed since review.')
-    }
-
-    // A folder that cannot be listed stays: it can hold a protected skill, and the
-    // user could not see what went.
-    const entryPaths = (await fs.readdir(derivedAgentPath))
-      .sort()
-      .map((entryName) => toAbsolutePath(join(derivedAgentPath, entryName)))
-    const protectedPaths = await findProtectedPaths(entryPaths)
-
-    return protectedPaths.size > 0
-      ? await trashUnprotectedAgentEntries(
-          derivedAgentPath,
-          options.filesystemIdentity,
-          entryPaths,
-          protectedPaths,
+    // agent can be undefined.
+    return await match(agent)
+      .with(undefined, async () => refuse('Agent not found'))
+      .with(P.nonNullable, async (agent) => {
+        const derivedAgentPath = assertDerivedPathMatch(
+          agentPath,
+          agent.path,
+          'agent path',
         )
-      : await trashWholeAgentFolder(
-          derivedAgentPath,
-          options.filesystemIdentity,
-        )
+
+        const agentBases = AGENTS.map((a) => a.path)
+        // validatePath throws on traversal attempts. We discard the return
+        // value intentionally: SHARED_AGENT_PATHS is keyed by the resolve()-
+        // normalized join() form, NOT by realpath, to avoid macOS firmlink
+        // (/var → /private/var) false negatives. isSharedAgentPath handles
+        // symlink aliases itself via its realpathSync fallback. Using the
+        // derived raw agent path for trashItem is also safer: trashItem on a
+        // symlink moves the symlink, not its target.
+        validatePath(derivedAgentPath, agentBases)
+
+        // isSharedAgentPath(derivedAgentPath) is boolean.
+        return await match(isSharedAgentPath(derivedAgentPath))
+          .with(true, async () =>
+            refuse(
+              'Refusing to delete a shared skills folder. This directory is used by the Universal source and/or multiple agents — deleting it would cascade beyond the selected agent.',
+            ),
+          )
+          .with(false, async () => {
+            // Idempotent missing-dir handling: lstat first because shell.trashItem
+            // throws ENOENT and follows no reviewed identity by itself.
+            let stats: Stats
+            try {
+              stats = await fs.lstat(derivedAgentPath)
+            } catch (error) {
+              if (errorCode(error) === 'ENOENT') {
+                return { removed: [], kept: [], failed: [] }
+              }
+              throw error
+            }
+            if (!stats.isDirectory() || stats.isSymbolicLink()) {
+              return refuse(
+                'Reviewed agent skills path is no longer a real directory.',
+              )
+            }
+            // Pre-rename gate: catch a same-path replacement before quarantining,
+            // including the reused-inode case dev+ino alone misses on ext4/CI.
+            // isReviewedEntryUnchanged() is boolean.
+            return await match(
+              isReviewedEntryUnchanged(stats, options.filesystemIdentity),
+            )
+              .with(false, async () =>
+                refuse('Reviewed agent skills folder changed since review.'),
+              )
+              .with(true, async () => {
+                // A folder that cannot be listed stays: it can hold a protected skill, and the
+                // user could not see what went.
+                const entryPaths = (await fs.readdir(derivedAgentPath))
+                  .sort()
+                  .map((entryName) =>
+                    toAbsolutePath(join(derivedAgentPath, entryName)),
+                  )
+                const protectedPaths = await findProtectedPaths(entryPaths)
+
+                return protectedPaths.size > 0
+                  ? await trashUnprotectedAgentEntries(
+                      derivedAgentPath,
+                      options.filesystemIdentity,
+                      entryPaths,
+                      protectedPaths,
+                    )
+                  : await trashWholeAgentFolder(
+                      derivedAgentPath,
+                      options.filesystemIdentity,
+                    )
+              })
+              .exhaustive()
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   } catch (error) {
     return refuse(extractErrorMessage(error))
   }
@@ -804,7 +883,13 @@ async function trashUnprotectedAgentEntries(
       await assertNotProtected(entryPath)
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- serial filesystem mutations preserve predictable Trash ordering and stop on the first protected-folder delete failure.
       const entry = await trashUnprotectedAgentEntry(entryPath)
-      if (entry) removed.push(entry)
+      // entry is RemovedEntry | null.
+      match(entry)
+        .with(P.nonNullable, (entry) => {
+          removed.push(entry)
+        })
+        .with(null, () => undefined)
+        .exhaustive()
     } catch (error) {
       return {
         removed,
@@ -862,8 +947,12 @@ async function trashWholeAgentFolder(
     },
   })
   return {
-    removed:
-      removed.length > 0 ? removed : [{ path: agentPath, kind: 'folder' }],
+    // removed is RemovedEntry[].
+    removed: match(removed)
+      .returnType<RemovedEntry[]>()
+      .with([P._, ...P.array()], (removed) => removed)
+      .with([], () => [{ path: agentPath, kind: 'folder' }])
+      .exhaustive(),
     kept: [],
     failed: [],
     trashName,
@@ -888,74 +977,86 @@ export function registerSkillsHandlers(): void {
 
     try {
       const agent = findAgentById(agentId)
-      if (!agent) {
-        return { success: false, error: 'Agent not found' }
-      }
+      // agent can be undefined.
+      return await match(agent)
+        .with(undefined, async () => ({
+          success: false,
+          error: 'Agent not found',
+        }))
+        .with(P.nonNullable, async (agent) => {
+          const derivedLinkPath = assertAgentSlotPath(linkPath, agent.path)
 
-      const derivedLinkPath = assertAgentSlotPath(linkPath, agent.path)
-
-      // Allow agent dirs (for local skills) AND SOURCE_DIR (for symlinked skills).
-      // validatePath calls realpathSync, which follows the symlink to its source
-      // in ~/.agents/skills/. Without SOURCE_DIR in the allowed bases, every
-      // symlinked-skill unlink fails with "Path traversal attempt detected".
-      validatePath(derivedLinkPath, getAllowedBases())
-      await assertNotProtected(derivedLinkPath)
-      let stats: Stats
-      try {
-        stats = await fs.lstat(derivedLinkPath)
-      } catch (error) {
-        if (errorCode(error) === 'ENOENT') {
-          // Already gone — match bulk unlink's idempotent no-op behavior.
-          return { success: true }
-        }
-        throw error
-      }
-
-      if (stats.isDirectory() && !stats.isSymbolicLink()) {
-        if (options.confirmedLocalDirectoryDelete !== true) {
-          return {
-            success: false,
-            error:
-              'Refusing to delete a local skill without explicit confirmation.',
+          // Allow agent dirs (for local skills) AND SOURCE_DIR (for symlinked skills).
+          // validatePath calls realpathSync, which follows the symlink to its source
+          // in ~/.agents/skills/. Without SOURCE_DIR in the allowed bases, every
+          // symlinked-skill unlink fails with "Path traversal attempt detected".
+          validatePath(derivedLinkPath, getAllowedBases())
+          await assertNotProtected(derivedLinkPath)
+          let stats: Stats
+          try {
+            stats = await fs.lstat(derivedLinkPath)
+          } catch (error) {
+            if (errorCode(error) === 'ENOENT') {
+              // Already gone — match bulk unlink's idempotent no-op behavior.
+              return { success: true }
+            }
+            throw error
           }
-        }
-        // Pre-rename gate: catch a same-path replacement before quarantining,
-        // including the reused-inode case dev+ino alone misses on ext4/CI.
-        if (
-          !isReviewedEntryUnchanged(stats, options.reviewedDirectoryIdentity)
-        ) {
-          return {
-            success: false,
-            error: 'Reviewed local skill folder changed since review.',
-          }
-        }
-        if (!(await isValidSkillDir(derivedLinkPath))) {
-          return {
-            success: false,
-            error: 'Reviewed local skill folder is no longer a valid skill.',
-          }
-        }
 
-        // Quarantine before OS Trash so the commit acts on the reviewed folder,
-        // not a same-path replacement created after the dialog opened.
-        await trashReviewedDirectory(
-          derivedLinkPath,
-          options.reviewedDirectoryIdentity,
-          {
-            staleMessage: 'Reviewed local skill folder changed since review.',
-            validateSkillDirectory: true,
-          },
-        )
-        return { success: true }
-      }
+          if (stats.isDirectory() && !stats.isSymbolicLink()) {
+            if (options.confirmedLocalDirectoryDelete !== true) {
+              return {
+                success: false,
+                error:
+                  'Refusing to delete a local skill without explicit confirmation.',
+              }
+            }
+            // Pre-rename gate: catch a same-path replacement before quarantining,
+            // including the reused-inode case dev+ino alone misses on ext4/CI.
+            if (
+              !isReviewedEntryUnchanged(
+                stats,
+                options.reviewedDirectoryIdentity,
+              )
+            ) {
+              return {
+                success: false,
+                error: 'Reviewed local skill folder changed since review.',
+              }
+            }
+            if (!(await isValidSkillDir(derivedLinkPath))) {
+              return {
+                success: false,
+                error:
+                  'Reviewed local skill folder is no longer a valid skill.',
+              }
+            }
 
-      return await removeLinkPathByKind(
-        derivedLinkPath,
-        stats,
-        options.confirmedLocalDirectoryDelete === true
-          ? undefined
-          : options.targetPath,
-      )
+            // Quarantine before OS Trash so the commit acts on the reviewed folder,
+            // not a same-path replacement created after the dialog opened.
+            await trashReviewedDirectory(
+              derivedLinkPath,
+              options.reviewedDirectoryIdentity,
+              {
+                staleMessage:
+                  'Reviewed local skill folder changed since review.',
+                validateSkillDirectory: true,
+              },
+            )
+            return { success: true }
+          }
+
+          return await removeLinkPathByKind(
+            derivedLinkPath,
+            stats,
+            // options.confirmedLocalDirectoryDelete is boolean | undefined.
+            match(options.confirmedLocalDirectoryDelete)
+              .with(true, () => undefined)
+              .with(undefined, false, () => options.targetPath)
+              .exhaustive(),
+          )
+        })
+        .exhaustive()
     } catch (error) {
       return { success: false, error: extractErrorMessage(error) }
     }
@@ -1027,19 +1128,27 @@ export function registerSkillsHandlers(): void {
             })
           }
 
-          if (emitProgress) {
-            typedSend(event.sender, IPC_CHANNELS.SKILLS_DELETE_PROGRESS, {
-              current: toBatchItemIndex(itemIndex + 1),
-              total: toBatchItemCount(total),
+          // emitProgress is boolean.
+          match(emitProgress)
+            .with(true, () => {
+              typedSend(event.sender, IPC_CHANNELS.SKILLS_DELETE_PROGRESS, {
+                current: toBatchItemIndex(itemIndex + 1),
+                total: toBatchItemCount(total),
+              })
             })
-          }
+            .with(false, () => undefined)
+            .exhaustive()
         }
       } finally {
         // One window for the whole batch, also when a progress event throws:
         // without a timer the deleted skills would stay until the next launch.
-        if (tombstoneIds.length > 0) {
-          undoExpiresAt = startUndoWindow(tombstoneIds)
-        }
+        // tombstoneIds is TombstoneId[].
+        match(tombstoneIds)
+          .with([P._, ...P.array()], (tombstoneIds) => {
+            undoExpiresAt = startUndoWindow(tombstoneIds)
+          })
+          .with([], () => undefined)
+          .exhaustive()
       }
 
       // One `removed` event per successfully-deleted skill, batched into a
@@ -1115,45 +1224,62 @@ export function registerSkillsHandlers(): void {
       const agent = findAgentById(agentId)
       const results: BulkUnlinkItemResult[] = []
 
-      if (!agent) {
-        // No agent resolved — emit an error row per requested skill so the
-        // renderer can mark each one failed individually.
-        for (const { skillName } of items) {
-          results.push({
-            skillName,
-            outcome: 'error',
-            error: { message: 'Agent not found' },
-          })
-        }
-        const result: BulkUnlinkResult = { items: results }
-        return result
-      }
+      // agent can be undefined.
+      return match(agent)
+        .with(undefined, async () => {
+          // No agent resolved — emit an error row per requested skill so the
+          // renderer can mark each one failed individually.
+          for (const { skillName } of items) {
+            results.push({
+              skillName,
+              outcome: 'error',
+              error: { message: 'Agent not found' },
+            })
+          }
+          const result: BulkUnlinkResult = { items: results }
+          return result
+        })
+        .with(P.nonNullable, async (agent) => {
+          for (const { skillName, linkPath, targetPath } of items) {
+            // react-doctor-disable-next-line react-doctor/async-await-in-loop -- runs serially for predictable error reporting; removeReviewedPathFromAgent mutates the agent's symlink/folder per item.
+            const outcome = await removeReviewedPathFromAgent(
+              agent.path,
+              linkPath,
+              targetPath,
+            )
+            // outcome.success is boolean.
+            match(outcome)
+              .with({ success: true }, (outcome) => {
+                results.push({
+                  skillName,
+                  // outcome.wasMissing is true | undefined.
+                  outcome: match(outcome.wasMissing)
+                    .with(true, () => 'already-missing' as const)
+                    .with(undefined, () => 'unlinked' as const)
+                    .exhaustive(),
+                })
+              })
+              .with({ success: false }, (outcome) => {
+                results.push({
+                  skillName,
+                  outcome: 'error',
+                  // outcome.code is string | undefined.
+                  error: match(outcome.code)
+                    .with(undefined, '', () => ({ message: outcome.error }))
+                    .with(P.string, (code) => ({
+                      message: outcome.error,
+                      code: code,
+                    }))
+                    .exhaustive(),
+                })
+              })
+              .exhaustive()
+          }
 
-      for (const { skillName, linkPath, targetPath } of items) {
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- runs serially for predictable error reporting; removeReviewedPathFromAgent mutates the agent's symlink/folder per item.
-        const outcome = await removeReviewedPathFromAgent(
-          agent.path,
-          linkPath,
-          targetPath,
-        )
-        if (outcome.success) {
-          results.push({
-            skillName,
-            outcome: outcome.wasMissing ? 'already-missing' : 'unlinked',
-          })
-        } else {
-          results.push({
-            skillName,
-            outcome: 'error',
-            error: outcome.code
-              ? { message: outcome.error, code: outcome.code }
-              : { message: outcome.error },
-          })
-        }
-      }
-
-      const result: BulkUnlinkResult = { items: results }
-      return result
+          const result: BulkUnlinkResult = { items: results }
+          return result
+        })
+        .exhaustive()
     },
   )
 
@@ -1297,7 +1423,10 @@ export function registerSkillsHandlers(): void {
         .with({ isSymlink: false, isDirectory: true }, async () => ({
           kind: 'directory' as const,
         }))
-        .otherwise(async () => ({ kind: 'invalid' as const }))
+        .with({ isSymlink: false, isDirectory: false }, async () => ({
+          kind: 'invalid' as const,
+        }))
+        .exhaustive()
 
       if (detectionOutcome.kind === 'invalid') {
         return {
@@ -1309,10 +1438,14 @@ export function registerSkillsHandlers(): void {
           })),
         }
       }
-      if (detectionOutcome.kind === 'symlink') {
-        isSymlink = true
-        symlinkTarget = detectionOutcome.target
-      }
+      // detectionOutcome.kind is 'symlink' | 'directory'.
+      match(detectionOutcome)
+        .with({ kind: 'symlink' }, (detectionOutcome) => {
+          isSymlink = true
+          symlinkTarget = detectionOutcome.target
+        })
+        .with({ kind: 'directory' }, () => undefined)
+        .exhaustive()
     } catch (error) {
       return {
         success: false,
@@ -1356,15 +1489,19 @@ export function registerSkillsHandlers(): void {
             }
           }
 
-          if (isSymlink) {
-            await fs.symlink(symlinkTarget, destPath)
-          } else {
-            await fs.cp(sourcePath, destPath, {
-              recursive: true,
-              verbatimSymlinks: true,
+          // isSymlink is boolean.
+          await match(isSymlink)
+            .with(true, async () => {
+              await fs.symlink(symlinkTarget, destPath)
             })
-            await openCopiedFolder(sourcePath, destPath)
-          }
+            .with(false, async () => {
+              await fs.cp(sourcePath, destPath, {
+                recursive: true,
+                verbatimSymlinks: true,
+              })
+              await openCopiedFolder(sourcePath, destPath)
+            })
+            .exhaustive()
           copied++
           copiedAgentNames.push(agent.name)
         } catch (error) {

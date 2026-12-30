@@ -1,6 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 import { createSlice, createAsyncThunk, isAnyOf } from '@reduxjs/toolkit'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import type { RootState } from '@/renderer/src/redux/store'
 import type {
@@ -499,12 +499,17 @@ const uiSlice = createSlice({
       const otherSources = state.selectedSources.filter(
         (source) => source !== action.payload,
       )
-      if (state.sourceFilterMode === 'include' && otherSources.length > 0) {
-        state.selectedSources = otherSources
-        return
-      }
-      state.sourceFilterMode = 'exclude'
-      state.selectedSources = [...otherSources, action.payload]
+      // state.sourceFilterMode is SourceFilterMode, otherSources is SourceKey[].
+      return match([state.sourceFilterMode, otherSources])
+        .with(['include', [P._, ...P.array()]], () => {
+          state.selectedSources = otherSources
+          return
+        })
+        .with(['exclude', P._], ['include', []], () => {
+          state.sourceFilterMode = 'exclude'
+          state.selectedSources = [...otherSources, action.payload]
+        })
+        .exhaustive()
     },
     selectAgent: (state, action: PayloadAction<AgentId | null>) => {
       state.selectedAgentId = action.payload
@@ -521,7 +526,12 @@ const uiSlice = createSlice({
       state.symlinkCleanupDialogOpen = false
     },
     toggleSortOrder: (state) => {
-      state.sortOrder = state.sortOrder === 'asc' ? 'desc' : 'asc'
+      // state.sortOrder is SortOrder.
+      state.sortOrder = match(state.sortOrder)
+        .returnType<SortOrder>()
+        .with('asc', () => 'desc')
+        .with('desc', () => 'asc')
+        .exhaustive()
     },
     setSkillTypeFilter: (state, action: PayloadAction<SkillTypeFilter>) => {
       state.skillTypeFilter = action.payload
@@ -568,8 +578,13 @@ const uiSlice = createSlice({
       { payload }: PayloadAction<boolean>,
     ) => {
       const editor = state.bookmarkCategoryEditor
-      if (editor && editor.categoryId !== null)
-        editor.confirmingDelete = payload
+      // editor is WritableNonArrayDraft | null.
+      match(editor)
+        .with({ categoryId: P.nonNullable }, (editor) => {
+          editor.confirmingDelete = payload
+        })
+        .with(null, { categoryId: null }, () => undefined)
+        .exhaustive()
     },
     /** A disappearing card must not dismiss a newer editor owned by a different picker. */
     closeBookmarkCategoryEditor: (
@@ -585,9 +600,15 @@ const uiSlice = createSlice({
         payload,
       }: PayloadAction<{ surface: 'installed' | 'sidebar'; id: string }>,
     ) => {
-      if (payload.surface === 'installed')
-        state.installedCategoryFilter = payload.id
-      else state.sidebarCategoryFilter = payload.id
+      // payload.surface is 'installed' | 'sidebar'.
+      match(payload.surface)
+        .with('installed', () => {
+          state.installedCategoryFilter = payload.id
+        })
+        .with('sidebar', () => {
+          state.sidebarCategoryFilter = payload.id
+        })
+        .exhaustive()
     },
     clearSelectedBookmarkForDetail: (state) => {
       state.selectedBookmarkForDetail = null

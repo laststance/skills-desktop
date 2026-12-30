@@ -4,6 +4,7 @@ import {
   type ReactElement,
   type ReactEventHandler,
 } from 'react'
+import { match } from 'ts-pattern'
 
 import { backgroundImageLayout } from '@/renderer/src/utils/backgroundImageLayout'
 import { backgroundSourceKey } from '@/renderer/src/utils/backgroundSourceKey'
@@ -57,8 +58,9 @@ export function BackgroundImage({
   }
 
   // Crop before image sampling: clipping an enlarged full image alone blends excluded edge pixels into the crop.
-  if (rendering.mode === 'image') {
-    return (
+  // rendering.mode is 'tile' | 'image'.
+  return match(rendering.mode)
+    .with('image', () => (
       <div
         data-background-image
         data-background-layout={layout}
@@ -76,68 +78,83 @@ export function BackgroundImage({
           key={resourceKey}
           data-background-resource
           src={display.image.url}
-          alt={decorative ? '' : display.title}
+          // decorative is boolean.
+          alt={match(decorative)
+            .with(true, () => '')
+            .with(false, () => display.title)
+            .exhaustive()}
           aria-hidden={decorative || undefined}
           style={{
             ...rendering.imageStyle,
-            visibility: status === 'unavailable' ? 'hidden' : undefined,
+            // status is 'ready' | 'unavailable' | 'loading'.
+            visibility: match(status)
+              .with('unavailable', () => 'hidden' as const)
+              .with('ready', 'loading', () => undefined)
+              .exhaustive(),
           }}
           onLoad={handleLoad}
           onError={handleError}
         />
       </div>
-    )
-  }
-
-  return (
-    <svg
-      data-background-image
-      data-background-layout={layout}
-      data-background-state={status}
-      role={decorative ? undefined : 'img'}
-      aria-label={decorative ? undefined : display.title}
-      aria-hidden={decorative || undefined}
-      width="100%"
-      height="100%"
-      overflow="hidden"
-      className="block"
-      style={{
-        visibility: status === 'unavailable' ? 'hidden' : undefined,
-      }}
-    >
-      <defs>
-        {/* Only a source change or explicit Retry replaces the resource; operation updates keep it loaded. */}
-        <image
-          key={resourceKey}
-          data-background-resource
-          id={imageId}
-          href={display.image.url}
-          width={display.image.width}
-          height={display.image.height}
-          // Tile preserves source pixels; nearest sampling stops excluded edge colors bleeding on Retina displays.
-          style={{ imageRendering: 'pixelated' }}
-          onLoad={handleLoad}
-          onError={handleError}
-        />
-        <clipPath id={clipId} clipPathUnits="userSpaceOnUse">
-          <rect
-            x={crop.left}
-            y={crop.top}
+    ))
+    .with('tile', () => (
+      <svg
+        data-background-image
+        data-background-layout={layout}
+        data-background-state={status}
+        // decorative is boolean.
+        role={match(decorative)
+          .with(true, () => undefined)
+          .with(false, () => 'img')
+          .exhaustive()}
+        // decorative is boolean.
+        aria-label={match(decorative)
+          .with(true, () => undefined)
+          .with(false, () => display.title)
+          .exhaustive()}
+        aria-hidden={decorative || undefined}
+        width="100%"
+        height="100%"
+        overflow="hidden"
+        className="block"
+        style={{
+          visibility: status === 'unavailable' ? 'hidden' : undefined,
+        }}
+      >
+        <defs>
+          {/* Only a source change or explicit Retry replaces the resource; operation updates keep it loaded. */}
+          <image
+            key={resourceKey}
+            data-background-resource
+            id={imageId}
+            href={display.image.url}
+            width={display.image.width}
+            height={display.image.height}
+            // Tile preserves source pixels; nearest sampling stops excluded edge colors bleeding on Retina displays.
+            style={{ imageRendering: 'pixelated' }}
+            onLoad={handleLoad}
+            onError={handleError}
+          />
+          <clipPath id={clipId} clipPathUnits="userSpaceOnUse">
+            <rect
+              x={crop.left}
+              y={crop.top}
+              width={crop.width}
+              height={crop.height}
+            />
+          </clipPath>
+          <pattern
+            id={tileId}
+            patternUnits="userSpaceOnUse"
             width={crop.width}
             height={crop.height}
-          />
-        </clipPath>
-        <pattern
-          id={tileId}
-          patternUnits="userSpaceOnUse"
-          width={crop.width}
-          height={crop.height}
-          viewBox={rendering.viewBox}
-        >
-          <use href={`#${imageId}`} clipPath={`url(#${clipId})`} />
-        </pattern>
-      </defs>
-      <rect width="100%" height="100%" fill={`url(#${tileId})`} />
-    </svg>
-  )
+            viewBox={rendering.viewBox}
+          >
+            <use href={`#${imageId}`} clipPath={`url(#${clipId})`} />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill={`url(#${tileId})`} />
+      </svg>
+    ))
+    .exhaustive()
 }

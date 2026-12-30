@@ -1,6 +1,7 @@
 import { lstat, readdir, stat } from 'fs/promises'
 import { basename, join } from 'path'
 
+import { match, P } from 'ts-pattern'
 import { z } from 'zod'
 
 import { AGENTS, SOURCE_DIR } from '@/main/constants'
@@ -213,10 +214,15 @@ function readRepository(entry: z.infer<typeof lockSource>): {
   isGitHub: boolean
 } {
   const address = GITHUB_ADDRESS.exec(entry.source)
-  if (address) return { name: address[1], isGitHub: true }
-  const isGitHub =
-    entry.sourceType === 'github' || GITHUB_ADDRESS.test(entry.sourceUrl)
-  return { name: entry.source, isGitHub }
+  // address is RegExpExecArray | null.
+  return match(address)
+    .with(P.nonNullable, (address) => ({ name: address[1], isGitHub: true }))
+    .with(null, () => {
+      const isGitHub =
+        entry.sourceType === 'github' || GITHUB_ADDRESS.test(entry.sourceUrl)
+      return { name: entry.source, isGitHub }
+    })
+    .exhaustive()
 }
 
 /**
@@ -235,9 +241,18 @@ function pickGitHubSpellings(
 ): Map<string, string> {
   const names = [...lockEntries.values()].flatMap((entry) => {
     const parsed = lockSource.safeParse(entry)
-    if (!parsed.success) return []
-    const { name, isGitHub } = readRepository(parsed.data)
-    return isGitHub ? [name] : []
+    // parsed.success is boolean.
+    return match(parsed)
+      .with({ success: false }, () => [])
+      .with({ success: true }, (parsed) => {
+        const { name, isGitHub } = readRepository(parsed.data)
+        // isGitHub is boolean.
+        return match(isGitHub)
+          .with(true, () => [name])
+          .with(false, () => [])
+          .exhaustive()
+      })
+      .exhaustive()
   })
   const spellings = new Map<string, string>()
   // Sorted, so the order of the rows in the file does not matter.
@@ -313,9 +328,11 @@ export async function scanSkills(): Promise<Skill[]> {
   ]) {
     // Copies and source records carry their installed path. An agent-only link
     // carries the destination path, so its slot key is the observed link name.
-    const slot = skill.filesystemIdentity
-      ? toSkillName(basename(skill.path))
-      : skill.name
+    // skill.filesystemIdentity is FilesystemEntryIdentity | undefined.
+    const slot = match(skill.filesystemIdentity)
+      .with(P.nonNullable, () => toSkillName(basename(skill.path)))
+      .with(undefined, () => skill.name)
+      .exhaustive()
     const existing = bySlot.get(slot)
     if (!existing) {
       bySlot.set(slot, skill)
@@ -338,9 +355,13 @@ export async function scanSkills(): Promise<Skill[]> {
   }
   await dropRowsOfMissingProtectedSkills(bySlot)
   applyInstalledNamesAndSources(bySlot, skillLock.entries)
-  if (skillLock.isUnreadable) {
-    for (const skill of bySlot.values()) skill.isSourceUnreadable = true
-  }
+  // skillLock.isUnreadable is boolean.
+  match(skillLock.isUnreadable)
+    .with(true, () => {
+      for (const skill of bySlot.values()) skill.isSourceUnreadable = true
+    })
+    .with(false, () => undefined)
+    .exhaustive()
   await markProtectableFolders([...bySlot.values()])
   return [...bySlot.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -381,7 +402,13 @@ async function markProtectableFolders(skills: Skill[]): Promise<void> {
       )
       .map(async (skill) => {
         const folders = await collectSkillFolders(skill)
-        if (folders.length > 0) skill.protectableFolders = folders
+        // folders is AbsolutePath[].
+        match(folders)
+          .with([P._, ...P.array()], () => {
+            skill.protectableFolders = folders
+          })
+          .with([], () => undefined)
+          .exhaustive()
       }),
   )
 }
@@ -413,7 +440,13 @@ function applyInstalledNamesAndSources(
     const ambiguousTitle =
       titleCounts.get(skill.name) !== 1 ||
       (skill.name !== slot && bySlot.has(skill.name))
-    if (ambiguousTitle) skill.name = slot
+    // ambiguousTitle is boolean.
+    match(ambiguousTitle)
+      .with(true, () => {
+        skill.name = slot
+      })
+      .with(false, () => undefined)
+      .exhaustive()
 
     const directory = toSkillName(basename(skill.path))
     const owner =
@@ -429,7 +462,11 @@ function applyInstalledNamesAndSources(
     }
     if (entry.data.sourceType === 'local') continue
     const { name, isGitHub } = readRepository(entry.data)
-    const spelling = isGitHub ? spellings.get(name.toLowerCase()) : name
+    // isGitHub is boolean.
+    const spelling = match(isGitHub)
+      .with(true, () => spellings.get(name.toLowerCase()))
+      .with(false, () => name)
+      .exhaustive()
     skill.source = repositoryId(spelling ?? name)
     skill.sourceUrl = tryHttpUrl(entry.data.sourceUrl)
   }
@@ -444,7 +481,11 @@ async function scanSourceSkills(): Promise<Skill[]> {
   // Degrade to an empty source list when the directory itself could not be
   // read, exactly as the old swallow did — but the emptiness is now stated
   // here, and `SourceStats.isUnreadable` is what tells the user about it.
-  const sourceDirs = listing.status === 'listed' ? listing.entries : []
+  // listing.status is 'listed' | 'unreadable'.
+  const sourceDirs = match(listing)
+    .with({ status: 'listed' }, (listing) => listing.entries)
+    .with({ status: 'unreadable' }, () => [])
+    .exhaustive()
 
   const skills = await Promise.all(
     sourceDirs.map(async (dir): Promise<Skill | null> => {
@@ -471,8 +512,13 @@ async function scanSourceSkills(): Promise<Skill[]> {
       } catch (error) {
         // Race: another process deleted the source dir after readdir/stat but
         // before identity capture. Drop only that stale row; keep the scan alive.
-        if (isMissingPathError(error)) return null
-        throw error
+        // isMissingPathError(error) is boolean.
+        return match(isMissingPathError(error))
+          .with(true, () => null)
+          .with(false, () => {
+            throw error
+          })
+          .exhaustive()
       }
     }),
   )
@@ -508,20 +554,22 @@ async function scanAgentLinkedSymlinks(
           (hit) => hit.status === 'valid' || hit.status === 'inaccessible',
         )
         .map(async (hit) => {
-          if (hit.status === 'inaccessible') {
-            return {
+          // hit.status is SymlinkStatus.
+          return match(hit.status)
+            .with('inaccessible', async () => ({
               ...hit,
               metadata: null,
-            }
-          }
-
-          try {
-            if (!hit.targetPath) return null
-            const metadata = await parseSkillMetadata(hit.targetPath)
-            return { ...hit, metadata }
-          } catch {
-            return null
-          }
+            }))
+            .with('valid', 'broken', 'missing', async () => {
+              try {
+                if (!hit.targetPath) return null
+                const metadata = await parseSkillMetadata(hit.targetPath)
+                return { ...hit, metadata }
+              } catch {
+                return null
+              }
+            })
+            .exhaustive()
         }),
     )
   ).filter((item): item is NonNullable<typeof item> => item !== null)
@@ -649,30 +697,34 @@ async function scanAllLocalSkills(): Promise<Skill[]> {
           const validated = await Promise.all(
             candidates.map(async (dir) => {
               const skillPath = toAbsolutePath(join(agent.path, dir.name))
-              if (!(await isValidSkillDir(skillPath))) return null
-              // Parse metadata and probe SKILL.md for a symlink target in
-              // parallel — gstack-managed sibling skills (e.g. ~/.claude/skills/ship)
-              // are real directories whose SKILL.md is a symlink into the
-              // gstack source tree (~/.claude/skills/gstack/<name>/SKILL.md).
-              // Capturing that target lets the renderer display the G-Stack
-              // badge on every gstack-managed skill, not just the parent.
-              const [metadata, skillMdSymlinkTarget, stats] = await Promise.all(
-                [
-                  parseSkillMetadata(skillPath),
-                  readSymlinkTargetIfPresent(
-                    toAbsolutePath(join(skillPath, 'SKILL.md')),
-                  ),
-                  lstat(skillPath),
-                ],
-              )
-              return {
-                agent,
-                dirName: dir.name,
-                skillPath,
-                filesystemIdentity: filesystemIdentityFromStats(stats),
-                metadata,
-                skillMdSymlinkTarget,
-              }
+              // await isValidSkillDir(skillPath) is boolean.
+              return match(await isValidSkillDir(skillPath))
+                .with(false, async () => null)
+                .with(true, async () => {
+                  // Parse metadata and probe SKILL.md for a symlink target in
+                  // parallel — gstack-managed sibling skills (e.g. ~/.claude/skills/ship)
+                  // are real directories whose SKILL.md is a symlink into the
+                  // gstack source tree (~/.claude/skills/gstack/<name>/SKILL.md).
+                  // Capturing that target lets the renderer display the G-Stack
+                  // badge on every gstack-managed skill, not just the parent.
+                  const [metadata, skillMdSymlinkTarget, stats] =
+                    await Promise.all([
+                      parseSkillMetadata(skillPath),
+                      readSymlinkTargetIfPresent(
+                        toAbsolutePath(join(skillPath, 'SKILL.md')),
+                      ),
+                      lstat(skillPath),
+                    ])
+                  return {
+                    agent,
+                    dirName: dir.name,
+                    skillPath,
+                    filesystemIdentity: filesystemIdentityFromStats(stats),
+                    metadata,
+                    skillMdSymlinkTarget,
+                  }
+                })
+                .exhaustive()
             }),
           )
           return validated.filter(
@@ -785,7 +837,11 @@ export async function getSourceStats(): Promise<SourceStats> {
     // Counts what the list renders, unreadable rows included, so the sidebar
     // count and the list cannot disagree.
     skillCount: toSkillCount(
-      listing.status === 'listed' ? listing.entries.length : 0,
+      // listing.status is 'listed' | 'unreadable'.
+      match(listing)
+        .with({ status: 'listed' }, (listing) => listing.entries.length)
+        .with({ status: 'unreadable' }, () => 0)
+        .exhaustive(),
     ),
     totalSize: toHumanFileSize(formatBytes(totalBytes)),
     // No consumer renders this today; "now" keeps the field a valid

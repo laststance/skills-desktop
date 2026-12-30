@@ -3,6 +3,7 @@ import type React from 'react'
 import { Provider } from 'react-redux'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+import { configure } from 'vitest-browser-react/pure'
 
 import '@/renderer/src/styles/globals.css'
 import {
@@ -24,6 +25,9 @@ import settingsReducer, { setSettings } from './redux/slices/settingsSlice'
 import skillsReducer from './redux/slices/skillsSlice'
 import themeReducer from './redux/slices/themeSlice'
 import uiReducer from './redux/slices/uiSlice'
+
+// These tests count what runs on mount, and `StrictMode` mounts twice.
+configure({ reactStrictMode: false })
 
 const backgroundState = vi.hoisted(() => {
   const snapshot: BackgroundSnapshot = {

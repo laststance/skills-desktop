@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
@@ -52,31 +53,73 @@ export function useCodePreview(skillPath: AbsolutePath) {
     void cache.ensure(skillPath)
   }, [cache, skillPath, generation, cache.generation])
   useEffect(() => {
-    if (!file) return
-    let cancelled = false
-    const load = async (): Promise<void> => {
-      const result =
-        file.previewable === 'binary'
-          ? null
-          : await window.electron.files
-              .readDetailed(skillPath, file.path)
-              .catch(() => ({
-                status: 'error' as const,
-                code: 'unavailable' as const,
-              }))
-      if (cancelled) return
-      const content: PreviewContent =
-        result === null
-          ? { kind: 'binary', fileName: file.name, size: file.size }
-          : result.status === 'ready'
-            ? ({ kind: result.kind, data: result.data } as PreviewContent)
-            : { kind: 'error', code: result.code }
-      setRead({ path: file.path, generation, sequence: retrySequence, content })
-    }
-    void load()
-    return (): void => {
-      cancelled = true
-    }
+    // file is SkillFile | undefined.
+    return match(file)
+      .with(undefined, () => undefined)
+      .with(P.nonNullable, (file) => {
+        let cancelled = false
+        const load = async (): Promise<void> => {
+          // file.previewable is FilePreviewKind.
+          const result = await match(file.previewable)
+            .with('binary', async () => null)
+            .with(
+              'text',
+              'image',
+              async () =>
+                await window.electron.files
+                  .readDetailed(skillPath, file.path)
+                  .catch(() => ({
+                    status: 'error' as const,
+                    code: 'unavailable' as const,
+                  })),
+            )
+            .exhaustive()
+          // cancelled is boolean.
+          return match(cancelled)
+            .with(true, () => undefined)
+            .with(false, () => {
+              // result is SkillFileRead | null.
+              // result.status is 'error' | 'ready'.
+              const content: PreviewContent = match(result)
+                .returnType<PreviewContent>()
+                .with(null, () => ({
+                  kind: 'binary',
+                  fileName: file.name,
+                  size: file.size,
+                }))
+                .with(P.nonNullable, (result) =>
+                  match(result)
+                    .returnType<PreviewContent>()
+                    .with(
+                      { status: 'ready' },
+                      (result) =>
+                        ({
+                          kind: result.kind,
+                          data: result.data,
+                        }) as PreviewContent,
+                    )
+                    .with({ status: 'error' }, (result) => ({
+                      kind: 'error',
+                      code: result.code,
+                    }))
+                    .exhaustive(),
+                )
+                .exhaustive()
+              setRead({
+                path: file.path,
+                generation,
+                sequence: retrySequence,
+                content,
+              })
+            })
+            .exhaustive()
+        }
+        void load()
+        return (): void => {
+          cancelled = true
+        }
+      })
+      .exhaustive()
   }, [file, skillPath, generation, retrySequence])
 
   const setActiveFile = async (path: AbsolutePath | null): Promise<void> => {

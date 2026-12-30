@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { match, P } from 'ts-pattern'
 
 /** The view's own way to find and show items; List names skills, Tree names rows. */
 interface ColumnAnchorOptions {
@@ -75,11 +76,16 @@ export function useColumnAnchor({
   })
 
   return (): void => {
-    if (scroller === null) return
-    const { scrollTop } = scroller
-    // The event of our own scroll above, not a new choice by the user.
-    if (Math.abs(scrollTop - lastScrollTop.current) <= 1) return
-    lastScrollTop.current = scrollTop
-    kept.current = null
+    // scroller is HTMLElement | null.
+    return match(scroller)
+      .with(null, () => undefined)
+      .with(P.nonNullable, (scroller) => {
+        const { scrollTop } = scroller
+        // The event of our own scroll above, not a new choice by the user.
+        if (Math.abs(scrollTop - lastScrollTop.current) <= 1) return
+        lastScrollTop.current = scrollTop
+        kept.current = null
+      })
+      .exhaustive()
   }
 }

@@ -1,4 +1,5 @@
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { DashboardCanvas } from '@/renderer/src/components/dashboard/DashboardCanvas'
 import { SkillDetail } from '@/renderer/src/components/skills/SkillDetail'
@@ -21,9 +22,11 @@ import type { Skill } from '@/shared/types'
 export function resolveDetailPanelContent(
   selectedSkill: Skill | null,
 ): React.ReactElement {
-  return selectedSkill ? (
-    <SkillDetail skill={selectedSkill} />
-  ) : (
-    <DashboardCanvas />
-  )
+  // selectedSkill is Skill | null.
+  return match(selectedSkill)
+    .with(P.nonNullable, (selectedSkill) => (
+      <SkillDetail skill={selectedSkill} />
+    ))
+    .with(null, () => <DashboardCanvas />)
+    .exhaustive()
 }

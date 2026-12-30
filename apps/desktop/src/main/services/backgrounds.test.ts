@@ -715,6 +715,29 @@ describe('Main-owned background application transactions', () => {
     expect(await fs.readFile(fixture)).toEqual(fixtureBytes)
   })
 
+  test('removing an upload that is not in use keeps the image that is', async () => {
+    // Arrange
+    const unusedId = await addUpload()
+    const inUse = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(1),
+    )
+    backgrounds.applyBackground(applicationInput(inUse.source))
+    await waitForApplication('succeeded')
+    const before = (await diskSettings()).background.selected
+
+    // Act
+    await backgrounds.removeUploadedBackground(unusedId)
+
+    // Assert
+    const saved = await diskSettings()
+    expect(saved.background.uploads.map((upload) => upload.id)).not.toContain(
+      unusedId,
+    )
+    expect(before?.source.kind).toBe('upload')
+    expect(saved.background.selected).toEqual(before)
+  })
+
   test('removing a pending saved source prevents its delayed recrop from resurrecting the removed library entry', async () => {
     // Arrange
     const uploadId = toBackgroundUploadId(await addUpload())

@@ -1,4 +1,5 @@
 import type React from 'react'
+import { match } from 'ts-pattern'
 
 import { SegmentedControl } from '@/renderer/src/components/shared/segmented-control'
 import { Button } from '@/renderer/src/components/ui/button'
@@ -173,7 +174,11 @@ const RangeSettingControl = function RangeSettingControl({
     <div
       className={cn(
         'flex max-w-md gap-2',
-        isCompact ? 'items-center' : 'flex-col',
+        // isCompact is boolean.
+        match(isCompact)
+          .with(true, () => 'items-center')
+          .with(false, () => 'flex-col')
+          .exhaustive(),
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -190,7 +195,11 @@ const RangeSettingControl = function RangeSettingControl({
         <span
           className={cn(
             'shrink-0 whitespace-nowrap text-right text-sm tabular-nums text-muted-foreground',
-            isCompact ? 'w-10' : 'w-20',
+            // isCompact is boolean.
+            match(isCompact)
+              .with(true, () => 'w-10')
+              .with(false, () => 'w-20')
+              .exhaustive(),
           )}
         >
           {formatValue(draft)}
@@ -207,7 +216,13 @@ const RangeSettingControl = function RangeSettingControl({
         className={cn('w-fit shrink-0', !isCompact && '-ml-2.5')}
         aria-label={`Reset to default: ${label}`}
       >
-        {isCompact ? 'Reset' : 'Reset to default'}
+        {
+          // isCompact is boolean.
+          match(isCompact)
+            .with(true, () => 'Reset')
+            .with(false, () => 'Reset to default')
+            .exhaustive()
+        }
       </Button>
     </div>
   )

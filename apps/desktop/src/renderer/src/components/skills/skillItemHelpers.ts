@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import { isGStackManagedForAgent } from '@/renderer/src/utils/gstackSkill'
 import type { AgentId, Skill, SymlinkInfo } from '@/shared/types'
 import { isLinkedSourceSkill } from '@/shared/types'
@@ -21,27 +23,45 @@ export function getBulkIneligibilityReason(input: {
   isLocalSkill: boolean
   selectedAgentSymlinkStatus: SymlinkInfo['status'] | null
 }): string | null {
-  if (input.isProtected) {
-    return 'Protected — unprotect to include in bulk actions'
-  }
-  if (input.isLinkedSource)
-    return 'Linked source folder — manage this link on disk'
-  // A valid non-local link for the agent IS the eligibility condition, so the
-  // row is selectable and has no reason to report.
-  if (input.selectedAgentSymlinkStatus === 'valid') return null
-  if (input.isLocalSkill) {
-    return 'Local folder — bulk unlink only removes symlinks'
-  }
-  if (input.selectedAgentSymlinkStatus === 'inaccessible') {
-    return 'Inaccessible link — review it before removing'
-  }
-  if (input.selectedAgentSymlinkStatus === 'broken') {
-    return 'Broken link — use Symlink cleanup to remove it'
-  }
-  // No live slot for the selected agent (status null or 'missing') —
-  // defensive; the row filter normally keeps such skills out of agent view.
-  // Phrased as a real reason so it doesn't stutter inside the aria-label.
-  return 'No link for the selected agent'
+  // input.isProtected is boolean.
+  return match(input.isProtected)
+    .with(true, () => 'Protected — unprotect to include in bulk actions')
+    .with(false, () => {
+      // input.isLinkedSource is boolean | undefined.
+      return match(input.isLinkedSource)
+        .with(true, () => 'Linked source folder — manage this link on disk')
+        .with(undefined, false, () => {
+          // A valid non-local link for the agent IS the eligibility condition, so the
+          // row is selectable and has no reason to report.
+          // input.selectedAgentSymlinkStatus is SymlinkStatus | null.
+          return match(input.selectedAgentSymlinkStatus)
+            .with('valid', () => null)
+            .with(null, 'broken', 'inaccessible', 'missing', () => {
+              // input.isLocalSkill is boolean.
+              return match(input.isLocalSkill)
+                .with(
+                  true,
+                  () => 'Local folder — bulk unlink only removes symlinks',
+                )
+                .with(false, () => {
+                  if (input.selectedAgentSymlinkStatus === 'inaccessible') {
+                    return 'Inaccessible link — review it before removing'
+                  }
+                  if (input.selectedAgentSymlinkStatus === 'broken') {
+                    return 'Broken link — use Symlink cleanup to remove it'
+                  }
+                  // No live slot for the selected agent (status null or 'missing') —
+                  // defensive; the row filter normally keeps such skills out of agent view.
+                  // Phrased as a real reason so it doesn't stutter inside the aria-label.
+                  return 'No link for the selected agent'
+                })
+                .exhaustive()
+            })
+            .exhaustive()
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -266,7 +286,17 @@ export type CardClickIntent = 'open' | 'toggle' | 'range'
 export function getCardClickIntent(
   event: Pick<MouseEvent, 'metaKey' | 'shiftKey'>,
 ): CardClickIntent {
-  if (event.shiftKey) return 'range'
-  if (event.metaKey) return 'toggle'
-  return 'open'
+  // event.shiftKey is boolean.
+  return match(event.shiftKey)
+    .returnType<CardClickIntent>()
+    .with(true, () => 'range')
+    .with(false, () => {
+      // event.metaKey is boolean.
+      return match(event.metaKey)
+        .returnType<CardClickIntent>()
+        .with(true, () => 'toggle')
+        .with(false, () => 'open')
+        .exhaustive()
+    })
+    .exhaustive()
 }

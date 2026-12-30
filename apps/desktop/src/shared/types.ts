@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import type { AgentId, AgentName, TERMINAL_APP_IDS } from './constants'
 import type { FilePreviewKind } from './fileTypes'
 export type { AgentId, AgentName } from './constants'
@@ -164,12 +166,15 @@ const isHttpOrHttpsUrl = (value: string): boolean => {
  * @example toHttpUrl('https://github.com/vercel-labs/skills.git')
  */
 export const toHttpUrl = (value: string): HttpUrl => {
-  if (!isHttpOrHttpsUrl(value)) {
-    throw new TypeError(
-      `Expected an http(s) URL, got: ${JSON.stringify(value)}`,
-    )
-  }
-  return value as HttpUrl
+  // isHttpOrHttpsUrl(value) is boolean.
+  return match(isHttpOrHttpsUrl(value))
+    .with(false, () => {
+      throw new TypeError(
+        `Expected an http(s) URL, got: ${JSON.stringify(value)}`,
+      )
+    })
+    .with(true, () => value as HttpUrl)
+    .exhaustive()
 }
 
 /**
@@ -182,7 +187,11 @@ export const toHttpUrl = (value: string): HttpUrl => {
  * @example tryHttpUrl('javascript:alert(1)') // => undefined
  */
 export const tryHttpUrl = (value: string): HttpUrl | undefined =>
-  isHttpOrHttpsUrl(value) ? (value as HttpUrl) : undefined
+  // isHttpOrHttpsUrl(value) is boolean.
+  match(isHttpOrHttpsUrl(value))
+    .with(true, () => value as HttpUrl)
+    .with(false, () => undefined)
+    .exhaustive()
 
 /**
  * ISO 8601 timestamp string (UTC with milliseconds).

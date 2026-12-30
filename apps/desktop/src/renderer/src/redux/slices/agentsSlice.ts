@@ -1,5 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
+import { match, P } from 'ts-pattern'
 
 import type { RootState } from '@/renderer/src/redux/store'
 import type { Agent, RemoveAllFromAgentResult } from '@/shared/types'
@@ -48,16 +49,21 @@ export const removeAllSymlinksFromAgent = createAsyncThunk<
   RemoveAllFromAgentResult,
   Agent
 >('agents/removeAllSymlinks', async (agent) => {
-  if (!agent.filesystemIdentity) {
-    throw new Error(
-      'Agent skills folder changed since review. Rescan before deleting.',
+  // agent.filesystemIdentity is FilesystemEntryIdentity | undefined.
+  return match(agent.filesystemIdentity)
+    .with(undefined, () => {
+      throw new Error(
+        'Agent skills folder changed since review. Rescan before deleting.',
+      )
+    })
+    .with(P.nonNullable, async (filesystemIdentity) =>
+      window.electron.skills.removeAllFromAgent({
+        agentId: agent.id,
+        agentPath: agent.path,
+        filesystemIdentity: filesystemIdentity,
+      }),
     )
-  }
-  return window.electron.skills.removeAllFromAgent({
-    agentId: agent.id,
-    agentPath: agent.path,
-    filesystemIdentity: agent.filesystemIdentity,
-  })
+    .exhaustive()
 })
 
 const agentsSlice = createSlice({

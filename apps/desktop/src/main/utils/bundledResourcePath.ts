@@ -1,6 +1,7 @@
 import { basename, join } from 'node:path'
 
 import { app } from 'electron'
+import { match } from 'ts-pattern'
 
 import { toAbsolutePath } from '@/shared/types'
 import type { AbsolutePath } from '@/shared/types'
@@ -17,11 +18,17 @@ export function bundledResourcePath(
   folder: string,
   filename: string,
 ): AbsolutePath {
-  if (app.isPackaged)
-    return toAbsolutePath(join(process.resourcesPath, folder, filename))
-  const appPath = app.getAppPath()
-  // `pnpm dev` starts the package folder; E2E starts the built file in out/main.
-  const packageRoot =
-    basename(appPath) === 'main' ? join(appPath, '../..') : appPath
-  return toAbsolutePath(join(packageRoot, 'resources', folder, filename))
+  // app.isPackaged is boolean.
+  return match(app.isPackaged)
+    .with(true, () =>
+      toAbsolutePath(join(process.resourcesPath, folder, filename)),
+    )
+    .with(false, () => {
+      const appPath = app.getAppPath()
+      // `pnpm dev` starts the package folder; E2E starts the built file in out/main.
+      const packageRoot =
+        basename(appPath) === 'main' ? join(appPath, '../..') : appPath
+      return toAbsolutePath(join(packageRoot, 'resources', folder, filename))
+    })
+    .exhaustive()
 }

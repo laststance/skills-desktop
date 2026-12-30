@@ -567,6 +567,28 @@ describe('uiSlice sync thunks', () => {
 })
 
 describe('uiSlice bookmark detail modal', () => {
+  test('a category that is not created yet has no delete step', async () => {
+    // Arrange
+    const store = await createTestStore()
+    const {
+      openBookmarkCategoryEditor,
+      setBookmarkCategoryDeleteConfirmation,
+    } = await import('./uiSlice')
+    store.dispatch(
+      openBookmarkCategoryEditor({ pickerId: 'installed', categoryId: null }),
+    )
+
+    // Act
+    store.dispatch(setBookmarkCategoryDeleteConfirmation(true))
+
+    // Assert
+    expect(store.getState().ui.bookmarkCategoryEditor).toEqual({
+      pickerId: 'installed',
+      categoryId: null,
+      confirmingDelete: false,
+    })
+  })
+
   test('closing an old picker preserves the current editor until its category is deleted', async () => {
     // Arrange
     const store = await createTestStore()

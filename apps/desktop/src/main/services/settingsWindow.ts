@@ -1,6 +1,7 @@
 import { join } from 'path'
 
 import { app, BrowserWindow } from 'electron'
+import { match, P } from 'ts-pattern'
 
 import { attachExternalLinkHandler } from '@/main/utils/attachExternalLinkHandler'
 import { isE2EBackgroundLaunch } from '@/main/utils/e2eEnv'
@@ -58,8 +59,13 @@ export function createOrFocusSettingsWindow(): void {
   window.on('ready-to-show', () => {
     // E2E: never reveal the Settings window — see the JSDoc on
     // `isE2EBackgroundLaunch` in src/main/utils/e2eEnv.ts.
-    if (isE2EBackgroundLaunch) return
-    window.show()
+    // isE2EBackgroundLaunch is boolean.
+    return match(isE2EBackgroundLaunch)
+      .with(true, () => undefined)
+      .with(false, () => {
+        window.show()
+      })
+      .exhaustive()
   })
 
   window.on('closed', () => {
@@ -69,11 +75,15 @@ export function createOrFocusSettingsWindow(): void {
   // Dev: hot-reload via electron-vite renderer URL with explicit hash.
   // Prod: load the bundled HTML file directly.
   const rendererUrl = process.env['ELECTRON_RENDERER_URL']
-  if (!app.isPackaged && rendererUrl) {
-    window.loadURL(`${rendererUrl}/settings/index.html`)
-  } else {
-    window.loadFile(join(__dirname, '../renderer/settings/index.html'))
-  }
+  // app.isPackaged is boolean, rendererUrl is string | undefined.
+  match([app.isPackaged, rendererUrl])
+    .with([true, P._], [false, P.union(undefined, '')], () => {
+      window.loadFile(join(__dirname, '../renderer/settings/index.html'))
+    })
+    .with([false, P.string], () => {
+      window.loadURL(`${rendererUrl}/settings/index.html`)
+    })
+    .exhaustive()
 
   settingsWindow = window
 }

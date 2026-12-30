@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { match, P } from 'ts-pattern'
 
 import type { DialogContent } from '@/renderer/src/components/ui/dialog'
 
@@ -35,13 +36,19 @@ export function useDialogFocusReturn(): DialogFocusHandlers {
       const opener = openerRef.current ?? handedOnOpener
       openerRef.current = null
       // The next dialog keeps the focus, and returns it when it closes.
-      if (isOutsideOpenDialog(opener)) {
-        handedOnOpener = opener
-        return
-      }
-      handedOnOpener = null
-      if (opener !== null && takesFocus(opener)) focusMainWhenRemoved(opener)
-      else focusMain()
+      // isOutsideOpenDialog(opener) is boolean.
+      return match(isOutsideOpenDialog(opener))
+        .with(true, () => {
+          handedOnOpener = opener
+          return
+        })
+        .with(false, () => {
+          handedOnOpener = null
+          if (opener !== null && takesFocus(opener))
+            focusMainWhenRemoved(opener)
+          else focusMain()
+        })
+        .exhaustive()
     },
   }
 }
@@ -58,7 +65,11 @@ function findOpener(active: Element | null): HTMLElement | null {
   const menuButtonId = active
     ?.closest('[role="menu"]')
     ?.getAttribute('aria-labelledby')
-  const opener = menuButtonId ? document.getElementById(menuButtonId) : active
+  // menuButtonId is string | null | undefined.
+  const opener = match(menuButtonId)
+    .with(P.nullish, '', () => active)
+    .with(P.string, (menuButtonId) => document.getElementById(menuButtonId))
+    .exhaustive()
   const target = opener?.closest('[role="tree"]') ?? opener
   return target instanceof HTMLElement && target !== document.body
     ? target

@@ -115,11 +115,17 @@ export const About = function About(): React.ReactElement {
         >
           Check for updates
         </Button>
-        {!isUpdaterAvailable && (
-          <p className="text-settings-description text-muted-foreground">
-            Auto-updates are disabled in development builds.
-          </p>
-        )}
+        {
+          // isUpdaterAvailable is boolean.
+          match(isUpdaterAvailable)
+            .with(false, () => (
+              <p className="text-settings-description text-muted-foreground">
+                Auto-updates are disabled in development builds.
+              </p>
+            ))
+            .with(true, () => null)
+            .exhaustive()
+        }
         {status && (
           <p
             className="text-settings-description text-muted-foreground"

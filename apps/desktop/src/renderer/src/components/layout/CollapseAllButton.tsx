@@ -1,5 +1,6 @@
 import { ChevronsDownUp } from 'lucide-react'
 import type React from 'react'
+import { match } from 'ts-pattern'
 
 import {
   Tooltip,
@@ -34,12 +35,20 @@ export const CollapseAllButton = function CollapseAllButton({
           aria-disabled={!hasOpenSkill}
           className={cn(
             'flex size-6 items-center justify-center rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            hasOpenSkill
-              ? 'hover:bg-foreground/10 hover:text-foreground'
-              : 'cursor-not-allowed',
+            // hasOpenSkill is boolean.
+            match(hasOpenSkill)
+              .with(true, () => 'hover:bg-foreground/10 hover:text-foreground')
+              .with(false, () => 'cursor-not-allowed')
+              .exhaustive(),
           )}
           onClick={() => {
-            if (hasOpenSkill) onCollapse()
+            // hasOpenSkill is boolean.
+            match(hasOpenSkill)
+              .with(true, () => {
+                onCollapse()
+              })
+              .with(false, () => undefined)
+              .exhaustive()
           }}
         >
           {/* Faint here and not on the button, which would fade its focus ring too. */}

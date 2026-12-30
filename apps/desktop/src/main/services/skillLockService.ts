@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
+import { match, P } from 'ts-pattern'
 import { z } from 'zod'
 
 import {
@@ -151,11 +152,16 @@ export async function runLockWrite<T>(
       recoveryCommittedWithinMutation = undefined
       // Bytes returned by the atomic writer describe the commit even when an
       // external writer tears the live pathname before this checkpoint runs.
-      if (committedLockBytes !== undefined) {
-        snapshot = { status: 'intact', bytes: committedLockBytes }
-        return
-      }
-      snapshot = await snapshotLock()
+      // committedLockBytes is SkillLockText | undefined.
+      return match(committedLockBytes)
+        .with(P.nonNullable, async (committedLockBytes) => {
+          snapshot = { status: 'intact', bytes: committedLockBytes }
+          return
+        })
+        .with(undefined, async () => {
+          snapshot = await snapshotLock()
+        })
+        .exhaustive()
     }
     try {
       // Recovery belongs before the checkpoint. Otherwise a mutation that starts
@@ -192,10 +198,15 @@ export async function runLockWrite<T>(
  */
 export function getSkillLockPath(): AbsolutePath {
   const xdgStateHome = process.env.XDG_STATE_HOME
-  if (xdgStateHome) {
-    return toAbsolutePath(join(xdgStateHome, 'skills', LOCK_FILE))
-  }
-  return toAbsolutePath(join(homedir(), '.agents', LOCK_FILE))
+  // xdgStateHome is string | undefined.
+  return match(xdgStateHome)
+    .with(undefined, '', () =>
+      toAbsolutePath(join(homedir(), '.agents', LOCK_FILE)),
+    )
+    .with(P.string, (xdgStateHome) =>
+      toAbsolutePath(join(xdgStateHome, 'skills', LOCK_FILE)),
+    )
+    .exhaustive()
 }
 
 /**
@@ -229,9 +240,19 @@ export async function readSkillLockText(): Promise<SkillFileRead> {
       target,
     )
     // A link to an image is no skill lock, and there is no text to show.
-    return read.status === 'ready' && read.kind === 'image'
-      ? { status: 'error', code: 'denied' }
-      : read
+    // read is SkillFileRead.
+    return match(read)
+      .returnType<SkillFileRead>()
+      .with({ status: 'ready', kind: 'image' }, () => ({
+        status: 'error',
+        code: 'denied',
+      }))
+      .with(
+        { status: 'error' },
+        { status: 'ready', kind: 'text' },
+        (read) => read,
+      )
+      .exhaustive()
   } catch (error) {
     return { status: 'error', code: skillFilesErrorCode(error) }
   }
@@ -264,19 +285,29 @@ async function snapshotLock(): Promise<LockSnapshot> {
     bytes = decoded
   } catch (error) {
     // No lock yet is the normal state of a fresh install, not a failed read.
-    if (isMissingPathError(error)) return { status: 'absent' }
-    console.warn('skillLockService: lock snapshot failed', {
-      code: errorCode(error),
-      message: extractErrorMessage(error),
-    })
-    return { status: 'untrusted' }
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<LockSnapshot>()
+      .with(true, () => ({ status: 'absent' }))
+      .with(false, () => {
+        console.warn('skillLockService: lock snapshot failed', {
+          code: errorCode(error),
+          message: extractErrorMessage(error),
+        })
+        return { status: 'untrusted' }
+      })
+      .exhaustive()
   }
   // Raw envelope validation, deliberately NOT {@link readSkillLockKeys}: that
   // reports a lock written by a NEWER CLI as unavailable, and treating that as
   // damage here would clobber a legitimate write with our stale copy. Bare `{}`
   // is not a legitimate empty lock; the real empty state is `{version,skills:{}}`.
-  if (!isSkillLockEnvelopeBytes(bytes)) return { status: 'untrusted' }
-  return { status: 'intact', bytes }
+  // isSkillLockEnvelopeBytes(bytes) is boolean.
+  return match(isSkillLockEnvelopeBytes(bytes))
+    .returnType<LockSnapshot>()
+    .with(false, () => ({ status: 'untrusted' }))
+    .with(true, () => ({ status: 'intact', bytes }))
+    .exhaustive()
 }
 
 /**
@@ -445,23 +476,29 @@ async function readSkillLockKeys(): Promise<LockReadResult> {
 
   try {
     const parsed = skillLockSchema.safeParse(JSON.parse(content))
-    if (!parsed.success) return { status: 'unavailable' }
-    // The CLI wipes any lock below its current version, so those entries can
-    // never be reinstalled — nothing to prune, and nothing is wrong.
-    if (parsed.data.version < SUPPORTED_LOCK_VERSION) {
-      return { status: 'ok', keys: [] }
-    }
-    // A newer CLI wrote a format this build has never seen. Its keys may not
-    // map onto directories the way `sanitizeName` assumes here, so this is the
-    // same "one side of the comparison is missing" case as an unreadable file:
-    // report nothing rather than prune against a guess.
-    if (parsed.data.version > SUPPORTED_LOCK_VERSION) {
-      return { status: 'unavailable' }
-    }
-    return {
-      status: 'ok',
-      keys: Object.keys(parsed.data.skills).map(toSkillName),
-    }
+    // parsed.success is boolean.
+    return match(parsed)
+      .returnType<LockReadResult>()
+      .with({ success: false }, () => ({ status: 'unavailable' }))
+      .with({ success: true }, (parsed) => {
+        // The CLI wipes any lock below its current version, so those entries can
+        // never be reinstalled — nothing to prune, and nothing is wrong.
+        if (parsed.data.version < SUPPORTED_LOCK_VERSION) {
+          return { status: 'ok', keys: [] }
+        }
+        // A newer CLI wrote a format this build has never seen. Its keys may not
+        // map onto directories the way `sanitizeName` assumes here, so this is the
+        // same "one side of the comparison is missing" case as an unreadable file:
+        // report nothing rather than prune against a guess.
+        if (parsed.data.version > SUPPORTED_LOCK_VERSION) {
+          return { status: 'unavailable' }
+        }
+        return {
+          status: 'ok',
+          keys: Object.keys(parsed.data.skills).map(toSkillName),
+        }
+      })
+      .exhaustive()
   } catch (error) {
     console.error('skillLockService: lock is not valid JSON', {
       message: extractErrorMessage(error),
@@ -492,7 +529,12 @@ async function probeSourcePresence(
     await fs.stat(path)
     return 'present'
   } catch (error) {
-    return isMissingPathError(error) ? 'absent' : 'unknown'
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<SourcePresence>()
+      .with(true, () => 'absent')
+      .with(false, () => 'unknown')
+      .exhaustive()
   }
 }
 
@@ -540,12 +582,18 @@ async function readTrashedSourceDirNames(): Promise<TrashReadResult> {
     entries = await fs.readdir(TRASH_DIR)
   } catch (error) {
     // No trash directory is the normal state: nothing is staged for undo.
-    if (isMissingPathError(error)) return { status: 'ok', dirNames }
-    console.error('skillLockService: trash unreadable', {
-      code: errorCode(error),
-      message: extractErrorMessage(error),
-    })
-    return { status: 'unavailable' }
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<TrashReadResult>()
+      .with(true, () => ({ status: 'ok', dirNames }))
+      .with(false, () => {
+        console.error('skillLockService: trash unreadable', {
+          code: errorCode(error),
+          message: extractErrorMessage(error),
+        })
+        return { status: 'unavailable' }
+      })
+      .exhaustive()
   }
 
   // Set by the reads below rather than returned, because one blind entry
@@ -567,57 +615,66 @@ async function readTrashedSourceDirNames(): Promise<TrashReadResult> {
       // record alive just lets `skills -g update` reinstall a deleted skill.
       // Where the source is still at its original path (the EXDEV arm), the
       // per-key presence probe already keeps that record out of the stale list.
-      if (await isManualRecoveryEntry(entryDir)) return null
-      let raw: string
-      try {
-        raw = await fs.readFile(join(entryDir, 'manifest.json'), 'utf-8')
-      } catch (error) {
-        // A foreign file in the trash simply has no manifest. Any other read
-        // failure is an entry we cannot see into, and it may be the one holding
-        // the lock record for a skill still inside its undo window.
-        //
-        // A MISSING manifest is only benign when the entry is not ours.
-        // `moveToTrash` now builds each entry under a staged name and publishes
-        // it with one rename, so a published entry always carries its manifest.
-        // Two cases still reach here: an entry written by the pre-staging build
-        // that was killed mid-move, and one whose manifest was deleted or
-        // truncated after the fact. Both may still hold a skill whose undo is
-        // live, and treating them as foreign would drop it.
-        // Only our entries carry a parseable tombstone id as their name; a
-        // half-built `.staging-` entry deliberately does not, because a leaked
-        // one would otherwise take this scan to `unavailable` for good.
-        if (
-          isMissingPathError(error) &&
-          tombstoneIdSchema.safeParse(entryName).success
-        ) {
-          hasUnreadableEntry = true
-          return null
-        }
-        if (!isMissingPathError(error)) {
-          console.error('skillLockService: trash entry unreadable', {
-            entryName,
-            code: errorCode(error),
-            message: extractErrorMessage(error),
-          })
-          hasUnreadableEntry = true
-        }
-        return null
-      }
-      try {
-        return manifestSchema.parse(JSON.parse(raw))
-      } catch {
-        // Unparseable manifest: Undo reads the same file, so it could not
-        // restore this entry either. It is holding nothing back.
-        return null
-      }
+      // await isManualRecoveryEntry(entryDir) is boolean.
+      return match(await isManualRecoveryEntry(entryDir))
+        .with(true, async () => null)
+        .with(false, async () => {
+          let raw: string
+          try {
+            raw = await fs.readFile(join(entryDir, 'manifest.json'), 'utf-8')
+          } catch (error) {
+            // A foreign file in the trash simply has no manifest. Any other read
+            // failure is an entry we cannot see into, and it may be the one holding
+            // the lock record for a skill still inside its undo window.
+            //
+            // A MISSING manifest is only benign when the entry is not ours.
+            // `moveToTrash` now builds each entry under a staged name and publishes
+            // it with one rename, so a published entry always carries its manifest.
+            // Two cases still reach here: an entry written by the pre-staging build
+            // that was killed mid-move, and one whose manifest was deleted or
+            // truncated after the fact. Both may still hold a skill whose undo is
+            // live, and treating them as foreign would drop it.
+            // Only our entries carry a parseable tombstone id as their name; a
+            // half-built `.staging-` entry deliberately does not, because a leaked
+            // one would otherwise take this scan to `unavailable` for good.
+            if (
+              isMissingPathError(error) &&
+              tombstoneIdSchema.safeParse(entryName).success
+            ) {
+              hasUnreadableEntry = true
+              return null
+            }
+            if (!isMissingPathError(error)) {
+              console.error('skillLockService: trash entry unreadable', {
+                entryName,
+                code: errorCode(error),
+                message: extractErrorMessage(error),
+              })
+              hasUnreadableEntry = true
+            }
+            return null
+          }
+          try {
+            return manifestSchema.parse(JSON.parse(raw))
+          } catch {
+            // Unparseable manifest: Undo reads the same file, so it could not
+            // restore this entry either. It is holding nothing back.
+            return null
+          }
+        })
+        .exhaustive()
     }),
   )
   if (hasUnreadableEntry) return { status: 'unavailable' }
 
   for (const manifest of manifests) {
-    if (manifest?.kind === 'source-backed') {
-      dirNames.add(toSkillFolderName(basename(manifest.sourcePath)))
-    }
+    // manifest?.kind is 'source-backed' | 'local-only' | undefined.
+    match(manifest)
+      .with({ kind: 'source-backed' }, (manifest) => {
+        dirNames.add(toSkillFolderName(basename(manifest.sourcePath)))
+      })
+      .with(null, { kind: 'local-only' }, () => undefined)
+      .exhaustive()
   }
   return { status: 'ok', dirNames }
 }
@@ -794,86 +851,94 @@ export async function scanStaleLockEntries(): Promise<StaleLockScanResult> {
   // Read through the same queue every lock write uses, so this app's own
   // writes are never observed half-done.
   const lock = await runLockWrite(readSkillLockKeys)
-  if (lock.status !== 'ok') return { status: 'unavailable' }
-  if (lock.keys.length === 0) return { status: 'ok', names: [], unprunable: [] }
+  // lock.status is 'unavailable' | 'ok'.
+  return match(lock)
+    .returnType<Promise<StaleLockScanResult>>()
+    .with({ status: 'unavailable' }, async () => ({ status: 'unavailable' }))
+    .with({ status: 'ok' }, async (lock) => {
+      if (lock.keys.length === 0)
+        return { status: 'ok', names: [], unprunable: [] }
 
-  // Probe the source root first. If it is missing or unreadable, every lookup
-  // below would report ENOENT and the whole lock would present as stale.
-  if (!(await isSourceRootReadable())) return { status: 'unavailable' }
+      // Probe the source root first. If it is missing or unreadable, every lookup
+      // below would report ENOENT and the whole lock would present as stale.
+      if (!(await isSourceRootReadable())) return { status: 'unavailable' }
 
-  const byDirName = buildUniqueDirNameIndex(lock.keys)
+      const byDirName = buildUniqueDirNameIndex(lock.keys)
 
-  // `buildUniqueDirNameIndex` deletes every directory name two keys claim, so
-  // a key with no entry there is exactly a collided one. Reported rather than
-  // dropped: silently omitting them is what left a colliding pair unprunable
-  // with nothing in the UI saying why, while `skills -g update` kept
-  // resurrecting both. No extra I/O — the index is already built.
-  const collided: UnprunableLockEntry[] = lock.keys
-    .filter((key) => !byDirName.has(sanitizeName(key)))
-    .map((name) => ({ name, reason: 'name-collision' }))
+      // `buildUniqueDirNameIndex` deletes every directory name two keys claim, so
+      // a key with no entry there is exactly a collided one. Reported rather than
+      // dropped: silently omitting them is what left a colliding pair unprunable
+      // with nothing in the UI saying why, while `skills -g update` kept
+      // resurrecting both. No extra I/O — the index is already built.
+      const collided: UnprunableLockEntry[] = lock.keys
+        .filter((key) => !byDirName.has(sanitizeName(key)))
+        .map((name) => ({ name, reason: 'name-collision' }))
 
-  // Probe absence FIRST, read the trash SECOND. The order is load-bearing and
-  // must not be swapped back: a delete landing mid-scan moves the source dir
-  // away and stages a tombstone, so reading the trash first would miss the new
-  // entry and then see the directory gone — reporting a skill the user can
-  // still Undo as stale. With the trash as the later observation, anything that
-  // entered it during the scan is still caught.
-  const absentDirNames = new Set<string>()
-  await Promise.all(
-    Array.from(byDirName.keys(), async (dirName) => {
-      // Only provable absence counts. `unknown` stays out of the stale list for
-      // the same reason it blocks a prune: doubt is not evidence of deletion.
-      if (
-        (await probeSourcePresence(
-          toAbsolutePath(join(SOURCE_DIR, dirName)),
-        )) === 'absent'
-      ) {
-        absentDirNames.add(dirName)
+      // Probe absence FIRST, read the trash SECOND. The order is load-bearing and
+      // must not be swapped back: a delete landing mid-scan moves the source dir
+      // away and stages a tombstone, so reading the trash first would miss the new
+      // entry and then see the directory gone — reporting a skill the user can
+      // still Undo as stale. With the trash as the later observation, anything that
+      // entered it during the scan is still caught.
+      const absentDirNames = new Set<string>()
+      await Promise.all(
+        Array.from(byDirName.keys(), async (dirName) => {
+          // Only provable absence counts. `unknown` stays out of the stale list for
+          // the same reason it blocks a prune: doubt is not evidence of deletion.
+          if (
+            (await probeSourcePresence(
+              toAbsolutePath(join(SOURCE_DIR, dirName)),
+            )) === 'absent'
+          ) {
+            absentDirNames.add(dirName)
+          }
+        }),
+      )
+
+      const trashed = await readTrashedSourceDirNames()
+      if (trashed.status !== 'ok') return { status: 'unavailable' }
+
+      const stale: SkillName[] = []
+      for (const [dirName, key] of byDirName) {
+        // Still restorable from the trash: the record is not stale yet.
+        if (!absentDirNames.has(dirName) || trashed.dirNames.has(dirName))
+          continue
+        // Restorable from a backup of Protect. Offering it would only be skipped.
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- runs only for names already proven absent, which are normally none.
+        if (await isKeptByProtect(dirName)) continue
+        stale.push(key)
       }
-    }),
-  )
 
-  const trashed = await readTrashedSourceDirNames()
-  if (trashed.status !== 'ok') return { status: 'unavailable' }
+      // Runs over the already-proven-stale list ONLY, never the whole lock. Each
+      // call is one `lstat` per agent, and this scan fires on a timer and on every
+      // refresh — over every key it would be a filesystem storm, over a stale list
+      // that is normally empty it costs nothing. The prune keeps its own copy of
+      // this check as the TOCTOU backstop; this one exists so the user is told
+      // BEFORE clicking a button that would only ever report a failure.
+      const holdsAgentCopy = await Promise.all(
+        stale.map(async (key) => holdsRealAgentDirectory(sanitizeName(key))),
+      )
 
-  const stale: SkillName[] = []
-  for (const [dirName, key] of byDirName) {
-    // Still restorable from the trash: the record is not stale yet.
-    if (!absentDirNames.has(dirName) || trashed.dirNames.has(dirName)) continue
-    // Restorable from a backup of Protect. Offering it would only be skipped.
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- runs only for names already proven absent, which are normally none.
-    if (await isKeptByProtect(dirName)) continue
-    stale.push(key)
-  }
+      const names = stale.filter((_, index) => !holdsAgentCopy[index])
+      const unprunable: UnprunableLockEntry[] = [
+        ...collided,
+        ...stale
+          .filter((_, index) => holdsAgentCopy[index])
+          .map((name): UnprunableLockEntry => ({ name, reason: 'agent-copy' })),
+      ]
 
-  // Runs over the already-proven-stale list ONLY, never the whole lock. Each
-  // call is one `lstat` per agent, and this scan fires on a timer and on every
-  // refresh — over every key it would be a filesystem storm, over a stale list
-  // that is normally empty it costs nothing. The prune keeps its own copy of
-  // this check as the TOCTOU backstop; this one exists so the user is told
-  // BEFORE clicking a button that would only ever report a failure.
-  const holdsAgentCopy = await Promise.all(
-    stale.map(async (key) => holdsRealAgentDirectory(sanitizeName(key))),
-  )
-
-  const names = stale.filter((_, index) => !holdsAgentCopy[index])
-  const unprunable: UnprunableLockEntry[] = [
-    ...collided,
-    ...stale
-      .filter((_, index) => holdsAgentCopy[index])
-      .map((name): UnprunableLockEntry => ({ name, reason: 'agent-copy' })),
-  ]
-
-  return {
-    status: 'ok',
-    names: names.sort(),
-    // Code-unit order, matching `names.sort()` above. `localeCompare` would
-    // order these differently under the renderer's ICU than under the node
-    // test lane, which is not something a result shape should depend on.
-    unprunable: unprunable.sort((a, b) =>
-      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-    ),
-  }
+      return {
+        status: 'ok',
+        names: names.sort(),
+        // Code-unit order, matching `names.sort()` above. `localeCompare` would
+        // order these differently under the renderer's ICU than under the node
+        // test lane, which is not something a result shape should depend on.
+        unprunable: unprunable.sort((a, b) =>
+          a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+        ),
+      }
+    })
+    .exhaustive()
 }
 
 /**
@@ -908,146 +973,215 @@ async function pruneInsideQueue(
       skipped: [],
       failed: [],
     }
-    if (requested.length === 0) return empty
+    // requested is readonly SkillName[].
+    return match(requested)
+      .with([], async () => empty)
+      .with([P._, ...P.array()], async () => {
+        const before = await readSkillLockKeys()
+        // before.status is 'unavailable' | 'ok'.
+        return match(before)
+          .with({ status: 'unavailable' }, async () => ({
+            ...empty,
+            failed: [...requested],
+          }))
+          .with({ status: 'ok' }, async (before) => {
+            // The same root probe the scan performs, for the same reason. Without it an
+            // unmounted volume or a renamed root makes every per-skill stat ENOENT, so
+            // every requested key looks provably absent and the entire lock is pruned.
+            // await isSourceRootReadable() is boolean.
+            return match(await isSourceRootReadable())
+              .with(false, async () => ({ ...empty, failed: [...requested] }))
+              .with(true, async () => {
+                const tracked = new Set(before.keys)
+                // Rebuilt from the lock as it is NOW, not as the scan saw it. Between scan
+                // and confirm another key can appear that sanitizes to the same directory,
+                // and upstream `removeSkillFromLock` is last-write-wins over sanitized
+                // names — delegating then would delete the OTHER record.
+                const unambiguousOwners = buildUniqueDirNameIndex(before.keys)
+                const targets: SkillName[] = []
+                const skipped: SkillName[] = []
+                // Records we could neither confirm stale nor clear. They belong in
+                // `failed`, never in `skipped`: per {@link PruneLockEntriesResult}
+                // `skipped` is a benign no-op the UI reports as "the skill came back",
+                // while these are still stale and the user has to see that.
+                const unverifiable: SkillName[] = []
+                // Kept apart from `unverifiable` even though both end in `failed`: this is
+                // "two records claim one directory", a state the user can act on by
+                // renaming, not an I/O error that might clear itself. The split is also the
+                // seam the scan-side half lands on — see TODOS.md P2, which needs this
+                // distinction to reach the dashboard as its own status.
+                const collided: SkillName[] = []
+                for (const name of requested) {
+                  // Already gone from the lock — nothing to remove, and nothing is wrong.
+                  if (!tracked.has(name)) {
+                    skipped.push(name)
+                    continue
+                  }
+                  // Another key now owns this directory name too, so "does its source
+                  // exist" no longer answers anything about THIS record.
+                  if (unambiguousOwners.get(sanitizeName(name)) !== name) {
+                    collided.push(name)
+                    continue
+                  }
+                  // react-doctor-disable-next-line react-doctor/async-await-in-loop -- revalidation must stay inside the lock-write mutex; a Promise.all here would still be serialized by it and the batch is at most a screenful of names.
+                  const presence = await probeSourcePresence(
+                    toAbsolutePath(join(SOURCE_DIR, sanitizeName(name))),
+                  )
+                  // The skill came back on disk, so the record is live again.
+                  // presence is SourcePresence.
+                  match(presence)
+                    .with('present', () => {
+                      skipped.push(name)
+                    })
+                    .with('absent', () => {
+                      targets.push(name)
+                    })
+                    .with('unknown', () => {
+                      unverifiable.push(name)
+                    })
+                    .exhaustive()
+                }
 
-    const before = await readSkillLockKeys()
-    if (before.status !== 'ok') {
-      return { ...empty, failed: [...requested] }
-    }
+                // targets is SkillName[].
+                return match(targets)
+                  .with([], async () => ({
+                    ...empty,
+                    skipped,
+                    failed: [...unverifiable, ...collided],
+                  }))
+                  .with([P._, ...P.array()], async () => {
+                    // Absence was probed above; read the trash AFTER it. Same load-bearing
+                    // order as {@link scanStaleLockEntries} and it must not be swapped: a
+                    // delete landing mid-revalidation stages a tombstone, and only with the
+                    // trash as the later observation is that new entry still seen.
+                    // `moveToTrash` does not join this mutex, so such a delete really can land
+                    // here — "delete X, reinstall X, delete X again" leaves the first
+                    // eviction's queued prune pointing at a record the second delete can still
+                    // restore.
+                    const trashed = await readTrashedSourceDirNames()
+                    // Fail closed. The scan reports nothing when the trash is unreadable; here
+                    // the same doubt must block a delete, never authorize one. The blocked
+                    // names go to `failed`, not `skipped`: per {@link PruneLockEntriesResult}
+                    // `skipped` means "dropped before the call" (untracked, or the skill came
+                    // back) and the UI reports it as a benign no-op, while these records are
+                    // still stale and unverifiable — the user has to see that.
+                    // trashed.status is 'unavailable' | 'ok'.
+                    return match(trashed)
+                      .with({ status: 'unavailable' }, async () => ({
+                        ...empty,
+                        skipped,
+                        failed: [...unverifiable, ...collided, ...targets],
+                      }))
+                      .with({ status: 'ok' }, async (trashed) => {
+                        const removable: SkillName[] = []
+                        for (const name of targets) {
+                          // Still restorable: a newer delete of this name is inside its undo
+                          // window, so pruning now would strand the skill it brings back.
+                          // The same goes for a protected skill that Restore can bring back: a prune
+                          // would delete the agent links that Restore needs.
+                          const dirName = sanitizeName(name)
+                          if (
+                            trashed.dirNames.has(dirName) ||
+                            // react-doctor-disable-next-line react-doctor/async-await-in-loop -- like the checks above, this must stay inside the lock-write mutex.
+                            (await isKeptByProtect(dirName))
+                          ) {
+                            skipped.push(name)
+                          } else removable.push(name)
+                        }
 
-    // The same root probe the scan performs, for the same reason. Without it an
-    // unmounted volume or a renamed root makes every per-skill stat ENOENT, so
-    // every requested key looks provably absent and the entire lock is pruned.
-    if (!(await isSourceRootReadable())) {
-      return { ...empty, failed: [...requested] }
-    }
+                        // removable is SkillName[].
+                        return match(removable)
+                          .with([], async () => ({
+                            ...empty,
+                            skipped,
+                            failed: [...unverifiable, ...collided],
+                          }))
+                          .with([P._, ...P.array()], async () => {
+                            // Last line before an irreversible delegation. See
+                            // {@link holdsRealAgentDirectory}: the CLI would recursively delete this
+                            // name out of every agent directory, symlink or not.
+                            const delegable: SkillName[] = []
+                            const refused: SkillName[] = []
+                            for (const name of removable) {
+                              // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the check must stay inside the lock-write mutex, and the batch is at most a screenful of names.
+                              // holdsRealAgentDirectory() is boolean.
+                              match(
+                                await holdsRealAgentDirectory(
+                                  sanitizeName(name),
+                                ),
+                              )
+                                .with(true, () => {
+                                  refused.push(name)
+                                })
+                                .with(false, () => {
+                                  delegable.push(name)
+                                })
+                                .exhaustive()
+                            }
 
-    const tracked = new Set(before.keys)
-    // Rebuilt from the lock as it is NOW, not as the scan saw it. Between scan
-    // and confirm another key can appear that sanitizes to the same directory,
-    // and upstream `removeSkillFromLock` is last-write-wins over sanitized
-    // names — delegating then would delete the OTHER record.
-    const unambiguousOwners = buildUniqueDirNameIndex(before.keys)
-    const targets: SkillName[] = []
-    const skipped: SkillName[] = []
-    // Records we could neither confirm stale nor clear. They belong in
-    // `failed`, never in `skipped`: per {@link PruneLockEntriesResult}
-    // `skipped` is a benign no-op the UI reports as "the skill came back",
-    // while these are still stale and the user has to see that.
-    const unverifiable: SkillName[] = []
-    // Kept apart from `unverifiable` even though both end in `failed`: this is
-    // "two records claim one directory", a state the user can act on by
-    // renaming, not an I/O error that might clear itself. The split is also the
-    // seam the scan-side half lands on — see TODOS.md P2, which needs this
-    // distinction to reach the dashboard as its own status.
-    const collided: SkillName[] = []
-    for (const name of requested) {
-      // Already gone from the lock — nothing to remove, and nothing is wrong.
-      if (!tracked.has(name)) {
-        skipped.push(name)
-        continue
-      }
-      // Another key now owns this directory name too, so "does its source
-      // exist" no longer answers anything about THIS record.
-      if (unambiguousOwners.get(sanitizeName(name)) !== name) {
-        collided.push(name)
-        continue
-      }
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- revalidation must stay inside the lock-write mutex; a Promise.all here would still be serialized by it and the batch is at most a screenful of names.
-      const presence = await probeSourcePresence(
-        toAbsolutePath(join(SOURCE_DIR, sanitizeName(name))),
-      )
-      // The skill came back on disk, so the record is live again.
-      if (presence === 'present') skipped.push(name)
-      else if (presence === 'absent') targets.push(name)
-      else unverifiable.push(name)
-    }
+                            // delegable is SkillName[].
+                            return match(delegable)
+                              .with([], async () => ({
+                                ...empty,
+                                skipped,
+                                failed: [
+                                  ...unverifiable,
+                                  ...collided,
+                                  ...refused,
+                                ],
+                              }))
+                              .with([P._, ...P.array()], async () => {
+                                // Raw keys, not sanitized — the CLI looks the record up by raw name and
+                                // sanitizes internally when it resolves paths.
+                                await skillManager.remove(delegable, {
+                                  onLockCommit: advanceSnapshot,
+                                })
 
-    if (targets.length === 0)
-      return { ...empty, skipped, failed: [...unverifiable, ...collided] }
-
-    // Absence was probed above; read the trash AFTER it. Same load-bearing
-    // order as {@link scanStaleLockEntries} and it must not be swapped: a
-    // delete landing mid-revalidation stages a tombstone, and only with the
-    // trash as the later observation is that new entry still seen.
-    // `moveToTrash` does not join this mutex, so such a delete really can land
-    // here — "delete X, reinstall X, delete X again" leaves the first
-    // eviction's queued prune pointing at a record the second delete can still
-    // restore.
-    const trashed = await readTrashedSourceDirNames()
-    // Fail closed. The scan reports nothing when the trash is unreadable; here
-    // the same doubt must block a delete, never authorize one. The blocked
-    // names go to `failed`, not `skipped`: per {@link PruneLockEntriesResult}
-    // `skipped` means "dropped before the call" (untracked, or the skill came
-    // back) and the UI reports it as a benign no-op, while these records are
-    // still stale and unverifiable — the user has to see that.
-    if (trashed.status !== 'ok')
-      return {
-        ...empty,
-        skipped,
-        failed: [...unverifiable, ...collided, ...targets],
-      }
-
-    const removable: SkillName[] = []
-    for (const name of targets) {
-      // Still restorable: a newer delete of this name is inside its undo
-      // window, so pruning now would strand the skill it brings back.
-      // The same goes for a protected skill that Restore can bring back: a prune
-      // would delete the agent links that Restore needs.
-      const dirName = sanitizeName(name)
-      if (
-        trashed.dirNames.has(dirName) ||
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- like the checks above, this must stay inside the lock-write mutex.
-        (await isKeptByProtect(dirName))
-      ) {
-        skipped.push(name)
-      } else removable.push(name)
-    }
-
-    if (removable.length === 0)
-      return { ...empty, skipped, failed: [...unverifiable, ...collided] }
-
-    // Last line before an irreversible delegation. See
-    // {@link holdsRealAgentDirectory}: the CLI would recursively delete this
-    // name out of every agent directory, symlink or not.
-    const delegable: SkillName[] = []
-    const refused: SkillName[] = []
-    for (const name of removable) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- the check must stay inside the lock-write mutex, and the batch is at most a screenful of names.
-      if (await holdsRealAgentDirectory(sanitizeName(name))) refused.push(name)
-      else delegable.push(name)
-    }
-
-    if (delegable.length === 0)
-      return {
-        ...empty,
-        skipped,
-        failed: [...unverifiable, ...collided, ...refused],
-      }
-
-    // Raw keys, not sanitized — the CLI looks the record up by raw name and
-    // sanitizes internally when it resolves paths.
-    await skillManager.remove(delegable, { onLockCommit: advanceSnapshot })
-
-    const after = await readSkillLockKeys()
-    if (after.status !== 'ok') {
-      return {
-        pruned: [],
-        skipped,
-        failed: [...unverifiable, ...collided, ...delegable, ...refused],
-      }
-    }
-    const survivors = new Set(after.keys)
-    return {
-      pruned: delegable.filter((name) => !survivors.has(name)),
-      skipped,
-      failed: [
-        ...unverifiable,
-        ...collided,
-        ...delegable.filter((name) => survivors.has(name)),
-        ...refused,
-      ],
-    }
+                                const after = await readSkillLockKeys()
+                                // after.status is 'unavailable' | 'ok'.
+                                return match(after)
+                                  .with({ status: 'unavailable' }, () => ({
+                                    pruned: [],
+                                    skipped,
+                                    failed: [
+                                      ...unverifiable,
+                                      ...collided,
+                                      ...delegable,
+                                      ...refused,
+                                    ],
+                                  }))
+                                  .with({ status: 'ok' }, (after) => {
+                                    const survivors = new Set(after.keys)
+                                    return {
+                                      pruned: delegable.filter(
+                                        (name) => !survivors.has(name),
+                                      ),
+                                      skipped,
+                                      failed: [
+                                        ...unverifiable,
+                                        ...collided,
+                                        ...delegable.filter((name) =>
+                                          survivors.has(name),
+                                        ),
+                                        ...refused,
+                                      ],
+                                    }
+                                  })
+                                  .exhaustive()
+                              })
+                              .exhaustive()
+                          })
+                          .exhaustive()
+                      })
+                      .exhaustive()
+                  })
+                  .exhaustive()
+              })
+              .exhaustive()
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   })
 }
 
@@ -1063,7 +1197,13 @@ async function pruneInsideQueue(
  */
 export function queuePrune(name: SkillName): void {
   pruneQueue.add(name)
-  if (pruneFlushTimer) clearTimeout(pruneFlushTimer)
+  // pruneFlushTimer is Timeout | null.
+  match(pruneFlushTimer)
+    .with(P.nonNullable, (pruneFlushTimer) => {
+      clearTimeout(pruneFlushTimer)
+    })
+    .with(null, () => undefined)
+    .exhaustive()
   pruneFlushTimer = setTimeout(() => {
     void flushPruneQueue()
   }, PRUNE_FLUSH_DELAY_MS)
@@ -1082,15 +1222,23 @@ export async function flushPruneQueue(): Promise<void> {
   }
   const batch = Array.from(pruneQueue)
   pruneQueue.clear()
-  if (batch.length === 0) return
-
-  const result = await pruneLockEntries(batch)
-  if (result.failed.length > 0) {
-    console.error('skillLockService: prune failed', {
-      failed: result.failed,
-      hint: 'lock entries survived `skills remove`; the dashboard will offer them again',
+  // batch is SkillName[].
+  return match(batch)
+    .with([], async () => undefined)
+    .with([P._, ...P.array()], async () => {
+      const result = await pruneLockEntries(batch)
+      // result.failed is SkillName[].
+      match(result.failed)
+        .with([P._, ...P.array()], () => {
+          console.error('skillLockService: prune failed', {
+            failed: result.failed,
+            hint: 'lock entries survived `skills remove`; the dashboard will offer them again',
+          })
+        })
+        .with([], () => undefined)
+        .exhaustive()
     })
-  }
+    .exhaustive()
 }
 
 /**

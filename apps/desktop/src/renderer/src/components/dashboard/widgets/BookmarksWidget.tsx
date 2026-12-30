@@ -1,5 +1,6 @@
 import { Bookmark, ExternalLink, X } from 'lucide-react'
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
@@ -107,8 +108,9 @@ export const BookmarksWidget = function BookmarksWidget(): React.ReactElement {
     dispatch(removeBookmark(name))
   }
 
-  if (bookmarks.length === 0) {
-    return (
+  // bookmarks is BookmarkedSkill[].
+  return match(bookmarks)
+    .with([], () => (
       <div className="h-full w-full flex flex-col items-center justify-center gap-1 px-4 text-center">
         <Bookmark
           className="h-5 w-5 text-muted-foreground/60"
@@ -119,20 +121,19 @@ export const BookmarksWidget = function BookmarksWidget(): React.ReactElement {
           Bookmark a skill to find it here.
         </p>
       </div>
-    )
-  }
-
-  return (
-    <div className="h-full w-full overflow-y-auto py-1">
-      <ul className="flex flex-col gap-0.5 px-1">
-        {bookmarks.map((bookmark) => (
-          <BookmarkRow
-            key={bookmark.name}
-            bookmark={bookmark}
-            onRemove={handleRemove}
-          />
-        ))}
-      </ul>
-    </div>
-  )
+    ))
+    .with([P._, ...P.array()], () => (
+      <div className="h-full w-full overflow-y-auto py-1">
+        <ul className="flex flex-col gap-0.5 px-1">
+          {bookmarks.map((bookmark) => (
+            <BookmarkRow
+              key={bookmark.name}
+              bookmark={bookmark}
+              onRemove={handleRemove}
+            />
+          ))}
+        </ul>
+      </div>
+    ))
+    .exhaustive()
 }

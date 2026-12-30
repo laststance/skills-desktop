@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react'
 import { useId, useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -51,11 +52,17 @@ export function BookmarkCategoryEditor({
   const dispatch = useAppDispatch()
   const categories = useAppSelector(selectBookmarkCategories)
   const usage = useAppSelector((state) =>
-    category
-      ? selectBookmarkItems(state).filter(
-          (item) => item.categoryId === category.id,
-        ).length
-      : 0,
+    // category is BookmarkCategory | undefined.
+    match(category)
+      .with(
+        P.nonNullable,
+        (category) =>
+          selectBookmarkItems(state).filter(
+            (item) => item.categoryId === category.id,
+          ).length,
+      )
+      .with(undefined, () => 0)
+      .exhaustive(),
   )
   const [name, setName] = useState(category?.name ?? '')
   const [color, setColor] = useState(category?.color ?? 'blue')
@@ -65,32 +72,46 @@ export function BookmarkCategoryEditor({
   function save(event: React.FormEvent): void {
     event.preventDefault()
     const invalid = categoryNameError(name, categories, category?.id)
-    if (invalid) {
-      setError(invalid)
-      return
-    }
-    apply(() =>
-      dispatch(
-        saveBookmarkCategory({
-          category: {
-            id: category?.id ?? toBookmarkCategoryId(crypto.randomUUID()),
-            name,
-            color,
-          },
-          createFor: category ? undefined : skillName,
-        }),
-      ),
-    )
-    onClose()
+    // invalid is string | undefined.
+    return match(invalid)
+      .with(undefined, '', () => {
+        apply(() =>
+          dispatch(
+            saveBookmarkCategory({
+              category: {
+                id: category?.id ?? toBookmarkCategoryId(crypto.randomUUID()),
+                name,
+                color,
+              },
+              // category is BookmarkCategory | undefined.
+              createFor: match(category)
+                .with(P.nonNullable, () => undefined)
+                .with(undefined, () => skillName)
+                .exhaustive(),
+            }),
+          ),
+        )
+        onClose()
+      })
+      .with(P.string, (invalid) => {
+        setError(invalid)
+        return
+      })
+      .exhaustive()
   }
   function remove(): void {
-    if (!category) return
-    if (usage && !confirming) {
-      dispatch(setBookmarkCategoryDeleteConfirmation(true))
-      return
-    }
-    apply(() => dispatch(deleteBookmarkCategory(category.id)))
-    onClose()
+    // category is BookmarkCategory | undefined.
+    return match(category)
+      .with(undefined, () => undefined)
+      .with(P.nonNullable, (category) => {
+        if (usage && !confirming) {
+          dispatch(setBookmarkCategoryDeleteConfirmation(true))
+          return
+        }
+        apply(() => dispatch(deleteBookmarkCategory(category.id)))
+        onClose()
+      })
+      .exhaustive()
   }
   return (
     <Dialog
@@ -109,16 +130,38 @@ export function BookmarkCategoryEditor({
       >
         <DialogHeader>
           <DialogTitle>
-            {confirming
-              ? 'Delete category?'
-              : category
-                ? 'Edit category'
-                : 'New category'}
+            {
+              // confirming is boolean.
+              // category is BookmarkCategory | undefined.
+              match(confirming)
+                .with(true, () => 'Delete category?')
+                .with(false, () =>
+                  match(category)
+                    .with(P.nonNullable, () => 'Edit category')
+                    .with(undefined, () => 'New category')
+                    .exhaustive(),
+                )
+                .exhaustive()
+            }
           </DialogTitle>
-          <DialogDescription className={confirming ? '' : 'sr-only'}>
-            {confirming
-              ? `Deleting ${category?.name} makes ${usage} ${usage === 1 ? 'bookmark' : 'bookmarks'} uncategorized. Your bookmarks will stay saved.`
-              : 'Choose a category name and color.'}
+          <DialogDescription
+            // confirming is boolean.
+            className={match(confirming)
+              .with(true, () => '')
+              .with(false, () => 'sr-only')
+              .exhaustive()}
+          >
+            {
+              // confirming is boolean.
+              match(confirming)
+                .with(
+                  true,
+                  () =>
+                    `Deleting ${category?.name} makes ${usage} ${usage === 1 ? 'bookmark' : 'bookmarks'} uncategorized. Your bookmarks will stay saved.`,
+                )
+                .with(false, () => 'Choose a category name and color.')
+                .exhaustive()
+            }
           </DialogDescription>
         </DialogHeader>
         {confirming ? (
@@ -149,18 +192,28 @@ export function BookmarkCategoryEditor({
                   setError(undefined)
                 }}
                 aria-invalid={Boolean(error)}
-                aria-describedby={error ? field + '-error' : undefined}
+                // error is string | undefined.
+                aria-describedby={match(error)
+                  .with(undefined, '', () => undefined)
+                  .with(P.string, () => field + '-error')
+                  .exhaustive()}
                 autoComplete="off"
               />
-              {error && (
-                <p
-                  id={field + '-error'}
-                  role="alert"
-                  className="text-xs text-destructive"
-                >
-                  {error}
-                </p>
-              )}
+              {
+                // error is string | undefined.
+                match(error)
+                  .with(undefined, '', () => null)
+                  .with(P.string, (error) => (
+                    <p
+                      id={field + '-error'}
+                      role="alert"
+                      className="text-xs text-destructive"
+                    >
+                      {error}
+                    </p>
+                  ))
+                  .exhaustive()
+              }
             </div>
             <fieldset>
               <legend className="mb-2 text-sm font-medium">Color</legend>
@@ -203,16 +256,22 @@ export function BookmarkCategoryEditor({
               </div>
             </fieldset>
             <DialogFooter>
-              {category && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={remove}
-                  className="mr-auto text-destructive"
-                >
-                  Delete category
-                </Button>
-              )}
+              {
+                // category is BookmarkCategory | undefined.
+                match(category)
+                  .with(P.nonNullable, () => (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={remove}
+                      className="mr-auto text-destructive"
+                    >
+                      Delete category
+                    </Button>
+                  ))
+                  .with(undefined, () => null)
+                  .exhaustive()
+              }
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>

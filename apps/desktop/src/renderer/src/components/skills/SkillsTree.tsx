@@ -10,6 +10,7 @@ import {
   type ReactElement,
 } from 'react'
 import { List, type RowComponentProps } from 'react-window'
+import { match, P } from 'ts-pattern'
 
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'
 import { useSkillFilesCache } from '@/renderer/src/hooks/SkillFilesProvider'
@@ -107,10 +108,23 @@ function getRowTint({
   isCurrent: boolean
   isChecked: boolean | undefined
 }): string {
-  if (isChecked) return cn('bg-primary/15', isInspected && 'border-primary')
-  if (isInspected) return 'bg-primary/10 border-primary'
-  if (isCurrent) return 'bg-primary/10 text-foreground'
-  return 'hover:bg-primary/5'
+  // isChecked is boolean | undefined.
+  return match(isChecked)
+    .with(true, () => cn('bg-primary/15', isInspected && 'border-primary'))
+    .with(undefined, false, () => {
+      // isInspected is boolean.
+      return match(isInspected)
+        .with(true, () => 'bg-primary/10 border-primary')
+        .with(false, () => {
+          // isCurrent is boolean.
+          return match(isCurrent)
+            .with(true, () => 'bg-primary/10 text-foreground')
+            .with(false, () => 'hover:bg-primary/5')
+            .exhaustive()
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /** Renders app-owned rows from Pierre's public model, with separate inspection, checkbox and focus states.
@@ -139,13 +153,27 @@ function SkillTreeRow({
   const row = rows[index]
   const node = nodes.get(row.path)
   const category = useAppSelector((state) =>
-    node?.kind === 'root'
-      ? selectCategoryForSkill(state, node.skill.name)
-      : undefined,
+    // node?.kind is 'file' | 'root' | 'directory' | 'notice' | undefined.
+    match(node)
+      .with({ kind: 'root' }, (node) =>
+        selectCategoryForSkill(state, node.skill.name),
+      )
+      .with(
+        undefined,
+        { kind: 'file' },
+        { kind: 'directory' },
+        { kind: 'notice' },
+        () => undefined,
+      )
+      .exhaustive(),
   )
   if (!node) return <div style={style} />
   const root = node.kind === 'root'
-  const isChecked = root ? checked.has(node.skill.name) : undefined
+  // root is boolean.
+  const isChecked = match(root)
+    .with(true, () => checked.has(node.skill.name))
+    .with(false, () => undefined)
+    .exhaustive()
   // Two skills can share one folder, so the path alone would mark both.
   const isInspectedSkill = selectedKey === getSkillTreeKey(node.skill)
   const inspected = root && isInspectedSkill
@@ -160,7 +188,11 @@ function SkillTreeRow({
       aria-level={row.level + 1}
       aria-posinset={row.posInSet + 1}
       aria-setsize={row.setSize}
-      aria-expanded={row.kind === 'directory' ? row.isExpanded : undefined}
+      // row.kind is 'file' | 'directory'.
+      aria-expanded={match(row.kind)
+        .with('directory', () => row.isExpanded)
+        .with('file', () => undefined)
+        .exhaustive()}
       aria-selected={inspected || current}
       aria-checked={isChecked}
       aria-label={node.label}
@@ -175,29 +207,43 @@ function SkillTreeRow({
       )}
       onClick={(event) => activate(row.path, event)}
       onContextMenu={(event) => {
-        if (root) {
-          event.preventDefault()
-          setMenu(row.path)
-        }
+        // root is boolean.
+        match(root)
+          .with(true, () => {
+            event.preventDefault()
+            setMenu(row.path)
+          })
+          .with(false, () => undefined)
+          .exhaustive()
       }}
     >
       <span className="flex w-7 shrink-0 items-center justify-center">
-        {root && (
-          <TreeSelectionCheckbox
-            skill={node.skill}
-            checked={checked}
-            eligible={eligible}
-            ambiguous={ambiguous}
-            busy={busy}
-            check={check}
-          />
-        )}
+        {
+          // root is boolean.
+          match(root)
+            .with(true, () => (
+              <TreeSelectionCheckbox
+                skill={node.skill}
+                checked={checked}
+                eligible={eligible}
+                ambiguous={ambiguous}
+                busy={busy}
+                check={check}
+              />
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
       </span>
       <span className="shrink-0" style={{ width: row.level * 12 }} />
       <button
         type="button"
         tabIndex={-1}
-        aria-label={`${row.isExpanded ? 'Collapse' : 'Expand'} ${node.label}`}
+        // row.isExpanded is boolean.
+        aria-label={`${match(row.isExpanded)
+          .with(true, () => 'Collapse')
+          .with(false, () => 'Expand')
+          .exhaustive()} ${node.label}`}
         className={cn(
           'flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-foreground/10',
           row.kind !== 'directory' && 'invisible',
@@ -213,15 +259,33 @@ function SkillTreeRow({
       </button>
       <TreeRowLabel node={node} expanded={row.isExpanded} />
       <BookmarkCategoryLabel category={category} />
-      {root && (
-        <SkillTreeActions
-          skill={node.skill}
-          open={menu === row.path}
-          onOpenChange={(open) => setMenu(open ? row.path : null)}
-          retry={canRetry(node.skill) ? (): void => retry(node.skill) : null}
-          ambiguous={ambiguous.has(node.skill.name)}
-        />
-      )}
+      {
+        // root is boolean.
+        match(root)
+          .with(true, () => (
+            <SkillTreeActions
+              skill={node.skill}
+              open={menu === row.path}
+              onOpenChange={(open) =>
+                setMenu(
+                  // open is boolean.
+                  match(open)
+                    .with(true, () => row.path)
+                    .with(false, () => null)
+                    .exhaustive(),
+                )
+              }
+              // canRetry(node.skill) is boolean.
+              retry={match(canRetry(node.skill))
+                .with(true, () => (): void => retry(node.skill))
+                .with(false, () => null)
+                .exhaustive()}
+              ambiguous={ambiguous.has(node.skill.name)}
+            />
+          ))
+          .with(false, () => null)
+          .exhaustive()
+      }
     </div>
   )
 }
@@ -256,7 +320,11 @@ export function SkillsTree({
     const key = getSkillTreeKey(skill)
     if (!ids.current.has(key)) ids.current.set(key, `r${ids.current.size}/`)
   }
-  const selectedKey = selected ? getSkillTreeKey(selected) : undefined
+  // selected is Skill | null.
+  const selectedKey = match(selected)
+    .with(P.nonNullable, (selected) => getSkillTreeKey(selected))
+    .with(null, () => undefined)
+    .exhaustive()
   const rootOrder = useRef(new Map<string, number>())
   rootOrder.current = new Map(
     skills.map((skill, index) => [
@@ -307,17 +375,26 @@ export function SkillsTree({
    */
   const scrollToRow = (path: string, align: 'auto' | 'start'): void => {
     const position = findTreeRow(columns, path)
-    if (scroller === null || position === null) return
-    const top = columnTops[position.column][position.index]
-    const bottom = columnTops[position.column][position.index + 1]
-    const nearest = Math.min(
-      top,
-      Math.max(bottom - scroller.clientHeight, scroller.scrollTop),
-    )
-    scroller.scrollTo({
-      top: align === 'start' ? top : nearest,
-      behavior: 'instant',
-    })
+    // scroller is HTMLElement | null, position is TreeRowPosition | null.
+    return match([scroller, position])
+      .with([null, P._], [P.nonNullable, null], () => undefined)
+      .with([P.nonNullable, P.nonNullable], ([scroller, position]) => {
+        const top = columnTops[position.column][position.index]
+        const bottom = columnTops[position.column][position.index + 1]
+        const nearest = Math.min(
+          top,
+          Math.max(bottom - scroller.clientHeight, scroller.scrollTop),
+        )
+        scroller.scrollTo({
+          // align is 'auto' | 'start'.
+          top: match(align)
+            .with('start', () => top)
+            .with('auto', () => nearest)
+            .exhaustive(),
+          behavior: 'instant',
+        })
+      })
+      .exhaustive()
   }
   // A delayed file listing scrolls after later renders, so it needs the newest columns.
   const latestScrollToRow = useRef(scrollToRow)
@@ -325,7 +402,13 @@ export function SkillsTree({
   const idPrefix = useId()
   const [menu, setOpenMenu] = useState<string | null>(null)
   const setMenu = (path: string | null): void => {
-    if (path) model.focusPath(path)
+    // path is string | null.
+    match(path)
+      .with(null, '', () => undefined)
+      .with(P.string, (path) => {
+        model.focusPath(path)
+      })
+      .exhaustive()
     setOpenMenu(path)
   }
   const reveal = useRef(0)
@@ -436,7 +519,13 @@ export function SkillsTree({
     }
   }, [cache, model])
   useCycleEffect(() => {
-    if (focused) latestScrollToRow.current(focused, 'auto')
+    // focused is string | null.
+    match(focused)
+      .with(null, '', () => undefined)
+      .with(P.string, (focused) => {
+        latestScrollToRow.current(focused, 'auto')
+      })
+      .exhaustive()
   }, [focused, rows])
 
   const handleScroll = useColumnAnchor({
@@ -471,11 +560,22 @@ export function SkillsTree({
       const isVisible =
         tops[position.index + 1] > previousScrollTop &&
         tops[position.index] < previousScrollTop + previousHeight
-      return isVisible ? focused : null
+      // isVisible is boolean.
+      return match(isVisible)
+        .with(true, () => focused)
+        .with(false, () => null)
+        .exhaustive()
     },
     scrollToItem: (path) => {
-      if (path === null) scroller?.scrollTo({ top: 0, behavior: 'instant' })
-      else scrollToRow(path, 'start')
+      // path is string | null.
+      match(path)
+        .with(null, () => {
+          scroller?.scrollTo({ top: 0, behavior: 'instant' })
+        })
+        .with(P.nonNullable, (path) => {
+          scrollToRow(path, 'start')
+        })
+        .exhaustive()
     },
   })
 
@@ -509,8 +609,24 @@ export function SkillsTree({
   }
   const retry = (skill: Skill): void => {
     const code = cache.entries.get(skill.path)?.result?.code
-    if (code === 'missing') void dispatch(fetchSkills())
-    else void cache.ensure(skill.path, true)
+    // code is SkillFilesCode | undefined.
+    match(code)
+      .with('missing', () => {
+        void dispatch(fetchSkills())
+      })
+      .with(
+        undefined,
+        'busy',
+        'denied',
+        'unavailable',
+        'cancelled',
+        'timeout',
+        'limit',
+        () => {
+          void cache.ensure(skill.path, true)
+        },
+      )
+      .exhaustive()
   }
   const canRetry = (skill: Skill): boolean => {
     const entry = snapshot.entries.get(skill.path)
@@ -534,14 +650,43 @@ export function SkillsTree({
     container.current?.focus()
     const node = input.nodes.get(path)
     if (!node) return
-    if (node.kind === 'root') {
-      if (event?.shiftKey || event?.metaKey || event?.ctrlKey)
-        check(node.skill, Boolean(event.shiftKey))
-      else dispatch(selectSkill(node.skill))
-    } else if (node.kind === 'directory') toggle(path)
-    else if (node.kind === 'file')
-      dispatch(inspectSkillFile({ skill: node.skill, path: node.file.path }))
-    else if (canRetry(node.skill)) retry(node.skill)
+    // node.kind is 'file' | 'root' | 'directory' | 'notice'.
+    match(node)
+      .with({ kind: 'root' }, (node) => {
+        if (event?.shiftKey || event?.metaKey || event?.ctrlKey)
+          check(node.skill, Boolean(event.shiftKey))
+        else dispatch(selectSkill(node.skill))
+      })
+      .with(
+        { kind: 'file' },
+        { kind: 'directory' },
+        { kind: 'notice' },
+        (node) => {
+          // node.kind is 'file' | 'directory' | 'notice'.
+          match(node)
+            .with({ kind: 'directory' }, () => {
+              toggle(path)
+            })
+            .with({ kind: 'file' }, { kind: 'notice' }, (node) => {
+              // node.kind is 'file' | 'notice'.
+              match(node)
+                .with({ kind: 'file' }, (node) => {
+                  dispatch(
+                    inspectSkillFile({
+                      skill: node.skill,
+                      path: node.file.path,
+                    }),
+                  )
+                })
+                .with({ kind: 'notice' }, (node) => {
+                  if (canRetry(node.skill)) retry(node.skill)
+                })
+                .exhaustive()
+            })
+            .exhaustive()
+        },
+      )
+      .exhaustive()
   }
   const handleKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (!isTreeNavigationEvent(event, container.current)) return
@@ -594,11 +739,17 @@ export function SkillsTree({
     nodes: input.nodes,
     idPrefix,
     selectedKey,
+    // selected is Skill | null.
     currentFile:
       intent?.path ??
-      (selected
-        ? snapshot.entries.get(selected.path)?.result?.files[0]?.path
-        : undefined),
+      match(selected)
+        .with(
+          P.nonNullable,
+          (selected) =>
+            snapshot.entries.get(selected.path)?.result?.files[0]?.path,
+        )
+        .with(null, () => undefined)
+        .exhaustive(),
     checked,
     eligible,
     ambiguous,
@@ -618,9 +769,14 @@ export function SkillsTree({
       aria-label="Installed skills"
       aria-multiselectable="true"
       tabIndex={0}
-      aria-activedescendant={
-        focused ? `${idPrefix}-${encodeURIComponent(focused)}` : undefined
-      }
+      // focused is string | null.
+      aria-activedescendant={match(focused)
+        .with(null, '', () => undefined)
+        .with(
+          P.string,
+          (focused) => `${idPrefix}-${encodeURIComponent(focused)}`,
+        )
+        .exhaustive()}
       className="skills-tree h-full min-h-0 outline-none"
       onKeyDown={handleKey}
       onFocus={() => {
@@ -790,16 +946,33 @@ function TreeRowLabel({
   expanded: boolean
 }): ReactElement {
   const root = node.kind === 'root'
+  // expanded is boolean.
   const Icon =
-    root || node.kind === 'directory' ? (expanded ? FolderOpen : Folder) : File
+    root || node.kind === 'directory'
+      ? match(expanded)
+          .with(true, () => FolderOpen)
+          .with(false, () => Folder)
+          .exhaustive()
+      : File
   const linkedAgentCount = node.skill.symlinks.filter(
     (link) => link.status === 'valid',
   ).length
-  const status = node.skill.isOrphan
-    ? 'Source missing'
-    : node.skill.isUnreadable
-      ? 'Unreadable'
-      : `${linkedAgentCount} linked ${pluralize(linkedAgentCount, 'agent')}`
+  // node.skill.isOrphan is boolean.
+  // node.skill.isUnreadable is boolean | undefined.
+  const status = match(node.skill.isOrphan)
+    .with(true, () => 'Source missing')
+    .with(false, () =>
+      match(node.skill.isUnreadable)
+        .with(true, () => 'Unreadable')
+        .with(
+          undefined,
+          false,
+          () =>
+            `${linkedAgentCount} linked ${pluralize(linkedAgentCount, 'agent')}`,
+        )
+        .exhaustive(),
+    )
+    .exhaustive()
   return (
     <>
       <Icon

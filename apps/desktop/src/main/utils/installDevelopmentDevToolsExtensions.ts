@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { match } from 'ts-pattern'
 
 import { isE2EBackgroundLaunch } from './e2eEnv'
 
@@ -23,15 +24,23 @@ const DISABLE_DEVTOOLS_EXTENSIONS_ENV =
  */
 export function shouldInstallDevelopmentDevToolsExtensions(): boolean {
   // Production builds should not download or load debugging extensions.
-  if (app.isPackaged) return false
+  // app.isPackaged is boolean.
+  return match(app.isPackaged)
+    .with(true, () => false)
+    .with(false, () => {
+      // E2E launches drive the app through Playwright and should stay deterministic.
+      // isE2EBackgroundLaunch is boolean.
+      return match(isE2EBackgroundLaunch)
+        .with(true, () => false)
+        .with(false, () => {
+          // Local escape hatch for debugging installer/network issues.
+          if (process.env[DISABLE_DEVTOOLS_EXTENSIONS_ENV] === '1') return false
 
-  // E2E launches drive the app through Playwright and should stay deterministic.
-  if (isE2EBackgroundLaunch) return false
-
-  // Local escape hatch for debugging installer/network issues.
-  if (process.env[DISABLE_DEVTOOLS_EXTENSIONS_ENV] === '1') return false
-
-  return true
+          return true
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -47,27 +56,31 @@ export function shouldInstallDevelopmentDevToolsExtensions(): boolean {
  * await installDevelopmentDevToolsExtensions()
  */
 export async function installDevelopmentDevToolsExtensions(): Promise<void> {
-  if (!shouldInstallDevelopmentDevToolsExtensions()) return
+  // shouldInstallDevelopmentDevToolsExtensions() is boolean.
+  return match(shouldInstallDevelopmentDevToolsExtensions())
+    .with(false, async () => undefined)
+    .with(true, async () => {
+      try {
+        const { installExtension, REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS } =
+          await import('electron-devtools-installer')
 
-  try {
-    const { installExtension, REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS } =
-      await import('electron-devtools-installer')
+        const extensions = await installExtension(
+          [REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS],
+          {
+            loadExtensionOptions: {
+              // Required when local builds render from loadFile() instead of Vite dev URL.
+              allowFileAccess: true,
+            },
+          },
+        )
+        const extensionNames = extensions.map((extension) => extension.name)
 
-    const extensions = await installExtension(
-      [REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS],
-      {
-        loadExtensionOptions: {
-          // Required when local builds render from loadFile() instead of Vite dev URL.
-          allowFileAccess: true,
-        },
-      },
-    )
-    const extensionNames = extensions.map((extension) => extension.name)
-
-    console.info(
-      `Installed Electron DevTools extensions: ${extensionNames.join(', ')}`,
-    )
-  } catch (error) {
-    console.warn('Failed to install Electron DevTools extensions:', error)
-  }
+        console.info(
+          `Installed Electron DevTools extensions: ${extensionNames.join(', ')}`,
+        )
+      } catch (error) {
+        console.warn('Failed to install Electron DevTools extensions:', error)
+      }
+    })
+    .exhaustive()
 }

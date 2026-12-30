@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 
+import { match, P } from 'ts-pattern'
 import { z } from 'zod'
 
 import type { FileDigest } from '@/main/services/protection/digests'
@@ -110,8 +111,13 @@ async function listVersionFolders(
     }
     return await fs.readdir(versionsFolder)
   } catch (error) {
-    if (isMissingPathError(error)) return []
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => [])
+      .with(false, () => {
+        throw error
+      })
+      .exhaustive()
   }
 }
 
@@ -161,7 +167,13 @@ export async function listVersions(
     if (folderName.startsWith(UNFINISHED_PREFIX)) continue
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a record holds six versions or a few more.
     const version = await readVersion(recordFolder, folderName)
-    if (version) versions.push(version)
+    // version is SavedVersion | null.
+    match(version)
+      .with(P.nonNullable, (version) => {
+        versions.push(version)
+      })
+      .with(null, () => undefined)
+      .exhaustive()
   }
   // The id starts with the time too, and settles two saves in the same millisecond.
   return versions.sort((a, b) =>
@@ -228,7 +240,13 @@ export async function saveVersion(
           folderModes: modes,
         })
       }
-      if (isNewFirst) await unpinOthers(recordFolder, known.id)
+      // isNewFirst is boolean.
+      await match(isNewFirst)
+        .with(true, async () => {
+          await unpinOthers(recordFolder, known.id)
+        })
+        .with(false, async () => undefined)
+        .exhaustive()
       return true
     }
 
@@ -240,8 +258,20 @@ export async function saveVersion(
     })
     if (id === null) continue
     // The damaged version goes only now that a good one holds the same content.
-    if (known) await removeVersion(recordFolder, known.id)
-    if (isNewFirst) await unpinOthers(recordFolder, id)
+    // known is SavedVersion | undefined.
+    await match(known)
+      .with(P.nonNullable, async (known) => {
+        await removeVersion(recordFolder, known.id)
+      })
+      .with(undefined, async () => undefined)
+      .exhaustive()
+    // isNewFirst is boolean.
+    await match(isNewFirst)
+      .with(true, async () => {
+        await unpinOthers(recordFolder, id)
+      })
+      .with(false, async () => undefined)
+      .exhaustive()
     return true
   }
   return false
@@ -386,7 +416,13 @@ export async function applyVersionLimit(
   for (const { id } of newer) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one small version at a time, and only while there are too many.
     const inspection = await inspectVersion(recordFolder, id).catch(() => null)
-    if (inspection === 'ok') usable.push(id)
+    // inspection is 'ok' | 'missing' | 'damaged' | null.
+    match(inspection)
+      .with('ok', () => {
+        usable.push(id)
+      })
+      .with(null, 'missing', 'damaged', () => undefined)
+      .exhaustive()
   }
   const dropped = new Set(usable.slice(PROTECT_NEWER_VERSION_LIMIT))
   for (const id of dropped) {
@@ -412,17 +448,28 @@ export async function inspectVersion(
   const version = (await listVersions(recordFolder)).find(
     (candidate) => candidate.id === id,
   )
-  if (!version) return 'missing'
-  try {
-    const fingerprint = await fingerprintTree(
-      getVersionFilesPath(recordFolder, id),
-    )
-    return fingerprint === version.fingerprint ? 'ok' : 'damaged'
-  } catch (error) {
-    // Any other error can pass, and damaged versions get deleted.
-    if (isMissingPathError(error)) return 'damaged'
-    throw error
-  }
+  // version is SavedVersion | undefined.
+  return match(version)
+    .with(undefined, async () => 'missing' as const)
+    .with(P.nonNullable, async (version) => {
+      try {
+        const fingerprint = await fingerprintTree(
+          getVersionFilesPath(recordFolder, id),
+        )
+        return fingerprint === version.fingerprint ? 'ok' : 'damaged'
+      } catch (error) {
+        // Any other error can pass, and damaged versions get deleted.
+        // isMissingPathError(error) is boolean.
+        return match(isMissingPathError(error))
+          .returnType<'ok' | 'missing' | 'damaged'>()
+          .with(true, () => 'damaged')
+          .with(false, () => {
+            throw error
+          })
+          .exhaustive()
+      }
+    })
+    .exhaustive()
 }
 
 /**

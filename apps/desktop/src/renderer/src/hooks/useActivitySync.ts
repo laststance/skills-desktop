@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { match } from 'ts-pattern'
 
 import { useAppDispatch } from '@/renderer/src/redux/hooks'
 import { setActivityEvents } from '@/renderer/src/redux/slices/activitySlice'
@@ -37,7 +38,13 @@ export function useActivitySync(): void {
       .then((events) => {
         // Skip the late write if the component unmounted between the IPC call
         // and its resolution (same cleanup contract as useSettingsSync).
-        if (!isCancelled) dispatch(setActivityEvents(events))
+        // isCancelled is boolean.
+        match(isCancelled)
+          .with(false, () => {
+            dispatch(setActivityEvents(events))
+          })
+          .with(true, () => undefined)
+          .exhaustive()
       })
       .catch((err) => {
         // Hydration is best-effort: a failed initial list must not surface as

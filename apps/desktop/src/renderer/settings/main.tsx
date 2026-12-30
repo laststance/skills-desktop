@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Provider } from 'react-redux'
+import { match } from 'ts-pattern'
 
 import { ErrorBoundary } from '@/renderer/src/components/ErrorBoundary'
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
@@ -10,10 +11,14 @@ import '@/renderer/src/styles/globals.css'
 import { SettingsApp } from './SettingsApp'
 
 // Reuse the main renderer's E2E store seam for cross-process persistence assertions.
-if (__E2E_BUILD__) {
-  // @ts-expect-error - intentionally exposing the store only in E2E builds
-  window.__store__ = store
-}
+// __E2E_BUILD__ is boolean.
+match(__E2E_BUILD__)
+  .with(true, () => {
+    // @ts-expect-error - intentionally exposing the store only in E2E builds
+    window.__store__ = store
+  })
+  .with(false, () => undefined)
+  .exhaustive()
 
 /**
  * Settings BrowserWindow entry. Loaded from `src/renderer/settings/index.html`,

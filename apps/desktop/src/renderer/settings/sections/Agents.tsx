@@ -1,5 +1,6 @@
 import { Eye, EyeOff } from 'lucide-react'
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'
@@ -56,9 +57,13 @@ export const Agents = function Agents(): React.ReactElement {
     // each Electron renderer owns its own Redux store, so this
     // window's `loading` flag carries no information about another
     // window's in-flight scan.
-    if (agents.length === 0) {
-      dispatch(fetchAgents())
-    }
+    // agents is Agent[].
+    match(agents)
+      .with([], () => {
+        dispatch(fetchAgents())
+      })
+      .with([P._, ...P.array()], () => undefined)
+      .exhaustive()
   }, [dispatch, agents.length])
 
   const installed = agents.filter((a) => a.exists)
@@ -88,76 +93,97 @@ export const Agents = function Agents(): React.ReactElement {
       title="Agents"
       description="Choose which agents appear in the main window sidebar. Hiding an agent here doesn't uninstall it — skills and symlinks are unaffected."
     >
-      {loading && installed.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Loading agents…</p>
-      ) : installed.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No agents detected on this machine yet.
-        </p>
-      ) : (
-        <>
-          <div className="flex items-center justify-between" aria-live="polite">
-            <p className="text-settings-description text-muted-foreground tabular-nums">
-              {visibleCount} visible · {hiddenCount} hidden
-            </p>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleShowAll}
-              disabled={hiddenCount === 0}
-            >
-              <Eye className="h-3.5 w-3.5 mr-1.5" />
-              Show all
-            </Button>
-          </div>
-
-          <ul
-            className="flex flex-col gap-1 rounded-md border border-border bg-card/30 p-2"
-            aria-label="Installed agents"
-          >
-            {installed.map((agent) => (
-              <AgentToggleRow
-                key={agent.id}
-                agent={agent}
-                isVisible={!hiddenAgentIds.includes(agent.id)}
-                onToggle={handleToggle}
-              />
-            ))}
-          </ul>
-
-          {notInstalled.length > 0 && (
-            <details className="mt-1">
-              <summary className="text-settings-description text-muted-foreground cursor-pointer hover:text-foreground select-none">
-                {notInstalled.length} not installed
-              </summary>
-              <ul
-                className="mt-2 flex flex-col gap-1 rounded-md border border-border bg-card/30 p-2"
-                aria-label="Not-installed agents"
-              >
-                {notInstalled.map((agent) => (
-                  <li
-                    key={agent.id}
-                    className="flex items-center gap-3 px-2 py-1.5"
+      {
+        // loading is boolean, installed is Agent[].
+        // installed is Agent[].
+        match([loading, installed])
+          .with([true, []], () => (
+            <p className="text-sm text-muted-foreground">Loading agents…</p>
+          ))
+          .with([false, P._], [true, [P._, ...P.array()]], () =>
+            match(installed)
+              .with([], () => (
+                <p className="text-sm text-muted-foreground">
+                  No agents detected on this machine yet.
+                </p>
+              ))
+              .with([P._, ...P.array()], () => (
+                <>
+                  <div
+                    className="flex items-center justify-between"
+                    aria-live="polite"
                   >
-                    {/* Disabled — there's nothing for the user to hide */}
-                    {/* when the agent isn't installed in the first place. */}
-                    <Checkbox
-                      checked={false}
-                      disabled
-                      aria-label={`${agent.name} (not installed)`}
-                    />
+                    <p className="text-settings-description text-muted-foreground tabular-nums">
+                      {visibleCount} visible · {hiddenCount} hidden
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleShowAll}
+                      disabled={hiddenCount === 0}
+                    >
+                      <Eye className="h-3.5 w-3.5 mr-1.5" />
+                      Show all
+                    </Button>
+                  </div>
 
-                    <span className="text-sm text-muted-foreground">
-                      {agent.name}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </>
-      )}
+                  <ul
+                    className="flex flex-col gap-1 rounded-md border border-border bg-card/30 p-2"
+                    aria-label="Installed agents"
+                  >
+                    {installed.map((agent) => (
+                      <AgentToggleRow
+                        key={agent.id}
+                        agent={agent}
+                        isVisible={!hiddenAgentIds.includes(agent.id)}
+                        onToggle={handleToggle}
+                      />
+                    ))}
+                  </ul>
+
+                  {
+                    // notInstalled is Agent[].
+                    match(notInstalled)
+                      .with([P._, ...P.array()], () => (
+                        <details className="mt-1">
+                          <summary className="text-settings-description text-muted-foreground cursor-pointer hover:text-foreground select-none">
+                            {notInstalled.length} not installed
+                          </summary>
+                          <ul
+                            className="mt-2 flex flex-col gap-1 rounded-md border border-border bg-card/30 p-2"
+                            aria-label="Not-installed agents"
+                          >
+                            {notInstalled.map((agent) => (
+                              <li
+                                key={agent.id}
+                                className="flex items-center gap-3 px-2 py-1.5"
+                              >
+                                {/* Disabled — there's nothing for the user to hide */}
+                                {/* when the agent isn't installed in the first place. */}
+                                <Checkbox
+                                  checked={false}
+                                  disabled
+                                  aria-label={`${agent.name} (not installed)`}
+                                />
+
+                                <span className="text-sm text-muted-foreground">
+                                  {agent.name}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      ))
+                      .with([], () => null)
+                      .exhaustive()
+                  }
+                </>
+              ))
+              .exhaustive(),
+          )
+          .exhaustive()
+      }
     </SectionFrame>
   )
 }
@@ -197,12 +223,18 @@ const AgentToggleRow = function AgentToggleRow({
         <span className={cn(!isVisible && 'text-muted-foreground')}>
           {agent.name}
         </span>
-        {!isVisible && (
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <EyeOff className="h-3 w-3" />
-            Hidden
-          </span>
-        )}
+        {
+          // isVisible is boolean.
+          match(isVisible)
+            .with(false, () => (
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <EyeOff className="h-3 w-3" />
+                Hidden
+              </span>
+            ))
+            .with(true, () => null)
+            .exhaustive()
+        }
       </label>
     </li>
   )

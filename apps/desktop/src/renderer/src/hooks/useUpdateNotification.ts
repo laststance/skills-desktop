@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { useAppDispatch } from '@/renderer/src/redux/hooks'
 import {
@@ -40,38 +41,40 @@ export function useUpdateNotification(): void {
     const updateAPI = getUpdateAPI()
 
     // Check if update API is available (production only)
-    if (!updateAPI) {
-      return
-    }
+    // updateAPI can be undefined.
+    return match(updateAPI)
+      .with(undefined, () => undefined)
+      .with(P.nonNullable, (updateAPI) => {
+        // Subscribe to update events. Callback parameter types are inferred from
+        // `UpdateAPI = Window['electron']['update']` so they always track the
+        // canonical preload contract (UpdateInfo / DownloadProgress / UpdateErrorPayload).
+        const cleanups = [
+          updateAPI.onChecking(() => {
+            dispatch(setChecking())
+          }),
+          updateAPI.onAvailable((info) => {
+            dispatch(setAvailable(info))
+          }),
+          updateAPI.onNotAvailable(() => {
+            dispatch(setNotAvailable())
+          }),
+          updateAPI.onProgress((progress) => {
+            dispatch(setProgress(progress))
+          }),
+          updateAPI.onDownloaded((info) => {
+            dispatch(setReady(info))
+          }),
+          updateAPI.onError((error) => {
+            dispatch(setError(error.message))
+          }),
+        ]
 
-    // Subscribe to update events. Callback parameter types are inferred from
-    // `UpdateAPI = Window['electron']['update']` so they always track the
-    // canonical preload contract (UpdateInfo / DownloadProgress / UpdateErrorPayload).
-    const cleanups = [
-      updateAPI.onChecking(() => {
-        dispatch(setChecking())
-      }),
-      updateAPI.onAvailable((info) => {
-        dispatch(setAvailable(info))
-      }),
-      updateAPI.onNotAvailable(() => {
-        dispatch(setNotAvailable())
-      }),
-      updateAPI.onProgress((progress) => {
-        dispatch(setProgress(progress))
-      }),
-      updateAPI.onDownloaded((info) => {
-        dispatch(setReady(info))
-      }),
-      updateAPI.onError((error) => {
-        dispatch(setError(error.message))
-      }),
-    ]
-
-    // Cleanup all listeners on unmount
-    return (): void => {
-      cleanups.forEach((cleanup) => cleanup())
-    }
+        // Cleanup all listeners on unmount
+        return (): void => {
+          cleanups.forEach((cleanup) => cleanup())
+        }
+      })
+      .exhaustive()
   }, [dispatch])
 }
 

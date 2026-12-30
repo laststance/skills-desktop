@@ -1,5 +1,6 @@
 import { FileClock, MinusCircle, Plus, RefreshCw, Replace } from 'lucide-react'
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectActivityEvents } from '@/renderer/src/redux/slices/activitySlice'
@@ -62,20 +63,32 @@ const TimelineRow = function TimelineRow({
           <span className="font-medium">{event.skillName}</span>
           {/* Agent is only present for per-agent events (add/remove); a sync
                summary touches many agents, so the separator is omitted there. */}
-          {event.agentName && (
-            <span className="text-muted-foreground"> · {event.agentName}</span>
-          )}
+          {
+            // event.agentName is string | undefined.
+            match(event.agentName)
+              .with(undefined, '', () => null)
+              .with(P.string, (agentName) => (
+                <span className="text-muted-foreground"> · {agentName}</span>
+              ))
+              .exhaustive()
+          }
         </span>
         <span
           className={`text-micro ${visual.accentClass} uppercase tracking-wide`}
         >
           {visual.label}
-          {event.detail && (
-            <span className="normal-case tracking-normal text-muted-foreground">
-              {' — '}
-              {event.detail}
-            </span>
-          )}
+          {
+            // event.detail is string | undefined.
+            match(event.detail)
+              .with(undefined, '', () => null)
+              .with(P.string, (detail) => (
+                <span className="normal-case tracking-normal text-muted-foreground">
+                  {' — '}
+                  {detail}
+                </span>
+              ))
+              .exhaustive()
+          }
         </span>
       </div>
     </li>
@@ -94,8 +107,9 @@ export const ActivityTimelineWidget =
   function ActivityTimelineWidget(): React.ReactElement {
     const events = useAppSelector(selectActivityEvents)
 
-    if (events.length === 0) {
-      return (
+    // events is an array, empty or not.
+    return match(events)
+      .with([], () => (
         <div className="h-full w-full flex flex-col items-center justify-center gap-1 px-4 text-center">
           <FileClock
             className="h-5 w-5 text-muted-foreground/60"
@@ -107,18 +121,17 @@ export const ActivityTimelineWidget =
             Add, remove, or sync skills to see activity here.
           </p>
         </div>
-      )
-    }
-
-    return (
-      <div className="h-full w-full overflow-y-auto py-1">
-        <ul className="flex flex-col gap-0.5 px-1">
-          {events.map((event) => (
-            // event.id is a stable uuid stamped by the main process — a proper
-            // key, unlike the index-based fallback the sync-only version needed.
-            <TimelineRow key={event.id} event={event} />
-          ))}
-        </ul>
-      </div>
-    )
+      ))
+      .with([P._, ...P.array()], () => (
+        <div className="h-full w-full overflow-y-auto py-1">
+          <ul className="flex flex-col gap-0.5 px-1">
+            {events.map((event) => (
+              // event.id is a stable uuid stamped by the main process — a proper
+              // key, unlike the index-based fallback the sync-only version needed.
+              <TimelineRow key={event.id} event={event} />
+            ))}
+          </ul>
+        </div>
+      ))
+      .exhaustive()
   }

@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { configure } from 'vitest-browser-react/pure'
 
 import type { PreviewContent } from '@/renderer/src/hooks/useCodePreview'
 import { createPreferencesFixture } from '@/renderer/src/test-utils/rendererPreferences'
@@ -9,6 +10,9 @@ import {
 } from '@/shared/constants'
 import { toFileExtension, toFileName, toLineCount } from '@/shared/types'
 import '@/renderer/src/styles/globals.css'
+
+// These tests count what runs on mount, and `StrictMode` mounts twice.
+configure({ reactStrictMode: false })
 
 let fixture: Awaited<ReturnType<typeof createPreferencesFixture>> | undefined
 

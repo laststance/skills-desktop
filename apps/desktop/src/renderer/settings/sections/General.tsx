@@ -1,6 +1,7 @@
 import { Files, Info, Terminal, Trash2 } from 'lucide-react'
 import type React from 'react'
 import { useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import {
   SegmentedControl,
@@ -63,13 +64,23 @@ function useCliCommandControl(): CliCommandControlState {
     window.electron.cliCommand
       .getStatus()
       .then((nextStatus) => {
-        if (cancelled) return
-        setStatus(nextStatus)
-        setMessage(null)
+        // cancelled is boolean.
+        return match(cancelled)
+          .with(true, () => undefined)
+          .with(false, () => {
+            setStatus(nextStatus)
+            setMessage(null)
+          })
+          .exhaustive()
       })
       .catch(() => {
-        if (cancelled) return
-        setMessage('Could not read command status.')
+        // cancelled is boolean.
+        return match(cancelled)
+          .with(true, () => undefined)
+          .with(false, () => {
+            setMessage('Could not read command status.')
+          })
+          .exhaustive()
       })
 
     return (): void => {
@@ -168,8 +179,23 @@ export const General = function General(): React.ReactElement {
     // (`z.enum(TERMINAL_APP_IDS)`) is the real trust boundary — this filter
     // is only here so a tampered DOM can't tunnel a bad string in.
     const next = TERMINAL_APP_IDS.find((id) => id === e.target.value)
-    if (!next) return
-    updateSettings({ preferredTerminal: next })
+    // next is TerminalAppId | undefined.
+    return match(next)
+      .with(undefined, () => undefined)
+      .with(
+        'terminal',
+        'iterm',
+        'warp',
+        'ghostty',
+        'alacritty',
+        'kitty',
+        'wezterm',
+        'custom',
+        () => {
+          updateSettings({ preferredTerminal: next })
+        },
+      )
+      .exhaustive()
   }
 
   /**
@@ -219,12 +245,22 @@ export const General = function General(): React.ReactElement {
     window.electron.window
       .getMainBounds()
       .then((bounds) => {
-        if (cancelled) return
-        setIsMainWindowAvailable(bounds !== null)
+        // cancelled is boolean.
+        return match(cancelled)
+          .with(true, () => undefined)
+          .with(false, () => {
+            setIsMainWindowAvailable(bounds !== null)
+          })
+          .exhaustive()
       })
       .catch(() => {
-        if (cancelled) return
-        setIsMainWindowAvailable(false)
+        // cancelled is boolean.
+        return match(cancelled)
+          .with(true, () => undefined)
+          .with(false, () => {
+            setIsMainWindowAvailable(false)
+          })
+          .exhaustive()
       })
     return (): void => {
       cancelled = true
@@ -266,21 +302,32 @@ export const General = function General(): React.ReactElement {
   const isCliCommandInstalled = cliCommandStatus?.status === 'installed'
   const isCliCommandBlocked = cliCommandStatus?.status === 'blocked'
   const isCliCommandUnknown = cliCommandStatus === null
-  const CliCommandButtonIcon = isCliCommandInstalled ? Trash2 : Terminal
-  const cliCommandButtonLabel = isCliCommandInstalled
-    ? 'Remove command'
-    : 'Install command'
+  // isCliCommandInstalled is boolean.
+  const CliCommandButtonIcon = match(isCliCommandInstalled)
+    .with(true, () => Trash2)
+    .with(false, () => Terminal)
+    .exhaustive()
+  // isCliCommandInstalled is boolean.
+  const cliCommandButtonLabel = match(isCliCommandInstalled)
+    .with(true, () => 'Remove command')
+    .with(false, () => 'Install command')
+    .exhaustive()
   const cliCommandStatusMessage =
     cliCommandMessage ?? cliCommandStatus?.message ?? 'Checking command status…'
 
   const handleCliCommandClick = (): void => {
     // Installed state maps the same row to removal; every other actionable
     // state installs the managed shim.
-    if (isCliCommandInstalled) {
-      removeCliCommand()
-      return
-    }
-    installCliCommand()
+    // isCliCommandInstalled is boolean.
+    return match(isCliCommandInstalled)
+      .with(true, () => {
+        removeCliCommand()
+        return
+      })
+      .with(false, () => {
+        installCliCommand()
+      })
+      .exhaustive()
   }
 
   return (
@@ -330,16 +377,22 @@ export const General = function General(): React.ReactElement {
                 className="min-w-56"
               />
 
-              {isDraftBlank ? (
-                <p className="text-settings-description text-muted-foreground">
-                  Enter the macOS app name (e.g. <code>Hyper</code>). The app
-                  must be installed in <code>/Applications</code>.
-                </p>
-              ) : (
-                <p className="text-settings-description text-muted-foreground">
-                  Saved when you click outside the field.
-                </p>
-              )}
+              {
+                // isDraftBlank is boolean.
+                match(isDraftBlank)
+                  .with(true, () => (
+                    <p className="text-settings-description text-muted-foreground">
+                      Enter the macOS app name (e.g. <code>Hyper</code>). The
+                      app must be installed in <code>/Applications</code>.
+                    </p>
+                  ))
+                  .with(false, () => (
+                    <p className="text-settings-description text-muted-foreground">
+                      Saved when you click outside the field.
+                    </p>
+                  ))
+                  .exhaustive()
+              }
             </div>
           )}
 
@@ -387,12 +440,18 @@ export const General = function General(): React.ReactElement {
               Reset to default
             </Button>
           </div>
-          {!isMainWindowAvailable && (
-            <p className="text-settings-description text-muted-foreground">
-              The main window is closed. Open it, then reopen Settings to use
-              its size.
-            </p>
-          )}
+          {
+            // isMainWindowAvailable is boolean.
+            match(isMainWindowAvailable)
+              .with(false, () => (
+                <p className="text-settings-description text-muted-foreground">
+                  The main window is closed. Open it, then reopen Settings to
+                  use its size.
+                </p>
+              ))
+              .with(true, () => null)
+              .exhaustive()
+          }
           <p className="text-settings-description text-muted-foreground">
             Applies the next time the app starts.
           </p>
@@ -410,7 +469,21 @@ export const General = function General(): React.ReactElement {
           <div className="flex items-center gap-2">
             <Button
               type="button"
-              variant={isCliCommandInstalled ? 'destructive' : 'outline'}
+              // isCliCommandInstalled is boolean.
+              variant={match(isCliCommandInstalled)
+                .returnType<
+                  | 'default'
+                  | 'link'
+                  | 'destructive'
+                  | 'outline'
+                  | 'secondary'
+                  | 'ghost'
+                  | null
+                  | undefined
+                >()
+                .with(true, () => 'destructive')
+                .with(false, () => 'outline')
+                .exhaustive()}
               size="sm"
               onClick={handleCliCommandClick}
               disabled={
@@ -420,11 +493,17 @@ export const General = function General(): React.ReactElement {
               <CliCommandButtonIcon className="h-3.5 w-3.5" />
               {cliCommandButtonLabel}
             </Button>
-            {isCliCommandBusy && (
-              <span className="text-settings-description text-muted-foreground">
-                Working…
-              </span>
-            )}
+            {
+              // isCliCommandBusy is boolean.
+              match(isCliCommandBusy)
+                .with(true, () => (
+                  <span className="text-settings-description text-muted-foreground">
+                    Working…
+                  </span>
+                ))
+                .with(false, () => null)
+                .exhaustive()
+            }
           </div>
           <p
             className="text-settings-description text-muted-foreground"
@@ -432,11 +511,17 @@ export const General = function General(): React.ReactElement {
           >
             {cliCommandStatusMessage}
           </p>
-          {cliCommandStatus && (
-            <p className="text-settings-description text-muted-foreground">
-              Path: <code>{cliCommandStatus.commandPath}</code>
-            </p>
-          )}
+          {
+            // cliCommandStatus is CliCommandStatus | null.
+            match(cliCommandStatus)
+              .with(P.nonNullable, (cliCommandStatus) => (
+                <p className="text-settings-description text-muted-foreground">
+                  Path: <code>{cliCommandStatus.commandPath}</code>
+                </p>
+              ))
+              .with(null, () => null)
+              .exhaustive()
+          }
         </div>
       </SectionRow>
     </SectionFrame>

@@ -128,6 +128,22 @@ test('demotes oversized files and rejects oversized content reads', async () => 
   expect(read).toEqual({ status: 'error', code: 'limit' })
 })
 
+test('lists a picture as previewable at a size that is too large for a text', async () => {
+  // Arrange
+  const size = MAX_TEXT_FILE_BYTES + 1
+  await writeFile(join(root, 'diagram.png'), Buffer.alloc(size))
+  await writeFile(join(root, 'notes.md'), Buffer.alloc(size))
+
+  // Act
+  const listing = await discoverSkillFiles(root, () => false)
+
+  // Assert
+  expect(listing.files.map((file) => [file.name, file.previewable])).toEqual([
+    ['diagram.png', 'image'],
+    ['notes.md', 'binary'],
+  ])
+})
+
 test('reads text and image content through the same typed result contract', async () => {
   // Arrange
   const text = toAbsolutePath(join(root, 'SKILL.md'))

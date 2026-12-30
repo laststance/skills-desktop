@@ -61,6 +61,40 @@ describe('SegmentedControl', () => {
     expect(onValueChange).toHaveBeenCalledWith('repo')
   })
 
+  test('fills the row when it is asked to, and stays as wide as its labels otherwise', async () => {
+    // Arrange
+    await import('@/renderer/src/styles/globals.css')
+
+    // Act
+    const screen = await render(
+      <div style={{ width: 480 }}>
+        <SegmentedControl
+          aria-label="Wide"
+          fullWidth
+          value="name"
+          onValueChange={vi.fn()}
+          options={SCOPE_OPTIONS}
+        />
+        <SegmentedControl
+          aria-label="Compact"
+          value="name"
+          onValueChange={vi.fn()}
+          options={SCOPE_OPTIONS}
+        />
+      </div>,
+    )
+
+    // Assert
+    const widthOfName = (group: string): number =>
+      screen
+        .getByRole('radiogroup', { name: group })
+        .getByRole('radio', { name: 'Name' })
+        .element()
+        .getBoundingClientRect().width
+    await expect.poll(() => widthOfName('Wide')).toBeGreaterThan(230)
+    expect(widthOfName('Compact')).toBeLessThan(120)
+  })
+
   test('keeps one option selected by ignoring a click on the already-active segment', async () => {
     // Arrange — 'name' is active, so clicking it makes Radix emit '' (deselect).
     const onValueChange = vi.fn()

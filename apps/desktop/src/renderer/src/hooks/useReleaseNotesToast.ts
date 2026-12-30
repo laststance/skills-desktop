@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { toast } from 'sonner'
+import { match } from 'ts-pattern'
 
 import {
   useAppDispatch,
@@ -21,28 +22,38 @@ export function useReleaseNotesToast(): void {
   const hydrated = useAppSelector((state) => state.rendererPreferences.hydrated)
 
   useEffect(() => {
-    if (!hydrated) return
-    const currentVersion = __APP_VERSION__
-    // Read live state because StrictMode can replay this effect before another render.
-    const lastSeenVersion = store.getState().rendererPreferences.lastSeenVersion
-    if (lastSeenVersion === currentVersion) return
-    dispatch(markReleaseNotesSeen(currentVersion))
+    // hydrated is boolean.
+    return match(hydrated)
+      .with(false, () => undefined)
+      .with(true, () => {
+        const currentVersion = __APP_VERSION__
+        // Read live state because StrictMode can replay this effect before another render.
+        const lastSeenVersion =
+          store.getState().rendererPreferences.lastSeenVersion
+        if (lastSeenVersion === currentVersion) return
+        dispatch(markReleaseNotesSeen(currentVersion))
 
-    const shouldShowToast =
-      lastSeenVersion !== null && lastSeenVersion !== currentVersion
+        const shouldShowToast =
+          lastSeenVersion !== null && lastSeenVersion !== currentVersion
 
-    if (shouldShowToast) {
-      const releaseNotesUrl = getReleaseNotesUrl(currentVersion)
-      toast(`Updated to v${currentVersion}`, {
-        description: 'See what changed in this release.',
-        duration: 8000,
-        action: {
-          label: 'View',
-          onClick: () => {
-            window.open(releaseNotesUrl, '_blank', 'noopener,noreferrer')
-          },
-        },
+        // shouldShowToast is boolean.
+        match(shouldShowToast)
+          .with(true, () => {
+            const releaseNotesUrl = getReleaseNotesUrl(currentVersion)
+            toast(`Updated to v${currentVersion}`, {
+              description: 'See what changed in this release.',
+              duration: 8000,
+              action: {
+                label: 'View',
+                onClick: () => {
+                  window.open(releaseNotesUrl, '_blank', 'noopener,noreferrer')
+                },
+              },
+            })
+          })
+          .with(false, () => undefined)
+          .exhaustive()
       })
-    }
+      .exhaustive()
   }, [dispatch, hydrated, store])
 }

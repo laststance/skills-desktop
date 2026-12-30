@@ -1,5 +1,6 @@
 import { Monitor, Moon, Palette, Sun } from 'lucide-react'
 import type { ReactElement } from 'react'
+import { match } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -91,8 +92,15 @@ const NEUTRAL_FAMILIES: readonly NeutralFamily[] = (() => {
       hue: config.hue,
       chroma: config.chroma,
     }
-    if (config.mode === 'dark') existing.dark = name
-    else existing.light = name
+    // config.mode is ThemeMode.
+    match(config.mode)
+      .with('dark', () => {
+        existing.dark = name
+      })
+      .with('light', () => {
+        existing.light = name
+      })
+      .exhaustive()
     families.set(familyId, existing)
   }
   return Array.from(families.values())

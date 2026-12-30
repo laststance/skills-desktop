@@ -1,6 +1,7 @@
 import * as CheckboxPrimitive from '@radix-ui/react-checkbox'
 import { Check, Minus } from 'lucide-react'
 import type * as React from 'react'
+import { match } from 'ts-pattern'
 
 import { cn } from '@/renderer/src/lib/utils'
 
@@ -27,11 +28,13 @@ const Checkbox = function Checkbox({
       <CheckboxPrimitive.Indicator
         className={cn('flex items-center justify-center text-current')}
       >
-        {isIndeterminate ? (
-          <Minus className="h-4 w-4" />
-        ) : (
-          <Check className="h-4 w-4" />
-        )}
+        {
+          // isIndeterminate is boolean.
+          match(isIndeterminate)
+            .with(true, () => <Minus className="h-4 w-4" />)
+            .with(false, () => <Check className="h-4 w-4" />)
+            .exhaustive()
+        }
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   )

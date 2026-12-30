@@ -4,6 +4,8 @@ import * as fs from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 
+import { match, P } from 'ts-pattern'
+
 import { SOURCE_DIR } from '@/main/constants'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
@@ -92,9 +94,15 @@ export interface SkillLockFile {
  */
 function getSkillLockPath(): AbsolutePath {
   const xdgStateHome = process.env.XDG_STATE_HOME
-  if (xdgStateHome)
-    return toAbsolutePath(join(xdgStateHome, 'skills', '.skill-lock.json'))
-  return toAbsolutePath(join(homedir(), '.agents', '.skill-lock.json'))
+  // xdgStateHome is string | undefined.
+  return match(xdgStateHome)
+    .with(undefined, '', () =>
+      toAbsolutePath(join(homedir(), '.agents', '.skill-lock.json')),
+    )
+    .with(P.string, (xdgStateHome) =>
+      toAbsolutePath(join(xdgStateHome, 'skills', '.skill-lock.json')),
+    )
+    .exhaustive()
 }
 
 function createEmptyLock(): SkillLockFile {
@@ -322,8 +330,14 @@ async function readPublicationJournal(
     }
     raw = decoded
   } catch (error) {
-    if (isMissingPathError(error)) return { status: 'absent' }
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<PublicationJournalRead>()
+      .with(true, () => ({ status: 'absent' }))
+      .with(false, () => {
+        throw error
+      })
+      .exhaustive()
   }
   let parsed: unknown
   try {
@@ -388,14 +402,24 @@ function lockBytesHaveExpectedRow(
   expectedEntry: SkillLockEntry,
 ): boolean {
   const parsed = parseSkillLockContent(bytes)
-  if (parsed.kind !== 'valid') return false
-  const row = parsed.lock.skills[rowKey]
-  return (
-    typeof row === 'object' &&
-    row !== null &&
-    !Array.isArray(row) &&
-    stableJson(row) === stableJson(expectedEntry)
-  )
+  // parsed.kind is 'valid' | 'empty' | 'invalid-shape' | 'corrupt'.
+  return match(parsed)
+    .with(
+      { kind: 'empty' },
+      { kind: 'invalid-shape' },
+      { kind: 'corrupt' },
+      () => false,
+    )
+    .with({ kind: 'valid' }, (parsed) => {
+      const row = parsed.lock.skills[rowKey]
+      return (
+        typeof row === 'object' &&
+        row !== null &&
+        !Array.isArray(row) &&
+        stableJson(row) === stableJson(expectedEntry)
+      )
+    })
+    .exhaustive()
 }
 
 /**
@@ -410,9 +434,14 @@ async function readFileIfPresent(
   try {
     return decodeUtf8Lossless(await fs.readFile(path))
   } catch (error) {
-    if (isMissingPathError(error)) return undefined
-    /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => undefined)
+      .with(false, () => {
+        /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
+        throw error
+      })
+      .exhaustive()
   }
 }
 
@@ -451,9 +480,25 @@ function mergePublicationGenerations(
   const generationBytes = [...orderedEvidenceBytes, liveBytes]
   const generations = generationBytes
     .map((bytes) =>
-      bytes === undefined ? undefined : parseSkillLockContent(bytes),
+      // bytes is SkillLockText | undefined.
+      match(bytes)
+        .with(undefined, () => undefined)
+        .with(P.nonNullable, (bytes) => parseSkillLockContent(bytes))
+        .exhaustive(),
     )
-    .flatMap((parsed) => (parsed?.kind === 'valid' ? [parsed.lock] : []))
+    .flatMap((parsed) =>
+      // parsed?.kind is 'valid' | 'empty' | 'invalid-shape' | 'corrupt' | undefined.
+      match(parsed)
+        .with({ kind: 'valid' }, (parsed) => [parsed.lock])
+        .with(
+          undefined,
+          { kind: 'empty' },
+          { kind: 'invalid-shape' },
+          { kind: 'corrupt' },
+          () => [],
+        )
+        .exhaustive(),
+    )
   // Merging into this version's schema would strip what a newer CLI wrote.
   if (generations.some((lock) => lock.version > SKILL_LOCK_VERSION)) {
     throw new Error('Skill lock was written by a newer skills CLI')
@@ -493,9 +538,13 @@ function mergePublicationGenerations(
       merged.skills[key] = structuredClone(selected) as SkillLockEntry
     }
   }
-  if (expectedEntry !== undefined) {
-    merged.skills[rowKey] = structuredClone(expectedEntry)
-  }
+  // expectedEntry is SkillLockEntry | undefined.
+  match(expectedEntry)
+    .with(P.nonNullable, (expectedEntry) => {
+      merged.skills[rowKey] = structuredClone(expectedEntry)
+    })
+    .with(undefined, () => undefined)
+    .exhaustive()
   // Established non-row preferences are user state, not transaction metadata.
   // Preserve newer present values from valid generations using the same
   // baseline rules as unrelated rows; absence is not deletion evidence here either.
@@ -574,14 +623,21 @@ async function verifyPublicationTree(
   try {
     canonicalStats = await fs.lstat(journal.canonicalDir)
   } catch (error) {
-    if (!isMissingPathError(error)) throw error
-    const sourceStats = await readFolderStats(SOURCE_DIR)
-    if (!sourceStats?.isDirectory()) {
-      throw new Error(
-        `Skill lock recovery has to wait: ${SOURCE_DIR} is missing`,
-      )
-    }
-    return { canonicalHash: null, expectedEntry: undefined }
+    // isMissingPathError(error) is boolean.
+    return await match(isMissingPathError(error))
+      .with(false, async () => {
+        throw error
+      })
+      .with(true, async () => {
+        const sourceStats = await readFolderStats(SOURCE_DIR)
+        if (!sourceStats?.isDirectory()) {
+          throw new Error(
+            `Skill lock recovery has to wait: ${SOURCE_DIR} is missing`,
+          )
+        }
+        return { canonicalHash: null, expectedEntry: undefined }
+      })
+      .exhaustive()
   }
   if (!canonicalStats.isDirectory() || canonicalStats.isSymbolicLink()) {
     throw new Error('Skill lock publication journal canonical path is invalid')
@@ -696,16 +752,21 @@ async function journalAcceptedGenerationBeforeVerification(
   const alreadyJournaled =
     lastRecord?.bytes !== undefined &&
     lockBytesSemanticallyEqual(lastRecord.bytes, bytes)
-  if (alreadyJournaled) return
-  const observedGenerations: PublicationGenerationRecord[] = [
-    ...(journal.generations ?? []),
-    { bytes },
-  ]
-  await writePublicationJournal(lockPath, {
-    ...journal,
-    generations: observedGenerations,
-  })
-  journal.generations = observedGenerations
+  // alreadyJournaled is boolean.
+  return match(alreadyJournaled)
+    .with(true, async () => undefined)
+    .with(false, async () => {
+      const observedGenerations: PublicationGenerationRecord[] = [
+        ...(journal.generations ?? []),
+        { bytes },
+      ]
+      await writePublicationJournal(lockPath, {
+        ...journal,
+        generations: observedGenerations,
+      })
+      journal.generations = observedGenerations
+    })
+    .exhaustive()
 }
 
 /** Read every durable generation named by a publication journal. */
@@ -728,13 +789,18 @@ async function readPublicationGenerationInputs(
       /* v8 ignore next -- a non-ENOENT read error on the displaced sidecar is a kernel-level I/O fault no in-process test can sequence inside the observation flow */
       throw error
     })
-  const displacedBytes =
-    displacedRaw === undefined
-      ? undefined
-      : (decodeUtf8Lossless(displacedRaw) ??
+  // displacedRaw is NonSharedBuffer | undefined.
+  const displacedBytes = match(displacedRaw)
+    .with(undefined, () => undefined)
+    .with(
+      P.nonNullable,
+      (displacedRaw) =>
+        decodeUtf8Lossless(displacedRaw) ??
         toSkillLockText(
           `\x00malformed-utf8:${createHash('sha256').update(displacedRaw).digest('hex')}`,
-        ))
+        ),
+    )
+    .exhaustive()
   const occupantBytes: (SkillLockText | undefined)[] = []
   // A `.recovering` incident can coexist with the publication journal. Its rows
   // are the oldest evidence here: publication must merge them or its own live
@@ -844,7 +910,13 @@ function journaledOwnCopyBytes(
     .filter((record) => record.own === true && record.bytes !== undefined)
     .map((record) => record.bytes)
     .filter((bytes): bytes is SkillLockText => bytes !== undefined)
-  if (inMemoryBytes !== undefined) ownBytes.push(inMemoryBytes)
+  // inMemoryBytes is SkillLockText | undefined.
+  match(inMemoryBytes)
+    .with(P.nonNullable, (inMemoryBytes) => {
+      ownBytes.push(inMemoryBytes)
+    })
+    .with(undefined, () => undefined)
+    .exhaustive()
   return (bytes) =>
     bytes !== undefined &&
     ownBytes.some((own) => lockBytesSemanticallyEqual(own, bytes))
@@ -904,9 +976,13 @@ async function finalizeAcceptedPublication(
       ? finalEvaluation.bytes
       : undefined
   const finalMergedBytes = mergePublicationGenerations(
-    journaledOwnCopyBytes(journal, recoveryPublishedBytes)(finalLiveBytes)
-      ? undefined
-      : finalLiveBytes,
+    // the call() is boolean.
+    match(
+      journaledOwnCopyBytes(journal, recoveryPublishedBytes)(finalLiveBytes),
+    )
+      .with(true, () => undefined)
+      .with(false, () => finalLiveBytes)
+      .exhaustive(),
     orderedPublicationEvidence(
       generations.tornBytes,
       undefined,
@@ -986,7 +1062,11 @@ async function journalOccupantMoveIntent(
       : undefined
   const nextGenerations: PublicationGenerationRecord[] = [
     ...(journal.generations ?? []),
-    ...(liveEvidenceBytes !== undefined ? [{ bytes: liveBytes }] : []),
+    // liveEvidenceBytes is SkillLockText | undefined.
+    ...match(liveEvidenceBytes)
+      .with(P.nonNullable, () => [{ bytes: liveBytes }])
+      .with(undefined, () => [])
+      .exhaustive(),
     { path: occupantPath },
   ]
   await writePublicationJournal(lockPath, {
@@ -1153,17 +1233,21 @@ async function reconcilePublicationToProposal(
         firstRecord.bytes,
         initialInputs.displacedBytes,
       )
-    if (!alreadyJournaled) {
-      const withDisplaced: PublicationGenerationRecord[] = [
-        { bytes: initialInputs.displacedBytes },
-        ...(journal.generations ?? []),
-      ]
-      await writePublicationJournal(lockPath, {
-        ...journal,
-        generations: withDisplaced,
+    // alreadyJournaled is boolean.
+    await match(alreadyJournaled)
+      .with(false, async () => {
+        const withDisplaced: PublicationGenerationRecord[] = [
+          { bytes: initialInputs.displacedBytes },
+          ...(journal.generations ?? []),
+        ]
+        await writePublicationJournal(lockPath, {
+          ...journal,
+          generations: withDisplaced,
+        })
+        journal.generations = withDisplaced
       })
-      journal.generations = withDisplaced
-    }
+      .with(true, async () => undefined)
+      .exhaustive()
   }
   const generations: PublicationGenerationState = {
     displacedBytes: initialInputs.displacedBytes,
@@ -1178,14 +1262,26 @@ async function reconcilePublicationToProposal(
       journal.rowKey,
       expectedEntry,
     )
-    const liveBytes =
-      evaluation.status === 'accepted' || evaluation.status === 'conflict'
-        ? evaluation.bytes
-        : undefined
+    // evaluation.status is one of 5 values.
+    const liveBytes = match(evaluation)
+      .with(
+        { status: 'accepted' },
+        { status: 'conflict' },
+        (evaluation) => evaluation.bytes,
+      )
+      .with(
+        { status: 'missing' },
+        { status: 'invalid' },
+        { status: 'unreadable' },
+        () => undefined,
+      )
+      .exhaustive()
     const mergedBytes = mergePublicationGenerations(
-      journaledOwnCopyBytes(journal, recoveryPublishedBytes)(liveBytes)
-        ? undefined
-        : liveBytes,
+      // the call() is boolean.
+      match(journaledOwnCopyBytes(journal, recoveryPublishedBytes)(liveBytes))
+        .with(true, () => undefined)
+        .with(false, () => liveBytes)
+        .exhaustive(),
       orderedPublicationEvidence(
         generations.tornBytes,
         undefined,
@@ -1228,9 +1324,13 @@ async function reconcilePublicationToProposal(
       liveBytes,
       recoveryPublishedBytes,
     )
-    if (liveEvidenceBytes !== undefined) {
-      generations.occupantBytes.push(liveEvidenceBytes)
-    }
+    // liveEvidenceBytes is SkillLockText | undefined.
+    match(liveEvidenceBytes)
+      .with(P.nonNullable, (liveEvidenceBytes) => {
+        generations.occupantBytes.push(liveEvidenceBytes)
+      })
+      .with(undefined, () => undefined)
+      .exhaustive()
     const occupantBytes = await moveAndJournalLiveOccupant(
       lockPath,
       journal,
@@ -1288,29 +1388,37 @@ export async function readJournalFallback(
   lockPath: AbsolutePath,
 ): Promise<SkillLockText | null> {
   const journalRead = await readPublicationJournal(lockPath)
-  if (journalRead.status === 'absent')
-    return (await readTornLockRecoverySelection(lockPath))?.bytes ?? null
-  /* v8 ignore start -- the fallback only runs after recoverPublicationJournal already reconciled every pre-existing journal: reaching the lines below with a journal still present means one appeared in the race window between recovery and this read, which requires a concurrent publication process */
-  const { journal } = journalRead
-  const proposalBytes = await readFileIfPresent(journal.proposalPath)
-  if (proposalBytes === undefined) {
-    throw new Error(
-      'Skill lock publication journal has no recoverable proposal',
+  // journalRead.status is 'valid' | 'absent'.
+  return match(journalRead)
+    .with(
+      { status: 'absent' },
+      async () =>
+        (await readTornLockRecoverySelection(lockPath))?.bytes ?? null,
     )
-  }
-  if (
-    !lockBytesHaveExpectedRow(
-      proposalBytes,
-      journal.rowKey,
-      journal.expectedPublishedEntry,
-    )
-  ) {
-    throw new Error(
-      'Skill lock publication journal row does not match its proposal',
-    )
-  }
-  return proposalBytes
-  /* v8 ignore stop */
+    .with({ status: 'valid' }, async (journalRead) => {
+      /* v8 ignore start -- the fallback only runs after recoverPublicationJournal already reconciled every pre-existing journal: reaching the lines below with a journal still present means one appeared in the race window between recovery and this read, which requires a concurrent publication process */
+      const { journal } = journalRead
+      const proposalBytes = await readFileIfPresent(journal.proposalPath)
+      if (proposalBytes === undefined) {
+        throw new Error(
+          'Skill lock publication journal has no recoverable proposal',
+        )
+      }
+      if (
+        !lockBytesHaveExpectedRow(
+          proposalBytes,
+          journal.rowKey,
+          journal.expectedPublishedEntry,
+        )
+      ) {
+        throw new Error(
+          'Skill lock publication journal row does not match its proposal',
+        )
+      }
+      return proposalBytes
+      /* v8 ignore stop */
+    })
+    .exhaustive()
 }
 
 /** Read and validate the independent proposal copy fail-closed. */
@@ -1384,30 +1492,41 @@ async function recoverPublicationJournal(
   lockPath: AbsolutePath,
 ): Promise<SkillLockText | undefined> {
   const journalRead = await readPublicationJournal(lockPath)
-  if (journalRead.status === 'absent') {
-    const tornBytes = await reconcileTornLockRecoveryForWrite(lockPath)
-    if (tornBytes !== undefined) publicationRecoveryCommitListener?.(tornBytes)
-    return tornBytes
-  }
-  // Even an exact live row is not enough: the displaced and preserved occupant
-  // generations may carry unrelated rows that still have to be merged before
-  // the journal can retire. The independent proposal is therefore mandatory.
-  const proposalBytes = await readJournalProposal(journalRead.journal)
-  const committedBytes = await reconcilePublicationToProposal(
-    lockPath,
-    journalRead.journal,
-    proposalBytes,
-  )
-  // The committed publication merged every torn generation at verified
-  // precedence, so the incident can now retire against it: rows survive by
-  // construction, and the retirement never publishes anything itself.
-  const tornBytes = await reconcileTornLockRecoveryForWrite(lockPath)
-  publicationRecoveryCommitListener?.(tornBytes ?? committedBytes)
-  // Torn reconciliation runs after the publication commit and verifies the
-  // newest live truth: when it accepts bytes of its own they already incorporate
-  // the committed rows plus any completion the publication never saw, so the
-  // mutex checkpoint must initialize from them rather than the earlier bytes.
-  return tornBytes ?? committedBytes
+  // journalRead.status is 'valid' | 'absent'.
+  return match(journalRead)
+    .with({ status: 'absent' }, async () => {
+      const tornBytes = await reconcileTornLockRecoveryForWrite(lockPath)
+      // tornBytes is SkillLockText | undefined.
+      match(tornBytes)
+        .with(P.nonNullable, (tornBytes) => {
+          publicationRecoveryCommitListener?.(tornBytes)
+        })
+        .with(undefined, () => undefined)
+        .exhaustive()
+      return tornBytes
+    })
+    .with({ status: 'valid' }, async (journalRead) => {
+      // Even an exact live row is not enough: the displaced and preserved occupant
+      // generations may carry unrelated rows that still have to be merged before
+      // the journal can retire. The independent proposal is therefore mandatory.
+      const proposalBytes = await readJournalProposal(journalRead.journal)
+      const committedBytes = await reconcilePublicationToProposal(
+        lockPath,
+        journalRead.journal,
+        proposalBytes,
+      )
+      // The committed publication merged every torn generation at verified
+      // precedence, so the incident can now retire against it: rows survive by
+      // construction, and the retirement never publishes anything itself.
+      const tornBytes = await reconcileTornLockRecoveryForWrite(lockPath)
+      publicationRecoveryCommitListener?.(tornBytes ?? committedBytes)
+      // Torn reconciliation runs after the publication commit and verifies the
+      // newest live truth: when it accepts bytes of its own they already incorporate
+      // the committed rows plus any completion the publication never saw, so the
+      // mutex checkpoint must initialize from them rather than the earlier bytes.
+      return tornBytes ?? committedBytes
+    })
+    .exhaustive()
 }
 
 /**
@@ -1461,15 +1580,18 @@ async function observeSkillLockState(
     if (!isMissingPathError(error)) throw error
   }
   const journalRead = await readPublicationJournal(lockPath)
-  if (journalRead.status === 'absent') {
-    return {
+  // journalRead.status is 'valid' | 'absent'.
+  return match(journalRead)
+    .with({ status: 'absent' }, async (journalRead) => ({
       liveBytes,
       journalRead,
       occupantBytes: [],
       tornBytes: await readTornLockRecoverySelection(lockPath),
-    }
-  }
-  return observeJournaledSkillLockState(lockPath, liveBytes, journalRead)
+    }))
+    .with({ status: 'valid' }, async (journalRead) =>
+      observeJournaledSkillLockState(lockPath, liveBytes, journalRead),
+    )
+    .exhaustive()
 }
 
 /**
@@ -1575,10 +1697,11 @@ function skillLockObservationFingerprint(
 ): string {
   return stableJson({
     liveBytes: observed.liveBytes ?? null,
-    journal:
-      observed.journalRead.status === 'valid'
-        ? observed.journalRead.journal
-        : null,
+    // observed.journalRead.status is 'valid' | 'absent'.
+    journal: match(observed.journalRead)
+      .with({ status: 'valid' }, (journalRead) => journalRead.journal)
+      .with({ status: 'absent' }, () => null)
+      .exhaustive(),
     proposalBytes: observed.proposalBytes ?? null,
     displacedBytes: observed.displacedBytes ?? null,
     occupantBytes: observed.occupantBytes,
@@ -1596,62 +1719,70 @@ function skillLockObservationFingerprint(
 async function evaluateObservedSkillLockState(
   observed: ObservedSkillLockState,
 ): Promise<SkillLockText | null> {
-  if (observed.journalRead.status === 'absent') {
-    if (
-      observed.liveBytes !== undefined &&
-      isSkillLockEnvelopeBytes(observed.liveBytes)
-    ) {
-      // Preview must expose exactly what the next mutation would recover: the
-      // union of the whole torn incident and the live document. Comparing
-      // bytes instead of content would reject formatting-only differences in
-      // an already-complete live file, and returning live verbatim would hide
-      // rows only the checkpoint still carries.
-      if (observed.tornBytes !== null && observed.tornBytes !== undefined) {
-        const unionBytes = mergeSkillLockBytesUnion([
-          observed.tornBytes.bytes,
-          observed.liveBytes,
-        ])
-        if (
-          unionBytes !== undefined &&
-          !lockBytesSemanticallyEqual(unionBytes, observed.liveBytes)
-        ) {
-          if (observed.tornBytes.hasRecordedOccupant === true) {
-            throw new Error(
-              'Skill lock recovery has unresolved recorded occupant evidence',
-            )
+  // observed.journalRead.status is 'valid' | 'absent'.
+  return match(observed.journalRead)
+    .with({ status: 'absent' }, () => {
+      if (
+        observed.liveBytes !== undefined &&
+        isSkillLockEnvelopeBytes(observed.liveBytes)
+      ) {
+        // Preview must expose exactly what the next mutation would recover: the
+        // union of the whole torn incident and the live document. Comparing
+        // bytes instead of content would reject formatting-only differences in
+        // an already-complete live file, and returning live verbatim would hide
+        // rows only the checkpoint still carries.
+        if (observed.tornBytes !== null && observed.tornBytes !== undefined) {
+          const unionBytes = mergeSkillLockBytesUnion([
+            observed.tornBytes.bytes,
+            observed.liveBytes,
+          ])
+          if (
+            unionBytes !== undefined &&
+            !lockBytesSemanticallyEqual(unionBytes, observed.liveBytes)
+          ) {
+            // observed.tornBytes.hasRecordedOccupant is boolean.
+            return match(observed.tornBytes.hasRecordedOccupant)
+              .with(true, () => {
+                throw new Error(
+                  'Skill lock recovery has unresolved recorded occupant evidence',
+                )
+              })
+              .with(false, () => unionBytes)
+              .exhaustive()
           }
-          return unionBytes
         }
+        return observed.liveBytes
       }
-      return observed.liveBytes
-    }
-    return observed.tornBytes?.bytes ?? observed.liveBytes ?? null
-  }
-  const { journal } = observed.journalRead
-  // An unchanged copy recovery itself published is not external evidence:
-  // preview must merge exactly the generations mutation would, or the user
-  // sees the owned copy's rows while the next write commits the wider union.
-  const liveEvidenceBytes =
-    observed.liveBytes !== undefined &&
-    !journaledOwnCopyBytes(journal, undefined)(observed.liveBytes)
-      ? observed.liveBytes
-      : undefined
-  // Occupied and vacant paths share this evaluation. The observation has
-  // already verified and fingerprinted the canonical hash; a changed tree makes
-  // the surrounding stable-snapshot comparison retry instead of exposing rows.
-  const mergedBytes = mergePublicationGenerations(
-    liveEvidenceBytes,
-    orderedPublicationEvidence(
-      observed.tornEvidenceBytes,
-      observed.displacedBytes,
-      observed.occupantBytes,
-    ),
-    observed.proposalBytes ?? toSkillLockText(''),
-    journal.rowKey,
-    observed.expectedEntry,
-  )
-  assertNoSanitizedKeyCollision(mergedBytes)
-  return mergedBytes
+      return observed.tornBytes?.bytes ?? observed.liveBytes ?? null
+    })
+    .with({ status: 'valid' }, (journalRead) => {
+      const { journal } = journalRead
+      // An unchanged copy recovery itself published is not external evidence:
+      // preview must merge exactly the generations mutation would, or the user
+      // sees the owned copy's rows while the next write commits the wider union.
+      const liveEvidenceBytes =
+        observed.liveBytes !== undefined &&
+        !journaledOwnCopyBytes(journal, undefined)(observed.liveBytes)
+          ? observed.liveBytes
+          : undefined
+      // Occupied and vacant paths share this evaluation. The observation has
+      // already verified and fingerprinted the canonical hash; a changed tree makes
+      // the surrounding stable-snapshot comparison retry instead of exposing rows.
+      const mergedBytes = mergePublicationGenerations(
+        liveEvidenceBytes,
+        orderedPublicationEvidence(
+          observed.tornEvidenceBytes,
+          observed.displacedBytes,
+          observed.occupantBytes,
+        ),
+        observed.proposalBytes ?? toSkillLockText(''),
+        journal.rowKey,
+        observed.expectedEntry,
+      )
+      assertNoSanitizedKeyCollision(mergedBytes)
+      return mergedBytes
+    })
+    .exhaustive()
 }
 
 /** Read lock bytes, mapping only a missing lock to null while preserving real I/O errors. */
@@ -1693,9 +1824,14 @@ async function readSkillLockContent(): Promise<SkillLockText | null> {
  */
 export async function readSkillLock(): Promise<SkillLockFile> {
   const content = await readSkillLockContent()
-  if (content === null) return createEmptyLock()
-  const parsed = parseSkillLockContent(content)
-  return parsed.kind === 'valid' ? parsed.lock : createEmptyLock()
+  // content is SkillLockText | null.
+  return match(content)
+    .with(null, () => createEmptyLock())
+    .with(P.nonNullable, (content) => {
+      const parsed = parseSkillLockContent(content)
+      return parsed.kind === 'valid' ? parsed.lock : createEmptyLock()
+    })
+    .exhaustive()
 }
 
 /**
@@ -1714,11 +1850,22 @@ export async function readRecordedSkills(): Promise<Record<
   unknown
 > | null> {
   const content = await readSkillLockContent()
-  if (content === null) return {}
-  const parsed = parseSkillLockContent(content)
-  return parsed.kind === 'valid' || parsed.kind === 'empty'
-    ? parsed.lock.skills
-    : null
+  // content is SkillLockText | null.
+  return match(content)
+    .with(null, () => ({}))
+    .with(P.nonNullable, (content) => {
+      const parsed = parseSkillLockContent(content)
+      // parsed.kind is 'valid' | 'empty' | 'invalid-shape' | 'corrupt'.
+      return match(parsed)
+        .with(
+          { kind: 'valid' },
+          { kind: 'empty' },
+          (parsed) => parsed.lock.skills,
+        )
+        .with({ kind: 'invalid-shape' }, { kind: 'corrupt' }, () => null)
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /** Serialize JSON-compatible data with sorted object keys for semantic comparison. */
@@ -1804,18 +1951,29 @@ async function evaluateLivePublication(
     return { status: isMissingPathError(error) ? 'missing' : 'unreadable' }
   }
   const parsed = parseSkillLockContent(bytes)
-  if (parsed.kind !== 'valid') return { status: 'invalid' }
-  if (expectedEntry === undefined) return { status: 'accepted', bytes }
-  const row = parsed.lock.skills[rowKey]
-  if (
-    typeof row === 'object' &&
-    row !== null &&
-    !Array.isArray(row) &&
-    stableJson(row) === stableJson(expectedEntry)
-  ) {
-    return { status: 'accepted', bytes }
-  }
-  return { status: 'conflict', bytes }
+  // parsed.kind is 'valid' | 'empty' | 'invalid-shape' | 'corrupt'.
+  return match(parsed)
+    .returnType<LivePublicationEvaluation>()
+    .with(
+      { kind: 'empty' },
+      { kind: 'invalid-shape' },
+      { kind: 'corrupt' },
+      () => ({ status: 'invalid' }),
+    )
+    .with({ kind: 'valid' }, (parsed) => {
+      if (expectedEntry === undefined) return { status: 'accepted', bytes }
+      const row = parsed.lock.skills[rowKey]
+      if (
+        typeof row === 'object' &&
+        row !== null &&
+        !Array.isArray(row) &&
+        stableJson(row) === stableJson(expectedEntry)
+      ) {
+        return { status: 'accepted', bytes }
+      }
+      return { status: 'conflict', bytes }
+    })
+    .exhaustive()
 }
 
 /**
@@ -1849,28 +2007,47 @@ async function writeSkillLock(
     await recoverPublicationJournal(lockPath)
     const isLiveUnchanged = async (): Promise<boolean> =>
       (await readFileIfPresent(lockPath)) === replacedBytes
-    if (!(await isLiveUnchanged())) {
-      await fs.rm(tmpPath, { force: true })
-      return undefined
-    }
-    // An open repair merges its own copy into every later lock, so that copy
-    // must lose the removed row too. It goes first: if the app quits before the
-    // rename, the live lock still has the row and the removal did not happen.
-    const isRepairOpen = await replaceTornLockRecoveryCopy(lockPath, content)
-    // Compare as late as possible: replacing the copy flushes to disk several
-    // times, which is long enough for `npx skills` to save. The next attempt
-    // merges its lock with the copy.
-    if (!(await isLiveUnchanged())) {
-      await fs.rm(tmpPath, { force: true })
-      return undefined
-    }
-    await fs.rename(tmpPath, lockPath)
-    if (isRepairOpen) await endPublishedRepair(lockPath)
-    await fsyncCommittedLockDirectory(lockPath)
-    // Report before returning so even a caller without the explicit callback
-    // cannot leave the serialized checkpoint behind the committed rows.
-    skillLockCommitListener?.(content)
-    return content
+    // await isLiveUnchanged() is boolean.
+    return await match(await isLiveUnchanged())
+      .with(false, async () => {
+        await fs.rm(tmpPath, { force: true })
+        return undefined
+      })
+      .with(true, async () => {
+        // An open repair merges its own copy into every later lock, so that copy
+        // must lose the removed row too. It goes first: if the app quits before the
+        // rename, the live lock still has the row and the removal did not happen.
+        const isRepairOpen = await replaceTornLockRecoveryCopy(
+          lockPath,
+          content,
+        )
+        // Compare as late as possible: replacing the copy flushes to disk several
+        // times, which is long enough for `npx skills` to save. The next attempt
+        // merges its lock with the copy.
+        // await isLiveUnchanged() is boolean.
+        return await match(await isLiveUnchanged())
+          .with(false, async () => {
+            await fs.rm(tmpPath, { force: true })
+            return undefined
+          })
+          .with(true, async () => {
+            await fs.rename(tmpPath, lockPath)
+            // isRepairOpen is boolean.
+            await match(isRepairOpen)
+              .with(true, async () => {
+                await endPublishedRepair(lockPath)
+              })
+              .with(false, async () => undefined)
+              .exhaustive()
+            await fsyncCommittedLockDirectory(lockPath)
+            // Report before returning so even a caller without the explicit callback
+            // cannot leave the serialized checkpoint behind the committed rows.
+            skillLockCommitListener?.(content)
+            return content
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   } catch (error) {
     await fs.rm(tmpPath, { force: true }).catch(() => {})
     console.error('skillManager: atomic lock write failed', {
@@ -1928,13 +2105,22 @@ async function readLiveSkillLock(): Promise<{
   }
 
   // Bytes that are not valid UTF-8 are damage, the same as torn JSON.
-  const parsed: ParsedSkillLock =
-    content === undefined ? { kind: 'corrupt' } : parseSkillLockContent(content)
-  if (parsed.kind === 'valid') return { lock: parsed.lock, liveBytes }
-  if (parsed.kind === 'empty') return { lock: createEmptyLock(), liveBytes }
-  throw new Error(
-    'Skill lock is corrupt or unreadable; refusing to discard installation records.',
-  )
+  // content is SkillLockText | undefined.
+  const parsed: ParsedSkillLock = match(content)
+    .returnType<ParsedSkillLock>()
+    .with(undefined, () => ({ kind: 'corrupt' }))
+    .with(P.nonNullable, (content) => parseSkillLockContent(content))
+    .exhaustive()
+  // parsed.kind is 'valid' | 'empty' | 'invalid-shape' | 'corrupt'.
+  return match(parsed)
+    .with({ kind: 'valid' }, (parsed) => ({ lock: parsed.lock, liveBytes }))
+    .with({ kind: 'empty' }, () => ({ lock: createEmptyLock(), liveBytes }))
+    .with({ kind: 'invalid-shape' }, { kind: 'corrupt' }, () => {
+      throw new Error(
+        'Skill lock is corrupt or unreadable; refusing to discard installation records.',
+      )
+    })
+    .exhaustive()
 }
 
 /**

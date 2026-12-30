@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import type { SkillProtection } from '@/renderer/src/redux/slices/protectionSlice'
 
 /** Time of a backup or a check, in the user's own format. */
@@ -26,16 +28,17 @@ export function getProtectionLabel({
   state,
   folders,
 }: SkillProtection): string | null {
-  switch (state) {
-    case 'unprotected':
-      return null
-    case 'protected':
-      return 'Protected'
-    case 'partly-protected':
-      return `Protected ${folders.filter(({ record }) => record).length} of ${folders.length}`
-    case 'needs-repair':
-      return 'Needs repair'
-  }
+  // state is SkillProtection['state'].
+  return match(state)
+    .with('unprotected', () => null)
+    .with('protected', () => 'Protected')
+    .with(
+      'partly-protected',
+      () =>
+        `Protected ${folders.filter(({ record }) => record).length} of ${folders.length}`,
+    )
+    .with('needs-repair', () => 'Needs repair')
+    .exhaustive()
 }
 
 /**

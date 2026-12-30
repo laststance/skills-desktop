@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import { type SkillLockText, toSkillLockText } from './skillManager/lockTypes'
 
 /**
@@ -74,6 +76,9 @@ export function isSkillLockEnvelopeRawBytes(raw: Buffer): boolean {
   // the round-trip here once let the envelope probe and the strict readers
   // disagree about which bytes count as corrupt UTF-8.
   const bytes = decodeUtf8Lossless(raw)
-  if (bytes === undefined) return false
-  return isSkillLockEnvelopeBytes(bytes)
+  // bytes is SkillLockText | undefined.
+  return match(bytes)
+    .with(undefined, () => false)
+    .with(P.nonNullable, (bytes) => isSkillLockEnvelopeBytes(bytes))
+    .exhaustive()
 }

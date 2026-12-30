@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+import { configure } from 'vitest-browser-react/pure'
 
 import { semanticVersion, type UpdateInfo } from '@/shared/types'
+
+// These tests count what runs on mount, and `StrictMode` mounts twice.
+configure({ reactStrictMode: false })
 
 // Captured updater event callbacks so tests can drive status transitions
 // the way the main process would emit `update:*` IPC events.

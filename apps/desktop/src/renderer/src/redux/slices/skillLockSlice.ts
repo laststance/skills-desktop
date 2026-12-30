@@ -1,4 +1,5 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit'
+import { match } from 'ts-pattern'
 
 import { openLockPruneDialog } from '@/renderer/src/redux/slices/uiSlice'
 import type { RootState } from '@/renderer/src/redux/store'
@@ -124,17 +125,22 @@ const skillLockSlice = createSlice({
         // to report. It does not touch `pruneRequestId`: that prune still has
         // to be able to end itself.
         state.staleNamesSupersededByScan = true
-        if (action.payload.status === 'ok') {
-          state.status = 'ok'
-          state.staleNames = action.payload.names
-          state.unprunableEntries = action.payload.unprunable
-          return
-        }
-        // Main could not compare the two sides. Drop the count rather than
-        // showing a stale one next to a "prune" button.
-        state.status = 'unavailable'
-        state.staleNames = []
-        state.unprunableEntries = []
+        // action.payload.status is 'ok' | 'unavailable'.
+        return match(action.payload)
+          .with({ status: 'ok' }, (payload) => {
+            state.status = 'ok'
+            state.staleNames = payload.names
+            state.unprunableEntries = payload.unprunable
+            return
+          })
+          .with({ status: 'unavailable' }, () => {
+            // Main could not compare the two sides. Drop the count rather than
+            // showing a stale one next to a "prune" button.
+            state.status = 'unavailable'
+            state.staleNames = []
+            state.unprunableEntries = []
+          })
+          .exhaustive()
       })
       .addCase(fetchStaleLockEntries.rejected, (state, action) => {
         if (action.meta.requestId !== state.scanRequestId) return
@@ -159,10 +165,15 @@ const skillLockSlice = createSlice({
         state.pruneRequestId = null
         // A scan already answered from a newer read of the lock. `failed` is
         // the pre-scan view, so applying it would drop records that scan added.
-        if (state.staleNamesSupersededByScan) return
-        // Anything that survived is still stale; a follow-up scan would find
-        // it again, so keep it visible instead of flashing "all clear".
-        state.staleNames = action.payload.failed
+        // state.staleNamesSupersededByScan is boolean.
+        return match(state.staleNamesSupersededByScan)
+          .with(true, () => undefined)
+          .with(false, () => {
+            // Anything that survived is still stale; a follow-up scan would find
+            // it again, so keep it visible instead of flashing "all clear".
+            state.staleNames = action.payload.failed
+          })
+          .exhaustive()
       })
       .addCase(pruneStaleLockEntries.rejected, (state, action) => {
         // Same ownership check as the fulfilled case: releasing the busy state
@@ -198,7 +209,11 @@ export const selectStaleLockEntryNames = (state: RootState): SkillName[] =>
  * @example useAppSelector(selectStaleLockEntryCount) // => 3
  */
 export const selectStaleLockEntryCount = (state: RootState): number =>
-  state.skillLock.status === 'ok' ? state.skillLock.staleNames.length : 0
+  // state.skillLock.status is 'idle' | 'ok' | 'unavailable'.
+  match(state.skillLock.status)
+    .with('ok', () => state.skillLock.staleNames.length)
+    .with('idle', 'unavailable', () => 0)
+    .exhaustive()
 
 /**
  * Whether a prune is in flight, derived from the in-flight request id so a
@@ -248,9 +263,11 @@ const EMPTY_UNPRUNABLE_LOCK_ENTRIES: readonly UnprunableLockEntry[] =
 export const selectUnprunableLockEntries = (
   state: RootState,
 ): readonly UnprunableLockEntry[] =>
-  state.skillLock.status === 'ok'
-    ? state.skillLock.unprunableEntries
-    : EMPTY_UNPRUNABLE_LOCK_ENTRIES
+  // state.skillLock.status is 'idle' | 'ok' | 'unavailable'.
+  match(state.skillLock.status)
+    .with('ok', () => state.skillLock.unprunableEntries)
+    .with('idle', 'unavailable', () => EMPTY_UNPRUNABLE_LOCK_ENTRIES)
+    .exhaustive()
 
 /**
  * Every lock record that disagrees with disk, prunable or not. Drives the
@@ -262,7 +279,13 @@ export const selectUnprunableLockEntries = (
  * @example useAppSelector(selectLockRecordsNeedingAttention) // => 3
  */
 export const selectLockRecordsNeedingAttention = (state: RootState): number =>
-  state.skillLock.status === 'ok'
-    ? state.skillLock.staleNames.length +
-      state.skillLock.unprunableEntries.length
-    : 0
+  // state.skillLock.status is 'idle' | 'ok' | 'unavailable'.
+  match(state.skillLock.status)
+    .with(
+      'ok',
+      () =>
+        state.skillLock.staleNames.length +
+        state.skillLock.unprunableEntries.length,
+    )
+    .with('idle', 'unavailable', () => 0)
+    .exhaustive()

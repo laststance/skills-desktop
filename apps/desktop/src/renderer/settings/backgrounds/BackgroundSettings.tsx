@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Crop, Image, Trash2 } from 'lucide-react'
 import { useState, type ReactElement } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { BackgroundCredit } from '@/renderer/src/components/background/BackgroundCredit'
 import { BackgroundImage } from '@/renderer/src/components/background/BackgroundImage'
@@ -51,14 +52,21 @@ function BackgroundSettingsContent(): ReactElement {
     saving: false,
   })
   const display = snapshot.display
-  const hidden =
-    settings.windowOpacityMode === 'entire'
-      ? settings.windowBackgroundOpacityPercent === WINDOW_OPACITY_MAX_PERCENT
-      : [
-          settings.leftSectionOpacityPercent,
-          settings.centerSectionOpacityPercent,
-          settings.rightSectionOpacityPercent,
-        ].every((value) => value === WINDOW_OPACITY_MAX_PERCENT)
+  // settings.windowOpacityMode is 'entire' | 'section'.
+  const hidden = match(settings.windowOpacityMode)
+    .with(
+      'entire',
+      () =>
+        settings.windowBackgroundOpacityPercent === WINDOW_OPACITY_MAX_PERCENT,
+    )
+    .with('section', () =>
+      [
+        settings.leftSectionOpacityPercent,
+        settings.centerSectionOpacityPercent,
+        settings.rightSectionOpacityPercent,
+      ].every((value) => value === WINDOW_OPACITY_MAX_PERCENT),
+    )
+    .exhaustive()
   const unavailable = isBackgroundUnavailable(
     snapshot,
     settings.background.selected,
@@ -77,33 +85,50 @@ function BackgroundSettingsContent(): ReactElement {
     >
       <div className="flex items-center gap-3">
         <div className="flex h-20 w-32 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
-          {display ? (
-            <BackgroundImage
-              display={display}
-              layout={settings.background.layout}
-              retryRevision={snapshot.displayRetryRevision}
-              onError={() =>
-                setPreviewState((current) => ({
-                  ...current,
-                  failedUrl: display.image.url,
-                }))
-              }
-              onLoad={() =>
-                setPreviewState((current) => ({ ...current, failedUrl: '' }))
-              }
-            />
-          ) : (
-            <Image aria-hidden className="h-5 w-5 text-muted-foreground" />
-          )}
+          {
+            // display is BackgroundDisplay | null.
+            match(display)
+              .with(P.nonNullable, (display) => (
+                <BackgroundImage
+                  display={display}
+                  layout={settings.background.layout}
+                  retryRevision={snapshot.displayRetryRevision}
+                  onError={() =>
+                    setPreviewState((current) => ({
+                      ...current,
+                      failedUrl: display.image.url,
+                    }))
+                  }
+                  onLoad={() =>
+                    setPreviewState((current) => ({
+                      ...current,
+                      failedUrl: '',
+                    }))
+                  }
+                />
+              ))
+              .with(null, () => (
+                <Image aria-hidden className="h-5 w-5 text-muted-foreground" />
+              ))
+              .exhaustive()
+          }
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm" title={display?.title}>
-            {display?.title ??
-              (settings.background.selected
-                ? unavailable
-                  ? 'Background unavailable'
-                  : 'Loading background…'
-                : 'No background image')}
+            {
+              // settings.background.selected can be null.
+              // unavailable is boolean.
+              display?.title ??
+                match(settings.background.selected)
+                  .with(P.nonNullable, () =>
+                    match(unavailable)
+                      .with(true, () => 'Background unavailable')
+                      .with(false, () => 'Loading background…')
+                      .exhaustive(),
+                  )
+                  .with(null, () => 'No background image')
+                  .exhaustive()
+            }
           </p>
           <BackgroundCredit credit={display?.credit ?? null} />
           {/* -ml: the icon of the first ghost button lines up with the title. */}
@@ -152,38 +177,58 @@ function BackgroundSettingsContent(): ReactElement {
         Choose background
       </Button>
       <div role="status">
-        {unavailable ? (
-          <p className="mt-2 text-settings-description">
-            Background unavailable. <BackgroundImageRetry />
-          </p>
-        ) : null}
+        {
+          // unavailable is boolean.
+          match(unavailable)
+            .with(true, () => (
+              <p className="mt-2 text-settings-description">
+                Background unavailable. <BackgroundImageRetry />
+              </p>
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
       </div>
-      {settings.background.selected && hidden ? (
-        <p className="mt-2 text-settings-description text-muted-foreground">
-          Hidden at 100% opacity.{' '}
-          <Button
-            variant="link"
-            size="xs"
-            // Inline in prose: match the sentence size, not the 13px button base.
-            className="text-[length:inherit]"
-            onClick={() =>
-              document
-                .querySelector<HTMLInputElement>(
-                  `input[aria-label="${
-                    WINDOW_OPACITY_LABELS[
-                      settings.windowOpacityMode === 'entire'
-                        ? 'windowBackgroundOpacityPercent'
-                        : 'leftSectionOpacityPercent'
-                    ]
-                  }"]`,
-                )
-                ?.focus()
-            }
-          >
-            Adjust opacity
-          </Button>
-        </p>
-      ) : null}
+      {
+        // settings.background.selected can be null, hidden is boolean.
+        match([settings.background.selected, hidden])
+          .with([P.nonNullable, true], () => (
+            <p className="mt-2 text-settings-description text-muted-foreground">
+              Hidden at 100% opacity.{' '}
+              <Button
+                variant="link"
+                size="xs"
+                // Inline in prose: match the sentence size, not the 13px button base.
+                className="text-[length:inherit]"
+                onClick={() =>
+                  document
+                    .querySelector<HTMLInputElement>(
+                      // settings.windowOpacityMode is 'entire' | 'section'.
+                      `input[aria-label="${
+                        WINDOW_OPACITY_LABELS[
+                          match(settings.windowOpacityMode)
+                            .with(
+                              'entire',
+                              () => 'windowBackgroundOpacityPercent' as const,
+                            )
+                            .with(
+                              'section',
+                              () => 'leftSectionOpacityPercent' as const,
+                            )
+                            .exhaustive()
+                        ]
+                      }"]`,
+                    )
+                    ?.focus()
+                }
+              >
+                Adjust opacity
+              </Button>
+            </p>
+          ))
+          .with([null, P._], [P.nonNullable, false], () => null)
+          .exhaustive()
+      }
       <div className="mt-4">
         <div className="mb-2 text-settings-description font-medium text-muted-foreground">
           Image layout

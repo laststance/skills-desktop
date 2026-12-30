@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react'
 import type React from 'react'
 import { useId, useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Input } from '@/renderer/src/components/ui/input'
 import { cn } from '@/renderer/src/lib/utils'
@@ -54,46 +55,55 @@ export const SearchBox = function SearchBox(): React.ReactElement {
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
-    if (repoSuggestions.length === 0) return
-    switch (e.key) {
-      case 'ArrowDown':
-        // Wraps to the top after the last option; also reopens a closed list.
-        e.preventDefault()
-        setIsListOpen(true)
-        setActiveIndex(
-          highlightedIndex + 1 < repoSuggestions.length
-            ? highlightedIndex + 1
-            : 0,
-        )
-        break
-      case 'ArrowUp':
-        e.preventDefault()
-        setIsListOpen(true)
-        setActiveIndex(
-          highlightedIndex > 0
-            ? highlightedIndex - 1
-            : repoSuggestions.length - 1,
-        )
-        break
-      case 'Enter': {
-        const highlighted = repoSuggestions[highlightedIndex]
-        if (showListbox && highlighted !== undefined) {
-          e.preventDefault()
-          pickSuggestion(highlighted)
+    // repoSuggestions is SourceKey[].
+    return match(repoSuggestions)
+      .with([], () => undefined)
+      .with([P._, ...P.array()], () => {
+        switch (e.key) {
+          case 'ArrowDown':
+            // Wraps to the top after the last option; also reopens a closed list.
+            e.preventDefault()
+            setIsListOpen(true)
+            setActiveIndex(
+              highlightedIndex + 1 < repoSuggestions.length
+                ? highlightedIndex + 1
+                : 0,
+            )
+            break
+          case 'ArrowUp':
+            e.preventDefault()
+            setIsListOpen(true)
+            setActiveIndex(
+              highlightedIndex > 0
+                ? highlightedIndex - 1
+                : repoSuggestions.length - 1,
+            )
+            break
+          case 'Enter': {
+            const highlighted = repoSuggestions[highlightedIndex]
+            if (showListbox && highlighted !== undefined) {
+              e.preventDefault()
+              pickSuggestion(highlighted)
+            }
+            break
+          }
+          case 'Escape':
+            // Only swallow Escape while the list is open so the native
+            // type="search" clear-on-Escape still works once it is closed.
+            // showListbox is boolean.
+            match(showListbox)
+              .with(true, () => {
+                e.preventDefault()
+                closeList()
+              })
+              .with(false, () => undefined)
+              .exhaustive()
+            break
+          default:
+            break
         }
-        break
-      }
-      case 'Escape':
-        // Only swallow Escape while the list is open so the native
-        // type="search" clear-on-Escape still works once it is closed.
-        if (showListbox) {
-          e.preventDefault()
-          closeList()
-        }
-        break
-      default:
-        break
-    }
+      })
+      .exhaustive()
   }
 
   return (
@@ -105,7 +115,11 @@ export const SearchBox = function SearchBox(): React.ReactElement {
         aria-label="Search skills by name, repository, or description"
         aria-autocomplete="list"
         aria-expanded={showListbox}
-        aria-controls={showListbox ? listboxId : undefined}
+        // showListbox is boolean.
+        aria-controls={match(showListbox)
+          .with(true, () => listboxId)
+          .with(false, () => undefined)
+          .exhaustive()}
         // highlightedIndex survives a closed list, so gate on showListbox —
         // otherwise the attribute points at a removed option element.
         aria-activedescendant={
@@ -128,35 +142,41 @@ export const SearchBox = function SearchBox(): React.ReactElement {
         onKeyDown={handleKeyDown}
         className="pl-10 bg-background"
       />
-      {showListbox && (
-        <ul
-          id={listboxId}
-          role="listbox"
-          aria-label="Repository suggestions"
-          // preventDefault on the whole list (options, padding, scrollbar)
-          // keeps focus in the input so onBlur cannot close it mid-click.
-          onMouseDown={(e) => e.preventDefault()}
-          className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md animate-in fade-in-0 duration-150 motion-reduce:animate-none"
-        >
-          {repoSuggestions.map((suggestion, index) => (
-            <li
-              key={suggestion}
-              id={optionId(index)}
-              role="option"
-              aria-selected={index === highlightedIndex}
-              className={cn(
-                'flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-sm',
-                index === highlightedIndex &&
-                  'bg-accent text-accent-foreground',
-              )}
-              onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => pickSuggestion(suggestion)}
+      {
+        // showListbox is boolean.
+        match(showListbox)
+          .with(true, () => (
+            <ul
+              id={listboxId}
+              role="listbox"
+              aria-label="Repository suggestions"
+              // preventDefault on the whole list (options, padding, scrollbar)
+              // keeps focus in the input so onBlur cannot close it mid-click.
+              onMouseDown={(e) => e.preventDefault()}
+              className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md animate-in fade-in-0 duration-150 motion-reduce:animate-none"
             >
-              <span className="min-w-0 truncate">{suggestion}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+              {repoSuggestions.map((suggestion, index) => (
+                <li
+                  key={suggestion}
+                  id={optionId(index)}
+                  role="option"
+                  aria-selected={index === highlightedIndex}
+                  className={cn(
+                    'flex cursor-default select-none items-center rounded-sm px-2 py-1.5 text-sm',
+                    index === highlightedIndex &&
+                      'bg-accent text-accent-foreground',
+                  )}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => pickSuggestion(suggestion)}
+                >
+                  <span className="min-w-0 truncate">{suggestion}</span>
+                </li>
+              ))}
+            </ul>
+          ))
+          .with(false, () => null)
+          .exhaustive()
+      }
     </div>
   )
 }

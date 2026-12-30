@@ -1,5 +1,6 @@
 import type React from 'react'
 import { useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { SkillDetail } from '@/renderer/src/components/skills/SkillDetail'
 import { Dialog, DialogContent } from '@/renderer/src/components/ui/dialog'
@@ -45,7 +46,13 @@ export const SkillDetailDialog =
       <Dialog
         open={isOpen}
         onOpenChange={(open) => {
-          if (!open) dispatch(selectSkill(null))
+          // open is boolean.
+          match(open)
+            .with(false, () => {
+              dispatch(selectSkill(null))
+            })
+            .with(true, () => undefined)
+            .exhaustive()
         }}
       >
         <DialogContent
@@ -61,9 +68,15 @@ export const SkillDetailDialog =
               event.preventDefault()
           }}
         >
-          {shownSkill === null ? null : (
-            <SkillDetail skill={shownSkill} isInDialog />
-          )}
+          {
+            // shownSkill is Skill | null.
+            match(shownSkill)
+              .with(null, () => null)
+              .with(P.nonNullable, (shownSkill) => (
+                <SkillDetail skill={shownSkill} isInDialog />
+              ))
+              .exhaustive()
+          }
         </DialogContent>
       </Dialog>
     )

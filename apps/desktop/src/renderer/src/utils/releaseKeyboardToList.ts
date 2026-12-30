@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import { isEditableTarget } from './isEditableTarget'
 import { isInspectorFocused } from './isInspectorFocused'
 
@@ -27,12 +29,16 @@ export function releaseKeyboardToList(): void {
   // With the body focused, a caret or selection left in the Inspector still
   // claims ⌘A. A plain press would have moved it into the card.
   const textSelection = document.getSelection()
-  if (
+  // isInspectorFocused() is boolean.
+  match(
     isInspectorFocused(
       document.activeElement,
       textSelection?.anchorNode ?? null,
-    )
-  ) {
-    textSelection?.removeAllRanges()
-  }
+    ),
+  )
+    .with(true, () => {
+      textSelection?.removeAllRanges()
+    })
+    .with(false, () => undefined)
+    .exhaustive()
 }

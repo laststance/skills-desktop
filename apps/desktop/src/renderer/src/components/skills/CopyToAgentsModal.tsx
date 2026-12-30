@@ -1,5 +1,6 @@
 import { Copy, Loader2 } from 'lucide-react'
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -63,8 +64,13 @@ export const CopyToAgentsModal =
 
     /** Agent IDs where this skill already occupies the destination path. */
     const occupiedAgentReasonById = (() => {
-      if (!skillToCopy) return new Map<AgentId, OccupiedAgentReason>()
-      return getOccupiedAgentReasonById(skillToCopy.symlinks)
+      // skillToCopy is Skill | null.
+      return match(skillToCopy)
+        .with(null, () => new Map<AgentId, OccupiedAgentReason>())
+        .with(P.nonNullable, (skillToCopy) =>
+          getOccupiedAgentReasonById(skillToCopy.symlinks),
+        )
+        .exhaustive()
     })()
 
     /** The on-disk source entry for the selected agent's copy operation. */
@@ -73,9 +79,27 @@ export const CopyToAgentsModal =
       const symlink = skillToCopy.symlinks.find(
         (s) => s.agentId === selectedAgentId,
       )
-      if (!symlink) return null
-      if (!symlink.isLocal && symlink.status !== 'valid') return null
-      return symlink.linkPath
+      // symlink is SymlinkInfo | undefined.
+      return match(symlink)
+        .with(undefined, () => null)
+        .with(P.nonNullable, (symlink) => {
+          // symlink is SymlinkInfo.
+          return match(symlink)
+            .with(
+              {
+                isLocal: false,
+                status: P.union('broken', 'inaccessible', 'missing'),
+              },
+              () => null,
+            )
+            .with(
+              { isLocal: true },
+              { isLocal: false, status: 'valid' },
+              (symlink) => symlink.linkPath,
+            )
+            .exhaustive()
+        })
+        .exhaustive()
     })()
     const isSourceUnavailable = sourcePath === null
 
@@ -142,12 +166,18 @@ export const CopyToAgentsModal =
               )
             })}
           </div>
-          {isSourceUnavailable && (
-            <p className="text-sm text-muted-foreground">
-              The selected source is unavailable. Choose a valid or local skill
-              before copying.
-            </p>
-          )}
+          {
+            // isSourceUnavailable is boolean.
+            match(isSourceUnavailable)
+              .with(true, () => (
+                <p className="text-sm text-muted-foreground">
+                  The selected source is unavailable. Choose a valid or local
+                  skill before copying.
+                </p>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
 
           <DialogFooter>
             <Button variant="outline" onClick={handleClose} disabled={copying}>
@@ -157,10 +187,26 @@ export const CopyToAgentsModal =
               onClick={handleCopy}
               disabled={!hasNewSelections || copying || isSourceUnavailable}
             >
-              {copying && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {copying
-                ? 'Copying…'
-                : `Copy to ${selectedAgents.length} ${pluralize(selectedAgents.length, 'agent')}`}
+              {
+                // copying is boolean.
+                match(copying)
+                  .with(true, () => (
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  ))
+                  .with(false, () => null)
+                  .exhaustive()
+              }
+              {
+                // copying is boolean.
+                match(copying)
+                  .with(true, () => 'Copying…')
+                  .with(
+                    false,
+                    () =>
+                      `Copy to ${selectedAgents.length} ${pluralize(selectedAgents.length, 'agent')}`,
+                  )
+                  .exhaustive()
+              }
             </Button>
           </DialogFooter>
         </DialogContent>

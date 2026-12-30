@@ -1,6 +1,8 @@
 import { realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
 
+import { match } from 'ts-pattern'
+
 import { AGENTS, SOURCE_DIR } from '@/main/constants'
 import type { AbsolutePath } from '@/shared/types'
 import { toAbsolutePath } from '@/shared/types'
@@ -53,13 +55,17 @@ export function validatePath(
   for (const base of allowedBases) {
     const resolvedBase = resolve(base)
     let baseForCompare = resolvedBase
-    if (requestWasRealpathed) {
-      try {
-        baseForCompare = realpathSync(resolvedBase)
-      } catch {
-        baseForCompare = resolvedBase
-      }
-    }
+    // requestWasRealpathed is boolean.
+    match(requestWasRealpathed)
+      .with(true, () => {
+        try {
+          baseForCompare = realpathSync(resolvedBase)
+        } catch {
+          baseForCompare = resolvedBase
+        }
+      })
+      .with(false, () => undefined)
+      .exhaustive()
     const rel = relative(baseForCompare, realPath)
     if (!rel.startsWith('..') && !isAbsolute(rel)) {
       return toAbsolutePath(realPath)

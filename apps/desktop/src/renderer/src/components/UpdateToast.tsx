@@ -131,19 +131,25 @@ export const UpdateToast = function UpdateToast(): React.ReactElement | null {
 
         {/* Progress bar — only for the downloading phase. Single-case
              check kept as `&&` per project rule (ts-pattern is for 4+ cases). */}
-        {status === 'downloading' && (
-          <div className="mt-3">
-            <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
-              <div
-                className="h-full bg-primary transition-all duration-300 ease-out"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            <p className="text-xs text-muted-foreground mt-1 text-right">
-              {progress.toFixed(0)}%
-            </p>
-          </div>
-        )}
+        {
+          // status is 'error' | 'available' | 'downloading' | 'ready'.
+          match(status)
+            .with('downloading', () => (
+              <div className="mt-3">
+                <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-primary transition-all duration-300 ease-out"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground mt-1 text-right">
+                  {progress.toFixed(0)}%
+                </p>
+              </div>
+            ))
+            .with('error', 'available', 'ready', () => null)
+            .exhaustive()
+        }
 
         <div className="flex items-center justify-end gap-2 mt-3">
           {actions}

@@ -1,4 +1,5 @@
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 /**
  * Classes of every filter button in the Installed toolbar, so they look like one
@@ -35,11 +36,14 @@ export const FilterTriggerLabel = function FilterTriggerLabel({
   label: string
   shortLabel?: string
 }): React.ReactElement {
-  if (shortLabel === undefined) return <span className="truncate">{label}</span>
-  return (
-    <>
-      <span className="truncate @max-compact/toolbar:hidden">{label}</span>
-      <span className="hidden @max-compact/toolbar:inline">{shortLabel}</span>
-    </>
-  )
+  // shortLabel is string | undefined.
+  return match(shortLabel)
+    .with(undefined, () => <span className="truncate">{label}</span>)
+    .with(P.nonNullable, (shortLabel) => (
+      <>
+        <span className="truncate @max-compact/toolbar:hidden">{label}</span>
+        <span className="hidden @max-compact/toolbar:inline">{shortLabel}</span>
+      </>
+    ))
+    .exhaustive()
 }

@@ -1,6 +1,8 @@
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { match } from 'ts-pattern'
+
 import { isMissingPathError } from '@/main/utils/errorCode'
 import type { AbsolutePath, Skill } from '@/shared/types'
 
@@ -20,7 +22,11 @@ export async function collectSkillFolders(
   failures: unknown[] = [],
 ): Promise<AbsolutePath[]> {
   const candidates = [
-    ...(skill.isSource ? [skill.path] : []),
+    // skill.isSource is boolean.
+    ...match(skill.isSource)
+      .with(true, () => [skill.path])
+      .with(false, () => [])
+      .exhaustive(),
     ...skill.symlinks
       .filter(({ isLocal }) => isLocal)
       .map(({ linkPath }) => linkPath),

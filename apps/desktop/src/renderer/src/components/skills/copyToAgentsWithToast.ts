@@ -1,4 +1,5 @@
 import { toast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import { copyToAgents } from '@/renderer/src/redux/slices/skillsSlice'
 import type { AppDispatch } from '@/renderer/src/redux/store'
@@ -50,23 +51,27 @@ export async function copyToAgentsWithToast(
   )
 
   if (copyToAgents.fulfilled.match(result)) {
-    if (result.payload.failures.length > 0) {
-      toast.warning(
-        `Copied to ${result.payload.copied} ${pluralize(result.payload.copied, 'agent')}, ${result.payload.failures.length} failed`,
-        {
-          description: result.payload.failures
-            .map((failure) => `${failure.agentId}: ${failure.error}`)
-            .join(', '),
-        },
-      )
-    } else {
-      toast.success(
-        `Copied to ${result.payload.copied} ${pluralize(result.payload.copied, 'agent')}`,
-        {
-          description: `${args.skill.name} copied successfully`,
-        },
-      )
-    }
+    // result.payload.failures is an array, empty or not.
+    match(result.payload.failures)
+      .with([P._, ...P.array()], () => {
+        toast.warning(
+          `Copied to ${result.payload.copied} ${pluralize(result.payload.copied, 'agent')}, ${result.payload.failures.length} failed`,
+          {
+            description: result.payload.failures
+              .map((failure) => `${failure.agentId}: ${failure.error}`)
+              .join(', '),
+          },
+        )
+      })
+      .with([], () => {
+        toast.success(
+          `Copied to ${result.payload.copied} ${pluralize(result.payload.copied, 'agent')}`,
+          {
+            description: `${args.skill.name} copied successfully`,
+          },
+        )
+      })
+      .exhaustive()
   } else {
     toast.error('Failed to copy skill', {
       description: result.error?.message || 'An unexpected error occurred',

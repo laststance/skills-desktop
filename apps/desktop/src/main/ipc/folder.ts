@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
 
 import { shell } from 'electron'
+import { match, P } from 'ts-pattern'
 
 import { getAllowedBases, validatePath } from '@/main/services/pathValidation'
 import { getRecordStoreFolder } from '@/main/services/protection/protectionRecords'
@@ -48,14 +49,33 @@ export function buildOpenArgs(
   customTerminalAppName: Settings['customTerminalAppName'],
   folderPath: AbsolutePath,
 ): readonly ['-a', string, AbsolutePath] | null {
-  if (preferredTerminal === 'custom') {
-    const trimmed = customTerminalAppName?.trim()
-    if (!trimmed) return null
-    return ['-a', trimmed, folderPath]
-  }
-  // Type system guarantees preferredTerminal is one of the curated IDs here.
-  const displayName = TERMINAL_APP_DISPLAY_NAMES[preferredTerminal]
-  return ['-a', displayName, folderPath]
+  // preferredTerminal is TerminalAppId.
+  return match(preferredTerminal)
+    .returnType<readonly ['-a', string, AbsolutePath] | null>()
+    .with('custom', () => {
+      const trimmed = customTerminalAppName?.trim()
+      // trimmed is string | undefined.
+      return match(trimmed)
+        .returnType<readonly ['-a', string, AbsolutePath] | null>()
+        .with(undefined, '', () => null)
+        .with(P.string, (trimmed) => ['-a', trimmed, folderPath])
+        .exhaustive()
+    })
+    .with(
+      'terminal',
+      'iterm',
+      'warp',
+      'ghostty',
+      'alacritty',
+      'kitty',
+      'wezterm',
+      (preferredTerminal) => {
+        // Type system guarantees preferredTerminal is one of the curated IDs here.
+        const displayName = TERMINAL_APP_DISPLAY_NAMES[preferredTerminal]
+        return ['-a', displayName, folderPath]
+      },
+    )
+    .exhaustive()
 }
 
 /**
@@ -160,14 +180,20 @@ function pathFailure(
   reason: 'not-found' | 'invalid-path',
   folderPath: AbsolutePath,
 ): FolderActionResult {
-  if (reason === 'not-found') {
-    return { ok: false, reason, message: `Folder not found: ${folderPath}` }
-  }
-  return {
-    ok: false,
-    reason,
-    message: 'That folder is outside the Skills directories this app manages.',
-  }
+  // reason is 'not-found' | 'invalid-path'.
+  return match(reason)
+    .with('not-found', () => ({
+      ok: false,
+      reason,
+      message: `Folder not found: ${folderPath}`,
+    }))
+    .with('invalid-path', () => ({
+      ok: false,
+      reason,
+      message:
+        'That folder is outside the Skills directories this app manages.',
+    }))
+    .exhaustive()
 }
 
 /**
@@ -188,16 +214,24 @@ async function revealInFinder(
     ...getAllowedBases(),
     ...(recordStore ? [recordStore] : []),
   ])
-  if (!existence.ok) return pathFailure(existence.reason, folderPath)
-  const errMessage = await shell.openPath(existence.resolved)
-  if (errMessage !== '') {
-    return {
-      ok: false,
-      reason: 'launch-failed',
-      message: `Could not open folder: ${errMessage}`,
-    }
-  }
-  return { ok: true }
+  // existence.ok is boolean.
+  return match(existence)
+    .returnType<Promise<FolderActionResult>>()
+    .with({ ok: false }, async (existence) =>
+      pathFailure(existence.reason, folderPath),
+    )
+    .with({ ok: true }, async (existence) => {
+      const errMessage = await shell.openPath(existence.resolved)
+      if (errMessage !== '') {
+        return {
+          ok: false,
+          reason: 'launch-failed',
+          message: `Could not open folder: ${errMessage}`,
+        }
+      }
+      return { ok: true }
+    })
+    .exhaustive()
 }
 
 /**

@@ -1,6 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import type * as React from 'react'
+import { match } from 'ts-pattern'
 
 import { cn } from '@/renderer/src/lib/utils'
 
@@ -55,12 +56,18 @@ const DialogContent = function DialogContent({
         {...props}
       >
         {children}
-        {hideCloseButton ? null : (
-          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none min-h-7 min-w-7 flex items-center justify-center">
-            <X className="h-4 w-4" />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        )}
+        {
+          // hideCloseButton is boolean.
+          match(hideCloseButton)
+            .with(true, () => null)
+            .with(false, () => (
+              <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none min-h-7 min-w-7 flex items-center justify-center">
+                <X className="h-4 w-4" />
+                <span className="sr-only">Close</span>
+              </DialogPrimitive.Close>
+            ))
+            .exhaustive()
+        }
       </DialogPrimitive.Content>
     </DialogPortal>
   )

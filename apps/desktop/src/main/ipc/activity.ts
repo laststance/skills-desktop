@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import {
   appendActivityEvents,
   listActivityEvents,
@@ -27,13 +29,18 @@ export async function recordActivityEvents(
   inputs: ActivityEventInput[],
 ): Promise<void> {
   if (!FEATURE_FLAGS.ENABLE_DASHBOARD_EXPERIMENTAL) return
-  if (inputs.length === 0) return
-  try {
-    const next = await appendActivityEvents(inputs)
-    broadcastTypedEvent(IPC_CHANNELS.ACTIVITY_CHANGED, next)
-  } catch (err) {
-    console.warn('[activity-log] failed to record events:', err)
-  }
+  // inputs is ActivityEventInput[].
+  return match(inputs)
+    .with([], async () => undefined)
+    .with([P._, ...P.array()], async () => {
+      try {
+        const next = await appendActivityEvents(inputs)
+        broadcastTypedEvent(IPC_CHANNELS.ACTIVITY_CHANGED, next)
+      } catch (err) {
+        console.warn('[activity-log] failed to record events:', err)
+      }
+    })
+    .exhaustive()
 }
 
 /**

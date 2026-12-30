@@ -1,5 +1,6 @@
 import { FolderDot, Link2 } from 'lucide-react'
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectAgentItems } from '@/renderer/src/redux/slices/agentsSlice'
@@ -140,41 +141,51 @@ export const CoverageWidget = function CoverageWidget(): React.ReactElement {
     dispatch(selectAgent(agentId))
   }
 
-  if (agents.length === 0) {
-    return (
+  // agents is Agent[].
+  return match(agents)
+    .with([], () => (
       <div className="h-full w-full flex items-center justify-center text-xs text-muted-foreground">
         No agents discovered yet
       </div>
-    )
-  }
-
-  return (
-    <div className="h-full w-full overflow-y-auto py-2">
-      <div className="flex flex-col gap-0.5">
-        {rows.map((row) => (
-          <CoverageRowView
-            key={row.agent.id}
-            row={row}
-            onSelect={handleSelect}
-          />
-        ))}
-      </div>
-      {/* One line for all of them, like the sidebar: 70 rows that say the same
+    ))
+    .with([P._, ...P.array()], () => (
+      <div className="h-full w-full overflow-y-auto py-2">
+        <div className="flex flex-col gap-0.5">
+          {rows.map((row) => (
+            <CoverageRowView
+              key={row.agent.id}
+              row={row}
+              onSelect={handleSelect}
+            />
+          ))}
+        </div>
+        {/* One line for all of them, like the sidebar: 70 rows that say the same
           thing hid the few agents this widget is about. */}
-      {missingAgents.length > 0 && (
-        <details className="mt-1 px-3 pb-1 text-xs text-muted-foreground">
-          <summary className="min-h-6 content-center rounded-md cursor-pointer hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
-            {missingAgents.length} not installed
-          </summary>
-          <ul className="mt-1 columns-[8rem] gap-3">
-            {missingAgents.map((agent) => (
-              <li key={agent.id} className="truncate py-0.5" title={agent.name}>
-                {agent.name}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
-  )
+        {
+          // missingAgents is Agent[].
+          match(missingAgents)
+            .with([P._, ...P.array()], () => (
+              <details className="mt-1 px-3 pb-1 text-xs text-muted-foreground">
+                <summary className="min-h-6 content-center rounded-md cursor-pointer hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                  {missingAgents.length} not installed
+                </summary>
+                <ul className="mt-1 columns-[8rem] gap-3">
+                  {missingAgents.map((agent) => (
+                    <li
+                      key={agent.id}
+                      className="truncate py-0.5"
+                      title={agent.name}
+                    >
+                      {agent.name}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ))
+            .with([], () => null)
+            .exhaustive()
+        }
+      </div>
+    ))
+    .exhaustive()
 }

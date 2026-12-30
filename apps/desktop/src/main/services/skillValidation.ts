@@ -1,6 +1,8 @@
 import { stat } from 'fs/promises'
 import { join } from 'path'
 
+import { match } from 'ts-pattern'
+
 import { isMissingPathError } from '@/main/utils/errorCode'
 import type { AbsolutePath } from '@/shared/types'
 
@@ -35,7 +37,12 @@ export async function probeSkillDir(
   } catch (error) {
     // Same rule the repo already settled on for symlink targets: only ENOENT
     // and ENOTDIR prove the path cannot exist. Everything else is a failed look.
-    return isMissingPathError(error) ? 'not-a-skill' : 'unreadable'
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<SkillDirProbe>()
+      .with(true, () => 'not-a-skill')
+      .with(false, () => 'unreadable')
+      .exhaustive()
   }
 }
 

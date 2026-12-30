@@ -1,6 +1,8 @@
 import * as fs from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 
+import { match } from 'ts-pattern'
+
 import { getAllowedBases } from '@/main/services/pathValidation'
 import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
@@ -38,7 +40,13 @@ export async function readSkillsFolders(): Promise<SkillsFolders> {
       const real = toAbsolutePath(await fs.realpath(scanned))
       scannedByReal.set(real, [...(scannedByReal.get(real) ?? []), scanned])
     } catch (error) {
-      if (!isMissingPathError(error)) unreadable.add(scanned)
+      // isMissingPathError(error) is boolean.
+      match(isMissingPathError(error))
+        .with(false, () => {
+          unreadable.add(scanned)
+        })
+        .with(true, () => undefined)
+        .exhaustive()
     }
   }
 
@@ -113,7 +121,13 @@ export async function pickLinksTo(
         () => true,
         (error: unknown) => !isMissingPathError(error),
       ))
-    if (!isTaken) picked.set(link.linkPath, link)
+    // isTaken is boolean.
+    match(isTaken)
+      .with(false, () => {
+        picked.set(link.linkPath, link)
+      })
+      .with(true, () => undefined)
+      .exhaustive()
   }
   return [...picked.values()].sort((a, b) =>
     a.linkPath.localeCompare(b.linkPath),

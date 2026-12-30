@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import type { SkillName } from '@/shared/types'
 
 /**
@@ -64,11 +66,16 @@ export const flashFailedRows = (failedNames: SkillName[]): void => {
  */
 export const getFlashEndsAt = (skillName: SkillName): number | null => {
   const flashEndsAt = flashEndsAtBySkillName.get(skillName)
-  if (flashEndsAt === undefined) return null
-  // Drop an ended flash so the map only holds rows that are still flashing.
-  if (flashEndsAt <= performance.now()) {
-    flashEndsAtBySkillName.delete(skillName)
-    return null
-  }
-  return flashEndsAt
+  // flashEndsAt is number | undefined.
+  return match(flashEndsAt)
+    .with(undefined, () => null)
+    .with(P.nonNullable, (flashEndsAt) => {
+      // Drop an ended flash so the map only holds rows that are still flashing.
+      if (flashEndsAt <= performance.now()) {
+        flashEndsAtBySkillName.delete(skillName)
+        return null
+      }
+      return flashEndsAt
+    })
+    .exhaustive()
 }

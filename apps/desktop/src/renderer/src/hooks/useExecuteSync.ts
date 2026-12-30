@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { match } from 'ts-pattern'
 
 import { useAppDispatch } from '@/renderer/src/redux/hooks'
 import { executeSyncAction } from '@/renderer/src/redux/slices/uiSlice'
@@ -42,22 +43,27 @@ export function useExecuteSync(toastTitle: string): {
   const isExecutingRef = useRef(false)
 
   const run = async (options: SyncExecuteOptions): Promise<boolean> => {
-    if (isExecutingRef.current) return false
-    isExecutingRef.current = true
-    setIsExecuting(true)
-    try {
-      const result = await dispatch(executeSyncAction(options))
-      const succeeded = !executeSyncAction.rejected.match(result)
-      if (!succeeded) {
-        toast.error(toastTitle, {
-          description: errorToastDescription(result),
-        })
-      }
-      return succeeded
-    } finally {
-      isExecutingRef.current = false
-      setIsExecuting(false)
-    }
+    // isExecutingRef.current is boolean.
+    return match(isExecutingRef.current)
+      .with(true, async () => false)
+      .with(false, async () => {
+        isExecutingRef.current = true
+        setIsExecuting(true)
+        try {
+          const result = await dispatch(executeSyncAction(options))
+          const succeeded = !executeSyncAction.rejected.match(result)
+          if (!succeeded) {
+            toast.error(toastTitle, {
+              description: errorToastDescription(result),
+            })
+          }
+          return succeeded
+        } finally {
+          isExecutingRef.current = false
+          setIsExecuting(false)
+        }
+      })
+      .exhaustive()
   }
 
   return { run, isExecuting }
