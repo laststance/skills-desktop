@@ -1,22 +1,27 @@
 import { isDeepStrictEqual } from 'node:util'
 
 import { broadcastTypedEvent } from '@/main/ipc/typedSend'
+import type {
+  BackgroundRequestId,
+  BackgroundDraftId,
+  BackgroundDisplayId,
+  BackgroundApplyAcceptance,
+  BackgroundApplyInput,
+  BackgroundApplySource,
+  BackgroundDisplay,
+  BackgroundLayout,
+  BackgroundOperation,
+  BackgroundOperationError,
+  BackgroundPreview,
+  BackgroundSnapshot,
+  BackgroundUpload,
+} from '@/shared/backgrounds'
 import {
   BackgroundApplyInputSchema,
   BackgroundApplySourceSchema,
   BackgroundLayoutSchema,
-  BackgroundOwnedIdSchema,
+  BackgroundUploadIdSchema,
   DEFAULT_BACKGROUND_CROP,
-  type BackgroundApplyAcceptance,
-  type BackgroundApplyInput,
-  type BackgroundApplySource,
-  type BackgroundDisplay,
-  type BackgroundLayout,
-  type BackgroundOperation,
-  type BackgroundOperationError,
-  type BackgroundPreview,
-  type BackgroundSnapshot,
-  type BackgroundUpload,
 } from '@/shared/backgrounds'
 import {
   BACKGROUND_FIRST_APPLY_OPACITY_PERCENT,
@@ -24,6 +29,7 @@ import {
 } from '@/shared/constants'
 import { IPC_CHANNELS } from '@/shared/ipc-channels'
 import type { Settings } from '@/shared/settings'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import {
   BackgroundImageError,
@@ -51,7 +57,7 @@ import { getSettings, updateSettings } from './settings'
 interface BackgroundApplication {
   input: BackgroundApplyInput
   record: BackgroundOperation
-  draftId: string | null
+  draftId: BackgroundDraftId | null
   upload: BackgroundUpload | null
   notificationAcknowledged: boolean
   committing: boolean
@@ -62,7 +68,10 @@ interface BackgroundApplication {
 let currentApplication: BackgroundApplication | null = null
 // Keep only scalar acceptances for duplicate IPC delivery; full source/result state remains current-operation-only.
 // ponytail: retain one scalar entry per Apply for process-lifetime deduplication; use owner-scoped monotonic tokens only if measured growth warrants a protocol change.
-const acceptedRequests = new Map<string, BackgroundApplyAcceptance>()
+const acceptedRequests = new Map<
+  BackgroundRequestId,
+  BackgroundApplyAcceptance
+>()
 let nextOperationId = 0
 let snapshot: BackgroundSnapshot = {
   revision: 0,
@@ -107,8 +116,8 @@ async function restoreBackgroundDisplay(
       selection,
       image: {
         url: backgroundPhotoUrl(source.photo, false),
-        width: source.photo.width,
-        height: source.photo.height,
+        width: toPixelWidth(source.photo.width),
+        height: toPixelHeight(source.photo.height),
       },
       crop: selection.crop,
       title:
@@ -213,7 +222,7 @@ function backgroundOperationError(error: unknown): BackgroundOperationError {
  * @example await discardUnusedDisplay(previousDisplayId)
  */
 async function discardUnusedDisplay(
-  displayId: string | undefined,
+  displayId: BackgroundDisplayId | undefined,
 ): Promise<void> {
   if (!displayId || getSettings().background.selected?.displayId === displayId)
     return
@@ -441,7 +450,7 @@ async function commitApplication(
   application: BackgroundApplication,
   display: BackgroundDisplay,
 ): Promise<void> {
-  let previousDisplayId: string | undefined
+  let previousDisplayId: BackgroundDisplayId | undefined
   let opacityAdjusted = false
   await updateSettings(
     (current) => {
@@ -557,7 +566,7 @@ async function runBackgroundApplication(
  */
 export async function clearBackground(): Promise<Settings> {
   supersedeApplication()
-  let previousDisplayId: string | undefined
+  let previousDisplayId: BackgroundDisplayId | undefined
   const next = await updateSettings(
     (current) => {
       previousDisplayId = current.background.selected?.displayId
@@ -582,12 +591,12 @@ export async function clearBackground(): Promise<Settings> {
 export async function removeUploadedBackground(
   input: string,
 ): Promise<Settings> {
-  const uploadId = BackgroundOwnedIdSchema.parse(input)
+  const uploadId = BackgroundUploadIdSchema.parse(input)
   const pendingSource = currentApplication?.input.source
   if (pendingSource?.kind === 'upload' && pendingSource.uploadId === uploadId)
     supersedeApplication()
   let removed = false
-  let previousDisplayId: string | undefined
+  let previousDisplayId: BackgroundDisplayId | undefined
   const next = await updateSettings(
     (current) => {
       removed = current.background.uploads.some(

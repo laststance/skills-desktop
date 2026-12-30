@@ -3,8 +3,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
+import {
+  toBackgroundDisplayId,
+  toBackgroundImageUrl,
+} from '@/shared/backgrounds'
 import type { BackgroundDisplay, BackgroundLayout } from '@/shared/backgrounds'
 import { BACKGROUND_LAYOUTS } from '@/shared/constants'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import { BackgroundImage } from './BackgroundImage'
 
@@ -14,15 +19,17 @@ let fixtureBytes: Buffer
 const display: BackgroundDisplay = {
   selection: {
     source: { kind: 'builtin', builtinId: 'alpine-lake' },
-    displayId: '00000000-0000-4000-8000-000000000001',
+    displayId: toBackgroundDisplayId('00000000-0000-4000-8000-000000000001'),
     crop: { x: 25, y: 25, width: 50, height: 50 },
     aspect: 'original',
   },
   // Tiny real pixel fixtures make every boundary observable; Apply's resolution validation runs in Main.
   image: {
-    url: 'https://images.unsplash.com/photo-pixel-fixture?ixid=retained',
-    width: 120,
-    height: 80,
+    url: toBackgroundImageUrl(
+      'https://images.unsplash.com/photo-pixel-fixture?ixid=retained',
+    ),
+    width: toPixelWidth(120),
+    height: toPixelHeight(80),
   },
   crop: { x: 25, y: 25, width: 50, height: 50 },
   title: 'Pixel fixture',

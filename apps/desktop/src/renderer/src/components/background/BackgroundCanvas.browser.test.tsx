@@ -1,3 +1,5 @@
+import { toPixelWidth, toPixelHeight, toHttpUrl } from '@/shared/types'
+
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { toast } from 'sonner'
@@ -13,6 +15,11 @@ import settingsReducer, {
 } from '@/renderer/src/redux/slices/settingsSlice'
 import themeReducer from '@/renderer/src/redux/slices/themeSlice'
 import uiReducer from '@/renderer/src/redux/slices/uiSlice'
+import {
+  toBackgroundDisplayId,
+  toBackgroundImageUrl,
+  toBackgroundRequestId,
+} from '@/shared/backgrounds'
 import '@/renderer/src/styles/globals.css'
 import {
   DEFAULT_BACKGROUND_CROP,
@@ -24,21 +31,27 @@ import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings'
 import { BackgroundAttribution } from './BackgroundAttribution'
 import { BackgroundCanvas } from './BackgroundCanvas'
 
-const previewUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160"><rect width="3840" height="2160" fill="#305b58"/></svg>')}`
+const previewUrl = toBackgroundImageUrl(
+  `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160"><rect width="3840" height="2160" fill="#305b58"/></svg>')}`,
+)
 const display: BackgroundDisplay = {
   selection: {
     source: { kind: 'builtin', builtinId: 'alpine-lake' },
-    displayId: '00000000-0000-4000-8000-000000000001',
+    displayId: toBackgroundDisplayId('00000000-0000-4000-8000-000000000001'),
     crop: DEFAULT_BACKGROUND_CROP,
     aspect: 'original',
   },
-  image: { url: previewUrl, width: 3840, height: 2160 },
+  image: {
+    url: previewUrl,
+    width: toPixelWidth(3840),
+    height: toPixelHeight(2160),
+  },
   crop: DEFAULT_BACKGROUND_CROP,
   title: 'Alpine lake',
   credit: {
     photographerName: 'Mike Petrucci',
-    photographerUrl: 'https://unsplash.com/@mikepetrucci',
-    photoUrl: 'https://unsplash.com/photos/5oRIcisKaxU',
+    photographerUrl: toHttpUrl('https://unsplash.com/@mikepetrucci'),
+    photoUrl: toHttpUrl('https://unsplash.com/photos/5oRIcisKaxU'),
   },
 }
 let currentSnapshot: BackgroundSnapshot
@@ -170,7 +183,10 @@ describe('main background integration', () => {
       revision: 1,
       display: {
         ...display,
-        image: { ...display.image, url: 'data:image/png;base64,AAAA' },
+        image: {
+          ...display.image,
+          url: toBackgroundImageUrl('data:image/png;base64,AAAA'),
+        },
       },
     }
     broadcast(currentSnapshot)
@@ -214,7 +230,9 @@ describe('main background integration', () => {
       display: null,
       operation: {
         operationId: 1,
-        requestId: '00000000-0000-4000-8000-000000000009',
+        requestId: toBackgroundRequestId(
+          '00000000-0000-4000-8000-000000000009',
+        ),
         source: display.selection.source,
         crop: display.crop,
         aspect: 'original',
@@ -313,7 +331,10 @@ describe('main background integration', () => {
       operation: null,
       display: {
         ...display,
-        image: { ...display.image, url: 'data:image/png;base64,AAAA' },
+        image: {
+          ...display.image,
+          url: toBackgroundImageUrl('data:image/png;base64,AAAA'),
+        },
       },
     }
     currentSnapshot = unavailableSnapshot
@@ -444,7 +465,10 @@ describe('main background integration', () => {
       ...currentSnapshot,
       display: {
         ...display,
-        image: { ...display.image, url: 'data:image/png;base64,AAAA' },
+        image: {
+          ...display.image,
+          url: toBackgroundImageUrl('data:image/png;base64,AAAA'),
+        },
       },
     }
 
@@ -491,7 +515,9 @@ describe('main background integration', () => {
       revision: 1,
       operation: {
         operationId: 1,
-        requestId: '00000000-0000-4000-8000-000000000002',
+        requestId: toBackgroundRequestId(
+          '00000000-0000-4000-8000-000000000002',
+        ),
         source: display.selection.source,
         crop: display.crop,
         aspect: 'original',
@@ -537,7 +563,10 @@ describe('main background integration', () => {
       ...currentSnapshot,
       display: {
         ...display,
-        image: { ...display.image, url: 'data:image/png;base64,AAAA' },
+        image: {
+          ...display.image,
+          url: toBackgroundImageUrl('data:image/png;base64,AAAA'),
+        },
       },
     }
     const { screen, store } = await renderBackgrounds()
@@ -577,7 +606,10 @@ describe('main background integration', () => {
       ...currentSnapshot,
       display: {
         ...display,
-        image: { ...display.image, url: 'data:image/png;base64,AAAA' },
+        image: {
+          ...display.image,
+          url: toBackgroundImageUrl('data:image/png;base64,AAAA'),
+        },
       },
     }
     retryDisplay.mockRejectedValueOnce(new Error('IPC closed'))
@@ -612,7 +644,9 @@ describe('main background integration', () => {
       ...currentSnapshot,
       operation: {
         operationId: 1,
-        requestId: '00000000-0000-4000-8000-000000000002',
+        requestId: toBackgroundRequestId(
+          '00000000-0000-4000-8000-000000000002',
+        ),
         source: display.selection.source,
         crop: display.crop,
         aspect: 'original',
@@ -621,7 +655,10 @@ describe('main background integration', () => {
       },
       display: {
         ...display,
-        image: { ...display.image, url: 'data:image/png;base64,AAAA' },
+        image: {
+          ...display.image,
+          url: toBackgroundImageUrl('data:image/png;base64,AAAA'),
+        },
       },
     }
     const { screen } = await renderBackgrounds()

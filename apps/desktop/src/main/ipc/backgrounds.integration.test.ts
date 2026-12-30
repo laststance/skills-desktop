@@ -8,7 +8,13 @@ import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
-import { BackgroundApplySourceSchema } from '@/shared/backgrounds'
+import { toWebContentsId } from '@/main/utils/webContentsId'
+import {
+  toBackgroundRequestId,
+  BackgroundApplySourceSchema,
+} from '@/shared/backgrounds'
+import { type AbsolutePath } from '@/shared/types'
+import { toAbsolutePath } from '@/shared/types'
 
 import type * as ImagesModule from '../services/backgroundImages'
 import type * as BackgroundsModule from '../services/backgrounds'
@@ -82,7 +88,7 @@ class BackgroundTestSender extends EventEmitter {
 let owner: BackgroundTestSender
 let main: BackgroundTestSender
 let directory: string
-let fixture: string
+let fixture: AbsolutePath
 let images: typeof ImagesModule
 let backgrounds: typeof BackgroundsModule
 let settings: typeof SettingsModule
@@ -104,7 +110,7 @@ beforeEach(async () => {
   native.picker.mockReset()
   directory = await fs.mkdtemp(join(tmpdir(), 'skills-background-ipc-'))
   native.userData = join(directory, 'profile')
-  fixture = join(directory, 'external.jpg')
+  fixture = toAbsolutePath(join(directory, 'external.jpg'))
   await sharp({
     create: { width: 1920, height: 1080, channels: 3, background: '#345678' },
   })
@@ -132,7 +138,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks()
   await backgrounds.clearBackground()
-  await images.discardBackgroundDraftsForOwner(owner.id)
+  await images.discardBackgroundDraftsForOwner(toWebContentsId(owner.id))
   await fs.rm(directory, { recursive: true, force: true })
 })
 
@@ -379,9 +385,12 @@ describe('gallery IPC and native picker ownership', () => {
 
   test('Remove broadcasts durable reference removal and surfaces partial file cleanup failure through the real IPC error path', async () => {
     // Arrange
-    const draft = await images.importBackgroundImage(fixture, owner.id)
+    const draft = await images.importBackgroundImage(
+      fixture,
+      toWebContentsId(owner.id),
+    )
     backgrounds.applyBackground({
-      requestId: randomUUID(),
+      requestId: toBackgroundRequestId(randomUUID()),
       source: draft.source,
       crop: { x: 0, y: 0, width: 100, height: 100 },
       aspect: 'original',

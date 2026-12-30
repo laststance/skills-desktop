@@ -1,8 +1,15 @@
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
+
 import { configureStore } from '@reduxjs/toolkit'
 import type React from 'react'
 import { Provider } from 'react-redux'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+
+import {
+  toBackgroundDisplayId,
+  toBackgroundImageUrl,
+} from '@/shared/backgrounds'
 
 import '@/renderer/src/styles/globals.css'
 import {
@@ -188,7 +195,7 @@ describe('App window surface', () => {
     // Arrange
     const selected: BackgroundSelection = {
       source: { kind: 'builtin', builtinId: 'alpine-lake' },
-      displayId: '00000000-0000-4000-8000-000000000001',
+      displayId: toBackgroundDisplayId('00000000-0000-4000-8000-000000000001'),
       crop: DEFAULT_BACKGROUND_CROP,
       aspect: 'original',
     }
@@ -199,9 +206,11 @@ describe('App window surface', () => {
       display: {
         selection: selected,
         image: {
-          url: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><rect width="1920" height="1080" fill="#345"/></svg>')}`,
-          width: 1920,
-          height: 1080,
+          url: toBackgroundImageUrl(
+            `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><rect width="1920" height="1080" fill="#345"/></svg>')}`,
+          ),
+          width: toPixelWidth(1920),
+          height: toPixelHeight(1080),
         },
         crop: DEFAULT_BACKGROUND_CROP,
         title: 'Background image',

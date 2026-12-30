@@ -8,6 +8,7 @@ import {
   vi,
 } from 'vitest'
 
+import { toBackgroundDraftId, toBackgroundUploadId } from '@/shared/backgrounds'
 import {
   BackgroundApplyInputSchema,
   type BackgroundSnapshot,
@@ -115,7 +116,7 @@ describe('background preload bridge', () => {
     electronMock.invoke.mockResolvedValue(undefined)
     // Act
     await getBackgroundsApi().discardDraft({
-      draftId: 'bff22dd2-3507-4e22-b580-28f4d97d8216',
+      draftId: toBackgroundDraftId('bff22dd2-3507-4e22-b580-28f4d97d8216'),
     })
     // Assert
     expect(electronMock.invoke).toHaveBeenCalledExactlyOnceWith(
@@ -131,7 +132,7 @@ describe('background preload bridge', () => {
     // Act
     const layoutSettings = await api.setLayout('fit')
     const removalSettings = await api.removeUpload({
-      uploadId: 'bff22dd2-3507-4e22-b580-28f4d97d8216',
+      uploadId: toBackgroundUploadId('bff22dd2-3507-4e22-b580-28f4d97d8216'),
     })
     const clearedSettings = await api.clear()
     // Assert

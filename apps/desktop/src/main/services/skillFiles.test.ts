@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { MAX_IMAGE_FILE_BYTES, MAX_TEXT_FILE_BYTES } from '@/shared/fileTypes'
+import { toSkillFilesRequestId } from '@/shared/skillFiles'
 import {
   unavailableSkillFiles,
   type SkillFilesListing,
@@ -239,11 +240,23 @@ test('limits active roots and retains their slots after timeout until the OS set
       new Promise<SkillFilesListing>((resolve) => releases.push(resolve)),
   )
   const scheduler = new SkillFilesScheduler(discover)
-  const first = scheduler.list('one', { root, requestId: 'a', generation: 0 })
-  const second = scheduler.list('two', { root, requestId: 'b', generation: 0 })
+  const first = scheduler.list('one', {
+    root,
+    requestId: toSkillFilesRequestId('a'),
+    generation: 0,
+  })
+  const second = scheduler.list('two', {
+    root,
+    requestId: toSkillFilesRequestId('b'),
+    generation: 0,
+  })
   // Act
   await vi.advanceTimersByTimeAsync(10_000)
-  const third = scheduler.list('three', { root, requestId: 'c', generation: 0 })
+  const third = scheduler.list('three', {
+    root,
+    requestId: toSkillFilesRequestId('c'),
+    generation: 0,
+  })
   // Assert
   expect(await first).toEqual(unavailableSkillFiles('timeout'))
   expect(await second).toEqual(unavailableSkillFiles('timeout'))
@@ -273,7 +286,11 @@ test('scopes cancellation to the owning frame and request generation', async () 
     },
   )
   const scheduler = new SkillFilesScheduler(discover)
-  const request = { root, requestId: 'same', generation: 2 }
+  const request = {
+    root,
+    requestId: toSkillFilesRequestId('same'),
+    generation: 2,
+  }
   const one = scheduler.list('one', request)
   const two = scheduler.list('two', request)
   // Act
@@ -295,14 +312,14 @@ test('rejects duplicate request IDs and queue overflow before starting more file
   const pending = Array.from({ length: 66 }, async (_, index) =>
     scheduler.list('frame', {
       root,
-      requestId: `request-${index}`,
+      requestId: toSkillFilesRequestId(`request-${index}`),
       generation: 0,
     }),
   )
   // Act
   const overflow = await scheduler.list('frame', {
     root,
-    requestId: 'overflow',
+    requestId: toSkillFilesRequestId('overflow'),
     generation: 0,
   })
   scheduler.cancel('frame')
@@ -310,12 +327,12 @@ test('rejects duplicate request IDs and queue overflow before starting more file
   await Promise.all(pending)
   const one = scheduler.list('other', {
     root,
-    requestId: 'same',
+    requestId: toSkillFilesRequestId('same'),
     generation: 0,
   })
   const duplicate = await scheduler.list('other', {
     root,
-    requestId: 'same',
+    requestId: toSkillFilesRequestId('same'),
     generation: 0,
   })
   scheduler.cancel('other')

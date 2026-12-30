@@ -1,3 +1,5 @@
+import type { PixelWidth, PixelHeight } from '@/shared/types'
+
 import { BackgroundCropSchema, type BackgroundCrop } from '../backgrounds'
 import {
   BACKGROUND_FULL_CROP_PERCENT,
@@ -14,8 +16,8 @@ import {
  */
 export function backgroundCropPixels(
   crop: BackgroundCrop,
-  width: number,
-  height: number,
+  width: PixelWidth,
+  height: PixelHeight,
 ): {
   left: number
   top: number

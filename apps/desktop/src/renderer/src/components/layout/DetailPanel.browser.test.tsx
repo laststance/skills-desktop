@@ -1,3 +1,17 @@
+import {
+  toPixelWidth,
+  toPixelHeight,
+  repositoryId,
+  toAbsolutePath,
+  toHttpUrl,
+  toSkillName,
+  toSymlinkCount,
+} from '@/shared/types'
+import {
+  toBackgroundDisplayId,
+  toBackgroundImageUrl,
+} from '@/shared/backgrounds'
+
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -12,13 +26,6 @@ import {
 } from '@/shared/backgrounds'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Skill } from '@/shared/types'
-import {
-  repositoryId,
-  toAbsolutePath,
-  toHttpUrl,
-  toSkillName,
-  toSymlinkCount,
-} from '@/shared/types'
 
 // Replace the two routed panels with marker stubs so DetailPanel renders in
 // isolation — the real children fetch via IPC on mount, which is irrelevant to
@@ -184,21 +191,23 @@ describe('DetailPanel background credit', () => {
       display: {
         selection: {
           source: { kind: 'builtin', builtinId: 'alpine-lake' },
-          displayId: '00000000-0000-4000-8000-000000000001',
+          displayId: toBackgroundDisplayId(
+            '00000000-0000-4000-8000-000000000001',
+          ),
           crop: DEFAULT_BACKGROUND_CROP,
           aspect: 'original',
         },
         image: {
-          url: 'https://images.unsplash.com/photo-1',
-          width: 3840,
-          height: 2160,
+          url: toBackgroundImageUrl('https://images.unsplash.com/photo-1'),
+          width: toPixelWidth(3840),
+          height: toPixelHeight(2160),
         },
         crop: DEFAULT_BACKGROUND_CROP,
         title: 'Alpine lake',
         credit: {
           photographerName: 'Kellen Riggin',
-          photographerUrl: 'https://unsplash.com/@kellenriggin',
-          photoUrl: 'https://unsplash.com/photos/alpine-lake',
+          photographerUrl: toHttpUrl('https://unsplash.com/@kellenriggin'),
+          photoUrl: toHttpUrl('https://unsplash.com/photos/alpine-lake'),
         },
       },
     }

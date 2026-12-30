@@ -1,6 +1,8 @@
 import { expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
+import { toHttpUrl } from '@/shared/types'
+
 import '@/renderer/src/styles/globals.css'
 
 import { BackgroundCredit } from './BackgroundCredit'
@@ -19,8 +21,8 @@ test.each([
       <BackgroundCredit
         credit={{
           photographerName: 'Saved photographer',
-          photographerUrl,
-          photoUrl,
+          photographerUrl: toHttpUrl(photographerUrl),
+          photoUrl: toHttpUrl(photoUrl),
         }}
       />,
     )
@@ -43,8 +45,8 @@ test('valid credit links retain existing tracking and add the required provider 
     <BackgroundCredit
       credit={{
         photographerName: 'Saved photographer',
-        photographerUrl: 'https://unsplash.com/@saved?tracking=kept',
-        photoUrl: 'https://unsplash.com/photos/lake',
+        photographerUrl: toHttpUrl('https://unsplash.com/@saved?tracking=kept'),
+        photoUrl: toHttpUrl('https://unsplash.com/photos/lake'),
       }}
     />,
   )
@@ -75,8 +77,8 @@ test('non-middle auxiliary clicks never open an attribution link externally', as
     <BackgroundCredit
       credit={{
         photographerName: 'Saved photographer',
-        photographerUrl: 'https://unsplash.com/@saved',
-        photoUrl: 'https://unsplash.com/photos/lake',
+        photographerUrl: toHttpUrl('https://unsplash.com/@saved'),
+        photoUrl: toHttpUrl('https://unsplash.com/photos/lake'),
       }}
     />,
   )

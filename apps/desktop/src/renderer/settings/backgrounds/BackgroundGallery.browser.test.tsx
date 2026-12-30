@@ -1,3 +1,5 @@
+import { toPixelWidth, toPixelHeight, toHttpUrl } from '@/shared/types'
+
 import { configureStore } from '@reduxjs/toolkit'
 import {
   UnsplashSearchInputSchema,
@@ -18,6 +20,13 @@ import settingsReducer, {
 } from '@/renderer/src/redux/slices/settingsSlice'
 import themeReducer from '@/renderer/src/redux/slices/themeSlice'
 import uiReducer from '@/renderer/src/redux/slices/uiSlice'
+import {
+  toBackgroundImageUrl,
+  toBackgroundUploadId,
+  toBackgroundDisplayId,
+  toBackgroundDraftId,
+  toBackgroundRequestId,
+} from '@/shared/backgrounds'
 import '@/renderer/src/styles/globals.css'
 import {
   DEFAULT_BACKGROUND_CROP,
@@ -32,17 +41,23 @@ import { Appearance } from '../sections/Appearance'
 
 import { backgroundQueryClient } from './query'
 
-const previewUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160"><rect width="3840" height="2160" fill="#305b58"/><rect width="1920" height="2160" fill="#527c69"/></svg>')}`
+const previewUrl = toBackgroundImageUrl(
+  `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160"><rect width="3840" height="2160" fill="#305b58"/><rect width="1920" height="2160" fill="#527c69"/></svg>')}`,
+)
 const lake: BackgroundCatalogItem = {
   source: { kind: 'builtin', builtinId: 'alpine-lake' },
   title: 'Alpine lake',
-  width: 3840,
-  height: 2160,
-  thumbnail: { url: previewUrl, width: 3840, height: 2160 },
+  width: toPixelWidth(3840),
+  height: toPixelHeight(2160),
+  thumbnail: {
+    url: previewUrl,
+    width: toPixelWidth(3840),
+    height: toPixelHeight(2160),
+  },
   credit: {
     photographerName: 'Mike Petrucci',
-    photographerUrl: 'https://unsplash.com/@mikepetrucci',
-    photoUrl: 'https://unsplash.com/photos/5oRIcisKaxU',
+    photographerUrl: toHttpUrl('https://unsplash.com/@mikepetrucci'),
+    photoUrl: toHttpUrl('https://unsplash.com/photos/5oRIcisKaxU'),
   },
 }
 const forest: BackgroundCatalogItem = {
@@ -113,9 +128,13 @@ beforeEach(async () => {
           source.kind === 'builtin' && source.builtinId === 'misty-forest'
             ? 'Misty forest'
             : 'Alpine lake',
-        width: 3840,
-        height: 2160,
-        image: { url: previewUrl, width: 3840, height: 2160 },
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
+        image: {
+          url: previewUrl,
+          width: toPixelWidth(3840),
+          height: toPixelHeight(2160),
+        },
         credit: lake.credit,
       }),
       importImage,
@@ -274,18 +293,22 @@ describe('Background gallery selection and operation lifecycle', () => {
     // Arrange
     const draftSource = {
       kind: 'upload-draft',
-      draftId: '28000000-0000-4000-8000-000000000001',
+      draftId: toBackgroundDraftId('28000000-0000-4000-8000-000000000001'),
     } as const
     const uploadedSource = {
       kind: 'upload',
-      uploadId: '28000000-0000-4000-8000-000000000002',
+      uploadId: toBackgroundUploadId('28000000-0000-4000-8000-000000000002'),
     } as const
     importImage.mockResolvedValue({
       source: draftSource,
       title: 'Uploaded landscape',
-      width: 3840,
-      height: 2160,
-      image: { url: previewUrl, width: 3840, height: 2160 },
+      width: toPixelWidth(3840),
+      height: toPixelHeight(2160),
+      image: {
+        url: previewUrl,
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
+      },
       credit: null,
     })
     const { screen, store } = await renderGallery()
@@ -298,7 +321,7 @@ describe('Background gallery selection and operation lifecycle', () => {
       source: uploadedSource,
       crop: accepted.crop,
       aspect: accepted.aspect,
-      displayId: '28000000-0000-4000-8000-000000000003',
+      displayId: toBackgroundDisplayId('28000000-0000-4000-8000-000000000003'),
     }
     store.dispatch(
       setSettings({
@@ -309,10 +332,10 @@ describe('Background gallery selection and operation lifecycle', () => {
           hasAppliedImage: true,
           uploads: [
             {
-              id: uploadedSource.uploadId,
+              id: toBackgroundUploadId(uploadedSource.uploadId),
               title: 'Uploaded landscape',
-              width: 3840,
-              height: 2160,
+              width: toPixelWidth(3840),
+              height: toPixelHeight(2160),
               format: 'png',
               bytes: 1024,
               importedAt: '2026-09-08T00:00:00.000Z',
@@ -338,7 +361,11 @@ describe('Background gallery selection and operation lifecycle', () => {
       },
       display: {
         selection,
-        image: { url: previewUrl, width: 3840, height: 2160 },
+        image: {
+          url: previewUrl,
+          width: toPixelWidth(3840),
+          height: toPixelHeight(2160),
+        },
         crop: DEFAULT_BACKGROUND_CROP,
         title: 'Uploaded landscape',
         credit: null,
@@ -357,7 +384,7 @@ describe('Background gallery selection and operation lifecycle', () => {
     expect(apply.mock.calls[1]?.[0]).toMatchObject({
       source: {
         kind: 'upload',
-        uploadId: '28000000-0000-4000-8000-000000000002',
+        uploadId: toBackgroundUploadId('28000000-0000-4000-8000-000000000002'),
       },
       aspect: '16:10',
     })
@@ -373,14 +400,18 @@ describe('Background gallery selection and operation lifecycle', () => {
     // Arrange
     const draftSource = {
       kind: 'upload-draft',
-      draftId: '29000000-0000-4000-8000-000000000001',
+      draftId: toBackgroundDraftId('29000000-0000-4000-8000-000000000001'),
     } as const
     importImage.mockResolvedValue({
       source: draftSource,
       title: 'Earlier upload',
-      width: 3840,
-      height: 2160,
-      image: { url: previewUrl, width: 3840, height: 2160 },
+      width: toPixelWidth(3840),
+      height: toPixelHeight(2160),
+      image: {
+        url: previewUrl,
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
+      },
       credit: null,
     })
     const { screen } = await renderGallery()
@@ -423,13 +454,21 @@ describe('Background gallery selection and operation lifecycle', () => {
         selection: {
           source: {
             kind: 'upload',
-            uploadId: '29000000-0000-4000-8000-000000000002',
+            uploadId: toBackgroundUploadId(
+              '29000000-0000-4000-8000-000000000002',
+            ),
           },
           crop: accepted.crop,
           aspect: accepted.aspect,
-          displayId: '29000000-0000-4000-8000-000000000003',
+          displayId: toBackgroundDisplayId(
+            '29000000-0000-4000-8000-000000000003',
+          ),
         },
-        image: { url: previewUrl, width: 3840, height: 2160 },
+        image: {
+          url: previewUrl,
+          width: toPixelWidth(3840),
+          height: toPixelHeight(2160),
+        },
         crop: DEFAULT_BACKGROUND_CROP,
         title: 'Earlier upload',
         credit: null,
@@ -455,7 +494,9 @@ describe('Background gallery selection and operation lifecycle', () => {
         {
           source: {
             kind: 'upload',
-            uploadId: '26000000-0000-4000-8000-000000000002',
+            uploadId: toBackgroundUploadId(
+              '26000000-0000-4000-8000-000000000002',
+            ),
           },
         },
         {
@@ -481,9 +522,13 @@ describe('Background gallery selection and operation lifecycle', () => {
         async (selectedSource) => ({
           source: selectedSource,
           title: 'Ratio fixture',
-          width: 3840,
-          height: 2560,
-          image: { url: ratioPreviewUrl, width: 3840, height: 2560 },
+          width: toPixelWidth(3840),
+          height: toPixelHeight(2560),
+          image: {
+            url: toBackgroundImageUrl(ratioPreviewUrl),
+            width: toPixelWidth(3840),
+            height: toPixelHeight(2560),
+          },
           credit: null,
         }),
       )
@@ -496,7 +541,11 @@ describe('Background gallery selection and operation lifecycle', () => {
             aspect: 'original',
             ...(source.kind === 'unsplash'
               ? {}
-              : { displayId: '26000000-0000-4000-8000-000000000001' }),
+              : {
+                  displayId: toBackgroundDisplayId(
+                    '26000000-0000-4000-8000-000000000001',
+                  ),
+                }),
           },
           uploads:
             source.kind === 'upload'
@@ -504,8 +553,8 @@ describe('Background gallery selection and operation lifecycle', () => {
                   {
                     id: source.uploadId,
                     title: 'Ratio fixture',
-                    width: 3840,
-                    height: 2560,
+                    width: toPixelWidth(3840),
+                    height: toPixelHeight(2560),
                     format: 'png',
                     bytes: 1024,
                     importedAt: '2026-09-08T00:00:00.000Z',
@@ -602,12 +651,16 @@ describe('Background gallery selection and operation lifecycle', () => {
     const imported = {
       source: {
         kind: 'upload-draft',
-        draftId: '27000000-0000-4000-8000-000000000001',
+        draftId: toBackgroundDraftId('27000000-0000-4000-8000-000000000001'),
       },
       title: 'Temporary upload',
-      width: 3840,
-      height: 2160,
-      image: { url: previewUrl, width: 3840, height: 2160 },
+      width: toPixelWidth(3840),
+      height: toPixelHeight(2160),
+      image: {
+        url: previewUrl,
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
+      },
       credit: null,
     }
     importImage.mockResolvedValue(imported)
@@ -641,12 +694,16 @@ describe('Background gallery selection and operation lifecycle', () => {
     importImage.mockResolvedValue({
       source: {
         kind: 'upload-draft',
-        draftId: '28000000-0000-4000-8000-000000000001',
+        draftId: toBackgroundDraftId('28000000-0000-4000-8000-000000000001'),
       },
       title: 'Abandoned upload',
-      width: 3840,
-      height: 2160,
-      image: { url: previewUrl, width: 3840, height: 2160 },
+      width: toPixelWidth(3840),
+      height: toPixelHeight(2160),
+      image: {
+        url: previewUrl,
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
+      },
       credit: null,
     })
     const { screen, store } = await renderGallery()
@@ -676,7 +733,7 @@ describe('Background gallery selection and operation lifecycle', () => {
     })
     expect(revisited.getByRole('dialog').elements()).toHaveLength(0)
     expect(discard).toHaveBeenCalledWith({
-      draftId: '28000000-0000-4000-8000-000000000001',
+      draftId: toBackgroundDraftId('28000000-0000-4000-8000-000000000001'),
     })
     await revisited
       .getByRole('button', { name: 'Choose background', exact: true })
@@ -702,7 +759,9 @@ describe('Background gallery selection and operation lifecycle', () => {
         ...lake,
         source: {
           kind: 'upload',
-          uploadId: '29000000-0000-4000-8000-000000000001',
+          uploadId: toBackgroundUploadId(
+            '29000000-0000-4000-8000-000000000001',
+          ),
         },
         credit: null,
       }
@@ -710,7 +769,9 @@ describe('Background gallery selection and operation lifecycle', () => {
         ...forest,
         source: {
           kind: 'upload',
-          uploadId: '29000000-0000-4000-8000-000000000002',
+          uploadId: toBackgroundUploadId(
+            '29000000-0000-4000-8000-000000000002',
+          ),
         },
         credit: null,
       }
@@ -822,12 +883,16 @@ describe('Background gallery selection and operation lifecycle', () => {
     finishImport?.({
       source: {
         kind: 'upload-draft',
-        draftId: '23000000-0000-4000-8000-000000000001',
+        draftId: toBackgroundDraftId('23000000-0000-4000-8000-000000000001'),
       },
       title: 'Late upload',
-      width: 3840,
-      height: 2160,
-      image: { url: previewUrl, width: 3840, height: 2160 },
+      width: toPixelWidth(3840),
+      height: toPixelHeight(2160),
+      image: {
+        url: previewUrl,
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
+      },
       credit: null,
     })
     // Assert
@@ -895,7 +960,9 @@ describe('Background gallery selection and operation lifecycle', () => {
 
   test('upload removal explains the selected background, recovers from save failure and commits the later successful removal', async () => {
     // Arrange
-    const uploadId = '24000000-0000-4000-8000-000000000001'
+    const uploadId = toBackgroundUploadId(
+      '24000000-0000-4000-8000-000000000001',
+    )
     const uploaded: BackgroundCatalogItem = {
       ...lake,
       source: { kind: 'upload', uploadId },
@@ -918,15 +985,17 @@ describe('Background gallery selection and operation lifecycle', () => {
           source: uploaded.source,
           crop: DEFAULT_BACKGROUND_CROP,
           aspect: 'original',
-          displayId: '25000000-0000-4000-8000-000000000001',
+          displayId: toBackgroundDisplayId(
+            '25000000-0000-4000-8000-000000000001',
+          ),
         },
         hasAppliedImage: true,
         uploads: [
           {
             id: uploadId,
             title: 'Alpine lake',
-            width: 3840,
-            height: 2160,
+            width: toPixelWidth(3840),
+            height: toPixelHeight(2160),
             format: 'webp',
             bytes: 1024,
             importedAt: '2026-09-08T00:00:00.000Z',
@@ -1056,7 +1125,7 @@ describe('Background gallery selection and operation lifecycle', () => {
       ...lake,
       source: {
         kind: 'upload',
-        uploadId: '00000000-0000-4000-8000-000000000001',
+        uploadId: toBackgroundUploadId('00000000-0000-4000-8000-000000000001'),
       },
       title: 'Offline upload',
       credit: null,
@@ -1117,8 +1186,12 @@ describe('Background gallery selection and operation lifecycle', () => {
 
   test('Cancel discards only the replacement upload and the restored failed draft remains applicable', async () => {
     // Arrange
-    const previousId = '21000000-0000-4000-8000-000000000001'
-    const replacementId = '21000000-0000-4000-8000-000000000002'
+    const previousId = toBackgroundDraftId(
+      '21000000-0000-4000-8000-000000000001',
+    )
+    const replacementId = toBackgroundDraftId(
+      '21000000-0000-4000-8000-000000000002',
+    )
     const availableDrafts = new Set([previousId, replacementId])
     const previousSource = {
       kind: 'upload-draft',
@@ -1130,7 +1203,9 @@ describe('Background gallery selection and operation lifecycle', () => {
       display: null,
       operation: {
         operationId: 3,
-        requestId: '22000000-0000-4000-8000-000000000001',
+        requestId: toBackgroundRequestId(
+          '22000000-0000-4000-8000-000000000001',
+        ),
         source: previousSource,
         crop: { x: 25, y: 25, width: 50, height: 50 },
         aspect: '16:9',
@@ -1139,14 +1214,18 @@ describe('Background gallery selection and operation lifecycle', () => {
       },
     }
     discard.mockImplementation(async ({ draftId }: { draftId: string }) => {
-      availableDrafts.delete(draftId)
+      availableDrafts.delete(toBackgroundDraftId(draftId))
     })
     importImage.mockResolvedValue({
       source: { kind: 'upload-draft', draftId: replacementId },
       title: 'Replacement upload',
-      width: 3840,
-      height: 2160,
-      image: { url: previewUrl, width: 3840, height: 2160 },
+      width: toPixelWidth(3840),
+      height: toPixelHeight(2160),
+      image: {
+        url: previewUrl,
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
+      },
       credit: null,
     })
     apply.mockImplementation(async (input) => {
@@ -1214,7 +1293,9 @@ describe('Background gallery selection and operation lifecycle', () => {
   })
   test('disables Crop Apply with a visible explanation when another window removes the uploaded source', async () => {
     // Arrange
-    const uploadId = '00000000-0000-4000-8000-000000000001'
+    const uploadId = toBackgroundUploadId(
+      '00000000-0000-4000-8000-000000000001',
+    )
     const uploaded: BackgroundCatalogItem = {
       ...lake,
       source: { kind: 'upload', uploadId },
@@ -1230,8 +1311,8 @@ describe('Background gallery selection and operation lifecycle', () => {
           {
             id: uploadId,
             title: 'Alpine lake',
-            width: 3840,
-            height: 2160,
+            width: toPixelWidth(3840),
+            height: toPixelHeight(2160),
             format: 'webp',
             bytes: 1024,
             importedAt: '2026-09-08T00:00:00.000Z',
@@ -1312,7 +1393,9 @@ describe('Background gallery selection and operation lifecycle', () => {
           source: lake.source,
           crop: savedCrop,
           aspect: '16:9',
-          displayId: '10000000-0000-4000-8000-000000000001',
+          displayId: toBackgroundDisplayId(
+            '10000000-0000-4000-8000-000000000001',
+          ),
         },
         hasAppliedImage: true,
       },
@@ -1321,12 +1404,16 @@ describe('Background gallery selection and operation lifecycle', () => {
     importImage.mockResolvedValue({
       source: {
         kind: 'upload-draft',
-        draftId: '20000000-0000-4000-8000-000000000001',
+        draftId: toBackgroundDraftId('20000000-0000-4000-8000-000000000001'),
       },
       title: 'New upload',
-      width: 3840,
-      height: 2160,
-      image: { url: previewUrl, width: 3840, height: 2160 },
+      width: toPixelWidth(3840),
+      height: toPixelHeight(2160),
+      image: {
+        url: previewUrl,
+        width: toPixelWidth(3840),
+        height: toPixelHeight(2160),
+      },
       credit: null,
     })
     // Act
@@ -1343,7 +1430,7 @@ describe('Background gallery selection and operation lifecycle', () => {
       .click()
     // Assert
     expect(discard).toHaveBeenCalledWith({
-      draftId: '20000000-0000-4000-8000-000000000001',
+      draftId: toBackgroundDraftId('20000000-0000-4000-8000-000000000001'),
     })
     expect(apply.mock.calls[0]?.[0].source).toEqual({
       kind: 'builtin',
@@ -1553,7 +1640,7 @@ describe('Background gallery selection and operation lifecycle', () => {
       crop: DEFAULT_BACKGROUND_CROP,
       aspect: 'original' as const,
       operationId: 1,
-      requestId: '30000000-0000-4000-8000-000000000001',
+      requestId: toBackgroundRequestId('30000000-0000-4000-8000-000000000001'),
     }
     // Act
     broadcast({
@@ -1599,7 +1686,9 @@ describe('Background gallery selection and operation lifecycle', () => {
           source: lake.source,
           crop: DEFAULT_BACKGROUND_CROP,
           aspect: 'original',
-          displayId: '40000000-0000-4000-8000-000000000001',
+          displayId: toBackgroundDisplayId(
+            '40000000-0000-4000-8000-000000000001',
+          ),
         },
         hasAppliedImage: true,
       },
@@ -1682,7 +1771,9 @@ describe('Compact gallery and replay boundaries', () => {
       operation: {
         status: 'failed',
         operationId: 7,
-        requestId: '50000000-0000-4000-8000-000000000001',
+        requestId: toBackgroundRequestId(
+          '50000000-0000-4000-8000-000000000001',
+        ),
         source: lake.source,
         crop: { x: 25, y: 25, width: 50, height: 50 },
         aspect: '16:9',
@@ -1725,7 +1816,9 @@ describe('Compact gallery and replay boundaries', () => {
       operation: {
         status: 'failed',
         operationId: 7,
-        requestId: '50000000-0000-4000-8000-000000000001',
+        requestId: toBackgroundRequestId(
+          '50000000-0000-4000-8000-000000000001',
+        ),
         source: { kind: 'unsplash', photo: originalPhoto },
         crop: { x: 0, y: 0, width: 100, height: 100 },
         aspect: 'original',
@@ -1771,7 +1864,9 @@ describe('Compact gallery and replay boundaries', () => {
       operation: {
         status: 'applying',
         operationId: 1,
-        requestId: '60000000-0000-4000-8000-000000000001',
+        requestId: toBackgroundRequestId(
+          '60000000-0000-4000-8000-000000000001',
+        ),
         source: lake.source,
         crop: DEFAULT_BACKGROUND_CROP,
         aspect: 'original',

@@ -20,18 +20,30 @@ import {
   BACKGROUND_WEBP_QUALITY,
 } from '@/main/constants'
 import { bundledBackgroundPath } from '@/main/utils/bundledBackgroundPath'
+import type { WebContentsId } from '@/main/utils/webContentsId'
+import type {
+  BackgroundDisplayId,
+  BackgroundDraftId,
+  BackgroundUploadId,
+  BackgroundApplySource,
+  BackgroundCatalog,
+  BackgroundCatalogItem,
+  BackgroundCredit,
+  BackgroundCrop,
+  BackgroundImageDescriptor,
+  BackgroundOperationError,
+  BackgroundPreview,
+  BackgroundUpload,
+  BackgroundUploadDraft,
+} from '@/shared/backgrounds'
 import {
-  BackgroundOwnedIdSchema,
-  type BackgroundApplySource,
-  type BackgroundCatalog,
-  type BackgroundCatalogItem,
-  type BackgroundCredit,
-  type BackgroundCrop,
-  type BackgroundImageDescriptor,
-  type BackgroundOperationError,
-  type BackgroundPreview,
-  type BackgroundUpload,
-  type BackgroundUploadDraft,
+  toBackgroundDisplayId,
+  toBackgroundDraftId,
+  toBackgroundImageUrl,
+  toBackgroundUploadId,
+  BackgroundDisplayIdSchema,
+  BackgroundDraftIdSchema,
+  BackgroundUploadIdSchema,
 } from '@/shared/backgrounds'
 import {
   BACKGROUND_DISPLAY_LONG_EDGE_PX,
@@ -44,6 +56,8 @@ import {
   BACKGROUND_TITLE_MAX_LENGTH,
   BUILTIN_BACKGROUND_IDS,
 } from '@/shared/constants'
+import { toPixelHeight, toPixelWidth, toAbsolutePath } from '@/shared/types'
+import type { AbsolutePath, PixelHeight, PixelWidth } from '@/shared/types'
 import { backgroundCropPixels } from '@/shared/utils/backgroundCropPixels'
 
 import bundledBackgrounds from '../../../resources/backgrounds/manifest.json'
@@ -54,8 +68,8 @@ type LocalBackgroundSource = Exclude<
 >
 
 interface BackgroundDraft {
-  ownerId: number
-  directory: string
+  ownerId: WebContentsId
+  directory: AbsolutePath
   upload: BackgroundUpload
   preview: BackgroundImageDescriptor
   claimed: boolean
@@ -63,16 +77,16 @@ interface BackgroundDraft {
 }
 
 interface BackgroundImageInput {
-  path: string
+  path: AbsolutePath
   title: string
-  width: number
-  height: number
+  width: PixelWidth
+  height: PixelHeight
   credit: BackgroundCredit | null
 }
 
 /** Published local crops are ready before {@link applyBackground} commits their opaque display ID. */
 export interface PreparedBackgroundDisplay {
-  displayId: string
+  displayId: BackgroundDisplayId
   image: BackgroundImageDescriptor
 }
 
@@ -90,9 +104,9 @@ export class BackgroundImageError extends Error {
   }
 }
 
-const drafts = new Map<string, BackgroundDraft>()
-const pendingImports = new Map<string, number>()
-const cancelledImports = new Set<string>()
+const drafts = new Map<BackgroundDraftId, BackgroundDraft>()
+const pendingImports = new Map<BackgroundDraftId, WebContentsId>()
+const cancelledImports = new Set<BackgroundDraftId>()
 let imageProcessingQueue = Promise.resolve()
 let latestPreviewRequestId = 0
 // Four immutable built-ins retain only successful previews; failed/in-flight work remains retryable.
@@ -105,19 +119,21 @@ const builtinPreviews = new Map<
  * @returns The dedicated userData image directory.
  * @example backgroundDirectory() // '/profile/backgrounds'
  */
-function backgroundDirectory(): string {
-  return join(app.getPath('userData'), 'backgrounds')
+function backgroundDirectory(): AbsolutePath {
+  return toAbsolutePath(join(app.getPath('userData'), 'backgrounds'))
 }
 
 /** Validates ownership IDs before {@link publishBackgroundDraft} or removal derives a local path.
  * @returns The upload directory for a valid UUID.
  * @example uploadDirectory('70d7dd6c-5b03-4683-8bb9-79d592dd2f65')
  */
-function uploadDirectory(uploadId: string): string {
-  return join(
-    backgroundDirectory(),
-    'uploads',
-    BackgroundOwnedIdSchema.parse(uploadId),
+function uploadDirectory(uploadId: BackgroundUploadId): AbsolutePath {
+  return toAbsolutePath(
+    join(
+      backgroundDirectory(),
+      'uploads',
+      BackgroundUploadIdSchema.parse(uploadId),
+    ),
   )
 }
 
@@ -141,7 +157,7 @@ async function queueImageProcessing<Result>(
  * @returns At most 20 MiB from a regular file; rejects before decoding oversized input.
  * @example await readBoundedImage('/picked/photo.png')
  */
-async function readBoundedImage(path: string): Promise<Buffer> {
+async function readBoundedImage(path: AbsolutePath): Promise<Buffer> {
   const handle = await fs.open(path, fileFlags.O_RDONLY | fileFlags.O_NONBLOCK)
   try {
     const metadata = await handle.stat()
@@ -321,7 +337,11 @@ async function validateBackgroundImage(
     }
     // Statistics evaluates the entire source without allocating an 80 MP raw output in JavaScript.
     await decoder.stats()
-    return { width, height, format }
+    return {
+      width: toPixelWidth(width),
+      height: toPixelHeight(height),
+      format,
+    }
   } catch (error) {
     if (error instanceof BackgroundImageError) throw error
     if (error instanceof Error && error.message.includes('pixel limit')) {
@@ -366,7 +386,7 @@ export async function inspectBackgroundImage(
  * @example await imageDescriptor('/owned/preview.webp', 1920)
  */
 async function imageDescriptor(
-  path: string,
+  path: AbsolutePath,
   longEdge: number,
 ): Promise<BackgroundImageDescriptor> {
   const bytes = await readBoundedImage(path)
@@ -385,9 +405,11 @@ async function imageDescriptor(
     )
   }
   return {
-    url: `data:image/webp;base64,${bytes.toString('base64')}`,
-    width: metadata.width,
-    height: metadata.height,
+    url: toBackgroundImageUrl(
+      `data:image/webp;base64,${bytes.toString('base64')}`,
+    ),
+    width: toPixelWidth(metadata.width),
+    height: toPixelHeight(metadata.height),
   }
 }
 
@@ -397,7 +419,7 @@ async function imageDescriptor(
  */
 async function writePreview(
   bytes: Buffer,
-  path: string,
+  path: AbsolutePath,
   longEdge: number,
   quality: number,
 ): Promise<BackgroundImageDescriptor> {
@@ -423,8 +445,8 @@ async function writePreview(
  * @returns A validated draft; unknown/expired tokens fail without filesystem access.
  * @example getDraft(draftId).upload
  */
-function getDraft(draftId: string): BackgroundDraft {
-  const draft = drafts.get(BackgroundOwnedIdSchema.parse(draftId))
+function getDraft(draftId: BackgroundDraftId): BackgroundDraft {
+  const draft = drafts.get(BackgroundDraftIdSchema.parse(draftId))
   if (!draft)
     throw new BackgroundImageError(
       'source-missing',
@@ -438,11 +460,13 @@ function getDraft(draftId: string): BackgroundDraft {
  * @example await importBackgroundImage('/picked/photo.jpg', settingsWebContentsId)
  */
 export async function importBackgroundImage(
-  path: string,
-  ownerId: number,
+  path: AbsolutePath,
+  ownerId: WebContentsId,
 ): Promise<BackgroundUploadDraft> {
-  const draftId = randomUUID()
-  const directory = join(backgroundDirectory(), 'staging', draftId)
+  const draftId = toBackgroundDraftId(randomUUID())
+  const directory = toAbsolutePath(
+    join(backgroundDirectory(), 'staging', draftId),
+  )
   pendingImports.set(draftId, ownerId)
   return queueImageProcessing(async () => {
     try {
@@ -468,13 +492,13 @@ export async function importBackgroundImage(
         )
       const preview = await writePreview(
         bytes,
-        join(directory, 'preview.webp'),
+        toAbsolutePath(join(directory, 'preview.webp')),
         BACKGROUND_PREVIEW_LONG_EDGE_PX,
         BACKGROUND_WEBP_QUALITY,
       )
       await writePreview(
         bytes,
-        join(directory, 'thumbnail.webp'),
+        toAbsolutePath(join(directory, 'thumbnail.webp')),
         BACKGROUND_THUMBNAIL_LONG_EDGE_PX,
         BACKGROUND_THUMBNAIL_WEBP_QUALITY,
       )
@@ -484,7 +508,7 @@ export async function importBackgroundImage(
           'The upload was cancelled.',
         )
       const upload: BackgroundUpload = {
-        id: randomUUID(),
+        id: toBackgroundUploadId(randomUUID()),
         title:
           basename(path).slice(0, BACKGROUND_TITLE_MAX_LENGTH).trim() ||
           'Uploaded image',
@@ -527,7 +551,9 @@ export async function importBackgroundImage(
  * @returns The stable upload metadata reserved for this application.
  * @example const upload = claimBackgroundDraft(input.source.draftId)
  */
-export function claimBackgroundDraft(draftId: string): BackgroundUpload {
+export function claimBackgroundDraft(
+  draftId: BackgroundDraftId,
+): BackgroundUpload {
   const draft = getDraft(draftId)
   if (draft.claimed)
     throw new BackgroundImageError(
@@ -542,8 +568,10 @@ export function claimBackgroundDraft(draftId: string): BackgroundUpload {
  * @returns Completion after this unclaimed draft's private files are removed.
  * @example await discardBackgroundDraft(draftId)
  */
-export async function discardBackgroundDraft(draftId: string): Promise<void> {
-  const draft = drafts.get(BackgroundOwnedIdSchema.parse(draftId))
+export async function discardBackgroundDraft(
+  draftId: BackgroundDraftId,
+): Promise<void> {
+  const draft = drafts.get(BackgroundDraftIdSchema.parse(draftId))
   if (!draft || draft.claimed) return
   drafts.delete(draftId)
   await fs.rm(draft.directory, { recursive: true, force: true })
@@ -554,7 +582,7 @@ export async function discardBackgroundDraft(draftId: string): Promise<void> {
  * @example await discardBackgroundDraftsForOwner(settingsWebContentsId)
  */
 export async function discardBackgroundDraftsForOwner(
-  ownerId: number,
+  ownerId: WebContentsId,
 ): Promise<void> {
   for (const [draftId, pendingOwnerId] of pendingImports) {
     if (pendingOwnerId === ownerId) cancelledImports.add(draftId)
@@ -572,7 +600,7 @@ export async function discardBackgroundDraftsForOwner(
  * @example const upload = await publishBackgroundDraft(draftId)
  */
 export async function publishBackgroundDraft(
-  draftId: string,
+  draftId: BackgroundDraftId,
 ): Promise<BackgroundUpload> {
   return queueImageProcessing(async () => {
     const draft = getDraft(draftId)
@@ -601,10 +629,10 @@ export async function publishBackgroundDraft(
  * @example await finishBackgroundDraft(draftId, true)
  */
 export async function finishBackgroundDraft(
-  draftId: string,
+  draftId: BackgroundDraftId,
   committed: boolean,
 ): Promise<void> {
-  const draft = drafts.get(BackgroundOwnedIdSchema.parse(draftId))
+  const draft = drafts.get(BackgroundDraftIdSchema.parse(draftId))
   drafts.delete(draftId)
   return queueImageProcessing(async () => {
     if (draft && !committed)
@@ -632,8 +660,8 @@ function localImageInput(
     return {
       path: bundledBackgroundPath(photo.filename),
       title: photo.name,
-      width: photo.width,
-      height: photo.height,
+      width: toPixelWidth(photo.width),
+      height: toPixelHeight(photo.height),
       credit: {
         photographerName: photo.photographer.name,
         photographerUrl: photo.photographer.url,
@@ -644,7 +672,7 @@ function localImageInput(
   if (source.kind === 'upload-draft') {
     const draft = getDraft(source.draftId)
     return {
-      path: join(draft.directory, 'original'),
+      path: toAbsolutePath(join(draft.directory, 'original')),
       title: draft.upload.title,
       width: draft.upload.width,
       height: draft.upload.height,
@@ -658,7 +686,7 @@ function localImageInput(
       'This image was removed from your library. Choose another image.',
     )
   return {
-    path: join(uploadDirectory(upload.id), 'original'),
+    path: toAbsolutePath(join(uploadDirectory(upload.id), 'original')),
     title: upload.title,
     width: upload.width,
     height: upload.height,
@@ -709,7 +737,7 @@ export async function getBackgroundCatalog(
       // Catalog reads join the existing image queue so a large library cannot decode alongside an import/crop.
       const thumbnail = await queueImageProcessing(async () =>
         imageDescriptor(
-          join(uploadDirectory(upload.id), 'thumbnail.webp'),
+          toAbsolutePath(join(uploadDirectory(upload.id), 'thumbnail.webp')),
           BACKGROUND_THUMBNAIL_LONG_EDGE_PX,
         ),
       ).catch(() => null)
@@ -771,7 +799,9 @@ export async function getBackgroundPreview(
         width: input.width,
         height: input.height,
         image: await imageDescriptor(
-          join(uploadDirectory(source.uploadId), 'preview.webp'),
+          toAbsolutePath(
+            join(uploadDirectory(source.uploadId), 'preview.webp'),
+          ),
           BACKGROUND_PREVIEW_LONG_EDGE_PX,
         ),
         credit: null,
@@ -806,9 +836,11 @@ export async function getBackgroundPreview(
       width: input.width,
       height: input.height,
       image: {
-        url: `data:image/webp;base64,${data.toString('base64')}`,
-        width: info.width,
-        height: info.height,
+        url: toBackgroundImageUrl(
+          `data:image/webp;base64,${data.toString('base64')}`,
+        ),
+        width: toPixelWidth(info.width),
+        height: toPixelHeight(info.height),
       },
       credit: input.credit,
     }
@@ -844,9 +876,11 @@ export async function prepareBackgroundDisplay(
         'The original image changed. Choose the image again.',
       )
     if (!isCurrent()) return null
-    const displayId = randomUUID()
+    const displayId = toBackgroundDisplayId(randomUUID())
     const stagingDirectory = join(backgroundDirectory(), 'display-staging')
-    const temporaryPath = join(stagingDirectory, `${displayId}.webp`)
+    const temporaryPath = toAbsolutePath(
+      join(stagingDirectory, `${displayId}.webp`),
+    )
     const targetDirectory = join(backgroundDirectory(), 'displays')
     const target = join(targetDirectory, `${displayId}.webp`)
     try {
@@ -896,13 +930,15 @@ export async function prepareBackgroundDisplay(
  * @example await readBackgroundDisplay(selection.displayId)
  */
 export async function readBackgroundDisplay(
-  displayId: string,
+  displayId: BackgroundDisplayId,
 ): Promise<BackgroundImageDescriptor> {
   return imageDescriptor(
-    join(
-      backgroundDirectory(),
-      'displays',
-      `${BackgroundOwnedIdSchema.parse(displayId)}.webp`,
+    toAbsolutePath(
+      join(
+        backgroundDirectory(),
+        'displays',
+        `${BackgroundDisplayIdSchema.parse(displayId)}.webp`,
+      ),
     ),
     BACKGROUND_DISPLAY_LONG_EDGE_PX,
   )
@@ -913,13 +949,13 @@ export async function readBackgroundDisplay(
  * @example await removeBackgroundDisplay(previousDisplayId)
  */
 export async function removeBackgroundDisplay(
-  displayId: string,
+  displayId: BackgroundDisplayId,
 ): Promise<void> {
   await fs.rm(
     join(
       backgroundDirectory(),
       'displays',
-      `${BackgroundOwnedIdSchema.parse(displayId)}.webp`,
+      `${BackgroundDisplayIdSchema.parse(displayId)}.webp`,
     ),
     { force: true },
   )
@@ -929,6 +965,8 @@ export async function removeBackgroundDisplay(
  * @returns Completion without touching the user-selected external original.
  * @example await removeBackgroundUpload(uploadId)
  */
-export async function removeBackgroundUpload(uploadId: string): Promise<void> {
+export async function removeBackgroundUpload(
+  uploadId: BackgroundUploadId,
+): Promise<void> {
   await fs.rm(uploadDirectory(uploadId), { recursive: true, force: true })
 }
