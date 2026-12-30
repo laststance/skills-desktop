@@ -7,8 +7,8 @@
  * notarizes + staples the DMG, re-measures it into the yml, and copies the
  * space-named ZIP to the hyphenated name the yml already references.
  *
- * It first checks that the packaged app and its Dock plug-in are arm64 and that
- * the signature is complete.
+ * It first checks that the packaged app and the native code behind the app icon are
+ * arm64 and that the signature is complete.
  *
  * Run by `/electron-release` after the build: `pnpm release:prepare-assets`.
  * Idempotent: an already-stapled DMG is not resubmitted.
@@ -34,11 +34,13 @@ let yml = await readFile(ymlPath, 'utf8')
 const parsed = parseLatestMacYml(yml)
 
 // The build config decides the architecture, so check the app that was really packaged.
-// A missing plug-in fails here too: without it the Dock drops the chosen icon on quit.
+// Missing native code fails here too: without the plug-in the Dock drops the chosen
+// icon on quit, and without the addon Finder keeps the default one.
 const app = join(DIST_DIR, 'mac-arm64', 'Skills Desktop.app')
 for (const executable of [
   'MacOS/Skills Desktop',
   'PlugIns/AppIcon.docktileplugin/Contents/MacOS/AppIconDockTile',
+  'Resources/app-icon-finder.node',
 ]) {
   const { stdout: architectures } = await execFileAsync('lipo', [
     '-archs',

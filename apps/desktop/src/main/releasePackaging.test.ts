@@ -37,7 +37,7 @@ test('the release packager builds a DMG and a ZIP for Apple Silicon only', async
   ])
 })
 
-test('the release packager ships the Dock plug-in and every Dock image', async () => {
+test('the release packager ships the Dock plug-in, the Finder addon and every icon', async () => {
   // Arrange
   const packager = new Packager({ projectDir: desktopDir })
 
@@ -52,6 +52,13 @@ test('the release packager ships the Dock plug-in and every Dock image', async (
     {
       from: 'native/app-icon-dock-tile/build/AppIcon.docktileplugin',
       to: 'PlugIns/AppIcon.docktileplugin',
+    },
+  ])
+  // appIcon.ts loads the addon from this place.
+  expect(packager.config.mac?.extraResources).toEqual([
+    {
+      from: 'native/app-icon-finder/build/app-icon-finder.node',
+      to: 'app-icon-finder.node',
     },
   ])
   expect(packager.config.extraResources).toContainEqual({

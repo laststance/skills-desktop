@@ -16,9 +16,11 @@ outside `app-icons`.
 
 ## Considered options
 
-**Replace the icon of the app bundle (`NSWorkspace.setIcon`).** Rejected. It writes
-Finder information into the signed bundle, and `codesign --verify --deep --strict`
-then fails.
+**Replace the icon of the app bundle (`NSWorkspace.setIcon`).** Rejected here, and
+added later next to the plug-in:
+[ADR 0007](0007-the-app-writes-its-icon-into-its-own-bundle.md). It writes Finder
+information into the signed bundle, and `codesign --verify --deep --strict` then fails.
+Alone it is not enough: the Dock reads the bundle only when it starts.
 
 **Only `app.dock.setIcon()`.** Rejected. The Dock would show another icon each time the
 app quits.
@@ -31,7 +33,7 @@ app quits.
 - **Who writes the user default.** Only the installed app. Development, E2E and
   packaged runs with `E2E_USERDATA_DIR` share its domain and leave it alone.
 - **Signing.** electron-builder never signs `Contents/PlugIns`, and then its own check
-  of the app fails. `scripts/build-dock-tile.mjs` signs the plug-in after it compiled
+  of the app fails. `scripts/build-native-code.mjs` signs the plug-in after it compiled
   it. `pnpm release:prepare-assets` checks the architecture and the whole signature.
 - **When it starts.** As soon as an app with the plug-in is put in the Dock. For every
   app in it, the Dock saves whether it has a plug-in (`dock-extra` in `com.apple.dock`)
@@ -44,5 +46,5 @@ app quits.
 - **What macOS tells the user.** `Dock Tile Extension Added` appears after the
   update. The plug-in can be turned off in System Settings > General > Login Items &
   Extensions.
-- **Finder, Spotlight, the About panel and the DMG** keep the default icon. They read
-  the bundle.
+- **Finder and the About panel** read the bundle, see ADR 0007. The DMG keeps
+  the default icon.

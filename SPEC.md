@@ -715,7 +715,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │       ├── symlinkChecker.ts
 │   │   │   │       ├── metadataParser.ts
 │   │   │   │       ├── fileReader.ts
-│   │   │   │       ├── appIcon.ts           # Icon in the Dock and the app switcher
+│   │   │   │       ├── appIcon.ts           # Icon in the Dock, the app switcher and Finder
 │   │   │   │       ├── settings.ts          # Atomic-write settings.json + load/parse
 │   │   │   │       ├── settingsWindow.ts    # Settings BrowserWindow lifecycle
 │   │   │   │       ├── syncService.ts       # Preview/execute per-agent missing-link recovery
@@ -763,7 +763,8 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │       ├── ipc-contract.ts         # Typed IPC contract (zod schemas)
 │   │   │       └── ipc-channels.ts
 │   │   ├── native/
-│   │   │   └── app-icon-dock-tile/         # Dock plug-in: keeps the app icon after quit (ADR 0006)
+│   │   │   ├── app-icon-dock-tile/         # Dock plug-in: keeps the app icon after quit (ADR 0006)
+│   │   │   └── app-icon-finder/            # Addon: gives Finder the app icon (ADR 0007)
 │   │   └── resources/
 │   │       ├── app-icons/                  # Dock images of the app icon choices
 │   │       ├── backgrounds/

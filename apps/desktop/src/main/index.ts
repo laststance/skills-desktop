@@ -180,8 +180,8 @@ function createWindow(): void {
  *
  * macOS render order: icon → applicationName → applicationVersion → credits → copyright.
  * `setAboutPanelOptions` ignores `iconPath` on macOS. The installed app shows the
- * icon of its bundle here, also after {@link applyAppIcon} set another one for the
- * Dock (checked on macOS 26.5).
+ * icon of its bundle here, which {@link applyAppIcon} changes too (checked on
+ * macOS 27.3).
  *
  * The `credits` block mirrors VS Code's convention — listing runtime versions and a
  * repo link so users can copy the block into bug reports.
