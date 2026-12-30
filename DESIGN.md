@@ -1005,7 +1005,11 @@ ring-ring`, and always use `focus-visible`, never bare `focus` — bare `focus`
   ring reads clearly against `--ring`. Do not treat a single width as mandatory.
 - Full-width or edge-adjacent controls add `focus-visible:ring-inset` so the ring
   renders inside the control instead of clipping against a container border —
-  full-width rows (`AgentItem`) and underline-style tabs both use the inset ring.
+  full-width rows (`AgentItem`) and underline-style tabs both use the inset ring. So
+  do rows of a scrolling list (`WidgetPicker`), whose edge would cut an outer ring.
+- Closing a dialog returns the focus to the control that opened it. Radix does this
+  only for a `DialogTrigger`; a dialog opened from state needs `onCloseAutoFocus`,
+  with a second target for when its opener is gone.
 
 Target sizing:
 

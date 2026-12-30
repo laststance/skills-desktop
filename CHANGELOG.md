@@ -57,6 +57,7 @@
 - Status text is readable in the light theme: the `orphan`, `inaccessible` and `unreadable` badges, link counts, `Manual review` and the G-Stack label. Before, their contrast was between 1.2:1 and 4.2:1; now it is at least 4.5:1.
 - The button that closes all open skills shows only in Tree, where it works, and has the tooltip `Collapse all`. Before, List showed it as a faint icon that did nothing.
 - In a narrow dashboard, the buttons, counts and percentage of Symlink Health stay inside the widget. Before, `Scan issues` ran past its left edge in the smallest window.
+- In the smallest window, all four buttons of the dashboard's Edit mode are visible. Before, `Widget` was cut off. Closing Add Widget returns the keyboard focus to `Widget`, and the focus ring in its list is complete.
 - In the smallest window, the strip above the list keeps the name of the agent or repository readable.
 - Text and icons stay readable when you point at them: agents in the copy dialogs, dashboard tabs, filter buttons, bookmarks in the sidebar, small row buttons and Delete in a menu. Before, the contrast fell to between 1.2:1 and 3.3:1 in the default theme.
 - Red text, such as Delete in a menu, is brighter in dark themes and darker in light ones.
