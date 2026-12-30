@@ -54,6 +54,7 @@
 ### Fixed
 
 - Undo for a bulk delete now brings back every skill, also in the last second. Before, a skill late in a large delete could be removed for good while an earlier one was being restored, and a cleanup of lock records could delete a skill that had just come back. When something does not come back, the app says what and why.
+- A skill description that spans several lines in SKILL.md is shown whole, and the search finds all of its words. Before, the card showed only the first line, or just `>-`.
 - Status text is readable in the light theme: the `orphan`, `inaccessible` and `unreadable` badges, link counts, `Manual review` and the G-Stack label. Before, their contrast was between 1.2:1 and 4.2:1; now it is at least 4.5:1.
 - In a narrow dashboard, the buttons, counts and percentage of Symlink Health stay inside the widget. Before, `Scan issues` ran past its left edge in the smallest window.
 - In the smallest window, all four buttons of the dashboard's Edit mode are visible. Before, `Widget` was cut off. Closing Add Widget returns the keyboard focus to `Widget`, and the focus ring in its list is complete.

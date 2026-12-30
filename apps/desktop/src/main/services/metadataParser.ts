@@ -1,6 +1,8 @@
 import { readFile } from 'fs/promises'
 import { join, basename } from 'path'
 
+import { isMap, isScalar, parseDocument } from 'yaml'
+
 import type { AbsolutePath, SkillMetadata } from '@/shared/types'
 import { toSkillName } from '@/shared/types'
 
@@ -20,11 +22,11 @@ export async function parseSkillMetadata(
 
   try {
     const content = await readFile(skillMdPath, 'utf-8')
-    const frontmatter = extractFrontmatter(content)
+    const frontmatter = extractFrontmatterLines(content)
 
     return {
-      name: toSkillName(frontmatter.name || dirName),
-      description: frontmatter.description || '',
+      name: toSkillName(readName(frontmatter) || dirName),
+      description: readDescription(frontmatter),
     }
   } catch {
     // SKILL.md not found or unreadable
@@ -36,54 +38,157 @@ export async function parseSkillMetadata(
 }
 
 /**
- * Extract YAML frontmatter from markdown content
- * Supports multiline values with | or > syntax, a leading byte order mark,
- * and Windows (CRLF) line endings, matching what the skills CLI accepts.
+ * Find the lines between the two `---` of a SKILL.md. Accepts a leading byte
+ * order mark and Windows (CRLF) line endings, as the skills CLI does.
  * @param content - Raw markdown content
- * @returns Parsed frontmatter object
+ * @returns The YAML lines, or none when the file has no frontmatter
  * @example
- * extractFrontmatter('---\nname: foo\ndescription: |\n  Long text\n---')
- * // => { name: 'foo', description: 'Long text' }
+ * extractFrontmatterLines('---\nname: foo\n---\n# Title')
+ * // => ['name: foo']
  */
-function extractFrontmatter(content: string): Record<string, string> {
-  // Optional BOM and CRLF, as in the skills CLI's own frontmatter parser (1.7.2+).
+function extractFrontmatterLines(content: string): string[] {
   const match = content.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/)
-  if (!match) return {}
+  return match ? match[1].split(/\r?\n/) : []
+}
 
-  const yaml = match[1]
-  const lines = yaml.split(/\r?\n/)
-  const result: Record<string, string> = {}
+/**
+ * Read the skill name as it is written, without YAML escapes. Bookmarks are saved
+ * under this text, so another way to read it would lose them.
+ * @param lines - Lines from {@link extractFrontmatterLines}
+ * @returns The text of the last `name`, or '' when there is none
+ * @example
+ * readName(['name: "foo"']) // => 'foo'
+ * readName(['name: >-', '  foo']) // => 'foo'
+ */
+function readName(lines: readonly string[]): string {
+  let name = ''
+  for (const [index, line] of lines.entries()) {
+    const written = /^\s*name\s*:(.*)$/.exec(line)?.[1].trim()
+    if (!written) continue
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    const colonIndex = line.indexOf(':')
-    if (colonIndex === -1) continue
-
-    const key = line.slice(0, colonIndex).trim()
-    let value = line
-      .slice(colonIndex + 1)
-      .trim()
-      .replace(/^["']|["']$/g, '')
-
-    // Handle YAML multiline syntax (| or >)
-    if (value === '|' || value === '>') {
-      // Find the first non-empty indented line
-      for (let j = i + 1; j < lines.length; j++) {
-        const nextLine = lines[j]
-        // Check if line is indented (multiline content)
-        if (nextLine.match(/^\s+\S/)) {
-          value = nextLine.trim()
-          break
-        }
-        // Stop if we hit a non-indented line (next key)
-        if (nextLine.match(/^\S/)) break
-      }
-    }
-
-    if (key && value && value !== '|' && value !== '>') {
-      result[key] = value
+    // A block marker (`>`, `|-`, `>2`) stands for the first line of text below it.
+    if (/^[|>](?:[-+]?[1-9]?|[1-9][-+])$/.test(written)) {
+      let below = index + 1
+      while (lines[below]?.trim() === '') below++
+      name = /^\s+(\S.*)$/.exec(lines[below] ?? '')?.[1].trimEnd() ?? name
+    } else {
+      name = stripQuotes(written) || name
     }
   }
+  return name
+}
 
-  return result
+/**
+ * Read the description as one line of text, for the skill list and its search.
+ * Only this field goes to the YAML parser, so a mistake in another one
+ * (`argument-hint: [a] [b]`) does not hide it.
+ * @param lines - Lines from {@link extractFrontmatterLines}
+ * @returns The text with its lines joined, or '' when the field is missing or empty
+ * @example
+ * readDescription(['description: >-', '  Long', '  text']) // => 'Long text'
+ */
+function readDescription(lines: readonly string[]): string {
+  let description = ''
+  let depth = Infinity
+  for (let index = 0; index < lines.length; index++) {
+    // A deeper one belongs to another key, such as `metadata`.
+    const ownDepth = lines[index].search(/\S/)
+    if (!/^\s*description\s*:/.test(lines[index]) || ownDepth > depth) continue
+
+    const field = [lines[index]]
+    while (index + 1 < lines.length && !endsField(lines[index + 1], ownDepth)) {
+      index++
+      field.push(lines[index])
+    }
+
+    // The last one counts when it is there twice, unless it is empty.
+    const written = field.join('\n')
+    const text = parseDescription(written) ?? readAsWritten(written)
+    if (text !== '') {
+      description = text
+      depth = ownDepth
+    }
+  }
+  return description
+}
+
+/**
+ * Tell whether a line starts something new after a field: another key, or a
+ * comment, that is not indented deeper. Any other text still belongs to the field.
+ * @param line - The line below
+ * @param depth - Indentation of the field's key
+ * @returns true when the field ends before this line
+ * @example
+ * endsField('license: MIT', 0) // => true
+ * endsField('  more text', 0) // => false
+ */
+function endsField(line: string, depth: number): boolean {
+  return line.search(/\S/) <= depth && /^\s*#|:/.test(line)
+}
+
+/**
+ * Read a description field as YAML, which resolves block markers, quotes and escapes.
+ * @param field - The lines of the field, with its key
+ * @returns The text, or null when YAML refuses it or reads less than was written
+ * @example
+ * parseDescription('description: "a \\"b\\""') // => 'a "b"'
+ * parseDescription('description: [TODO]') // => null
+ */
+function parseDescription(field: string): string | null {
+  // `failsafe` reads every value as text, so `1.10` and `true` stay as written.
+  const document = parseDocument(field, { schema: 'failsafe' })
+  if (document.errors.length > 0 || document.warnings.length > 0) return null
+
+  const node = isMap(document.contents)
+    ? document.contents.get('description', true)
+    : undefined
+  if (!isScalar(node)) return null
+
+  // To YAML the end of `Fixes issue #42` is a comment; here it is a part of the text.
+  // A lone `#` at the end gives an empty comment, so look at the type.
+  const hasComment = [node.comment, document.comment].some(
+    (comment) => typeof comment === 'string',
+  )
+  if (node.type === 'PLAIN' && hasComment) return null
+
+  return joinLines(String(node.value))
+}
+
+/**
+ * Read a description that is not valid YAML, or not a text to YAML, as it was written.
+ * Skills with such a field work in many agents, so the list shows it too.
+ * @param field - The lines of the field, with its key
+ * @returns The text without its block marker and outer quotes
+ * @example
+ * readAsWritten('description: Use when: asked') // => 'Use when: asked'
+ */
+function readAsWritten(field: string): string {
+  const value = field.slice(field.indexOf(':') + 1).trim()
+  return stripQuotes(joinLines(value.replace(/^[|>][-+]?(?=\s|$)/, '')))
+}
+
+/**
+ * Remove a quote at the start and one at the end.
+ * @param text - Trimmed text
+ * @returns The text inside the quotes
+ * @example
+ * stripQuotes('"foo"') // => 'foo'
+ */
+function stripQuotes(text: string): string {
+  return text.replace(/^["']|["']$/g, '')
+}
+
+/**
+ * Put a text of several lines on one line, as the cards and the search need it.
+ * @param text - Text with line breaks
+ * @returns The lines, trimmed, with one space between them
+ * @example
+ * joinLines('one\n  two\n\nthree') // => 'one two three'
+ */
+function joinLines(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join(' ')
 }
