@@ -25,8 +25,8 @@ export async function parseSkillMetadata(
     const frontmatter = extractFrontmatterLines(content)
 
     return {
-      name: toSkillName(readField(frontmatter, 'name') || dirName),
-      description: readField(frontmatter, 'description'),
+      name: toSkillName(readName(frontmatter) || dirName),
+      description: readDescription(frontmatter),
     }
   } catch {
     // SKILL.md not found or unreadable
@@ -38,9 +38,8 @@ export async function parseSkillMetadata(
 }
 
 /**
- * Find the lines between the two `---` of a SKILL.md, without the indentation
- * they all share. Accepts a leading byte order mark and Windows (CRLF) line
- * endings, as the skills CLI does.
+ * Find the lines between the two `---` of a SKILL.md. Accepts a leading byte
+ * order mark and Windows (CRLF) line endings, as the skills CLI does.
  * @param content - Raw markdown content
  * @returns The YAML lines, or none when the file has no frontmatter
  * @example
@@ -49,60 +48,80 @@ export async function parseSkillMetadata(
  */
 function extractFrontmatterLines(content: string): string[] {
   const match = content.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/)
-  if (!match) return []
-
-  const lines = match[1].split(/\r?\n/)
-  const firstLine = lines.find((line) => line.trim() !== '') ?? ''
-  const indent = firstLine.slice(0, firstLine.search(/\S|$/))
-  return lines.map((line) =>
-    line.startsWith(indent) ? line.slice(indent.length) : line,
-  )
+  return match ? match[1].split(/\r?\n/) : []
 }
 
 /**
- * Read one top-level field as a single line of text, for the skill list and its
- * search. Only this field goes to the YAML parser, so a mistake in another one
+ * Read the skill name as it is written, without YAML escapes. Bookmarks are saved
+ * under this text, so another way to read it would lose them.
+ * @param lines - Lines from {@link extractFrontmatterLines}
+ * @returns The text of the last `name`, or '' when there is none
+ * @example
+ * readName(['name: "foo"']) // => 'foo'
+ * readName(['name: >-', '  foo']) // => 'foo'
+ */
+function readName(lines: readonly string[]): string {
+  let name = ''
+  for (const [index, line] of lines.entries()) {
+    const written = /^\s*name\s*:(.*)$/.exec(line)?.[1].trim()
+    if (!written) continue
+
+    // A block marker stands for the text on the next line that is not empty.
+    const next = lines.slice(index + 1).find((below) => below.trim() !== '')
+    const isBelow = /^[|>][-+\d]*$/.test(written)
+    const text = isBelow
+      ? /^\s+(\S.*)$/.exec(next ?? '')?.[1].trimEnd()
+      : stripQuotes(written)
+    name = text || name
+  }
+  return name
+}
+
+/**
+ * Read the description as one line of text, for the skill list and its search.
+ * Only this field goes to the YAML parser, so a mistake in another one
  * (`argument-hint: [a] [b]`) does not hide it.
  * @param lines - Lines from {@link extractFrontmatterLines}
- * @param key - Field to read; the last one counts when it is there twice
  * @returns The text with its lines joined, or '' when the field is missing or empty
  * @example
- * readField(['description: >-', '  Long', '  text'], 'description')
- * // => 'Long text'
+ * readDescription(['description: >-', '  Long', '  text']) // => 'Long text'
  */
-function readField(
-  lines: readonly string[],
-  key: 'name' | 'description',
-): string {
-  const start = lines
-    .map((line) => line.startsWith(key) && /^\s*:/.test(line.slice(key.length)))
-    .lastIndexOf(true)
+function readDescription(lines: readonly string[]): string {
+  const depthOf = (line: string): number => line.search(/\S/)
+  // The least indented one is the skill's own; the last one counts when it is there twice.
+  const start = lines.reduce((best, line, index) => {
+    if (!/^\s*description\s*:/.test(line)) return best
+    const isDeeper = best !== -1 && depthOf(line) > depthOf(lines[best])
+    return isDeeper ? best : index
+  }, -1)
   if (start === -1) return ''
 
-  // The field goes on until the next line that is neither indented nor empty.
+  // The field goes on until the next line of text that is not indented deeper.
   const next = lines.findIndex(
-    (line, index) => index > start && /^\S/.test(line),
+    (line, index) =>
+      index > start &&
+      line.trim() !== '' &&
+      depthOf(line) <= depthOf(lines[start]),
   )
   const field = lines.slice(start, next === -1 ? undefined : next).join('\n')
-  return joinLines(parseText(field, key) ?? readPlainText(field))
+  return parseDescription(field) ?? readAsWritten(field)
 }
 
 /**
- * Read a field as YAML, which resolves block markers, quotes and escapes.
- * @param field - The lines of one field, `key: value`
- * @param key - Its key
+ * Read a description field as YAML, which resolves block markers, quotes and escapes.
+ * @param field - The lines of the field, with its key
  * @returns The text, or null when YAML refuses it or reads less than was written
  * @example
- * parseText('name: "a \\"b\\""', 'name') // => 'a "b"'
- * parseText('name: [TODO]', 'name') // => null
+ * parseDescription('description: "a \\"b\\""') // => 'a "b"'
+ * parseDescription('description: [TODO]') // => null
  */
-function parseText(field: string, key: string): string | null {
+function parseDescription(field: string): string | null {
   // `failsafe` reads every value as text, so `1.10` and `true` stay as written.
   const document = parseDocument(field, { schema: 'failsafe' })
   if (document.errors.length > 0 || document.warnings.length > 0) return null
 
   const node = isMap(document.contents)
-    ? document.contents.get(key, true)
+    ? document.contents.get('description', true)
     : undefined
   if (!isScalar(node)) return null
 
@@ -113,23 +132,31 @@ function parseText(field: string, key: string): string | null {
   )
   if (node.type === 'PLAIN' && hasComment) return null
 
-  return String(node.value)
+  return joinLines(String(node.value))
 }
 
 /**
- * Read a field that is not valid YAML, or not a text to YAML, as it was written.
+ * Read a description that is not valid YAML, or not a text to YAML, as it was written.
  * Skills with such a field work in many agents, so the list shows it too.
- * @param field - The lines of one field, `key: value`
- * @returns The value without its block marker and outer quotes
+ * @param field - The lines of the field, with its key
+ * @returns The text without its block marker and outer quotes
  * @example
- * readPlainText('description: Use when: asked') // => 'Use when: asked'
+ * readAsWritten('description: Use when: asked') // => 'Use when: asked'
  */
-function readPlainText(field: string): string {
-  return field
-    .slice(field.indexOf(':') + 1)
-    .trim()
-    .replace(/^[|>][-+]?(?=\s|$)/, '')
-    .replace(/^["']|["']$/g, '')
+function readAsWritten(field: string): string {
+  const value = field.slice(field.indexOf(':') + 1).trim()
+  return stripQuotes(joinLines(value.replace(/^[|>][-+]?(?=\s|$)/, '')))
+}
+
+/**
+ * Remove a quote at the start and one at the end.
+ * @param text - Trimmed text
+ * @returns The text inside the quotes
+ * @example
+ * stripQuotes('"foo"') // => 'foo'
+ */
+function stripQuotes(text: string): string {
+  return text.replace(/^["']|["']$/g, '')
 }
 
 /**

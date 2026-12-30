@@ -385,6 +385,10 @@ describe('parseSkillMetadata', () => {
       frontmatter: '  name: My Skill\ndescription: Finds files',
     },
     {
+      style: 'only the second line indented',
+      frontmatter: 'name: My Skill\n  description: Finds files',
+    },
+    {
       style: 'the same key twice, where the last one counts',
       frontmatter:
         'name: Old\nname: My Skill\ndescription: Old\ndescription: Finds files',
@@ -401,10 +405,46 @@ describe('parseSkillMetadata', () => {
     expect(result.description).toBe('Finds files')
   })
 
-  test('ignores a name and description that belong to another key', async () => {
+  test('shows the description of the skill, not one that belongs to another key', async () => {
     // Arrange
     mockFs.readFile.mockResolvedValue(
-      '---\nname: My Skill\ndescription: Finds files\nmetadata:\n  name: inner\n  description: Inner text\n---\n',
+      '---\nname: My Skill\ndescription: Finds files\nmetadata:\n  description: Inner text\n---\n',
+    )
+
+    // Act
+    const result = await parseSkillMetadata(toAbsolutePath('/skills/my-skill'))
+
+    // Assert
+    expect(result.description).toBe('Finds files')
+  })
+
+  test.each([
+    { written: "'Bob''s tools'", kept: "Bob''s tools" },
+    { written: '"Bob\\u0027s tools"', kept: 'Bob\\u0027s tools' },
+    { written: 'my-skill # v2', kept: 'my-skill # v2' },
+    { written: 'my-skill\nmetadata:\n  name: inner', kept: 'inner' },
+  ])(
+    'keeps the name a bookmark was saved with when the name is written as: $written',
+    async ({ written, kept }) => {
+      // Arrange
+      mockFs.readFile.mockResolvedValue(
+        `---\nname: ${written}\ndescription: Finds files\n---\n`,
+      )
+
+      // Act
+      const result = await parseSkillMetadata(
+        toAbsolutePath('/skills/my-skill'),
+      )
+
+      // Assert
+      expect(result.name).toBe(kept)
+    },
+  )
+
+  test('shows the name, not the block marker, when the name is on the next line', async () => {
+    // Arrange
+    mockFs.readFile.mockResolvedValue(
+      '---\nname: >-\n  My Skill\ndescription: Finds files\n---\n',
     )
 
     // Act
@@ -412,6 +452,31 @@ describe('parseSkillMetadata', () => {
 
     // Assert
     expect(result.name).toBe('My Skill')
+  })
+
+  test('shows the whole description below an indented comment', async () => {
+    // Arrange
+    mockFs.readFile.mockResolvedValue(
+      '---\n  # Generated metadata\nname: My Skill\ndescription: |\n  Finds files\n  in a folder\n---\n',
+    )
+
+    // Act
+    const result = await parseSkillMetadata(toAbsolutePath('/skills/my-skill'))
+
+    // Assert
+    expect(result.description).toBe('Finds files in a folder')
+  })
+
+  test('removes both quotes of a text beside a block marker, which YAML refuses', async () => {
+    // Arrange
+    mockFs.readFile.mockResolvedValue(
+      '---\nname: My Skill\ndescription: > "Finds files"\n---\n',
+    )
+
+    // Act
+    const result = await parseSkillMetadata(toAbsolutePath('/skills/my-skill'))
+
+    // Assert
     expect(result.description).toBe('Finds files')
   })
 })
