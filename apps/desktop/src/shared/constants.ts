@@ -1310,7 +1310,7 @@ export const CODE_THEME_IDS = _CODE_THEME_IDS as unknown as readonly [
 /**
  * App icons the user can choose in Settings → Appearance, in the order of the
  * picker. The `id` is saved in `settings.json` (`appIconId`) and is also the
- * file name of the Dock image (`resources/app-icons/<id>.png`) and of the
+ * file name of the image (`resources/app-icons/<id>.png`) and of the
  * thumbnail (`settings/appIcons/thumbnails/<id>.webp`). Never change an id: the
  * saved choice would fall back to `default`. The numbers have gaps on purpose.
  * @example

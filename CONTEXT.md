@@ -45,7 +45,7 @@ _Avoid_: broken, unlocked, invalid
 **Missing**:
 A protected skill whose folder is gone. Its backups and agent links stay until the
 user restores it or deletes the backups. A missing symlink slot is another thing: an
-agent that never had the skill.
+agent that never had the skill, or has only a folder without `SKILL.md` under its name.
 _Avoid_: deleted, lost, orphan
 
 ### App icon

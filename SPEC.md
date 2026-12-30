@@ -226,7 +226,7 @@ interface SymlinkInfo {
 // Agent tracks both counts
 interface Agent {
   skillCount: number // symlinked skills
-  localSkillCount: number // local skills (real folders)
+  localSkillCount: number // local skills (real folders with SKILL.md)
 }
 ```
 
@@ -766,7 +766,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   ├── app-icon-dock-tile/         # Dock plug-in: keeps the app icon after quit (ADR 0006)
 │   │   │   └── app-icon-finder/            # Addon: gives Finder the app icon (ADR 0007)
 │   │   └── resources/
-│   │       ├── app-icons/                  # Dock images of the app icon choices
+│   │       ├── app-icons/                  # Images of the app icon choices, for the Dock and Finder
 │   │       ├── backgrounds/
 │   │       └── icon.icns
 │   └── website/              # Landing page + Unsplash oRPC proxy (Next.js)

@@ -11,7 +11,7 @@ in [issue #510](https://github.com/laststance/skills-desktop/issues/510).
 
 - `<id>.png`, here: 512 × 512. The picture is 412 × 412 in the middle with a transparent
   margin (824 of 1024), so the icon is as large as its neighbours in the Dock. The app
-  and its Dock plug-in read these files.
+  and its Dock plug-in read these files, and the app gives Finder the same ones.
 - `<id>.webp`, in `src/renderer/settings/appIcons/thumbnails/`: 160 × 160, no margin. The
   picker in Settings shows them.
 

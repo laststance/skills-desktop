@@ -66,6 +66,14 @@ validates IPC arguments in the main process, validates filesystem paths against
 allowed skills locations, restricts external links to http(s), and notarizes
 macOS release builds with the hardened runtime enabled.
 
+When you choose another app icon, the installed app writes that icon into its own
+bundle, because Finder reads it there. `codesign --verify --deep --strict` then reports
+"Finder information"; the check without `--strict` and Gatekeeper still pass. The
+`Default` icon removes it again. Without a
+chosen icon the strict check passes too, so that message then means that something else
+changed the bundle, for example an icon pasted in Finder. See
+[ADR 0007](docs/adr/0007-the-app-writes-its-icon-into-its-own-bundle.md).
+
 The app does not search for, download or update skills. Its only outbound
 requests are the update check on GitHub Releases and Unsplash backgrounds. A lint
 rule and an end-to-end test guard this; see
