@@ -648,8 +648,9 @@ Rules:
   icon alone would not say what the button filters.
 - An unused filter says what it covers (`All types`, not `All`). An active one shows
   its value, truncated last, on the `bg-primary/20` tint of a selected segment, with
-  `foreground` text (in a narrow toolbar one shown repository keeps the word `Repo`,
-  because the pill below names it and the category beside it needs the room): `text-primary` is gray in the neutral themes and looks disabled.
+  `foreground` text: `text-primary` is gray in the neutral themes and looks disabled.
+  In a narrow toolbar one shown repository keeps the word `Repo`, because the pill
+  below names it and the category beside it needs the room.
 
 ### Tabs and Segmented Controls
 
@@ -755,8 +756,8 @@ Rules:
   and `G-Stack` stand at the end of the last line instead: the status line, or the
   source line where an agent view has no status. `Add` keeps its word there until
   17rem, so only the cards of the smallest windows show a bare `+`. A bookmark without
-  a category shows its tag icon only. So at the 264px panel floor a name keeps at least 60px beside
-  three corner buttons; it had 31px.
+  a category shows its tag icon only. So at the 264px panel floor a name keeps at
+  least 60px beside three corner buttons; it had 31px.
 - A skill name cut by a narrow card keeps the whole name in its `title`.
 
 ### Bulk Selection
@@ -863,8 +864,8 @@ Finder list view.)
   - Rare / terminal failures (network error, skill list unavailable) earn the
     fuller icon + heading + description treatment, because they signal that
     something actually broke and may need user action.
-- An empty state names the next step. An agent without skills offers `Cleanup missing
-skills…`; a skill type that leaves an agent view empty offers `Show all types`.
+- An empty state names the next step. An agent without skills offers
+  `Cleanup missing skills…`; a skill type that leaves an agent view empty offers `Show all types`.
 - Never dress an expected empty as a failure: no `h-12` icon or `text-lg`
   heading for a search miss. This is the operational reading of principle 5's
   "no noisy empty states."
