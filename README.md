@@ -108,6 +108,7 @@ After **Unprotect** the backups stay for 30 days and come back when you protect 
 - macOS (the app and its E2E suite are macOS-only)
 - Node.js 26 (the exact version is pinned in [`.node-version`](.node-version))
 - pnpm, pinned by the `packageManager` field (`corepack enable` or [pnpm/setup](https://pnpm.io/installation))
+- [Bun](https://bun.com/docs/installation), only for the E2E suite (the version is in [`.bun-version`](.bun-version))
 
 ### Setup
 
