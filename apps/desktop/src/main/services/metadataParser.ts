@@ -67,7 +67,7 @@ function readName(lines: readonly string[]): string {
     if (!written) continue
 
     // A block marker (`>`, `|-`, `>2`) stands for the first line of text below it.
-    if (/^[|>](?:[-+]?\d?|\d[-+])$/.test(written)) {
+    if (/^[|>](?:[-+]?[1-9]?|[1-9][-+])$/.test(written)) {
       let below = index + 1
       while (lines[below]?.trim() === '') below++
       name = /^\s+(\S.*)$/.exec(lines[below] ?? '')?.[1].trimEnd() ?? name

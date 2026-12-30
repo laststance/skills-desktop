@@ -437,6 +437,7 @@ describe('parseSkillMetadata', () => {
     { written: '"Bob\\u0027s tools"', kept: 'Bob\\u0027s tools' },
     { written: 'my-skill # v2', kept: 'my-skill # v2' },
     { written: '>100', kept: '>100' },
+    { written: '>0', kept: '>0' },
     { written: 'my-skill\nmetadata:\n  name: inner', kept: 'inner' },
   ])(
     'keeps the name a bookmark was saved with when the name is written as: $written',
