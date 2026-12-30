@@ -460,8 +460,8 @@ describe('Sidebar → AgentItem in a narrow sidebar', () => {
   }
 
   /** Renders the row at the width it gets in a sidebar. */
-  async function renderAtWidth(widthPx: number) {
-    const { screen } = await renderItem([], busyAgent)
+  async function renderAtWidth(widthPx: number, agent = busyAgent) {
+    const { screen } = await renderItem([], agent)
     const row = screen
       .getByRole('button', { name: /Filter skills by Claude Code/ })
       .element().parentElement
@@ -471,11 +471,16 @@ describe('Sidebar → AgentItem in a narrow sidebar', () => {
   }
 
   test('shows the whole name and the whole counts at the 272px default', async () => {
-    // Arrange / Act — 272px minus the 32px padding and the 1px edge
-    const screen = await renderAtWidth(239)
+    // Arrange / Act — 272px minus the 32px padding and the 1px edge. Short
+    // counts, because the font of the Linux CI is wider than SF Pro.
+    const screen = await renderAtWidth(239, {
+      ...FIXTURE_AGENT,
+      skillCount: toSkillCount(9),
+      localSkillCount: toSkillCount(2),
+    })
 
     // Assert
-    for (const text of ['Claude Code', '102 linked, 24 local']) {
+    for (const text of ['Claude Code', '9 linked, 2 local']) {
       const element = screen.getByText(text, { exact: true }).element()
       await expect.poll(() => element.scrollWidth - element.clientWidth).toBe(0)
     }

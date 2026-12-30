@@ -440,7 +440,7 @@ test('copying to one occupied and one free agent skips the occupied one and stil
  *      what the right-click "Copy to…" menu item dispatches in production.
  *   3. Tick the target agent's checkbox by `aria-label` (mirrors the modal's
  *      `<Checkbox aria-label={agent.name} />`).
- *   4. Click the primary "Copy to N agent(s)" button.
+ *   4. Click the primary "Copy to N agents" button.
  *   5. Wait for `state.skills.copying === false` to know the IPC settled.
  *
  * The IPC contract is already covered above, so this test only verifies the

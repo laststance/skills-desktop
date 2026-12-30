@@ -216,7 +216,7 @@ async function deleteAzureAiFromTheList(page: Page): Promise<void> {
     .getByRole('button', { name: 'Move selected skill to app trash' })
     .click()
   await expect(
-    page.getByRole('heading', { name: 'Delete 1 skill?' }),
+    page.getByRole('heading', { name: 'Delete azure-ai?' }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
 }

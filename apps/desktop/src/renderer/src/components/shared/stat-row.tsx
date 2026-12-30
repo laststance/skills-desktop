@@ -34,7 +34,7 @@ interface StatRowProps {
  * consistent across its recovery states.
  *
  * @example
- * <StatRow label="Skills considered" value={preview.totalSkills} />
+ * <StatRow label="Skills in ~/.agents/skills" value={preview.totalSkills} />
  * @example
  * <StatRow label="Symlinks to create" value={missingCount} tone="primary" />
  * @example
