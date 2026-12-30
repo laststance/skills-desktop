@@ -287,7 +287,10 @@ describe('AddSymlinkModal actions', () => {
 
     // Assert
     await expect.poll(() => toastError.mock.calls.length).toBe(1)
-    expect(toastError.mock.calls[0][0]).toBe('Failed to create symlinks')
+    expect(toastError.mock.calls[0]).toEqual([
+      'Failed to create symlinks',
+      { description: 'Codex: Permission denied' },
+    ])
     expect(toastSuccess).not.toHaveBeenCalled()
   })
 

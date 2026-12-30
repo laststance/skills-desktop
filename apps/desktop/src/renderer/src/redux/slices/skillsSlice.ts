@@ -4,10 +4,12 @@ import { match, P } from 'ts-pattern'
 
 import { setInspectorOpen } from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 import type { RootState } from '@/renderer/src/redux/store'
+import { AGENT_DEFINITIONS } from '@/shared/constants'
 import type {
   AbsolutePath,
   AgentId,
   BulkCopyToAgentsResult,
+  CreateSymlinksResult,
   BulkDeleteResult,
   BulkUnlinkResult,
   ClearBrokenSymlinkSlotsOptions,
@@ -326,6 +328,24 @@ export const unlinkSkillFromAgent = createAsyncThunk(
 )
 
 /**
+ * Reasons of a link or copy that no agent got, for the message the user reads.
+ * The main process refuses to write over what is already in the agent's folder,
+ * and only this text says so. Used by {@link createSymlinks} and {@link copyToAgents}.
+ * @example describeAgentFailures([{ agentId: 'codex', error: 'Already exists' }]) // => 'Codex: Already exists'
+ */
+function describeAgentFailures(
+  failures: CreateSymlinksResult['failures'],
+): string {
+  return failures
+    .map(({ agentId, error }) => {
+      const name =
+        AGENT_DEFINITIONS.find((agent) => agent.id === agentId)?.name ?? agentId
+      return `${name}: ${error}`
+    })
+    .join(', ')
+}
+
+/**
  * Create symlinks for a skill to multiple agents
  * @param params - skill and target agent IDs
  * @returns Created count and failures
@@ -340,7 +360,10 @@ export const createSymlinks = createAsyncThunk(
       agentIds,
     })
     if (!result.success && result.created === 0) {
-      throw new Error('Failed to create any symlinks')
+      throw new Error(
+        describeAgentFailures(result.failures) ||
+          'Failed to create any symlinks',
+      )
     }
     return {
       skillName: skill.name,
@@ -369,7 +392,9 @@ export const copyToAgents = createAsyncThunk(
       targetAgentIds: agentIds,
     })
     if (!result.success && result.copied === 0) {
-      throw new Error('Failed to copy to any agent')
+      throw new Error(
+        describeAgentFailures(result.failures) || 'Failed to copy to any agent',
+      )
     }
     return {
       skillName: skill.name,
