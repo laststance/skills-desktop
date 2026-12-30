@@ -36,6 +36,7 @@ export const IPC_CHANNELS = {
   // Skill lock (skills CLI .skill-lock.json) — stale-record detection + prune
   SKILLS_LOCK_SCAN_STALE: 'skills:lock:scanStale',
   SKILLS_LOCK_PRUNE: 'skills:lock:prune',
+  SKILLS_LOCK_READ: 'skills:lock:read',
 
   // Protect: write bits and backups of Local skills, owned by the main process
   PROTECTION_CHECK: 'protection:check',

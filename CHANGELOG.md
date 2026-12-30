@@ -17,6 +17,7 @@
 - Hide the panel on the right to give its space to the skills: with the button next to List and Tree, with View > Toggle Inspector (⌃⌘I), or by dragging its edge to the side. While it is hidden, a skill or file opens in a window of its own above the list. The app remembers whether the panel was open and how wide it was.
 - See exactly what a delete removed. The message after a delete or a bulk unlink has a `View` button that opens a list with the full path of every item, what was kept, and what could not be deleted. You can filter and copy the paths, and undo a skill delete from the list.
 - Exclude repositories from the Installed list and search. The repository menu now has Include and Exclude modes and a `Local` row for skills with no recorded repository, and Option-click on a repository name excludes it. When the filter hides what you search for, the empty list says so and offers "Show it".
+- See what the skills CLI recorded about your skills, such as their source and dates, without Terminal. The document button on the source folder card opens `.skill-lock.json` with its path and a `Copy` button. The app only shows the file.
 - Hover an agent in the sidebar to see how many skills are left in a folder that agent used before.
 - Optional Installed Tree view with lazy skill folders, nested file previews, keyboard navigation, shared file discovery and persistent List/Tree preference.
 

@@ -406,3 +406,27 @@ test('a damaged record marks only its own skill, so Local is not taken as proof'
     ['handmade', undefined, undefined],
   ])
 })
+
+test('reports where the skill lock is, so the sidebar can offer to show it', async () => {
+  // Arrange
+  writeLock({})
+
+  // Act
+  const stats = await getSourceStats()
+
+  // Assert
+  expect(stats.skillLockPath).toBe(join(lockDir, '.skill-lock.json'))
+})
+
+test('reports no skill lock while there is no such file', async () => {
+  // Arrange: a folder with that name is not a skill lock either.
+  const withoutFile = await getSourceStats()
+  mkdirSync(join(lockDir, '.skill-lock.json'))
+
+  // Act
+  const withFolder = await getSourceStats()
+
+  // Assert
+  expect(withoutFile.skillLockPath).toBeNull()
+  expect(withFolder.skillLockPath).toBeNull()
+})

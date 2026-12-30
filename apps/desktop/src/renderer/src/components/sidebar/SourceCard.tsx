@@ -1,4 +1,5 @@
 import {
+  FileText,
   Folder,
   FolderOpen,
   MoreVertical,
@@ -6,7 +7,7 @@ import {
   Terminal,
 } from 'lucide-react'
 import type React from 'react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/renderer/src/components/ui/button'
@@ -17,6 +18,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/renderer/src/components/ui/dropdown-menu'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/renderer/src/components/ui/tooltip'
 import { useInitialEffect } from '@/renderer/src/hooks/useInitialEffect'
 import { useOpenFolder } from '@/renderer/src/hooks/useOpenFolder'
 import { cn } from '@/renderer/src/lib/utils'
@@ -34,10 +40,13 @@ import {
   setSkillTypeFilter,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { pluralize } from '@/renderer/src/utils/pluralize'
+import type { AbsolutePath } from '@/shared/types'
 import { toSearchQuery } from '@/shared/types'
 
+import { SkillLockDialog } from './SkillLockDialog'
+
 /**
- * Source directory card showing stats, refresh, and folder actions
+ * Source directory card showing stats, the skill lock, refresh, and folder actions
  * Clicking the path clears all filters to show all skills
  */
 export const SourceCard = function SourceCard(): React.ReactElement {
@@ -48,6 +57,13 @@ export const SourceCard = function SourceCard(): React.ReactElement {
   const isActive = selectedAgentId === null
   const [contextOpen, setContextOpen] = useState(false)
   const { revealInFinder, openInTerminal } = useOpenFolder()
+  // The path stays while the dialog fades out, also when the file is gone by then.
+  const [skillLock, setSkillLock] = useState<{
+    path: AbsolutePath
+    isOpen: boolean
+  } | null>(null)
+  const skillLockButtonRef = useRef<HTMLButtonElement>(null)
+  const refreshButtonRef = useRef<HTMLButtonElement>(null)
 
   useInitialEffect(() => {
     dispatch(fetchSourceStats())
@@ -120,96 +136,154 @@ export const SourceCard = function SourceCard(): React.ReactElement {
     handleRefresh()
   }
 
+  const handleSkillLockClick = (
+    e: React.MouseEvent,
+    path: AbsolutePath,
+  ): void => {
+    e.stopPropagation()
+    setSkillLock({ path, isOpen: true })
+  }
+
+  const handleSkillLockCloseAutoFocus = (event: Event): void => {
+    event.preventDefault()
+    // A refresh behind the dialog removes the button when the file is gone.
+    const target = skillLockButtonRef.current ?? refreshButtonRef.current
+    target?.focus()
+  }
+
   const handleKebabClick = (e: React.MouseEvent): void => {
     e.stopPropagation()
     setContextOpen((prev) => !prev)
   }
 
+  const skillLockPath = sourceStats?.skillLockPath
+
   return (
-    <DropdownMenu open={contextOpen} onOpenChange={handleContextOpenChange}>
-      <Card
-        className={cn(
-          'bg-card/50 border-l-4 border-l-transparent transition-colors cursor-pointer',
-          isActive && 'border-l-primary bg-primary/5',
-        )}
-        onClick={handlePathClick}
-        onContextMenu={handleContextMenu}
-        title="Click to clear filters and show all skills"
-      >
-        <CardContent className="p-3">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <Folder className="h-4 w-4 text-primary" />
-            </div>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={
-                  isRefreshing
-                    ? 'Refreshing skills and agent status'
-                    : 'Refresh skills and agent status'
-                }
-                onClick={handleRefreshClick}
-                disabled={isRefreshing}
-              >
-                <RefreshCw
-                  className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`}
-                />
-              </Button>
-              {/* Kebab uses asChild so the Button itself becomes the trigger — */}
-              {/* avoids a nested button (a11y violation) and routes the open */}
-              {/* state through the controlled `contextOpen` flag. */}
-              <DropdownMenuTrigger asChild>
+    <>
+      <DropdownMenu open={contextOpen} onOpenChange={handleContextOpenChange}>
+        <Card
+          className={cn(
+            'bg-card/50 border-l-4 border-l-transparent transition-colors cursor-pointer',
+            isActive && 'border-l-primary bg-primary/5',
+          )}
+          onClick={handlePathClick}
+          onContextMenu={handleContextMenu}
+          title="Click to clear filters and show all skills"
+        >
+          <CardContent className="p-3">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <Folder className="h-4 w-4 text-primary" />
+              </div>
+              <div className="flex items-center gap-1">
+                {skillLockPath && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      asChild
+                      onFocus={(event) => {
+                        // Closing the dialog with the pointer returns the focus
+                        // here; the tooltip would then cover the path below.
+                        if (!event.currentTarget.matches(':focus-visible'))
+                          event.preventDefault()
+                      }}
+                    >
+                      <Button
+                        ref={skillLockButtonRef}
+                        variant="ghost"
+                        size="icon"
+                        aria-label="View .skill-lock.json"
+                        // Empty, or the title of the card shows on top of the tooltip.
+                        title=""
+                        onClick={(e) => handleSkillLockClick(e, skillLockPath)}
+                      >
+                        <FileText className="h-3 w-3" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">
+                      View .skill-lock.json
+                    </TooltipContent>
+                  </Tooltip>
+                )}
                 <Button
+                  ref={refreshButtonRef}
                   variant="ghost"
                   size="icon"
-                  aria-label="Source folder actions"
-                  disabled={!sourceStats}
-                  onClick={handleKebabClick}
+                  aria-label={
+                    isRefreshing
+                      ? 'Refreshing skills and agent status'
+                      : 'Refresh skills and agent status'
+                  }
+                  onClick={handleRefreshClick}
+                  disabled={isRefreshing}
                 >
-                  <MoreVertical className="h-3 w-3" />
+                  <RefreshCw
+                    className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`}
+                  />
                 </Button>
-              </DropdownMenuTrigger>
+                {/* Kebab uses asChild so the Button itself becomes the trigger — */}
+                {/* avoids a nested button (a11y violation) and routes the open */}
+                {/* state through the controlled `contextOpen` flag. */}
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Source folder actions"
+                    disabled={!sourceStats}
+                    onClick={handleKebabClick}
+                  >
+                    <MoreVertical className="h-3 w-3" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </div>
             </div>
-          </div>
-          <div className="hover:text-primary transition-colors">
-            <p className="text-sm font-medium truncate">~/.agents/skills</p>
-            {sourceStats &&
-              (sourceStats.isUnreadable ? (
-                // A folder we could not open must never be reported as "0 skills" —
-                // that reads as "you have no skills" and sends users reinstalling.
-                // `text-amber-400` is DESIGN.md's needs-review status-text hue;
-                // the `text-amber-300` exception is only for badge text sitting
-                // on an amber tint, and this notice has no background.
-                <div className="mt-2 text-xs text-amber-400">
-                  Folder could not be read — check its permissions
-                </div>
-              ) : (
-                <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
-                  <span>
-                    {sourceStats.skillCount}{' '}
-                    {pluralize(sourceStats.skillCount, 'skill')}
-                  </span>
-                  <span>{sourceStats.totalSize}</span>
-                </div>
-              ))}
-          </div>
-        </CardContent>
-      </Card>
-      <DropdownMenuContent align="end">
-        {/* `onSelect` (not `onClick`) — Radix DropdownMenu.Item only fires */}
-        {/* `onSelect` for keyboard activation (Enter/Space). `onClick` would */}
-        {/* silently no-op for keyboard-only users. */}
-        <DropdownMenuItem onSelect={handleRevealInFinder}>
-          <FolderOpen className="h-4 w-4 mr-2" />
-          Reveal in Finder
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={handleOpenInTerminal}>
-          <Terminal className="h-4 w-4 mr-2" />
-          Open in Terminal
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+            <div className="hover:text-primary transition-colors">
+              <p className="text-sm font-medium truncate">~/.agents/skills</p>
+              {sourceStats &&
+                (sourceStats.isUnreadable ? (
+                  // A folder we could not open must never be reported as "0 skills" —
+                  // that reads as "you have no skills" and sends users reinstalling.
+                  // `text-amber-400` is DESIGN.md's needs-review status-text hue;
+                  // the `text-amber-300` exception is only for badge text sitting
+                  // on an amber tint, and this notice has no background.
+                  <div className="mt-2 text-xs text-amber-400">
+                    Folder could not be read — check its permissions
+                  </div>
+                ) : (
+                  <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
+                    <span>
+                      {sourceStats.skillCount}{' '}
+                      {pluralize(sourceStats.skillCount, 'skill')}
+                    </span>
+                    <span>{sourceStats.totalSize}</span>
+                  </div>
+                ))}
+            </div>
+          </CardContent>
+        </Card>
+        <DropdownMenuContent align="end">
+          {/* `onSelect` (not `onClick`) — Radix DropdownMenu.Item only fires */}
+          {/* `onSelect` for keyboard activation (Enter/Space). `onClick` would */}
+          {/* silently no-op for keyboard-only users. */}
+          <DropdownMenuItem onSelect={handleRevealInFinder}>
+            <FolderOpen className="h-4 w-4 mr-2" />
+            Reveal in Finder
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={handleOpenInTerminal}>
+            <Terminal className="h-4 w-4 mr-2" />
+            Open in Terminal
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* Outside the card: React events of a dialog bubble to its React parents, so
+        a click in it would clear the filters. */}
+      {skillLock && (
+        <SkillLockDialog
+          path={skillLock.path}
+          open={skillLock.isOpen}
+          onOpenChange={(isOpen) => setSkillLock({ ...skillLock, isOpen })}
+          onCloseAutoFocus={handleSkillLockCloseAutoFocus}
+        />
+      )}
+    </>
   )
 }
