@@ -292,8 +292,8 @@ default sidebar` or the library silently proportion-shrinks both below floor.
   the saved width, never a window resize.
 - Both edges share the line and the tooltip of `ResizeSeparator`: 8px wide over the
   pane on its right, without taking space, so it leaves the scrollbar on its left
-  alone. It draws a 2px line on the border: `primary/50` on hover, `primary` while dragging, `ring` with
-  the keyboard focus, nothing otherwise.
+  alone. It draws a 2px line on the border: `primary/50` on hover, `primary` while
+  dragging, `ring` with the keyboard focus, nothing otherwise.
 - Its tooltip says `Drag to resize, double-click to reset`. People do not find a
   double-click on their own, so `View > Reset Sidebar Width` does the same.
 - While the Inspector is hidden, its edge is 0px wide: no line, no tooltip, no
