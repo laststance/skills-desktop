@@ -29,6 +29,7 @@
 
 ### Changed
 
+- Every message in the corner has a close button at its top right. Before, most had none, and moving the pointer over one to look for it kept it there longer.
 - `Lock` and `Unlock` on skill cards are now called `Protect` and `Unprotect`. Protect is offered only for skills with no recorded repository, because the others can be downloaded again. At the first launch the app takes over the skills you had protected and tells you what became of each one.
 - Refresh in the sidebar now also looks for lock records of deleted skills, so Symlink Health shows them without a restart.
 - A new dashboard has two tabs, Overview and Personal. ⌘2 opens Personal, and Overview has room for one more widget.
@@ -57,6 +58,7 @@
 
 ### Fixed
 
+- After you pick an agent in the sidebar, Enter and Space work on every button of a skill card, and Space ticks its checkbox. Before, `Unlink`, `Delete` and `Add` ignored the keyboard there.
 - Closing a dialog puts the keyboard back where you were: on the button, menu or Tree that opened it. Before, the next Tab started at the top of the window.
 - Undo for a bulk delete now brings back every skill, also in the last second. Before, a skill late in a large delete could be removed for good while an earlier one was being restored, and a cleanup of lock records could delete a skill that had just come back. When something does not come back, the app says what and why.
 - A skill description that spans several lines in SKILL.md is shown whole, and the search finds all of its words. Before, the card showed only the first line, or just `>-`.

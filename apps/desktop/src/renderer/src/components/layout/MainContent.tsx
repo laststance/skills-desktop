@@ -785,7 +785,9 @@ function useConfirmBulkDelete({
         id: toastId,
         // The main process set the deadline before its answer travelled here.
         duration: Math.max(1, new Date(expiresAt).getTime() - Date.now()),
-        closeButton: true,
+        // Only the summary line is beside the close button, and it makes its own
+        // room. The countdown row below needs the full width.
+        style: { paddingRight: '16px' },
         onDismiss: handleToastDismissed,
         onAutoClose: handleToastDismissed,
       },

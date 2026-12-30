@@ -966,6 +966,8 @@ A strip above the list says something that no row can say, because the thing has
 - Tooltips keep 8px from the window edge, so one on a control in the corner does
   not look cut.
 - Toasts should stay compact, readable, and not shift as timers update.
+- Every toast has a 24px close button, 8px from its top right corner.
+  `AppToaster` sets it; a toast call never does.
 - Use motion only for entrance/exit and progress continuity.
 - A toast stays below an open result dialog. Sonner draws toasts above
   everything, but a modal dialog turns pointer events off for the rest of the

@@ -176,11 +176,6 @@ const ProtectButton = function ProtectButton({
       <TooltipTrigger asChild>
         <button
           type="button"
-          onKeyDown={(event) => {
-            // The card opens its own details on these keys.
-            if (event.key === 'Enter' || event.key === ' ')
-              event.stopPropagation()
-          }}
           onClick={(event) => {
             event.stopPropagation()
             dispatch(openProtectDialog({ kind: 'skill', name: skillName }))
@@ -812,16 +807,6 @@ export const SkillItem = function SkillItem({
   }
 
   /**
-   * Keeps a checkbox press from reaching the card: the card's context-menu
-   * trigger would otherwise react to it (and steal the checkbox's focus).
-   */
-  const handleCheckboxPointerDown = (
-    event: React.PointerEvent<HTMLButtonElement>,
-  ): void => {
-    event.stopPropagation()
-  }
-
-  /**
    * Routes a ⇧-click with an anchor to {@link selectRange} instead of a toggle.
    * Radix runs this handler before its own toggle and skips the toggle once
    * the default is prevented, so the clicked row is not flipped back off.
@@ -873,9 +858,8 @@ export const SkillItem = function SkillItem({
    * the inspector. Selection clicks are inert while a bulk op settles.
    */
   const handleCardClick = (event: React.MouseEvent<HTMLDivElement>): void => {
-    // In agent view the "Copy to…" menu trigger, and on a ⇧-click the
-    // text-selection guard below, keep the press from moving focus. Hand the
-    // keyboard to the list, as a plain press on a card without that menu does.
+    // On a ⇧-click the text-selection guard below keeps the press from moving
+    // focus. Hand the keyboard to the list, as a plain press does.
     releaseKeyboardToList()
     const clickIntent = getCardClickIntent(event)
     if (clickIntent === 'open') {
@@ -943,7 +927,10 @@ export const SkillItem = function SkillItem({
 
   return (
     <DropdownMenu open={contextOpen} onOpenChange={handleContextOpenChange}>
-      <DropdownMenuTrigger asChild disabled={!showCopyButton}>
+      {/* Always disabled: the card is only the anchor of the right-click menu,
+          which `contextOpen` opens. An enabled trigger cancels Enter, Space and
+          ArrowDown from every control inside the card. */}
+      <DropdownMenuTrigger asChild disabled>
         <Card
           data-skill-name={skill.name}
           data-bookmark-category={category?.id}
@@ -1035,7 +1022,6 @@ export const SkillItem = function SkillItem({
                 skillName={skill.name}
                 ineligibilityReason={bulkIneligibilityReason}
                 onCheckedChange={handleCheckedChange}
-                onPointerDown={handleCheckboxPointerDown}
                 onClick={handleCheckboxClick}
               />
 
@@ -1206,11 +1192,6 @@ const SkillItemOverlayActions = function SkillItemOverlayActions({
           <TooltipTrigger asChild>
             <button
               type="button"
-              onKeyDown={(event) => {
-                // Keep native bookmark activation inside the card; list shortcuts still bubble.
-                if (event.key === 'Enter' || event.key === ' ')
-                  event.stopPropagation()
-              }}
               onClick={onToggleBookmark}
               aria-label={
                 isBookmarked
@@ -1257,7 +1238,6 @@ interface BulkSelectionCheckboxProps {
    */
   ineligibilityReason: string | null
   onCheckedChange: (checked: boolean | 'indeterminate') => void
-  onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void
 }
 
@@ -1294,7 +1274,6 @@ const BulkSelectionCheckbox = function BulkSelectionCheckbox({
   skillName,
   ineligibilityReason,
   onCheckedChange,
-  onPointerDown,
   onClick,
 }: BulkSelectionCheckboxProps): React.ReactElement {
   const isDisabled = isBulkOpBusy || (!isBulkSelectable && !isTicked)
@@ -1333,7 +1312,6 @@ const BulkSelectionCheckbox = function BulkSelectionCheckbox({
       <Checkbox
         checked={isTicked}
         onCheckedChange={onCheckedChange}
-        onPointerDown={onPointerDown}
         onClick={onClick}
         disabled={isDisabled}
         aria-label={checkboxAriaLabel}

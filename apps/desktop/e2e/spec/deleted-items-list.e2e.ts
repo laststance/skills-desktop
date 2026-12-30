@@ -200,6 +200,18 @@ test('View after deleting hidden agents’ folders lists exactly the paths that 
     await expect(
       appWindow.getByRole('button', { name: 'View', exact: true }),
     ).toBeVisible()
+
+    // Act: close the toast before its 15 seconds end.
+    // protects=the toast of the hidden agents can be closed; fails_when=it stays
+    // or the Trash entry is gone; no_claim=other delete flows.
+    await appWindow.getByRole('button', { name: 'Close toast' }).click()
+
+    // Assert: only the toast is gone.
+    await expect(appWindow.locator('[data-sonner-toast]')).toHaveCount(0)
+    expect(
+      diffUserTrash(trashBefore).newPaths.map((path) => basename(path)),
+    ).toContain(trashNote?.replace('In Trash as ', ''))
+    expect(childPaths(clinePath)).toEqual([join(clinePath, keptName)])
   } finally {
     cleanupTrashEntries(
       findTrashEntriesByRunId(diffUserTrash(trashBefore).newPaths, runId),

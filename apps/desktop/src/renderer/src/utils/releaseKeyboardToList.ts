@@ -3,11 +3,11 @@ import { isInspectorFocused } from './isInspectorFocused'
 
 /**
  * Hands the keyboard to the Installed list after a press that could not move
- * focus itself: the agent-view "Copy to…" menu trigger and the card's ⇧
- * text-selection guard both cancel a press's default. Without this the search
- * box or the Inspector keeps Esc and ⌘A, so the list's clear and select-all
- * shortcuts miss. {@link SkillItem} calls it from its card and row-checkbox
- * clicks. A focused list control, and a text selection inside the list, stay.
+ * focus itself: the card's ⇧ text-selection guard cancels a press's default.
+ * Without this the search box or the Inspector keeps Esc and ⌘A, so the list's
+ * clear and select-all shortcuts miss. {@link SkillItem} calls it from its card
+ * and row-checkbox clicks. A focused list control, and a text selection inside
+ * the list, stay.
  * @returns void
  * @example
  * searchInput.focus()

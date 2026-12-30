@@ -97,10 +97,6 @@ describe('useReleaseNotesToast', () => {
     expect(toastMock.mock.calls[0]?.[1]).toMatchObject({
       description: 'See what changed in this release.',
       duration: 8000,
-      closeButton: true,
-      classNames: {
-        title: 'text-popover-foreground pl-7',
-      },
       action: {
         label: 'View',
       },

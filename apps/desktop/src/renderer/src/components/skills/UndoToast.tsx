@@ -62,7 +62,7 @@ interface UndoToastProps {
  * toast(<UndoToast skillNames={['task','theme']} ... toastId={toastId} />, {
  *   id: toastId,
  *   duration: 15_000,
- *   closeButton: true,
+ *   style: { paddingRight: '16px' },
  *   onDismiss,
  *   onAutoClose,
  * })
@@ -109,11 +109,12 @@ export const UndoToast = function UndoToast({
       aria-live="polite"
     >
       {/*
-         `pl-7` reserves space for sonner's built-in × at top-left (8px from
-         the edge + 20px wide). Without this, the close button would overlap
-         the first character of the summary line.
+         `pr-6` keeps the summary clear of sonner's built-in × at top-right:
+         with the 16px padding of the toast it leaves 40px, for the 8px inset,
+         the 24px button and an 8px gap. Only this line needs it, so the
+         countdown row below keeps the full width.
         */}
-      <div className="text-sm font-medium truncate pl-7" title={summary}>
+      <div className="text-sm font-medium truncate pr-6" title={summary}>
         {summary}
       </div>
       <div className="flex items-center justify-between gap-3">
