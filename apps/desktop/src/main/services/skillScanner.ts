@@ -396,7 +396,9 @@ function applyInstalledNamesAndSources(
   bySlot: ReadonlyMap<SkillName, Skill>,
   lockEntries: ReadonlyMap<SkillName, unknown>,
 ): void {
-  const uniqueOwners = buildUniqueDirNameIndex([...lockEntries.keys()])
+  const uniqueOwners: Map<string, SkillName> = buildUniqueDirNameIndex([
+    ...lockEntries.keys(),
+  ])
   // Older installs can retain the raw directory or manifest spelling. Only unambiguous keys may supply either alias.
   for (const owner of [...uniqueOwners.values()]) uniqueOwners.set(owner, owner)
   const recordedDirectories = new Set([...lockEntries.keys()].map(sanitizeName))

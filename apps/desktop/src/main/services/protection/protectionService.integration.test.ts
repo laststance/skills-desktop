@@ -55,7 +55,7 @@ vi.mock('@/main/utils/fsyncPath', () => ({
 const service = await import('./protectionService')
 const { openRecordStore } = await import('./protectionRecords')
 
-const rexPath = join(testHome.sourceDir, 'rex')
+const rexPath = toAbsolutePath(join(testHome.sourceDir, 'rex'))
 const REX_FILES = {
   'SKILL.md': '# Rex',
   'scripts/run.sh': 'echo rex',
@@ -71,7 +71,9 @@ async function protectRex(files: Record<string, string> = REX_FILES) {
 
 /** Ask the guard about one path, as a delete does. */
 async function isGuarded(path: string): Promise<boolean> {
-  return (await service.findProtectedPaths([path])).has(path)
+  return (await service.findProtectedPaths([toAbsolutePath(path)])).has(
+    toAbsolutePath(path),
+  )
 }
 
 /** Run the check and return its only record. */
@@ -960,7 +962,9 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       await expect(fs.lstat(join(testHome.home, '.cursor'))).rejects.toThrow(
         'ENOENT',
       )
-      expect(await readSkill(join(testHome.claudeDir, 'rex'))).toEqual({
+      expect(
+        await readSkill(toAbsolutePath(join(testHome.claudeDir, 'rex'))),
+      ).toEqual({
         'SKILL.md': '# Mine',
       })
     })
@@ -1035,7 +1039,12 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       const other = await writeSkill(join(testHome.sourceDir, 'other'), {
         'SKILL.md': '# Other',
       })
-      const paths = [rexPath, linkPath, other, join(testHome.claudeDir, 'gone')]
+      const paths = [
+        rexPath,
+        linkPath,
+        other,
+        join(testHome.claudeDir, 'gone'),
+      ].map(toAbsolutePath)
 
       // Act
       const whileThere = await service.findProtectedPaths(paths)
@@ -1099,7 +1108,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
         code: 'EPROTECTED',
       })
       await expect(
-        service.assertNotProtected(testHome.cursorDir),
+        service.assertNotProtected(toAbsolutePath(testHome.cursorDir)),
       ).resolves.toBeUndefined()
     })
   })
@@ -1108,7 +1117,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
     test('is a normal folder that can be changed and deleted', async () => {
       // Arrange
       await protectRex()
-      const copy = join(testHome.claudeDir, 'rex')
+      const copy = toAbsolutePath(join(testHome.claudeDir, 'rex'))
       await fs.cp(rexPath, copy, { recursive: true })
 
       // Act
@@ -1145,7 +1154,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
 
     test('a link the user replaced, or removed after Unprotect, does not come back', async () => {
       // Arrange
-      const replaced = join(testHome.cursorDir, 'rex')
+      const replaced = toAbsolutePath(join(testHome.cursorDir, 'rex'))
       const removed = join(testHome.claudeDir, 'rex')
       const path = await writeSkill(rexPath, REX_FILES)
       await fs.symlink(rexPath, replaced)
@@ -1352,7 +1361,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
     test('a copy becomes a normal folder also when its source is gone by then', async () => {
       // Arrange
       await protectRex()
-      const copy = join(testHome.cursorDir, 'rex')
+      const copy = toAbsolutePath(join(testHome.cursorDir, 'rex'))
       await fs.cp(rexPath, copy, { recursive: true })
       await deleteByForce(rexPath)
 
@@ -1367,7 +1376,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       // Arrange
       await protectRex()
       await fs.chmod(join(rexPath, 'docs'), 0o700)
-      const copy = join(testHome.cursorDir, 'rex')
+      const copy = toAbsolutePath(join(testHome.cursorDir, 'rex'))
       await fs.cp(rexPath, copy, { recursive: true })
 
       // Act
@@ -1384,7 +1393,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       const locked = join(testHome.home, 'locked')
       await fs.mkdir(locked)
       await fs.symlink(rexPath, join(locked, 'rex'))
-      const linkPath = join(testHome.cursorDir, 'rex')
+      const linkPath = toAbsolutePath(join(testHome.cursorDir, 'rex'))
       await fs.symlink(join(locked, 'rex'), linkPath)
       await deleteByForce(rexPath)
       await fs.chmod(locked, 0o000)
@@ -1729,7 +1738,7 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       const open = await writeSkill(join(testHome.sourceDir, 'open'), {
         'SKILL.md': '# Open',
       })
-      const linkPath = join(testHome.cursorDir, 'rex')
+      const linkPath = toAbsolutePath(join(testHome.cursorDir, 'rex'))
       await fs.symlink(rexPath, linkPath)
       await fs.writeFile(join(testHome.storeDir, id, 'record.json'), 'broken')
 

@@ -1,6 +1,8 @@
 import { chmod, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 
+import { type AbsolutePath, toAbsolutePath } from '@/shared/types'
+
 import type { SkillLockEntry, SkillLockFile } from './lockFile'
 
 /**
@@ -43,7 +45,7 @@ export async function writeInstalledSkill(
     agentSkillsDirs = [],
   }: InstalledSkillFixture,
 ): Promise<SkillLockEntry> {
-  const canonicalDir = join(home, '.agents', 'skills', folder)
+  const canonicalDir = toAbsolutePath(join(home, '.agents', 'skills', folder))
   await mkdir(join(canonicalDir, 'scripts'), { recursive: true })
   await writeFile(
     join(canonicalDir, 'SKILL.md'),
@@ -68,7 +70,7 @@ export async function writeInstalledSkill(
     installedAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
   }
-  const lockPath = join(home, '.agents', '.skill-lock.json')
+  const lockPath = toAbsolutePath(join(home, '.agents', '.skill-lock.json'))
   const lock = await readFixtureLock(lockPath)
   lock.skills[name] = row
   await writeFile(lockPath, JSON.stringify(lock, null, 2), 'utf-8')
@@ -88,7 +90,7 @@ export async function writeInstalledSkill(
  * @returns The lock to add a row to.
  * @example await readFixtureLock('/tmp/home/.agents/.skill-lock.json')
  */
-async function readFixtureLock(lockPath: string): Promise<SkillLockFile> {
+async function readFixtureLock(lockPath: AbsolutePath): Promise<SkillLockFile> {
   const bytes = await readFile(lockPath, 'utf-8').catch(() => null)
   return bytes === null
     ? { version: 3, skills: {}, dismissed: {} }

@@ -4,12 +4,21 @@ import { basename, dirname } from 'node:path'
 
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
+import {
+  type AbsolutePath,
+  type SkillName,
+  toAbsolutePath,
+  toSkillName,
+  toUnixTimestampMs,
+  type UnixTimestampMs,
+} from '@/shared/types'
 
 import {
   isSkillLockEnvelopeBytes,
   isSkillLockEnvelopeRawBytes,
 } from './skillLockEnvelope'
-import { sanitizeName } from './skillManager/skillLayout'
+import { type SkillLockText, toSkillLockText } from './skillManager/lockTypes'
+import { sanitizeName, type SkillFolderName } from './skillManager/skillLayout'
 
 /**
  * Shared reader for the fixed `.recovering` checkpoint written while torn-lock
@@ -24,18 +33,20 @@ import { sanitizeName } from './skillManager/skillLayout'
  * @returns Absolute checkpoint path beside the lock.
  * @example tornLockRecoveryPath('/state/skills/.skill-lock.json')
  */
-function tornLockRecoveryPath(lockPath: string): string {
-  return `${lockPath}.recovering`
+function tornLockRecoveryPath(lockPath: AbsolutePath): AbsolutePath {
+  return toAbsolutePath(`${lockPath}.recovering`)
 }
 
 type RecoveryRead =
-  | { status: 'valid'; bytes: string }
+  | { status: 'valid'; bytes: SkillLockText }
   | { status: 'invalid' }
   | { status: 'missing' }
   | { status: 'unreadable'; error: unknown }
 
 /** Read bytes only when they form a valid lock envelope; I/O uncertainty stays distinct. */
-async function readRecoveryCandidate(path: string): Promise<RecoveryRead> {
+async function readRecoveryCandidate(
+  path: AbsolutePath,
+): Promise<RecoveryRead> {
   // Binary read first: a lossy UTF-8 decode would turn corrupt input into a
   // plausible-looking document whose rows repair then republishes re-encoded.
   let raw: Buffer
@@ -46,7 +57,7 @@ async function readRecoveryCandidate(path: string): Promise<RecoveryRead> {
     return { status: 'unreadable', error }
   }
   if (!isSkillLockEnvelopeRawBytes(raw)) return { status: 'invalid' }
-  return { status: 'valid', bytes: raw.toString('utf-8') }
+  return { status: 'valid', bytes: toSkillLockText(raw.toString('utf-8')) }
 }
 
 /**
@@ -60,7 +71,9 @@ async function readRecoveryCandidate(path: string): Promise<RecoveryRead> {
  * @throws Filesystem errors other than confirmed checkpoint absence.
  * @example await readTornLockRecovery('/state/skills/.skill-lock.json')
  */
-async function readTornLockRecovery(lockPath: string): Promise<string | null> {
+async function readTornLockRecovery(
+  lockPath: AbsolutePath,
+): Promise<SkillLockText | null> {
   let raw: Buffer
   try {
     raw = await fs.readFile(tornLockRecoveryPath(lockPath))
@@ -69,7 +82,9 @@ async function readTornLockRecovery(lockPath: string): Promise<string | null> {
     /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
     throw error
   }
-  const bytes = isSkillLockEnvelopeRawBytes(raw) ? raw.toString('utf-8') : ''
+  const bytes = toSkillLockText(
+    isSkillLockEnvelopeRawBytes(raw) ? raw.toString('utf-8') : '',
+  )
   if (!isSkillLockEnvelopeBytes(bytes)) {
     throw new Error('Skill lock recovery checkpoint is invalid')
   }
@@ -77,13 +92,13 @@ async function readTornLockRecovery(lockPath: string): Promise<string | null> {
 }
 
 /** Resolve the durable list of occupant pathnames moved aside during torn recovery. */
-function tornOccupantMetadataPath(lockPath: string): string {
-  return `${tornLockRecoveryPath(lockPath)}.occupants`
+function tornOccupantMetadataPath(lockPath: AbsolutePath): AbsolutePath {
+  return toAbsolutePath(`${tornLockRecoveryPath(lockPath)}.occupants`)
 }
 
 /** True when a candidate is this lock's own torn occupant in the same directory. */
 function isTornOccupantPathForLock(
-  lockPath: string,
+  lockPath: AbsolutePath,
   candidate: string,
 ): boolean {
   return (
@@ -93,23 +108,23 @@ function isTornOccupantPathForLock(
 }
 
 type TornOccupantMetadataEntry = {
-  path: string
+  path: AbsolutePath
   checkpointDev: number
   checkpointIno: number
-  checkpointCtimeMs: number
-  checkpointBirthtimeMs: number
+  checkpointCtimeMs: UnixTimestampMs
+  checkpointBirthtimeMs: UnixTimestampMs
   /**
    * Exact bytes this inode carried when it was a repair-published copy at move
    * time. Exists because checkpoint advancement rewrites the very bytes the
    * copy matched: without this durable provenance a later restart treats the
    * moved copy as an external writer and republishes the stale union it holds.
    */
-  ownBytes?: string
+  ownBytes?: SkillLockText
 }
 
 /** Read durable occupant pathnames, treating absence as empty and malformed data as uncertainty. */
 async function readTornOccupantPaths(
-  lockPath: string,
+  lockPath: AbsolutePath,
 ): Promise<TornOccupantMetadataEntry[]> {
   let content: string
   try {
@@ -134,7 +149,7 @@ async function readTornOccupantPaths(
         typeof (occupant as { path?: unknown }).path === 'string' &&
         isTornOccupantPathForLock(
           lockPath,
-          (occupant as { path: string }).path,
+          (occupant as { path: AbsolutePath }).path,
         ) &&
         typeof (occupant as { checkpointDev?: unknown }).checkpointDev ===
           'number' &&
@@ -153,7 +168,7 @@ async function readTornOccupantPaths(
 
 /** Atomically replace the durable occupant-path list and flush its directory entry. */
 async function writeTornOccupantPaths(
-  lockPath: string,
+  lockPath: AbsolutePath,
   occupants: readonly TornOccupantMetadataEntry[],
 ): Promise<void> {
   const metadataPath = tornOccupantMetadataPath(lockPath)
@@ -174,8 +189,8 @@ async function writeTornOccupantPaths(
 
 /** Record an occupant pathname before moving it so a retry can reclassify after a crash or read error. */
 async function recordTornOccupantPath(
-  lockPath: string,
-  occupantPath: string,
+  lockPath: AbsolutePath,
+  occupantPath: AbsolutePath,
 ): Promise<void> {
   // Bind entries to the exact checkpoint inode present when the move starts.
   // Atomic checkpoint advancement replaces that inode, making stale entries
@@ -187,8 +202,8 @@ async function recordTornOccupantPath(
       path: occupantPath,
       checkpointDev: checkpointStats.dev,
       checkpointIno: checkpointStats.ino,
-      checkpointCtimeMs: checkpointStats.ctimeMs,
-      checkpointBirthtimeMs: checkpointStats.birthtimeMs,
+      checkpointCtimeMs: toUnixTimestampMs(checkpointStats.ctimeMs),
+      checkpointBirthtimeMs: toUnixTimestampMs(checkpointStats.birthtimeMs),
     })
   }
   await writeTornOccupantPaths(lockPath, occupants)
@@ -205,9 +220,11 @@ async function recordTornOccupantPath(
  * @example await moveTornLockOccupantAside('/state/skills/.skill-lock.json')
  */
 async function moveTornLockOccupantAside(
-  lockPath: string,
-): Promise<string | undefined> {
-  const asidePath = `${lockPath}.torn-occupant-${process.pid}-${randomUUID()}`
+  lockPath: AbsolutePath,
+): Promise<AbsolutePath | undefined> {
+  const asidePath = toAbsolutePath(
+    `${lockPath}.torn-occupant-${process.pid}-${randomUUID()}`,
+  )
   await recordTornOccupantPath(lockPath, asidePath)
   try {
     await fs.rename(lockPath, asidePath)
@@ -250,8 +267,8 @@ function tornOccupantBoundToCheckpoint(
   occupant: {
     checkpointDev: number
     checkpointIno: number
-    checkpointCtimeMs: number
-    checkpointBirthtimeMs: number
+    checkpointCtimeMs: UnixTimestampMs
+    checkpointBirthtimeMs: UnixTimestampMs
   },
   stats: {
     dev: number
@@ -269,7 +286,9 @@ function tornOccupantBoundToCheckpoint(
 }
 
 /** Read valid recorded occupant generations in chronological order, fail-closed on I/O uncertainty. */
-async function readRecordedTornOccupants(lockPath: string): Promise<string[]> {
+async function readRecordedTornOccupants(
+  lockPath: AbsolutePath,
+): Promise<SkillLockText[]> {
   return (await readBoundOccupantsOnce(lockPath)).validBytes
 }
 
@@ -285,13 +304,13 @@ async function readRecordedTornOccupants(lockPath: string): Promise<string[]> {
  * @example await readTornLockRecoverySnapshot('/state/skills/.skill-lock.json')
  */
 export type TornLockRecoverySelection = {
-  bytes: string
+  bytes: SkillLockText
   hasRecordedOccupant: boolean
 }
 
 /** Select torn bytes and expose whether a recorded occupant drove that selection. */
 export async function readTornLockRecoverySelection(
-  lockPath: string,
+  lockPath: AbsolutePath,
 ): Promise<TornLockRecoverySelection | null> {
   const checkpoint = await readTornLockRecovery(lockPath)
   if (checkpoint === null) return null
@@ -307,8 +326,8 @@ export async function readTornLockRecoverySelection(
 }
 
 export async function readTornLockRecoverySnapshot(
-  lockPath: string,
-): Promise<string | null> {
+  lockPath: AbsolutePath,
+): Promise<SkillLockText | null> {
   return (await readTornLockRecoverySelection(lockPath))?.bytes ?? null
 }
 
@@ -321,7 +340,7 @@ export async function readTornLockRecoverySnapshot(
  * @example await removeTornRecoveryArtifacts('/state/skills/.skill-lock.json')
  */
 export async function removeTornRecoveryArtifacts(
-  lockPath: string,
+  lockPath: AbsolutePath,
 ): Promise<void> {
   await fs.rm(tornLockRecoveryPath(lockPath), { force: true })
   await fs
@@ -347,8 +366,8 @@ export async function removeTornRecoveryArtifacts(
  * @example await replaceTornLockRecoveryCopy('/state/skills/.skill-lock.json', bytes) // => false
  */
 export async function replaceTornLockRecoveryCopy(
-  lockPath: string,
-  nextBytes: string,
+  lockPath: AbsolutePath,
+  nextBytes: SkillLockText,
 ): Promise<boolean> {
   if ((await readTornLockRecovery(lockPath)) === null) return false
   await fs.rm(tornOccupantMetadataPath(lockPath), { force: true })
@@ -362,8 +381,8 @@ export async function replaceTornLockRecoveryCopy(
  * cannot also destroy the only recovery copy.
  */
 async function linkIndependentCopy(
-  bytes: string,
-  lockPath: string,
+  bytes: SkillLockText,
+  lockPath: AbsolutePath,
 ): Promise<void> {
   const copyPath = await prepareIndependentRecoveryCopy(bytes, lockPath)
   await linkPreparedRecoveryCopy(copyPath, lockPath)
@@ -380,10 +399,12 @@ async function linkIndependentCopy(
  * @example const copyPath = await prepareIndependentRecoveryCopy(bytes, lockPath)
  */
 export async function prepareIndependentRecoveryCopy(
-  bytes: string,
-  lockPath: string,
-): Promise<string> {
-  const copyPath = `${lockPath}.restore-${process.pid}-${randomUUID()}`
+  bytes: SkillLockText,
+  lockPath: AbsolutePath,
+): Promise<AbsolutePath> {
+  const copyPath = toAbsolutePath(
+    `${lockPath}.restore-${process.pid}-${randomUUID()}`,
+  )
   try {
     await fs.writeFile(copyPath, bytes, 'utf-8')
     await fsyncPathOrThrow(copyPath)
@@ -406,8 +427,8 @@ export async function prepareIndependentRecoveryCopy(
  * @example await linkPreparedRecoveryCopy(copyPath, lockPath)
  */
 export async function linkPreparedRecoveryCopy(
-  copyPath: string,
-  lockPath: string,
+  copyPath: AbsolutePath,
+  lockPath: AbsolutePath,
 ): Promise<void> {
   try {
     await fs.link(copyPath, lockPath)
@@ -428,8 +449,8 @@ export async function linkPreparedRecoveryCopy(
  * @example await durableLiveFileMatches('/state/skills/.skill-lock.json', bytes)
  */
 export async function durableLiveFileMatches(
-  lockPath: string,
-  expectedBytes: string,
+  lockPath: AbsolutePath,
+  expectedBytes: SkillLockText,
 ): Promise<boolean> {
   let handle
   try {
@@ -472,7 +493,7 @@ export async function durableLiveFileMatches(
   }
 }
 
-let tornRecoveryCommitListener: ((bytes: string) => void) | undefined
+let tornRecoveryCommitListener: ((bytes: SkillLockText) => void) | undefined
 
 /**
  * Register the serialized-mutex checkpoint sink for verified torn-repair bytes.
@@ -483,7 +504,7 @@ let tornRecoveryCommitListener: ((bytes: string) => void) | undefined
  * @example setTornRecoveryCommitListener((bytes) => checkpoint(bytes))
  */
 export function setTornRecoveryCommitListener(
-  listener: (bytes: string) => void,
+  listener: (bytes: SkillLockText) => void,
 ): void {
   tornRecoveryCommitListener = listener
 }
@@ -500,11 +521,11 @@ export function setTornRecoveryCommitListener(
  * @example lockRowsSurviveRetirement(checkpoint, live, recorded) // => true
  */
 function lockRowsSurviveRetirement(
-  checkpointBytes: string,
-  acceptedBytes: string,
-  recordedBytes: readonly string[],
+  checkpointBytes: SkillLockText,
+  acceptedBytes: SkillLockText,
+  recordedBytes: readonly SkillLockText[],
 ): boolean {
-  const parse = (bytes: string): Set<string> => {
+  const parse = (bytes: SkillLockText): Set<SkillName> => {
     try {
       const parsed: unknown = JSON.parse(bytes)
       if (
@@ -523,7 +544,7 @@ function lockRowsSurviveRetirement(
       )
         /* v8 ignore next -- the envelope invariant requires an object skills map */
         return new Set()
-      return new Set(Object.keys(skills))
+      return new Set(Object.keys(skills).map(toSkillName))
     } catch {
       /* v8 ignore next -- envelope-validated bytes always parse */
       return new Set()
@@ -538,7 +559,7 @@ function lockRowsSurviveRetirement(
   // Preferences are user state, not transaction metadata: absence in the
   // accepted document is not deletion evidence, so a checkpoint carrying them
   // survives only when the accepted document preserves their exact values.
-  const fieldOf = (bytes: string, field: string): unknown => {
+  const fieldOf = (bytes: SkillLockText, field: string): unknown => {
     try {
       const parsed: unknown = JSON.parse(bytes)
       if (
@@ -581,9 +602,9 @@ function lockRowsSurviveRetirement(
  * @example await readBoundOccupantsOnce(lockPath) // => { validBytes: [], inFlight: false }
  */
 async function readBoundOccupantsOnce(
-  lockPath: string,
-): Promise<{ validBytes: string[]; inFlight: boolean }> {
-  const validBytes: string[] = []
+  lockPath: AbsolutePath,
+): Promise<{ validBytes: SkillLockText[]; inFlight: boolean }> {
+  const validBytes: SkillLockText[] = []
   let inFlight = false
   const checkpointStats = await fs.stat(tornLockRecoveryPath(lockPath))
   for (const occupant of await readTornOccupantPaths(lockPath)) {
@@ -654,15 +675,15 @@ function mergePreferenceFields(
 }
 
 export function mergeSkillLockBytesUnion(
-  generations: readonly string[],
-): string | undefined {
+  generations: readonly SkillLockText[],
+): SkillLockText | undefined {
   type LockShape = {
-    skills?: Record<string, unknown>
+    skills?: Record<SkillName, unknown>
     dismissed?: unknown
     lastSelectedAgents?: unknown
   }
   const valids: LockShape[] = []
-  const validBytes: string[] = []
+  const validBytes: SkillLockText[] = []
   for (const bytes of generations) {
     try {
       const parsed: unknown = JSON.parse(bytes)
@@ -686,7 +707,7 @@ export function mergeSkillLockBytesUnion(
   const newest = valids.at(-1)
   if (newest === undefined || newest.skills === undefined) return undefined
   const merged = structuredClone(newest) as {
-    skills: Record<string, unknown>
+    skills: Record<SkillName, unknown>
     dismissed?: unknown
     lastSelectedAgents?: unknown
   }
@@ -699,12 +720,13 @@ export function mergeSkillLockBytesUnion(
   if (versions.length > 0) {
     ;(merged as { version?: number }).version = Math.max(...versions)
   }
-  merged.skills = Object.create(null) as Record<string, unknown>
-  const keys = new Set<string>()
+  merged.skills = Object.create(null) as Record<SkillName, unknown>
+  const keys = new Set<SkillName>()
   for (const generation of valids) {
-    for (const key of Object.keys(generation.skills ?? {})) keys.add(key)
+    for (const key of Object.keys(generation.skills ?? {}))
+      keys.add(toSkillName(key))
   }
-  const keyOrigin = new Map<string, number>()
+  const keyOrigin = new Map<SkillName, number>()
   for (const key of keys) {
     // Newest generation containing the row wins; absence never deletes.
     for (const [index, generation] of [...valids.entries()].reverse()) {
@@ -718,7 +740,7 @@ export function mergeSkillLockBytesUnion(
   }
   mergePreferenceFields(valids, merged)
   assertNoCrossGenerationKeyCollision(merged.skills, keyOrigin, valids)
-  return JSON.stringify(merged, null, 2)
+  return toSkillLockText(JSON.stringify(merged, null, 2))
 }
 
 /**
@@ -732,16 +754,19 @@ export function mergeSkillLockBytesUnion(
  * @example assertNoCrossGenerationKeyCollision(rows, origins)
  */
 function assertNoCrossGenerationKeyCollision(
-  rows: Record<string, unknown>,
-  keyOrigin: ReadonlyMap<string, number>,
-  generations: readonly { skills?: Record<string, unknown> }[],
+  rows: Record<SkillName, unknown>,
+  keyOrigin: ReadonlyMap<SkillName, number>,
+  generations: readonly { skills?: Record<SkillName, unknown> }[],
 ): void {
   // A collision the union merely preserved is not ambiguous ownership: when one
   // input generation already carried both keys, every generation agreed the
   // directory is shared, and recovery restores that reality byte-for-byte. The
   // adopted-value generation tells nothing — values can be selected from
   // different generations precisely because the collision pre-existed them.
-  const coexistsInOneGeneration = (first: string, second: string): boolean =>
+  const coexistsInOneGeneration = (
+    first: SkillName,
+    second: SkillName,
+  ): boolean =>
     generations.some((generation) => {
       const rows = generation.skills ?? {}
       return (
@@ -753,8 +778,8 @@ function assertNoCrossGenerationKeyCollision(
   // is not transitive, so with three colliding keys each new key must be checked
   // against ALL previously accepted keys — otherwise a chain (A,B coexisted in
   // one generation, B,C in another) could admit A and C, which never coexisted.
-  const bySanitized = new Map<string, string[]>()
-  for (const key of Object.keys(rows)) {
+  const bySanitized = new Map<SkillFolderName, SkillName[]>()
+  for (const key of Object.keys(rows).map(toSkillName)) {
     const sanitized = sanitizeName(key)
     const bucket = bySanitized.get(sanitized) ?? []
     for (const existing of bucket) {
@@ -798,10 +823,10 @@ function assertNoCrossGenerationKeyCollision(
  * @example await acceptVerifiedTornGeneration(lockPath, cp, rec, bytes, false)
  */
 async function acceptVerifiedTornGeneration(
-  lockPath: string,
-  checkpoint: string,
-  recordedAtEntry: readonly string[],
-  acceptedBytes: string,
+  lockPath: AbsolutePath,
+  checkpoint: SkillLockText,
+  recordedAtEntry: readonly SkillLockText[],
+  acceptedBytes: SkillLockText,
   skipPreservation: boolean,
 ): Promise<void> {
   if (
@@ -881,11 +906,11 @@ async function acceptVerifiedTornGeneration(
  * @example await mergeRepairTornIncident(lockPath, checkpointBytes, recorded)
  */
 async function mergeRepairTornIncident(
-  lockPath: string,
-  checkpoint: string,
-  recordedAtEntry: readonly string[],
-  entryLiveBytes: string,
-): Promise<string> {
+  lockPath: AbsolutePath,
+  checkpoint: SkillLockText,
+  recordedAtEntry: readonly SkillLockText[],
+  entryLiveBytes: SkillLockText,
+): Promise<SkillLockText> {
   const movedAside = await moveTornLockOccupantAside(lockPath)
   /* v8 ignore next 3 -- the move-aside failing means the occupant vanished mid-rename (external actor) or a kernel I/O fault; the rename just succeeded for the entry read in-process */
   if (movedAside === undefined) {
@@ -966,8 +991,11 @@ async function mergeRepairTornIncident(
  * @returns True when both parse and their content is deeply equal.
  * @example lockBytesSemanticallyEquivalent('{"a":1}', '{ "a": 1 }') // => true
  */
-function lockBytesSemanticallyEquivalent(a: string, b: string): boolean {
-  const parse = (bytes: string): unknown => {
+function lockBytesSemanticallyEquivalent(
+  a: SkillLockText,
+  b: SkillLockText,
+): boolean {
+  const parse = (bytes: SkillLockText): unknown => {
     try {
       return JSON.parse(bytes)
     } catch {
@@ -1016,11 +1044,11 @@ function stableStringifyForCompare(value: unknown): string {
  * @example await acceptVacancyWinnerIfAuthoritative(path, ckpt, recorded, err)
  */
 async function acceptVacancyWinnerIfAuthoritative(
-  lockPath: string,
-  checkpoint: string,
-  recordedAtEntry: readonly string[],
+  lockPath: AbsolutePath,
+  checkpoint: SkillLockText,
+  recordedAtEntry: readonly SkillLockText[],
   linkError: unknown,
-): Promise<string> {
+): Promise<SkillLockText> {
   // A concurrent occupant won the vacancy. It is authoritative only when it
   // is independently valid; otherwise the checkpoint must remain for retry.
   const winner = await readRecoveryCandidate(lockPath)
@@ -1058,9 +1086,9 @@ async function acceptVacancyWinnerIfAuthoritative(
 }
 
 export async function reconcileTornLockRecoveryForWrite(
-  lockPath: string,
+  lockPath: AbsolutePath,
   options?: { evidenceOnly?: boolean },
-): Promise<string | undefined> {
+): Promise<SkillLockText | undefined> {
   const checkpoint = await readTornLockRecovery(lockPath)
   const live = await readRecoveryCandidate(lockPath)
   const recordedAtEntry =
@@ -1264,8 +1292,8 @@ export async function reconcileTornLockRecoveryForWrite(
  * @example await advanceTornLockRecoveryCheckpoint(lockPath, bytes)
  */
 export async function advanceTornLockRecoveryCheckpoint(
-  lockPath: string,
-  bytes: string,
+  lockPath: AbsolutePath,
+  bytes: SkillLockText,
 ): Promise<void> {
   // The rewrite replaces the checkpoint inode, so every occupant binding must
   // be carried across explicitly: a restart otherwise ignores the recorded
@@ -1280,7 +1308,11 @@ export async function advanceTornLockRecoveryCheckpoint(
       /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
       throw error
     })
-  const preserved: { path: string; bytes: string; ownBytes?: string }[] = []
+  const preserved: {
+    path: AbsolutePath
+    bytes: SkillLockText
+    ownBytes?: SkillLockText
+  }[] = []
   if (priorStats !== undefined) {
     for (const occupant of await readTornOccupantPaths(lockPath)) {
       if (
@@ -1302,7 +1334,8 @@ export async function advanceTornLockRecoveryCheckpoint(
       if (candidate.status === 'missing') continue
       preserved.push({
         path: occupant.path,
-        bytes: candidate.status === 'valid' ? candidate.bytes : '',
+        bytes:
+          candidate.status === 'valid' ? candidate.bytes : toSkillLockText(''),
         ownBytes: occupant.ownBytes,
       })
     }
@@ -1326,8 +1359,8 @@ export async function advanceTornLockRecoveryCheckpoint(
     path: occupant.path,
     checkpointDev: nextStats.dev,
     checkpointIno: nextStats.ino,
-    checkpointCtimeMs: nextStats.ctimeMs,
-    checkpointBirthtimeMs: nextStats.birthtimeMs,
+    checkpointCtimeMs: toUnixTimestampMs(nextStats.ctimeMs),
+    checkpointBirthtimeMs: toUnixTimestampMs(nextStats.birthtimeMs),
     ...(occupant.ownBytes !== undefined ? { ownBytes: occupant.ownBytes } : {}),
   }))
   await writeTornOccupantPaths(lockPath, rebound)

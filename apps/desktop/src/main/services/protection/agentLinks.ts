@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 
 import { getAllowedBases } from '@/main/services/pathValidation'
+import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { toAbsolutePath, type AbsolutePath } from '@/shared/types'
 
@@ -10,16 +11,16 @@ import type { AgentLink } from './protectionRecords'
 /** A link found in a skills folder, with the folder it leads to. */
 interface ResolvedAgentLink extends AgentLink {
   /** Real path of the target; null when the link leads nowhere. */
-  realTarget: string | null
+  realTarget: AbsolutePath | null
 }
 
 /** One look at every skills folder the app scans, shared by all records of a check. */
 export interface SkillsFolders {
   /** Scanned folder paths by the real folder they lead to. */
-  scannedByReal: ReadonlyMap<string, readonly AbsolutePath[]>
+  scannedByReal: ReadonlyMap<AbsolutePath, readonly AbsolutePath[]>
   links: readonly ResolvedAgentLink[]
   /** Folders whose path or content could not be read. */
-  unreadable: ReadonlySet<string>
+  unreadable: ReadonlySet<AbsolutePath>
 }
 
 /**
@@ -29,12 +30,12 @@ export interface SkillsFolders {
  * @example const folders = await readSkillsFolders()
  */
 export async function readSkillsFolders(): Promise<SkillsFolders> {
-  const scannedByReal = new Map<string, AbsolutePath[]>()
-  const unreadable = new Set<string>()
+  const scannedByReal = new Map<AbsolutePath, AbsolutePath[]>()
+  const unreadable = new Set<AbsolutePath>()
   for (const scanned of getAllowedBases()) {
     try {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one cheap lookup per agent; in order, so the shared folder comes first.
-      const real = await fs.realpath(scanned)
+      const real = toAbsolutePath(await fs.realpath(scanned))
       scannedByReal.set(real, [...(scannedByReal.get(real) ?? []), scanned])
     } catch (error) {
       if (!isMissingPathError(error)) unreadable.add(scanned)
@@ -48,7 +49,9 @@ export async function readSkillsFolders(): Promise<SkillsFolders> {
         const found = await Promise.all(
           entries
             .filter((entry) => entry.isSymbolicLink())
-            .map(async ({ name }) => readLink(join(folder, name))),
+            .map(async ({ name }) =>
+              readLink(toAbsolutePath(join(folder, name))),
+            ),
         )
         return found.filter((link) => link !== null)
       } catch (error) {
@@ -63,10 +66,18 @@ export async function readSkillsFolders(): Promise<SkillsFolders> {
 }
 
 /** Read one link and follow it to its end; null when it vanished meanwhile. */
-async function readLink(linkPath: string): Promise<ResolvedAgentLink | null> {
-  const target = await fs.readlink(linkPath).catch(() => null)
+async function readLink(
+  linkPath: AbsolutePath,
+): Promise<ResolvedAgentLink | null> {
+  const target = await fs
+    .readlink(linkPath)
+    .then(toRawSymlinkTarget)
+    .catch(() => null)
   if (target === null) return null
-  const realTarget = await fs.realpath(linkPath).catch(() => null)
+  const realTarget = await fs
+    .realpath(linkPath)
+    .then(toAbsolutePath)
+    .catch(() => null)
   return { linkPath, target, realTarget }
 }
 
@@ -83,7 +94,7 @@ async function readLink(linkPath: string): Promise<ResolvedAgentLink | null> {
  */
 export async function pickLinksTo(
   folders: SkillsFolders,
-  realPath: string,
+  realPath: AbsolutePath,
   recorded: readonly AgentLink[],
 ): Promise<AgentLink[]> {
   const picked = new Map(
@@ -96,7 +107,7 @@ export async function pickLinksTo(
     // Whatever sits at the place now is the user's choice. Only an empty place,
     // or one in a folder that cannot be read, keeps the record.
     const isTaken =
-      !folders.unreadable.has(dirname(link.linkPath)) &&
+      !folders.unreadable.has(toAbsolutePath(dirname(link.linkPath))) &&
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a skill has a few links, and nearly all of them were found above.
       (await fs.lstat(link.linkPath).then(
         () => true,
@@ -122,7 +133,7 @@ export async function pickLinksTo(
  */
 export async function recreateAgentLinks(
   links: readonly AgentLink[],
-  skillPath: string,
+  skillPath: AbsolutePath,
 ): Promise<void> {
   for (const { linkPath, target } of links) {
     try {
@@ -155,6 +166,6 @@ export async function recreateAgentLinks(
  * @throws When the folder does not exist or cannot be read.
  * @example await resolveParent('/Users/me/.cursor/skills/rex')
  */
-export async function resolveParent(path: string): Promise<AbsolutePath> {
+export async function resolveParent(path: AbsolutePath): Promise<AbsolutePath> {
   return toAbsolutePath(join(await fs.realpath(dirname(path)), basename(path)))
 }

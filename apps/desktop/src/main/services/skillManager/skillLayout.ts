@@ -4,7 +4,10 @@ import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { restoreQuarantinedPath } from '@/main/utils/restoreQuarantinedPath'
+import type { AbsolutePath, Brand } from '@/shared/types'
 import { toAbsolutePath } from '@/shared/types'
+
+import { type RawSymlinkTarget, toRawSymlinkTarget } from '../rawSymlinkTarget'
 
 /**
  * How a skill sits on disk: the folder name derived from its lock key, and the
@@ -13,6 +16,22 @@ import { toAbsolutePath } from '@/shared/types'
  *
  * Internal to `skillManager/` — the public seam is `index.ts`.
  */
+
+/**
+ * Name of a skill's folder on disk. It can differ from the {@link SkillName} in the
+ * lock and in `SKILL.md`: `CE:Review` lives in `ce-review`. Joining the skill's name
+ * to a root would open the wrong folder.
+ * @example 'ce-review'
+ */
+export type SkillFolderName = Brand<string, 'SkillFolderName'>
+
+/**
+ * Names a folder that is on disk, or was before a delete, by its own path. To get
+ * the folder of a skill from its name, call {@link sanitizeName}.
+ * @example toSkillFolderName(basename(manifest.sourcePath))
+ */
+export const toSkillFolderName = (value: string): SkillFolderName =>
+  value as SkillFolderName
 
 /**
  * Byte-exact port of the CLI's `sanitizeName` (`installer.ts`): lowercase,
@@ -24,12 +43,12 @@ import { toAbsolutePath } from '@/shared/types'
  * @returns The directory name the skill occupies on disk.
  * @example sanitizeName('CE:Review') // => 'ce-review'
  */
-export function sanitizeName(name: string): string {
+export function sanitizeName(name: string): SkillFolderName {
   const sanitized = name
     .toLowerCase()
     .replace(/[^a-z0-9._]+/g, '-')
     .replace(/^[.\-]+|[.\-]+$/g, '')
-  return sanitized.substring(0, 255) || 'unnamed-skill'
+  return toSkillFolderName(sanitized.substring(0, 255) || 'unnamed-skill')
 }
 
 /**
@@ -52,11 +71,13 @@ export class DisplacedEntryError extends Error {}
  * @example await unlinkReviewedLink('/home/.cursor/skills/a', async (path) => linkNames(path, '/canon/a'))
  */
 async function unlinkReviewedLink(
-  linkPath: string,
-  isReviewedLink: (path: string) => Promise<boolean>,
+  linkPath: AbsolutePath,
+  isReviewedLink: (path: AbsolutePath) => Promise<boolean>,
 ): Promise<boolean> {
   // Leaves the skill name out: a long one plus a suffix can pass the name limit.
-  const asidePath = join(dirname(linkPath), `.cleanup-${randomUUID()}`)
+  const asidePath = toAbsolutePath(
+    join(dirname(linkPath), `.cleanup-${randomUUID()}`),
+  )
   await fs.rename(linkPath, asidePath)
   let cleanupError: unknown
   try {
@@ -87,9 +108,11 @@ async function unlinkReviewedLink(
  * @throws Error when the path cannot be inspected, e.g. for lack of permission.
  * @example await readLinkText('/home/.cursor/skills/a') // => '../../.agents/skills/a'
  */
-async function readLinkText(path: string): Promise<string | null> {
+async function readLinkText(
+  path: AbsolutePath,
+): Promise<RawSymlinkTarget | null> {
   try {
-    return await fs.readlink(path)
+    return toRawSymlinkTarget(await fs.readlink(path))
   } catch (error) {
     // EINVAL is how readlink reports an entry that is not a link.
     if (isMissingPathError(error) || errorCode(error) === 'EINVAL') return null
@@ -107,7 +130,10 @@ async function readLinkText(path: string): Promise<string | null> {
  * @throws Error when the link or its folder cannot be inspected.
  * @example await linkNames('/home/.cursor/skills/a', '/home/.agents/skills/a') // => true
  */
-async function linkNames(linkPath: string, target: string): Promise<boolean> {
+async function linkNames(
+  linkPath: AbsolutePath,
+  target: AbsolutePath,
+): Promise<boolean> {
   const linkText = await readLinkText(linkPath)
   if (linkText === null || basename(linkText) !== basename(target)) return false
   // Joined as plain text on purpose: `join` would already fold the `..` away.
@@ -139,8 +165,8 @@ async function linkNames(linkPath: string, target: string): Promise<boolean> {
  * @example await unlinkLinkTo('/canon/a', '/home/.cursor/skills/a') // => true
  */
 export async function unlinkLinkTo(
-  target: string,
-  linkPath: string,
+  target: AbsolutePath,
+  linkPath: AbsolutePath,
 ): Promise<boolean> {
   if (!(await linkNames(linkPath, target))) return false
   return unlinkReviewedLink(linkPath, async (path) => linkNames(path, target))

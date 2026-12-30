@@ -5,13 +5,19 @@ import { basename, dirname, join } from 'node:path'
 
 import { z } from 'zod'
 
+import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { sanitizeName } from '@/main/services/skillManager'
+import {
+  toSkillFolderName,
+  type SkillFolderName,
+} from '@/main/services/skillManager/skillLayout'
 import { isMissingPathError } from '@/main/utils/errorCode'
 import {
   toProtectionRecordId,
   type ProtectionRecordId,
 } from '@/shared/protection'
-import { toAbsolutePath, type AbsolutePath } from '@/shared/types'
+import type { AbsolutePath } from '@/shared/types'
+import { toIsoTimestamp, toSkillName, toAbsolutePath } from '@/shared/types'
 
 import { PRIVATE_FOLDER_MODE, writeJsonFile } from './backupVersions'
 import { folderModesSchema } from './folderTree'
@@ -32,20 +38,20 @@ const RECORD_SUFFIX_LENGTH = 8
 /** A link in an agent folder that leads to a protected folder. */
 const agentLinkSchema = z.object({
   /** Link path with its folder resolved. */
-  linkPath: z.string().min(1),
+  linkPath: z.string().min(1).transform(toAbsolutePath),
   /** Text of the link, exactly as `readlink` returns it. */
-  target: z.string().min(1),
+  target: z.string().min(1).transform(toRawSymlinkTarget),
 })
 export type AgentLink = z.infer<typeof agentLinkSchema>
 
 const recordSchema = z.object({
   schemaVersion: z.literal(1),
-  skillName: z.string().min(1),
+  skillName: z.string().min(1).transform(toSkillName),
   /** Skills folder with every link in its path resolved. */
-  realParent: z.string().min(1),
+  realParent: z.string().min(1).transform(toAbsolutePath),
   /** The same skills folder as the scan names it. */
-  scannedParent: z.string().min(1),
-  folderName: z.string().min(1),
+  scannedParent: z.string().min(1).transform(toAbsolutePath),
+  folderName: z.string().min(1).transform(toSkillFolderName),
   /** Decimal text, because inode numbers and nanoseconds can pass 2^53. */
   inode: z.string().regex(/^\d+$/),
   birthTimeNs: z.string().regex(/^\d+$/),
@@ -53,14 +59,14 @@ const recordSchema = z.object({
   agentLinks: z.array(agentLinkSchema),
   /** Result of the last check that could read the folder. */
   lastState: z.enum(['protected', 'needs-repair']),
-  checkedAt: z.iso.datetime(),
+  checkedAt: z.iso.datetime().transform(toIsoTimestamp),
   /**
    * Version that Restore is putting back right now. After a stop it says that the
    * folder can hold half of the files, and Repair goes on from there.
    */
   unfinishedRestore: z.string().min(1).nullable(),
   /** Set by Unprotect; the backups are deleted some days later. */
-  unprotectedAt: z.iso.datetime().nullable(),
+  unprotectedAt: z.iso.datetime().transform(toIsoTimestamp).nullable(),
 })
 export type RecordFile = z.infer<typeof recordSchema>
 
@@ -118,10 +124,10 @@ export function getRecordStoreFolder(): AbsolutePath | null {
  * @example await readFolderIdentity('/Users/me/.agents/skills/rex')
  */
 export async function readFolderIdentity(
-  path: string,
+  path: AbsolutePath,
 ): Promise<FolderIdentity & { stats: BigIntStats }> {
   const [realParent, stats] = await Promise.all([
-    fs.realpath(dirname(path)),
+    fs.realpath(dirname(path)).then(toAbsolutePath),
     fs.lstat(path, { bigint: true }),
   ])
   return {
@@ -180,7 +186,7 @@ export async function readRecords(): Promise<StoredRecords> {
  * @returns null when it is gone or damaged. Any other failure can pass, so it is thrown.
  */
 async function readRecordFile(
-  recordFolder: string,
+  recordFolder: AbsolutePath,
 ): Promise<RecordFile | null> {
   let text: string
   try {
@@ -211,7 +217,7 @@ async function listStoreFolders(folder: AbsolutePath): Promise<string[]> {
 }
 
 /** First part of a record id: the name of the folder, made safe for a path. */
-function toReadableName(folderName: string): string {
+function toReadableName(folderName: SkillFolderName): string {
   return sanitizeName(folderName).slice(0, RECORD_NAME_MAX_LENGTH)
 }
 
@@ -225,7 +231,7 @@ function toReadableName(folderName: string): string {
  */
 export function isRecordNameOf(
   id: ProtectionRecordId,
-  folderName: string,
+  folderName: SkillFolderName,
 ): boolean {
   // Without the hyphen and the random digits at its end.
   return id.slice(0, -(RECORD_SUFFIX_LENGTH + 1)) === toReadableName(folderName)
@@ -261,7 +267,7 @@ export async function createRecord(
 export async function writeRecord(record: ProtectionRecord): Promise<void> {
   // `parse` drops the two fields that only exist in memory.
   await writeJsonFile(
-    join(record.recordFolder, RECORD_FILE),
+    toAbsolutePath(join(record.recordFolder, RECORD_FILE)),
     recordSchema.parse(record),
   )
 }

@@ -3,10 +3,23 @@ import { join } from 'node:path'
 
 import { SOURCE_DIR } from '@/main/constants'
 import { extractErrorMessage } from '@/main/utils/errors'
+import {
+  type AbsolutePath,
+  type SkillName,
+  toAbsolutePath,
+  toSkillName,
+} from '@/shared/types'
 
 import { agentInstallDirs, formerAgentSkillsDirs } from './agentSkillsDirs'
 import { readSkillLockForMutation, removeSkillFromLock } from './lockFile'
-import { DisplacedEntryError, sanitizeName, unlinkLinkTo } from './skillLayout'
+import type { SkillLockText } from './lockTypes'
+import {
+  DisplacedEntryError,
+  sanitizeName,
+  type SkillFolderName,
+  toSkillFolderName,
+  unlinkLinkTo,
+} from './skillLayout'
 
 /**
  * Removal for the skill manager — a global-scope-only port of the skills
@@ -28,7 +41,7 @@ import { DisplacedEntryError, sanitizeName, unlinkLinkTo } from './skillLayout'
 /** Per-item removal outcome. */
 export interface SkillRemoveItem {
   /** The requested name as passed in — not the resolved lock key. */
-  name: string
+  name: SkillName
   success: boolean
   /** UI-safe failure reason; absent on success. */
   userMessage?: string
@@ -54,18 +67,18 @@ export interface SkillRemoveOutcome {
  *   empty when nothing matches.
  */
 function resolveRemovalTargets(
-  requested: string,
-  lockKeys: readonly string[],
-  folderNames: readonly string[],
-  sourceByKey: Readonly<Record<string, string | undefined>>,
-): string[] {
-  const identityBySanitized = new Map<string, string>()
+  requested: SkillName,
+  lockKeys: readonly SkillName[],
+  folderNames: readonly SkillFolderName[],
+  sourceByKey: Readonly<Record<SkillName, string | undefined>>,
+): SkillName[] {
+  const identityBySanitized = new Map<SkillFolderName, SkillName>()
   // Folder names feed identity first — same precedence as the CLI — so a
   // skill that exists on disk but never made it into the lock still removes.
   // Colliding sanitized identities overwrite here, but removal stays safe:
   // the canonical tree survives while any sibling row still claims it.
   for (const folder of folderNames)
-    identityBySanitized.set(sanitizeName(folder), folder)
+    identityBySanitized.set(sanitizeName(folder), toSkillName(folder))
   for (const key of lockKeys) identityBySanitized.set(sanitizeName(key), key)
   // An exact raw lock key always wins over sanitized identity: two rows can
   // share one canonical directory, and the prune flow must remove the record
@@ -80,7 +93,7 @@ function resolveRemovalTargets(
  * List canonical skill folder names for removal resolution — the CLI's
  * scan of `~/.agents/skills`. Hidden entries and non-directories are skipped.
  */
-async function scanCanonicalFolderNames(): Promise<string[]> {
+async function scanCanonicalFolderNames(): Promise<SkillFolderName[]> {
   let entries
   try {
     entries = await fs.readdir(SOURCE_DIR, { withFileTypes: true })
@@ -89,7 +102,7 @@ async function scanCanonicalFolderNames(): Promise<string[]> {
   }
   return entries
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-    .map((entry) => entry.name)
+    .map((entry) => toSkillFolderName(entry.name))
 }
 
 /**
@@ -101,20 +114,20 @@ async function scanCanonicalFolderNames(): Promise<string[]> {
  * @throws DisplacedEntryError when a newer entry could not be put back.
  * @example await removeAgentSlots('old-skill')
  */
-async function removeAgentSlots(sanitized: string): Promise<void> {
-  const canonicalDir = join(SOURCE_DIR, sanitized)
+async function removeAgentSlots(sanitized: SkillFolderName): Promise<void> {
+  const canonicalDir = toAbsolutePath(join(SOURCE_DIR, sanitized))
   const cleanups = [
     // Install folders: symlinks, copies, or files all go.
     ...agentInstallDirs().map((skillsDir) => ({
-      path: join(skillsDir, sanitized),
-      clean: async (path: string): Promise<void> =>
+      path: toAbsolutePath(join(skillsDir, sanitized)),
+      clean: async (path: AbsolutePath): Promise<void> =>
         fs.rm(path, { recursive: true, force: true }),
     })),
     // Folders the CLI no longer installs into: only a link an older install left,
     // which would dangle once the skill is gone.
     ...formerAgentSkillsDirs().map((skillsDir) => ({
-      path: join(skillsDir, sanitized),
-      clean: async (path: string): Promise<void> => {
+      path: toAbsolutePath(join(skillsDir, sanitized)),
+      clean: async (path: AbsolutePath): Promise<void> => {
         await unlinkLinkTo(canonicalDir, path)
       },
     })),
@@ -145,11 +158,11 @@ async function removeAgentSlots(sanitized: string): Promise<void> {
  */
 /** Options threading the outer batch checkpoint into per-row lock commits. */
 export interface SkillManagerRemoveOptions {
-  onLockCommit?: (committedLockBytes: string) => Promise<void>
+  onLockCommit?: (committedLockBytes: SkillLockText) => Promise<void>
 }
 
 export async function removeSkills(
-  names: readonly string[],
+  names: readonly SkillName[],
   options: SkillManagerRemoveOptions = {},
 ): Promise<SkillRemoveOutcome> {
   let lock
@@ -169,9 +182,9 @@ export async function removeSkills(
       })),
     }
   }
-  const lockKeys = Object.keys(lock.skills)
+  const lockKeys = Object.keys(lock.skills).map(toSkillName)
   let remainingLockKeys = lockKeys
-  const sourceByKey: Record<string, string | undefined> = {}
+  const sourceByKey: Record<SkillName, string | undefined> = {}
   for (const key of lockKeys) {
     const source = lock.skills[key]?.source
     sourceByKey[key] = typeof source === 'string' ? source : undefined
@@ -196,7 +209,7 @@ export async function removeSkills(
         })
         continue
       }
-      const recordedAgain: string[] = []
+      const recordedAgain: SkillName[] = []
       for (const key of targets) {
         const sanitized = sanitizeName(key)
         const canonicalDir = join(SOURCE_DIR, sanitized)

@@ -8,6 +8,12 @@ import { SOURCE_DIR } from '@/main/constants'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
 import { fsyncPath, fsyncPathOrThrow } from '@/main/utils/fsyncPath'
+import {
+  type AbsolutePath,
+  type SkillName,
+  toAbsolutePath,
+  toSkillName,
+} from '@/shared/types'
 
 import {
   decodeUtf8Lossless,
@@ -25,6 +31,12 @@ import {
   replaceTornLockRecoveryCopy,
 } from '../skillLockRecovery'
 
+import {
+  type CanonicalCopyHash,
+  type SkillLockText,
+  toCanonicalCopyHash,
+  toSkillLockText,
+} from './lockTypes'
 import { sanitizeName } from './skillLayout'
 
 /**
@@ -78,10 +90,11 @@ export interface SkillLockFile {
  * @returns Absolute path of `.skill-lock.json`.
  * @example getSkillLockPath() // => '/Users/me/.agents/.skill-lock.json'
  */
-function getSkillLockPath(): string {
+function getSkillLockPath(): AbsolutePath {
   const xdgStateHome = process.env.XDG_STATE_HOME
-  if (xdgStateHome) return join(xdgStateHome, 'skills', '.skill-lock.json')
-  return join(homedir(), '.agents', '.skill-lock.json')
+  if (xdgStateHome)
+    return toAbsolutePath(join(xdgStateHome, 'skills', '.skill-lock.json'))
+  return toAbsolutePath(join(homedir(), '.agents', '.skill-lock.json'))
 }
 
 function createEmptyLock(): SkillLockFile {
@@ -98,7 +111,7 @@ type ParsedSkillLock =
   | { kind: 'corrupt' }
 
 /** Parse lock bytes once so lenient reads, removal, and recovery share the same shape rules. */
-function parseSkillLockContent(content: string): ParsedSkillLock {
+function parseSkillLockContent(content: SkillLockText): ParsedSkillLock {
   let parsed: unknown
   try {
     parsed = JSON.parse(content)
@@ -122,12 +135,15 @@ function parseSkillLockContent(content: string): ParsedSkillLock {
 }
 
 /** Journal pathname recording an in-flight preserving lock publication. */
-function publicationJournalPath(lockPath: string): string {
-  return `${lockPath}.publication-journal`
+function publicationJournalPath(lockPath: AbsolutePath): AbsolutePath {
+  return toAbsolutePath(`${lockPath}.publication-journal`)
 }
 
 /** True when a candidate is this lock's own displaced sidecar in the same directory. */
-function isDisplacedPathForLock(lockPath: string, candidate: string): boolean {
+function isDisplacedPathForLock(
+  lockPath: AbsolutePath,
+  candidate: string,
+): boolean {
   return (
     dirname(candidate) === dirname(lockPath) &&
     basename(candidate).startsWith(`${basename(lockPath)}.displaced-`)
@@ -135,7 +151,10 @@ function isDisplacedPathForLock(lockPath: string, candidate: string): boolean {
 }
 
 /** True when a candidate is this lock's own publication temp in the same directory. */
-function isTemporaryPathForLock(lockPath: string, candidate: string): boolean {
+function isTemporaryPathForLock(
+  lockPath: AbsolutePath,
+  candidate: string,
+): boolean {
   return (
     dirname(candidate) === dirname(lockPath) &&
     basename(candidate).startsWith(`${basename(lockPath)}.tmp-`)
@@ -143,7 +162,10 @@ function isTemporaryPathForLock(lockPath: string, candidate: string): boolean {
 }
 
 /** True when a candidate is this lock's own immutable proposal copy in the same directory. */
-function isProposalPathForLock(lockPath: string, candidate: string): boolean {
+function isProposalPathForLock(
+  lockPath: AbsolutePath,
+  candidate: string,
+): boolean {
   return (
     dirname(candidate) === dirname(lockPath) &&
     basename(candidate).startsWith(`${basename(lockPath)}.proposal-`)
@@ -151,7 +173,10 @@ function isProposalPathForLock(lockPath: string, candidate: string): boolean {
 }
 
 /** True when a candidate is this lock's own preserved occupant in the same directory. */
-function isOccupantPathForLock(lockPath: string, candidate: string): boolean {
+function isOccupantPathForLock(
+  lockPath: AbsolutePath,
+  candidate: string,
+): boolean {
   return (
     dirname(candidate) === dirname(lockPath) &&
     basename(candidate).startsWith(`${basename(lockPath)}.occupant-`)
@@ -161,13 +186,13 @@ function isOccupantPathForLock(lockPath: string, candidate: string): boolean {
 /** Durable roll-forward metadata for one publication that v0.37.0 started. */
 interface PublicationJournal {
   version: 3
-  displacedPath: string
-  temporaryPath: string
-  proposalPath: string
-  rowKey: string
+  displacedPath: AbsolutePath
+  temporaryPath: AbsolutePath
+  proposalPath: AbsolutePath
+  rowKey: SkillName
   expectedPublishedEntry: SkillLockEntry
   /** Canonical tree whose hash must match the expected row before recovery retires. */
-  canonicalDir: string
+  canonicalDir: AbsolutePath
   /**
    * Every preserved generation in the exact order recovery observed it. `bytes`
    * entries are valid live generations journaled before their inode could tear;
@@ -179,8 +204,8 @@ interface PublicationJournal {
 
 /** One chronologically ordered preserved lock generation in a publication journal. */
 type PublicationGenerationRecord = {
-  bytes?: string
-  path?: string
+  bytes?: SkillLockText
+  path?: AbsolutePath
   own?: boolean
 }
 
@@ -198,7 +223,7 @@ type PublicationJournalRead =
  */
 /** Validate the transaction identity fields every journal version must bind. */
 function hasValidJournalCore(
-  lockPath: string,
+  lockPath: AbsolutePath,
   candidate: Partial<PublicationJournal>,
 ): boolean {
   return (
@@ -230,7 +255,7 @@ function hasValidJournalRowBinding(
 
 /** Validate the optional preserved-generation lists carried by v2 journals. */
 function hasValidJournalGenerations(
-  lockPath: string,
+  lockPath: AbsolutePath,
   candidate: Partial<PublicationJournal>,
 ): boolean {
   if (candidate.generations === undefined) return true
@@ -263,7 +288,7 @@ function hasValidJournalGenerations(
 }
 
 function isPublicationJournalShape(
-  lockPath: string,
+  lockPath: AbsolutePath,
   parsed: unknown,
 ): parsed is PublicationJournal {
   if (typeof parsed !== 'object' || parsed === null) return false
@@ -285,7 +310,7 @@ function isPublicationJournalShape(
  * @example await readPublicationJournal('/state/skills/.skill-lock.json')
  */
 async function readPublicationJournal(
-  lockPath: string,
+  lockPath: AbsolutePath,
 ): Promise<PublicationJournalRead> {
   let raw: string
   try {
@@ -326,7 +351,7 @@ async function readPublicationJournal(
  * @example await writePublicationJournal(lockPath, journal)
  */
 async function writePublicationJournal(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
 ): Promise<void> {
   const journalPath = publicationJournalPath(lockPath)
@@ -356,8 +381,8 @@ async function writePublicationJournal(
  * @example lockBytesHaveExpectedRow(bytes, 'alpha', row) // => true
  */
 function lockBytesHaveExpectedRow(
-  bytes: string,
-  rowKey: string,
+  bytes: SkillLockText,
+  rowKey: SkillName,
   expectedEntry: SkillLockEntry,
 ): boolean {
   const parsed = parseSkillLockContent(bytes)
@@ -377,7 +402,9 @@ function lockBytesHaveExpectedRow(
  * cannot decode exactly can never be a valid lock generation, so they carry no
  * mergeable evidence either way.
  */
-async function readFileIfPresent(path: string): Promise<string | undefined> {
+async function readFileIfPresent(
+  path: AbsolutePath,
+): Promise<SkillLockText | undefined> {
   try {
     return decodeUtf8Lossless(await fs.readFile(path))
   } catch (error) {
@@ -407,12 +434,12 @@ async function readFileIfPresent(path: string): Promise<string | undefined> {
  * @example mergePublicationGenerations(live, displaced, proposal, 'alpha', row, [])
  */
 function mergePublicationGenerations(
-  liveBytes: string | undefined,
-  orderedEvidenceBytes: readonly (string | undefined)[],
-  proposalBytes: string,
-  rowKey: string,
+  liveBytes: SkillLockText | undefined,
+  orderedEvidenceBytes: readonly (SkillLockText | undefined)[],
+  proposalBytes: SkillLockText,
+  rowKey: SkillName,
   expectedEntry: SkillLockEntry | undefined,
-): string {
+): SkillLockText {
   const baselineParsed = parseSkillLockContent(proposalBytes)
   /* v8 ignore next 3 -- every caller validates proposal bytes first: the mutation path gates them through lockBytesHaveExpectedRow (which returns false for non-valid content) and the observation path reads them through readJournalProposal, so only a refactor breaking that invariant reaches this throw */
   if (baselineParsed.kind !== 'valid') {
@@ -431,7 +458,7 @@ function mergePublicationGenerations(
   }
 
   const missing = Symbol('missing')
-  const rowAt = (lock: SkillLockFile, key: string): unknown =>
+  const rowAt = (lock: SkillLockFile, key: SkillName): unknown =>
     Object.prototype.hasOwnProperty.call(lock.skills, key)
       ? lock.skills[key]
       : missing
@@ -446,9 +473,9 @@ function mergePublicationGenerations(
   // Null-prototype rows are required for literal keys such as `__proto__`;
   // assignment into a normal object would invoke the inherited setter instead.
   merged.skills = Object.create(null) as Record<string, SkillLockEntry>
-  const keys = new Set<string>(Object.keys(baseline.skills))
+  const keys = new Set<SkillName>(Object.keys(baseline.skills).map(toSkillName))
   for (const generation of generations) {
-    for (const key of Object.keys(generation.skills)) keys.add(key)
+    for (const key of Object.keys(generation.skills)) keys.add(toSkillName(key))
   }
   for (const key of keys) {
     if (key === rowKey && expectedEntry !== undefined) continue
@@ -483,11 +510,11 @@ function mergePublicationGenerations(
     if (selected === undefined) delete merged[field]
     else merged[field] = structuredClone(selected)
   }
-  return JSON.stringify(merged, null, 2)
+  return toSkillLockText(JSON.stringify(merged, null, 2))
 }
 
 /** Throw when two raw lock keys would own the same canonical directory. */
-function assertNoSanitizedKeyCollision(bytes: string): void {
+function assertNoSanitizedKeyCollision(bytes: SkillLockText): void {
   const parsed = parseSkillLockContent(bytes)
   /* v8 ignore next 3 -- the merged bytes reaching this collision check are JSON.stringify output of an already-valid lock document produced by mergePublicationGenerations, so they always parse valid; only a hand-crafted call outside that invariant reaches this throw */
   if (parsed.kind !== 'valid') {
@@ -507,7 +534,10 @@ function assertNoSanitizedKeyCollision(bytes: string): void {
 }
 
 /** True when two valid lock byte strings describe the same JSON value. */
-function lockBytesSemanticallyEqual(first: string, second: string): boolean {
+function lockBytesSemanticallyEqual(
+  first: SkillLockText,
+  second: SkillLockText,
+): boolean {
   try {
     return stableJson(JSON.parse(first)) === stableJson(JSON.parse(second))
   } catch {
@@ -518,7 +548,7 @@ function lockBytesSemanticallyEqual(first: string, second: string): boolean {
 /** What the skill folder says about the row an interrupted update meant to record. */
 interface VerifiedPublicationTree {
   /** Digest of the folder, or null when the folder is gone. */
-  canonicalHash: string | null
+  canonicalHash: CanonicalCopyHash | null
   /** Row that must be published, or undefined when no folder backs it. */
   expectedEntry: SkillLockEntry | undefined
 }
@@ -607,7 +637,7 @@ async function assertPublicationTreeUnchanged(
 }
 
 /** Stats of what a path leads to, or undefined when nothing is there. */
-async function readFolderStats(path: string): Promise<Stats | undefined> {
+async function readFolderStats(path: AbsolutePath): Promise<Stats | undefined> {
   try {
     return await fs.stat(path)
   } catch (error) {
@@ -618,7 +648,7 @@ async function readFolderStats(path: string): Promise<Stats | undefined> {
 
 /** Retire publication artifacts only after live bytes and the canonical tree verify. */
 async function retireResolvedPublicationJournal(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
 ): Promise<void> {
   // The final publication decision has already reconciled torn state. Doing it
@@ -656,9 +686,9 @@ async function retireResolvedPublicationJournal(
  * @example await journalAcceptedGenerationBeforeVerification(lockPath, journal, bytes)
  */
 async function journalAcceptedGenerationBeforeVerification(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
-  bytes: string,
+  bytes: SkillLockText,
 ): Promise<void> {
   const lastRecord = (journal.generations ?? []).at(-1)
   const alreadyJournaled =
@@ -678,12 +708,12 @@ async function journalAcceptedGenerationBeforeVerification(
 
 /** Read every durable generation named by a publication journal. */
 async function readPublicationGenerationInputs(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
 ): Promise<{
-  displacedBytes: string | undefined
-  tornBytes: string | undefined
-  occupantBytes: (string | undefined)[]
+  displacedBytes: SkillLockText | undefined
+  tornBytes: SkillLockText | undefined
+  occupantBytes: (SkillLockText | undefined)[]
 }> {
   // Malformed bytes are evidence-shaped state, not absence: two different
   // malformed occupants must fingerprint differently or the stability check
@@ -700,8 +730,10 @@ async function readPublicationGenerationInputs(
     displacedRaw === undefined
       ? undefined
       : (decodeUtf8Lossless(displacedRaw) ??
-        `\x00malformed-utf8:${createHash('sha256').update(displacedRaw).digest('hex')}`)
-  const occupantBytes: (string | undefined)[] = []
+        toSkillLockText(
+          `\x00malformed-utf8:${createHash('sha256').update(displacedRaw).digest('hex')}`,
+        ))
+  const occupantBytes: (SkillLockText | undefined)[] = []
   // A `.recovering` incident can coexist with the publication journal. Its rows
   // are the oldest evidence here: publication must merge them or its own live
   // copy would supersede the only record of an unrelated row.
@@ -714,12 +746,12 @@ async function readPublicationGenerationInputs(
   // exists — the fresh re-read is a NEW observation and must take precedence
   // AFTER every historical snapshot, or replaying the stale inline copy later
   // would reverse edits a writer made to the same inode.
-  const occupantPaths: string[] = []
+  const occupantPaths: AbsolutePath[] = []
   const isOwnCopy = journaledOwnCopyBytes(journal, undefined)
   // External inline records always replay at their recorded positions: they
   // are durable observations of other writers, and publishing identical bytes
   // later can never revoke evidence that was already established.
-  const inlineExternal: string[] = []
+  const inlineExternal: SkillLockText[] = []
   for (const record of journal.generations ?? []) {
     if (record.own === true) continue
     if (record.bytes !== undefined) {
@@ -735,7 +767,7 @@ async function readPublicationGenerationInputs(
   // matching any journaled observation are that same generation, already in
   // the merge at its original position, while unmatched bytes are genuinely
   // new evidence and correctly win as the newest observation.
-  const alreadyObserved = (bytes: string | undefined): boolean =>
+  const alreadyObserved = (bytes: SkillLockText | undefined): boolean =>
     bytes !== undefined &&
     inlineExternal.some((inline) => lockBytesSemanticallyEqual(inline, bytes))
   if (!isOwnCopy(displacedBytes) && !alreadyObserved(displacedBytes)) {
@@ -764,9 +796,9 @@ async function readPublicationGenerationInputs(
  */
 /** Mutable generation inputs shared across one reconciliation's bounded retries. */
 type PublicationGenerationState = {
-  displacedBytes: string | undefined
-  tornBytes: string | undefined
-  occupantBytes: (string | undefined)[]
+  displacedBytes: SkillLockText | undefined
+  tornBytes: SkillLockText | undefined
+  occupantBytes: (SkillLockText | undefined)[]
 }
 
 /**
@@ -781,10 +813,10 @@ type PublicationGenerationState = {
  * @example orderedPublicationEvidence(torn, displaced, occupants)
  */
 function orderedPublicationEvidence(
-  tornBytes: string | undefined,
-  displacedBytes: string | undefined,
-  occupantBytes: readonly (string | undefined)[],
-): (string | undefined)[] {
+  tornBytes: SkillLockText | undefined,
+  displacedBytes: SkillLockText | undefined,
+  occupantBytes: readonly (SkillLockText | undefined)[],
+): (SkillLockText | undefined)[] {
   return [
     validLockBytes(tornBytes),
     validLockBytes(displacedBytes),
@@ -793,7 +825,9 @@ function orderedPublicationEvidence(
 }
 
 /** Narrow a generation to bytes parseable as a valid lock, dropping corrupt input. */
-function validLockBytes(bytes: string | undefined): string | undefined {
+function validLockBytes(
+  bytes: SkillLockText | undefined,
+): SkillLockText | undefined {
   return bytes !== undefined && parseSkillLockContent(bytes).kind === 'valid'
     ? bytes
     : undefined
@@ -802,12 +836,12 @@ function validLockBytes(bytes: string | undefined): string | undefined {
 /** Exact bytes recovery itself published, journaled across restarts and in-memory. */
 function journaledOwnCopyBytes(
   journal: PublicationJournal,
-  inMemoryBytes: string | undefined,
-): (bytes: string | undefined) => boolean {
+  inMemoryBytes: SkillLockText | undefined,
+): (bytes: SkillLockText | undefined) => boolean {
   const ownBytes = (journal.generations ?? [])
     .filter((record) => record.own === true && record.bytes !== undefined)
     .map((record) => record.bytes)
-    .filter((bytes): bytes is string => bytes !== undefined)
+    .filter((bytes): bytes is SkillLockText => bytes !== undefined)
   if (inMemoryBytes !== undefined) ownBytes.push(inMemoryBytes)
   return (bytes) =>
     bytes !== undefined &&
@@ -829,13 +863,13 @@ function journaledOwnCopyBytes(
  * @example await finalizeAcceptedPublication(lockPath, journal, proposal, undefined, generations)
  */
 async function finalizeAcceptedPublication(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
-  proposalBytes: string,
-  recoveryPublishedBytes: string | undefined,
+  proposalBytes: SkillLockText,
+  recoveryPublishedBytes: SkillLockText | undefined,
   generations: PublicationGenerationState,
   expectedEntry: SkillLockEntry | undefined,
-): Promise<string | undefined> {
+): Promise<SkillLockText | undefined> {
   await assertPublicationTreeUnchanged(journal, expectedEntry)
   // The walk is long: the proposal must still be byte-identical afterward, or
   // the decision inputs no longer describe a stable transaction.
@@ -927,12 +961,17 @@ async function finalizeAcceptedPublication(
  * @example await journalOccupantMoveIntent(lockPath, journal, live, own)
  */
 async function journalOccupantMoveIntent(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
-  liveBytes: string | undefined,
-  recoveryPublishedBytes: string | undefined,
-): Promise<{ occupantPath: string; liveEvidenceBytes: string | undefined }> {
-  const occupantPath = `${lockPath}.occupant-${process.pid}-${randomUUID()}`
+  liveBytes: SkillLockText | undefined,
+  recoveryPublishedBytes: SkillLockText | undefined,
+): Promise<{
+  occupantPath: AbsolutePath
+  liveEvidenceBytes: SkillLockText | undefined
+}> {
+  const occupantPath = toAbsolutePath(
+    `${lockPath}.occupant-${process.pid}-${randomUUID()}`,
+  )
   const liveIsOwnCopy = journaledOwnCopyBytes(
     journal,
     recoveryPublishedBytes,
@@ -969,12 +1008,12 @@ async function journalOccupantMoveIntent(
  * @example await moveAndJournalLiveOccupant(lockPath, journal, aside, own)
  */
 async function moveAndJournalLiveOccupant(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
-  occupantPath: string,
-  recoveryPublishedBytes: string | undefined,
-): Promise<string | undefined> {
-  let movedOccupantPath: string | undefined
+  occupantPath: AbsolutePath,
+  recoveryPublishedBytes: SkillLockText | undefined,
+): Promise<SkillLockText | undefined> {
+  let movedOccupantPath: AbsolutePath | undefined
   try {
     await fs.rename(lockPath, occupantPath)
     movedOccupantPath = occupantPath
@@ -1007,10 +1046,10 @@ async function moveAndJournalLiveOccupant(
  * @example await journalMovedOccupantBytes(lockPath, journal, bytes, own)
  */
 async function journalMovedOccupantBytes(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
-  occupantBytes: string | undefined,
-  recoveryPublishedBytes: string | undefined,
+  occupantBytes: SkillLockText | undefined,
+  recoveryPublishedBytes: SkillLockText | undefined,
 ): Promise<void> {
   if (
     occupantBytes === undefined ||
@@ -1043,9 +1082,9 @@ async function journalMovedOccupantBytes(
  * @example await claimVacancyWithPreparedCopy(lockPath, journal, bytes) // => true
  */
 async function claimVacancyWithPreparedCopy(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
-  publishBytes: string,
+  publishBytes: SkillLockText,
   expectedEntry: SkillLockEntry | undefined,
 ): Promise<boolean> {
   const preparedCopyPath = await prepareIndependentRecoveryCopy(
@@ -1087,10 +1126,10 @@ async function claimVacancyWithPreparedCopy(
 }
 
 async function reconcilePublicationToProposal(
-  lockPath: string,
+  lockPath: AbsolutePath,
   journal: PublicationJournal,
-  proposalBytes: string,
-): Promise<string> {
+  proposalBytes: SkillLockText,
+): Promise<SkillLockText> {
   // The tree must already match the row before any repair publishes it. A
   // mismatch is unresolved transaction state, not something a lock write may heal.
   const { expectedEntry } = await verifyPublicationTree(journal)
@@ -1129,7 +1168,7 @@ async function reconcilePublicationToProposal(
     tornBytes: initialInputs.tornBytes,
     occupantBytes: initialInputs.occupantBytes,
   }
-  let recoveryPublishedBytes: string | undefined
+  let recoveryPublishedBytes: SkillLockText | undefined
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const evaluation = await evaluateLivePublication(
@@ -1244,8 +1283,8 @@ async function reconcilePublicationToProposal(
  * @example await readJournalFallback('/state/skills/.skill-lock.json')
  */
 export async function readJournalFallback(
-  lockPath: string,
-): Promise<string | null> {
+  lockPath: AbsolutePath,
+): Promise<SkillLockText | null> {
   const journalRead = await readPublicationJournal(lockPath)
   if (journalRead.status === 'absent')
     return (await readTornLockRecoverySelection(lockPath))?.bytes ?? null
@@ -1275,7 +1314,7 @@ export async function readJournalFallback(
 /** Read and validate the independent proposal copy fail-closed. */
 async function readJournalProposal(
   journal: PublicationJournal,
-): Promise<string> {
+): Promise<SkillLockText> {
   const proposalBytes = await readFileIfPresent(journal.proposalPath)
   if (proposalBytes === undefined) {
     throw new Error(
@@ -1294,7 +1333,7 @@ async function readJournalProposal(
   return proposalBytes
 }
 
-type PublicationRecoveryCommitListener = (bytes: string) => void
+type PublicationRecoveryCommitListener = (bytes: SkillLockText) => void
 let publicationRecoveryCommitListener:
   PublicationRecoveryCommitListener | undefined
 
@@ -1307,7 +1346,7 @@ let publicationRecoveryCommitListener:
  * @param listener - Callback receiving exact live bytes committed by recovery.
  * @example setPublicationRecoveryCommitListener((bytes) => checkpoint(bytes))
  */
-let skillLockCommitListener: ((bytes: string) => void) | undefined
+let skillLockCommitListener: ((bytes: SkillLockText) => void) | undefined
 
 /**
  * Register the serialized-mutex checkpoint sink for every successful lock
@@ -1318,7 +1357,7 @@ let skillLockCommitListener: ((bytes: string) => void) | undefined
  * @example setSkillLockCommitListener((bytes) => checkpoint(bytes))
  */
 export function setSkillLockCommitListener(
-  listener: (bytes: string) => void,
+  listener: (bytes: SkillLockText) => void,
 ): void {
   skillLockCommitListener = listener
 }
@@ -1340,8 +1379,8 @@ export function setPublicationRecoveryCommitListener(
  * @example await recoverPublicationJournal('/state/skills/.skill-lock.json')
  */
 async function recoverPublicationJournal(
-  lockPath: string,
-): Promise<string | undefined> {
+  lockPath: AbsolutePath,
+): Promise<SkillLockText | undefined> {
   const journalRead = await readPublicationJournal(lockPath)
   if (journalRead.status === 'absent') {
     const tornBytes = await reconcileTornLockRecoveryForWrite(lockPath)
@@ -1380,7 +1419,7 @@ async function recoverPublicationJournal(
  * @example await reconcileSkillLockForMutation()
  */
 export async function reconcileSkillLockForMutation(): Promise<
-  string | undefined
+  SkillLockText | undefined
 > {
   return recoverPublicationJournal(getSkillLockPath())
 }
@@ -1388,23 +1427,23 @@ export async function reconcileSkillLockForMutation(): Promise<
 class SkillLockObservationChangedError extends Error {}
 
 type ObservedSkillLockState = {
-  liveBytes?: string
+  liveBytes?: SkillLockText
   journalRead: PublicationJournalRead
-  proposalBytes?: string
-  displacedBytes?: string
-  occupantBytes: (string | undefined)[]
+  proposalBytes?: SkillLockText
+  displacedBytes?: SkillLockText
+  occupantBytes: (SkillLockText | undefined)[]
   tornBytes?: TornLockRecoverySelection | null
-  tornEvidenceBytes?: string
+  tornEvidenceBytes?: SkillLockText
   /** Null when the skill folder is gone. */
-  canonicalHash?: string | null
+  canonicalHash?: CanonicalCopyHash | null
   expectedEntry?: SkillLockEntry
 }
 
 /** Observe every lock generation that read-only evaluation is allowed to use. */
 async function observeSkillLockState(
-  lockPath: string,
+  lockPath: AbsolutePath,
 ): Promise<ObservedSkillLockState> {
-  let liveBytes: string | undefined
+  let liveBytes: SkillLockText | undefined
   try {
     // Malformed UTF-8 decodes lossy in place: route it through an unparseable
     // sentinel so evaluation treats the occupant as the invalid generation it
@@ -1413,7 +1452,9 @@ async function observeSkillLockState(
     const decoded = decodeUtf8Lossless(raw)
     liveBytes =
       decoded ??
-      `\x00malformed-utf8:${createHash('sha256').update(raw).digest('hex')}`
+      toSkillLockText(
+        `\x00malformed-utf8:${createHash('sha256').update(raw).digest('hex')}`,
+      )
   } catch (error) {
     if (!isMissingPathError(error)) throw error
   }
@@ -1442,14 +1483,14 @@ async function observeSkillLockState(
  * @example await observeJournaledSkillLockState(lockPath, live, journalRead)
  */
 async function observeJournaledSkillLockState(
-  lockPath: string,
-  liveBytes: string | undefined,
+  lockPath: AbsolutePath,
+  liveBytes: SkillLockText | undefined,
   journalRead: PublicationJournalRead & { status: 'valid' },
 ): Promise<ObservedSkillLockState> {
   // Hash first, then re-read the journal. A transaction that changes or retires
   // during that long walk is observation evidence to retry, not a missing proposal.
   const initialJournal = journalRead.journal
-  let proposalBytes: string
+  let proposalBytes: SkillLockText
   try {
     proposalBytes = await readJournalProposal(initialJournal)
   } catch (error) {
@@ -1552,7 +1593,7 @@ function skillLockObservationFingerprint(
 /** Evaluate one stable observed generation set without mutating recovery state. */
 async function evaluateObservedSkillLockState(
   observed: ObservedSkillLockState,
-): Promise<string | null> {
+): Promise<SkillLockText | null> {
   if (observed.journalRead.status === 'absent') {
     if (
       observed.liveBytes !== undefined &&
@@ -1603,7 +1644,7 @@ async function evaluateObservedSkillLockState(
       observed.displacedBytes,
       observed.occupantBytes,
     ),
-    observed.proposalBytes ?? '',
+    observed.proposalBytes ?? toSkillLockText(''),
     journal.rowKey,
     observed.expectedEntry,
   )
@@ -1612,7 +1653,7 @@ async function evaluateObservedSkillLockState(
 }
 
 /** Read lock bytes, mapping only a missing lock to null while preserving real I/O errors. */
-async function readSkillLockContent(): Promise<string | null> {
+async function readSkillLockContent(): Promise<SkillLockText | null> {
   const lockPath = getSkillLockPath()
   // Publication recovery can finish, mutate its occupant list, or expose a torn
   // generation while the canonical hash walk is in progress. Evaluate only a
@@ -1621,7 +1662,7 @@ async function readSkillLockContent(): Promise<string | null> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     let before: ObservedSkillLockState
     let after: ObservedSkillLockState
-    let content: string | null
+    let content: SkillLockText | null
     try {
       before = await observeSkillLockState(lockPath)
       content = await evaluateObservedSkillLockState(before)
@@ -1667,7 +1708,7 @@ export async function readSkillLock(): Promise<SkillLockFile> {
  * @example await readRecordedSkills() // => { tdd: { source: 'mattpocock/skills', ... } }
  */
 export async function readRecordedSkills(): Promise<Record<
-  string,
+  SkillName,
   unknown
 > | null> {
   const content = await readSkillLockContent()
@@ -1701,7 +1742,7 @@ function stableJson(value: unknown): string {
  * leaves a harmless copy behind, so it must not turn a finished removal into an
  * error.
  */
-async function endPublishedRepair(lockPath: string): Promise<void> {
+async function endPublishedRepair(lockPath: AbsolutePath): Promise<void> {
   try {
     await removeTornRecoveryArtifacts(lockPath)
   } catch (error) {
@@ -1714,7 +1755,9 @@ async function endPublishedRepair(lockPath: string): Promise<void> {
 }
 
 /** Best-effort directory durability for an already committed lock pathname. */
-async function fsyncCommittedLockDirectory(lockPath: string): Promise<void> {
+async function fsyncCommittedLockDirectory(
+  lockPath: AbsolutePath,
+): Promise<void> {
   try {
     await fsyncPath(dirname(lockPath))
   } catch (error) {
@@ -1727,8 +1770,8 @@ async function fsyncCommittedLockDirectory(lockPath: string): Promise<void> {
 }
 
 type LivePublicationEvaluation =
-  | { status: 'accepted'; bytes: string }
-  | { status: 'conflict'; bytes: string }
+  | { status: 'accepted'; bytes: SkillLockText }
+  | { status: 'conflict'; bytes: SkillLockText }
   | { status: 'invalid' }
   | { status: 'missing' }
   | { status: 'unreadable' }
@@ -1746,11 +1789,11 @@ type LivePublicationEvaluation =
  * @example await evaluateLivePublication(path, 'alpha', row)
  */
 async function evaluateLivePublication(
-  lockPath: string,
-  rowKey: string,
+  lockPath: AbsolutePath,
+  rowKey: SkillName,
   expectedEntry: SkillLockEntry | undefined,
 ): Promise<LivePublicationEvaluation> {
-  let bytes: string
+  let bytes: SkillLockText
   try {
     const decoded = decodeUtf8Lossless(await fs.readFile(lockPath))
     if (decoded === undefined) return { status: 'invalid' }
@@ -1788,12 +1831,12 @@ async function evaluateLivePublication(
  */
 async function writeSkillLock(
   lock: SkillLockFile,
-  replacedBytes: string | undefined,
-): Promise<string | undefined> {
+  replacedBytes: SkillLockText | undefined,
+): Promise<SkillLockText | undefined> {
   const lockPath = getSkillLockPath()
   await fs.mkdir(dirname(lockPath), { recursive: true })
   const tmpPath = `${lockPath}.tmp-${process.pid}-${randomUUID()}`
-  const content = JSON.stringify(lock, null, 2)
+  const content = toSkillLockText(JSON.stringify(lock, null, 2))
   try {
     await fs.writeFile(tmpPath, content, 'utf-8')
     await fsyncPath(tmpPath)
@@ -1859,15 +1902,15 @@ export async function readSkillLockForMutation(): Promise<SkillLockFile> {
  */
 async function readLiveSkillLock(): Promise<{
   lock: SkillLockFile
-  liveBytes: string | undefined
+  liveBytes: SkillLockText | undefined
 }> {
   const lockPath = getSkillLockPath()
   // Reconcile any interrupted publication before validation: removal must decide
   // from the recovered live lock, not from read-only fallback bytes whose
   // transaction may later be aborted.
   await recoverPublicationJournal(lockPath)
-  let content: string | undefined
-  let liveBytes: string | undefined
+  let content: SkillLockText | undefined
+  let liveBytes: SkillLockText | undefined
   try {
     // Validate the original buffer before decoding: lossy replacement would
     // silently rewrite unrelated rows and then certify the changed bytes.
@@ -1901,15 +1944,15 @@ async function readLiveSkillLock(): Promise<{
  * @example await computeCanonicalCopyHash('/Users/me/.agents/skills/a')
  */
 export async function computeCanonicalCopyHash(
-  skillDir: string,
-): Promise<string> {
+  skillDir: AbsolutePath,
+): Promise<CanonicalCopyHash> {
   const records: string[] = []
   const rootStats = await fs.lstat(skillDir)
   records.push(`root:${(rootStats.mode & 0o777).toString(8)}`)
-  const collect = async (currentDir: string): Promise<void> => {
+  const collect = async (currentDir: AbsolutePath): Promise<void> => {
     const entries = await fs.readdir(currentDir, { withFileTypes: true })
     for (const entry of entries) {
-      const fullPath = join(currentDir, entry.name)
+      const fullPath = toAbsolutePath(join(currentDir, entry.name))
       const rel = JSON.stringify(relative(skillDir, fullPath))
       const stats = await fs.lstat(fullPath)
       const mode = (stats.mode & 0o777).toString(8)
@@ -1952,7 +1995,7 @@ export async function computeCanonicalCopyHash(
     hash.update(':')
     hash.update(record)
   }
-  return hash.digest('hex')
+  return toCanonicalCopyHash(hash.digest('hex'))
 }
 
 /**
@@ -2000,11 +2043,11 @@ function isValidLockEntryShape(entry: SkillLockEntry): boolean {
  * @example await removeSkillFromLock('tdd') // => { removed: true, committedBytes: '{ ... }' }
  */
 export async function removeSkillFromLock(
-  rawName: string,
+  rawName: SkillName,
   reviewedEntry?: SkillLockEntry,
 ): Promise<{
   removed: boolean
-  committedBytes?: string
+  committedBytes?: SkillLockText
   isRecordedAgain?: true
 }> {
   // `npx skills` can record a skill between the read and the write. Start again

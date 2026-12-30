@@ -26,6 +26,8 @@ import {
   vi,
 } from 'vitest'
 
+import { toSkillName, toAbsolutePath } from '@/shared/types'
+
 import { writeInstalledSkill } from './installedSkillFixture'
 import type { SkillLockEntry, SkillLockFile } from './lockFile'
 
@@ -235,7 +237,7 @@ async function interruptUpdate(
   const { computeCanonicalCopyHash } = await lockFileModule
   const proposed = structuredClone(before)
   proposed.skills[name].canonicalCopyHash = await computeCanonicalCopyHash(
-    join(sourceDir, name),
+    toAbsolutePath(join(sourceDir, name)),
   )
   await rename(lockPath, displacedPath)
   await writeLockDocument(temporaryPath, proposed)
@@ -322,7 +324,7 @@ describe('finishing an interrupted update before the next lock write', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act
-    await removeSkillFromLock('retired-skill')
+    await removeSkillFromLock(toSkillName('retired-skill'))
 
     // Assert — the updated row is recorded, the removal is kept, and the
     // journal is gone, so a later write cannot bring `retired-skill` back.
@@ -344,7 +346,7 @@ describe('finishing an interrupted update before the next lock write', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act
-    await removeSkillFromLock('retired-skill')
+    await removeSkillFromLock(toSkillName('retired-skill'))
 
     // Assert
     const finalLock = await readDiskLock()
@@ -369,7 +371,7 @@ describe('finishing an interrupted update before the next lock write', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act
-    await removeSkillFromLock('retired-skill')
+    await removeSkillFromLock(toSkillName('retired-skill'))
 
     // Assert
     const finalLock = await readDiskLock()
@@ -403,7 +405,7 @@ describe('finishing an interrupted update before the next lock write', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act
-    await removeSkillFromLock('retired-skill')
+    await removeSkillFromLock(toSkillName('retired-skill'))
 
     // Assert
     const finalLock = await readDiskLock()
@@ -428,7 +430,7 @@ describe('finishing an interrupted update before the next lock write', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act
-    await removeSkillFromLock('retired-skill')
+    await removeSkillFromLock(toSkillName('retired-skill'))
 
     // Assert
     const finalLock = await readDiskLock()
@@ -445,7 +447,7 @@ describe('finishing an interrupted update before the next lock write', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act
-    await removeSkillFromLock('retired-skill')
+    await removeSkillFromLock(toSkillName('retired-skill'))
 
     // Assert
     expect((await readDiskLock()).lastSelectedAgents).toEqual([
@@ -491,7 +493,7 @@ describe('finishing an interrupted update before the next lock write', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act
-    await removeSkillFromLock('retired-skill')
+    await removeSkillFromLock(toSkillName('retired-skill'))
 
     // Assert
     const finalLock = await readDiskLock()
@@ -509,7 +511,9 @@ describe('finishing an interrupted update before the next lock write', () => {
     const { skillManager } = await import('./index')
 
     // Act
-    const outcome = await skillManager.remove(['remove-journal-first'])
+    const outcome = await skillManager.remove([
+      toSkillName('remove-journal-first'),
+    ])
 
     // Assert
     expect(outcome).toEqual({
@@ -653,9 +657,9 @@ describe('refusing to finish an update that cannot be verified', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act / Assert
-    await expect(removeSkillFromLock('retired-skill')).rejects.toThrow(
-      'resolve to unnamed-skill',
-    )
+    await expect(
+      removeSkillFromLock(toSkillName('retired-skill')),
+    ).rejects.toThrow('resolve to unnamed-skill')
     await expect(access(journalPath)).resolves.toBeUndefined()
   })
 
@@ -673,9 +677,9 @@ describe('refusing to finish an update that cannot be verified', () => {
 
     // Act / Assert — reads and writes both refuse, and the journal stays.
     await expect(readSkillLock()).rejects.toThrow('canonical tree mismatch')
-    await expect(removeSkillFromLock('retired-skill')).rejects.toThrow(
-      'canonical tree mismatch',
-    )
+    await expect(
+      removeSkillFromLock(toSkillName('retired-skill')),
+    ).rejects.toThrow('canonical tree mismatch')
     await expect(access(journalPath)).resolves.toBeUndefined()
   })
 
@@ -755,7 +759,9 @@ describe('refusing to finish an update that cannot be verified', () => {
     await expect(readSkillLock()).rejects.toThrow(
       'Skill lock publication journal has no recoverable proposal',
     )
-    await expect(removeSkillFromLock('retired-skill')).rejects.toThrow(
+    await expect(
+      removeSkillFromLock(toSkillName('retired-skill')),
+    ).rejects.toThrow(
       'Skill lock publication journal has no recoverable proposal',
     )
     await expect(access(lockPath)).rejects.toThrow()
@@ -787,7 +793,7 @@ describe('the folder digest v0.37.0 recorded', () => {
     const { computeCanonicalCopyHash } = await lockFileModule
 
     // Act
-    const digest = await computeCanonicalCopyHash(skillDir)
+    const digest = await computeCanonicalCopyHash(toAbsolutePath(skillDir))
 
     // Assert — computed with the v0.37.0 source for exactly this folder.
     expect(digest).toBe(
@@ -817,8 +823,8 @@ describe('removing skills while the repair of a half-written lock is open', () =
     const { skillManager } = await import('./index')
 
     // Act
-    await skillManager.remove(['beta'])
-    await skillManager.remove(['gamma'])
+    await skillManager.remove([toSkillName('beta')])
+    await skillManager.remove([toSkillName('gamma')])
 
     // Assert
     const lock = await readDiskLock()
@@ -834,11 +840,13 @@ describe('removing skills while the repair of a half-written lock is open', () =
     }
 
     // Act
-    await expect(removeSkillFromLock('beta')).rejects.toThrow('app quit')
+    await expect(removeSkillFromLock(toSkillName('beta'))).rejects.toThrow(
+      'app quit',
+    )
     const lockAfterStop = await readDiskLock()
-    await removeSkillFromLock('gamma')
+    await removeSkillFromLock(toSkillName('gamma'))
     const lockAfterNext = await readDiskLock()
-    await removeSkillFromLock('beta')
+    await removeSkillFromLock(toSkillName('beta'))
 
     // Assert
     expect(Object.keys(lockAfterStop.skills)).toEqual([
@@ -862,7 +870,9 @@ describe('removing skills while the repair of a half-written lock is open', () =
     }
 
     // Act
-    await expect(removeSkillFromLock('beta')).rejects.toThrow('power loss')
+    await expect(removeSkillFromLock(toSkillName('beta'))).rejects.toThrow(
+      'power loss',
+    )
     const lock = await readSkillLock()
 
     // Assert
@@ -880,7 +890,7 @@ describe('removing skills while the repair of a half-written lock is open', () =
     }
 
     // Act
-    await removeSkillFromLock('beta')
+    await removeSkillFromLock(toSkillName('beta'))
 
     // Assert
     const lock = await readDiskLock()
@@ -903,7 +913,7 @@ describe('removing skills while the repair of a half-written lock is open', () =
     }
 
     // Act
-    const outcome = await removeSkillFromLock('beta')
+    const outcome = await removeSkillFromLock(toSkillName('beta'))
 
     // Assert
     expect(outcome.removed).toBe(true)
@@ -923,7 +933,7 @@ test('a skill installed again during its removal keeps its new record', async ()
   }
 
   // Act
-  const outcome = await removeSkillFromLock('beta')
+  const outcome = await removeSkillFromLock(toSkillName('beta'))
 
   // Assert
   expect(outcome).toEqual({ removed: false, isRecordedAgain: true })
@@ -940,7 +950,7 @@ test('a skill installed again after the removal was decided keeps its new record
   await writeLockDocument(lockPath, current)
 
   // Act
-  const outcome = await removeSkillFromLock('beta', beta)
+  const outcome = await removeSkillFromLock(toSkillName('beta'), beta)
 
   // Assert
   expect(outcome).toEqual({ removed: false, isRecordedAgain: true })
@@ -957,7 +967,7 @@ describe('finishing an update whose skill folder was deleted', () => {
 
     // Act
     const lockWhileRead = await readSkillLock()
-    await removeSkillFromLock('retired-skill')
+    await removeSkillFromLock(toSkillName('retired-skill'))
 
     // Assert
     expect(Object.keys(lockWhileRead.skills).sort()).toEqual([
@@ -979,7 +989,7 @@ describe('finishing an update whose skill folder was deleted', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act
-    await removeSkillFromLock('retired-skill')
+    await removeSkillFromLock(toSkillName('retired-skill'))
 
     // Assert
     const finalLock = await readDiskLock()
@@ -998,9 +1008,9 @@ describe('finishing an update whose skill folder was deleted', () => {
     const { removeSkillFromLock } = await lockFileModule
 
     // Act / Assert
-    await expect(removeSkillFromLock('retired-skill')).rejects.toThrow(
-      `${sourceDir} is missing`,
-    )
+    await expect(
+      removeSkillFromLock(toSkillName('retired-skill')),
+    ).rejects.toThrow(`${sourceDir} is missing`)
     await expect(access(journalPath)).resolves.toBeUndefined()
   })
 })
@@ -1022,8 +1032,8 @@ test('leaves a lock of a newer skills CLI as it is, however often the app tries'
 
   // Act
   const attempts = [
-    await removeSkillFromLock('retired-skill').catch(String),
-    await removeSkillFromLock('retired-skill').catch(String),
+    await removeSkillFromLock(toSkillName('retired-skill')).catch(String),
+    await removeSkillFromLock(toSkillName('retired-skill')).catch(String),
   ]
 
   // Assert — nothing was rewritten, and the journal did not grow

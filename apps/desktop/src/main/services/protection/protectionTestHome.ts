@@ -98,7 +98,7 @@ export async function writeSkill(
  * @example await readSkill(rex) // => { 'SKILL.md': '# Rex', 'scripts/': 'folder' }
  */
 export async function readSkill(
-  folder: string,
+  folder: AbsolutePath,
 ): Promise<Record<string, string>> {
   const content: Record<string, string> = {}
   for (const { relativePath, kind } of await readTree(folder)) {

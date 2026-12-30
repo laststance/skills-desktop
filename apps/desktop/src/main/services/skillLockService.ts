@@ -50,8 +50,13 @@ import {
   setPublicationRecoveryCommitListener,
   setSkillLockCommitListener,
 } from './skillManager/lockFile'
+import { type SkillLockText, toSkillLockText } from './skillManager/lockTypes'
+import {
+  type SkillFolderName,
+  toSkillFolderName,
+} from './skillManager/skillLayout'
 
-let recoveryCommittedWithinMutation: string | undefined
+let recoveryCommittedWithinMutation: SkillLockText | undefined
 
 setPublicationRecoveryCommitListener((bytes) => {
   recoveryCommittedWithinMutation = bytes
@@ -127,7 +132,7 @@ let lockWriteChain: Promise<unknown> = Promise.resolve()
  */
 export async function runLockWrite<T>(
   operation: (
-    advanceSnapshot: (committedLockBytes?: string) => Promise<void>,
+    advanceSnapshot: (committedLockBytes?: SkillLockText) => Promise<void>,
   ) => Promise<T>,
 ): Promise<T> {
   /** Snapshots INSIDE the chain: at queue time it would predate the write ahead of us. */
@@ -139,7 +144,7 @@ export async function runLockWrite<T>(
     let snapshot: LockSnapshot = { status: 'untrusted' }
     recoveryCommittedWithinMutation = undefined
     const advanceSnapshot = async (
-      committedLockBytes?: string,
+      committedLockBytes?: SkillLockText,
     ): Promise<void> => {
       // A later row commit supersedes recovery bytes committed before it. Clear
       // the pending recovery checkpoint or the finalizer would rewind this row.
@@ -238,7 +243,7 @@ export async function readSkillLockText(): Promise<SkillFileRead> {
  * in neither case do we hold bytes worth putting back.
  */
 type LockSnapshot =
-  | { status: 'intact'; bytes: string }
+  | { status: 'intact'; bytes: SkillLockText }
   | { status: 'absent' }
   | { status: 'untrusted' }
 
@@ -250,7 +255,7 @@ type LockSnapshot =
  * @example await snapshotLock() // => { status: 'absent' }
  */
 async function snapshotLock(): Promise<LockSnapshot> {
-  let bytes: string
+  let bytes: SkillLockText
   try {
     // A snapshot that cannot decode exactly cannot be put back byte-for-byte,
     // so it must never become the restore source for a torn batch.
@@ -309,13 +314,13 @@ async function restoreLockIfTorn(snapshot: LockSnapshot): Promise<void> {
       /* v8 ignore stop */
     }
   }
-  let current: string
+  let current: SkillLockText
   try {
     // Decode strictly: lossy replacement would certify malformed bytes as an
     // intact envelope and skip the repair that damage actually needs.
     const decoded = decodeUtf8Lossless(await fs.readFile(lockPath))
     if (decoded === undefined) {
-      current = ''
+      current = toSkillLockText('')
     } else {
       current = decoded
     }
@@ -343,13 +348,15 @@ async function restoreLockIfTorn(snapshot: LockSnapshot): Promise<void> {
 }
 
 /** Repair the special first-install case whose authoritative state is an absent lock. */
-async function repairTornLockToAbsent(lockPath: string): Promise<void> {
+async function repairTornLockToAbsent(lockPath: AbsolutePath): Promise<void> {
   // Missing and an empty v3 lock are semantically equivalent to the CLI, but
   // only the latter can act as a durable checkpoint for incident-scoped
   // occupant metadata. Defer to an existing incident checkpoint: inside this
   // batch it is strictly newer than absence, and rewriting it would invalidate
   // every occupant binding recorded against the incident.
-  const emptyCheckpoint = JSON.stringify({ version: 3, skills: {} }, null, 2)
+  const emptyCheckpoint = toSkillLockText(
+    JSON.stringify({ version: 3, skills: {} }, null, 2),
+  )
   const incidentBytes = await readTornLockRecoverySnapshot(lockPath)
   if (incidentBytes === null) {
     await advanceTornLockRecoveryCheckpoint(lockPath, emptyCheckpoint)
@@ -363,8 +370,8 @@ async function repairTornLockToAbsent(lockPath: string): Promise<void> {
 
 /** Repair a confirmed non-envelope occupant from the durable pre-operation bytes. */
 async function repairTornLockFromSnapshot(
-  lockPath: string,
-  snapshotBytes: string,
+  lockPath: AbsolutePath,
+  snapshotBytes: SkillLockText,
 ): Promise<void> {
   // An existing `.recovering` inside this batch is newer than the batch
   // snapshot: entry reconciliation already ran, so any surviving checkpoint was
@@ -382,7 +389,7 @@ async function repairTornLockFromSnapshot(
   console.warn('skillLockService: restored a torn lock from its snapshot')
 }
 
-function sanitizeName(name: string): string {
+function sanitizeName(name: string): SkillFolderName {
   return managerSanitizeName(name)
 }
 
@@ -491,7 +498,7 @@ async function probeSourcePresence(
 
 /** Outcome of reading the trash: staged directory names, or "we could not tell". */
 type TrashReadResult =
-  { status: 'ok'; dirNames: Set<string> } | { status: 'unavailable' }
+  { status: 'ok'; dirNames: Set<SkillFolderName> } | { status: 'unavailable' }
 
 /**
  * True when a trash entry carries the terminal manual-recovery marker.
@@ -502,7 +509,7 @@ type TrashReadResult =
  * @returns true only on proof the marker is there.
  * @example await isManualRecoveryEntry('/Users/me/.agents/.trash/2026-...') // => false
  */
-async function isManualRecoveryEntry(entryDir: string): Promise<boolean> {
+async function isManualRecoveryEntry(entryDir: AbsolutePath): Promise<boolean> {
   try {
     await fs.access(join(entryDir, MANUAL_RECOVERY_MARKER))
     return true
@@ -527,7 +534,7 @@ async function isManualRecoveryEntry(entryDir: string): Promise<boolean> {
  * @example await readTrashedSourceDirNames() // => { status: 'ok', dirNames: Set { 'theme-generator' } }
  */
 async function readTrashedSourceDirNames(): Promise<TrashReadResult> {
-  const dirNames = new Set<string>()
+  const dirNames = new Set<SkillFolderName>()
   let entries: string[]
   try {
     entries = await fs.readdir(TRASH_DIR)
@@ -546,7 +553,7 @@ async function readTrashedSourceDirNames(): Promise<TrashReadResult> {
   let hasUnreadableEntry = false
   const manifests = await Promise.all(
     entries.map(async (entryName) => {
-      const entryDir = join(TRASH_DIR, entryName)
+      const entryDir = toAbsolutePath(join(TRASH_DIR, entryName))
       // Checked BEFORE the manifest, and it is load-bearing. Both source-backed
       // writers of this marker (`trashService` at the source-move failure and
       // at the entry-publish rollback) fire on paths where the manifest was
@@ -609,7 +616,7 @@ async function readTrashedSourceDirNames(): Promise<TrashReadResult> {
 
   for (const manifest of manifests) {
     if (manifest?.kind === 'source-backed') {
-      dirNames.add(basename(manifest.sourcePath))
+      dirNames.add(toSkillFolderName(basename(manifest.sourcePath)))
     }
   }
   return { status: 'ok', dirNames }
@@ -626,9 +633,9 @@ async function readTrashedSourceDirNames(): Promise<TrashReadResult> {
  */
 export function buildUniqueDirNameIndex(
   keys: readonly SkillName[],
-): Map<string, SkillName> {
-  const byDirName = new Map<string, SkillName>()
-  const collided = new Set<string>()
+): Map<SkillFolderName, SkillName> {
+  const byDirName = new Map<SkillFolderName, SkillName>()
+  const collided = new Set<SkillFolderName>()
   for (const key of keys) {
     const dirName = sanitizeName(key)
     if (byDirName.has(dirName)) {
@@ -659,7 +666,7 @@ export function buildUniqueDirNameIndex(
  * @example await resolveLockKeyForDirectory('ce-review') // => 'CE:Review'
  */
 export async function resolveLockKeyForDirectory(
-  dirName: string,
+  dirName: SkillFolderName,
 ): Promise<SkillName | null> {
   return runLockWrite(async () => {
     // The manager reader exposes the validated journal view during a deliberate
@@ -693,7 +700,9 @@ export async function resolveLockKeyForDirectory(
  * @returns true when at least one agent holds real content under this name.
  * @example await holdsRealAgentDirectory('tdd-workflow') // => false
  */
-async function holdsRealAgentDirectory(dirName: string): Promise<boolean> {
+async function holdsRealAgentDirectory(
+  dirName: SkillFolderName,
+): Promise<boolean> {
   const perAgent = await Promise.all(
     AGENT_DEFINITIONS.map(async (agent) => {
       try {
@@ -719,7 +728,7 @@ async function holdsRealAgentDirectory(dirName: string): Promise<boolean> {
  * @returns true when at least one place under this name must stay, or cannot be read.
  * @example await isKeptByProtect('rex') // => false
  */
-async function isKeptByProtect(dirName: string): Promise<boolean> {
+async function isKeptByProtect(dirName: SkillFolderName): Promise<boolean> {
   const folders = new Set([
     SOURCE_DIR,
     ...AGENT_DEFINITIONS.flatMap(({ installDir, scanDir }) =>
@@ -728,7 +737,7 @@ async function isKeptByProtect(dirName: string): Promise<boolean> {
   ])
   try {
     const guarded = await findProtectedPaths(
-      [...folders].map((folder) => join(folder, dirName)),
+      [...folders].map((folder) => toAbsolutePath(join(folder, dirName))),
     )
     return guarded.size > 0
   } catch (error) {
