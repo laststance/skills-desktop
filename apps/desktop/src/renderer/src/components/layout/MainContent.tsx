@@ -597,7 +597,8 @@ interface ConfirmBulkDeleteOptions {
 }
 
 /**
- * Executes reviewed global delete confirmations including orphan cleanup and undo.
+ * Executes reviewed global delete confirmations: orphan links first, then the
+ * skills, so the toast offers the full undo time.
  * @param options - Rejected-delete hand-off and selection-reconciliation callbacks.
  * @returns Async callback for a narrowed delete confirmation payload.
  * @example
@@ -630,33 +631,29 @@ function useConfirmBulkDelete({
       ...orphanErrors.map((item) => item.skillName),
     ])
 
-    let undoExpiresAt: IsoTimestamp | undefined
-    if (deleteTargets.length > 0) {
-      const action = await dispatch(deleteSelectedSkills(deleteTargets))
-      if (deleteSelectedSkills.fulfilled.match(action)) {
-        deleteItems.push(...action.payload.items)
-        undoExpiresAt = action.payload.undoExpiresAt
-      } else {
-        handOffRejectedDeleteSelection(
-          deleteTargets.map((target) => target.skillName),
-          cleanupReadyOrphanNames,
-          shouldHandOffSelection,
-        )
-        toast.error('Bulk delete failed', {
-          description: errorToastDescription(action),
-        })
-        refreshAllData(dispatch)
-        return
-      }
-    }
+    const reviewedPaths = new Map<SkillName, readonly AbsolutePath[]>([
+      ...deleteTargets.map(
+        (target) => [target.skillName, [target.skillPath]] as const,
+      ),
+      ...orphanRecords.map(
+        (record) =>
+          [
+            record.skillName,
+            record.agents.map((agent) => agent.linkPath),
+          ] as const,
+      ),
+    ])
 
+    // Links go first: the undo time starts when the skill delete ends, so no
+    // slower step may follow it.
     if (orphanRecords.length > 0) {
       const action = await dispatch(clearSelectedOrphanSymlinks(orphanRecords))
       if (clearSelectedOrphanSymlinks.fulfilled.match(action)) {
         deleteItems.push(...action.payload.items)
       } else {
         const message = errorToastDescription(action)
-        if (deleteItems.length === 0) {
+        // Nothing else was reviewed, so the whole delete failed.
+        if (deleteTargets.length === 0 && deleteItems.length === 0) {
           handOffRejectedDeleteSelection(
             [],
             cleanupReadyOrphanNames,
@@ -666,13 +663,49 @@ function useConfirmBulkDelete({
           refreshAllData(dispatch)
           return
         }
-        deleteItems.push(
-          ...orphanRecords.map((record): BulkDeleteItemResult => ({
-            skillName: record.skillName,
-            outcome: 'error',
-            error: { message },
-          })),
+        deleteItems.push(...toRejectedDeleteItems(orphanRecords, message))
+      }
+    }
+
+    let undoExpiresAt: IsoTimestamp | undefined
+    if (deleteTargets.length > 0) {
+      const action = await dispatch(deleteSelectedSkills(deleteTargets))
+      if (deleteSelectedSkills.fulfilled.match(action)) {
+        deleteItems.push(...action.payload.items)
+        undoExpiresAt = action.payload.undoExpiresAt
+      } else {
+        const message = errorToastDescription(action)
+        // Only links that are still there can be retried.
+        const retryableOrphanNames = deleteItems
+          .filter(
+            (item) =>
+              item.outcome === 'error' &&
+              cleanupReadyOrphanNames.includes(item.skillName) &&
+              !isRescanRequiredDeleteError(item, orphanCleanupNames),
+          )
+          .map((item) => item.skillName)
+        handOffRejectedDeleteSelection(
+          deleteTargets.map((target) => target.skillName),
+          retryableOrphanNames,
+          shouldHandOffSelection,
         )
+        deleteItems.push(...toRejectedDeleteItems(deleteTargets, message))
+        // Null unless a link was removed; Undo cannot bring those back.
+        const removedLinks = buildDeletedSkills({
+          items: deleteItems,
+          reviewedPaths,
+          kept: confirm.protectedPaths,
+          undo: null,
+        })
+        toast.error('Bulk delete failed', {
+          // With removed links, View names the reason of each failure.
+          description: removedLinks
+            ? formatCascadeSummary({ items: deleteItems })
+            : message,
+          ...viewDeletedItems(dispatch, removedLinks),
+        })
+        refreshAllData(dispatch)
+        return
       }
     }
 
@@ -709,18 +742,7 @@ function useConfirmBulkDelete({
     const toastId: ToastId = `bulk-delete-${Date.now()}`
     const deletedItems = buildDeletedSkills({
       items: deleteItems,
-      reviewedPaths: new Map<SkillName, readonly AbsolutePath[]>([
-        ...deleteTargets.map(
-          (target) => [target.skillName, [target.skillPath]] as const,
-        ),
-        ...orphanRecords.map(
-          (record) =>
-            [
-              record.skillName,
-              record.agents.map((agent) => agent.linkPath),
-            ] as const,
-        ),
-      ]),
+      reviewedPaths,
       kept: confirm.protectedPaths,
       undo: undoExpiresAt ? { toastId, expiresAt: undoExpiresAt } : null,
     })
@@ -1025,6 +1047,27 @@ function isRescanRequiredDeleteError(
     (item.error.code === 'ESTALE' ||
       item.error.message.includes('Rescan before cleanup'))
   )
+}
+
+/**
+ * Gives every row of a rejected delete step its own failure, so the summary and
+ * the `View` list count it. Called by {@link useConfirmBulkDelete}.
+ * @param targets - Reviewed skills or orphan records the step was called with.
+ * @param message - Reason from the rejected thunk.
+ * @returns One `error` outcome per target, in the same order.
+ * @example
+ * toRejectedDeleteItems([{ skillName: 'task' }], 'Disk offline')
+ * // => [{ skillName: 'task', outcome: 'error', error: { message: 'Disk offline' } }]
+ */
+function toRejectedDeleteItems(
+  targets: readonly { skillName: SkillName }[],
+  message: string,
+): BulkDeleteItemResult[] {
+  return targets.map(({ skillName }) => ({
+    skillName,
+    outcome: 'error',
+    error: { message },
+  }))
 }
 
 /**
