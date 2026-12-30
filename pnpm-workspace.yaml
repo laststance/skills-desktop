@@ -144,7 +144,8 @@ overrides:
   # The packaging tools (electron-builder, node-gyp) still ask for the affected plist 3, semver 7.7 and tar 7.
   'plist@<5.0.1': 6.0.1
   'semver@7': 7.8.6
-  tar: 8.0.2
+  # A range, because Dependabot cannot raise an exact override: its security update then fails.
+  tar: ^8.2.3
   'vite@8>postcss': 8.5.35
 
 # Supply-chain security (migrated from .npmrc 2026-04-22)
