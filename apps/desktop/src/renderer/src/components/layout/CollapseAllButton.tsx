@@ -36,13 +36,16 @@ export const CollapseAllButton = function CollapseAllButton({
             'flex size-6 items-center justify-center rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             hasOpenSkill
               ? 'hover:bg-foreground/10 hover:text-foreground'
-              : 'cursor-not-allowed opacity-30',
+              : 'cursor-not-allowed',
           )}
           onClick={() => {
             if (hasOpenSkill) onCollapse()
           }}
         >
-          <ChevronsDownUp className="size-3.5" />
+          {/* Faint here and not on the button, which would fade its focus ring too. */}
+          <ChevronsDownUp
+            className={cn('size-3.5', !hasOpenSkill && 'opacity-30')}
+          />
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom">Collapse all</TooltipContent>

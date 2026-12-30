@@ -612,6 +612,8 @@ describe('MainContent list header integration', () => {
     // Assert
     await expect.element(collapseAll).toHaveFocus()
     await expect.element(tooltip).toBeInTheDocument()
+    // Only the icon is faint; a faint button would hide its own focus ring.
+    expect(getComputedStyle(collapseAll.element()).opacity).toBe('1')
   })
 
   test('keeps the photographer credit in the window corner while the Inspector is hidden, and only then', async () => {
