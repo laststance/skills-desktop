@@ -138,6 +138,19 @@ describe('renderer file-protocol content security policy', () => {
     ).toThrow('HTTP or HTTPS')
   })
 
+  test('a development server on HTTPS may open its secure WebSocket, so the window still reloads after an edit', () => {
+    // Act
+    const secured = injectRendererContentSecurityPolicy(
+      '<html><head></head></html>',
+      'https://localhost:5173/',
+    )
+
+    // Assert
+    expect(secured).toContain(
+      "connect-src 'self' https://skills-desktop.vercel.app https://localhost:5173 wss://localhost:5173",
+    )
+  })
+
   test('data scripts cannot authorize executable inline code while all supported bootstrap types retain hashes', () => {
     // Arrange
     const body = 'document.documentElement.dataset.trusted = "yes";'

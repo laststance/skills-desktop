@@ -96,6 +96,47 @@ describe('bookmarkSlice', () => {
     expect(selectCategoryForSkill(store.getState(), name)).toBeUndefined()
   })
 
+  test('a category that was deleted meanwhile does not come back when its open editor is saved', async () => {
+    // Arrange
+    const { deleteBookmarkCategory, saveBookmarkCategory } =
+      await import('./bookmarkSlice')
+    const store = await createTestStore()
+    const id = toBookmarkCategoryId('security')
+    store.dispatch(deleteBookmarkCategory(id))
+
+    // Act
+    store.dispatch(
+      saveBookmarkCategory({
+        category: { id, name: 'Security checks', color: 'violet' },
+      }),
+    )
+
+    // Assert
+    expect(
+      store.getState().bookmarks.categories.map((category) => category.name),
+    ).toEqual(['Code Review', 'Frontend Design', 'Planning'])
+  })
+
+  test('a skill that is not saved cannot get a category', async () => {
+    // Arrange
+    const { assignBookmarkCategory, selectCategoryForSkill } =
+      await import('./bookmarkSlice')
+    const store = await createTestStore()
+    const name = toSkillName('never-saved')
+
+    // Act
+    store.dispatch(
+      assignBookmarkCategory({
+        name,
+        categoryId: toBookmarkCategoryId('security'),
+      }),
+    )
+
+    // Assert
+    expect(selectCategoryForSkill(store.getState(), name)).toBeUndefined()
+    expect(store.getState().bookmarks.items).toEqual([])
+  })
+
   test('starts with an empty saved list', async () => {
     // Arrange
     const store = await createTestStore()

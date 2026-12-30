@@ -393,6 +393,19 @@ describe('scanStaleLockEntries', () => {
     expect(result).toEqual({ status: 'unavailable' })
   })
 
+  test('reports unavailable when the lock file is JSON of another shape', async () => {
+    // Arrange
+    const { scanStaleLockEntries } = await serviceModule
+    await mkdir(join(sharedHome, '.agents'), { recursive: true })
+    await writeFile(lockPath, JSON.stringify(['not', 'a', 'lock']), 'utf-8')
+
+    // Act
+    const result = await scanStaleLockEntries()
+
+    // Assert
+    expect(result).toEqual({ status: 'unavailable' })
+  })
+
   test('reports unavailable rather than zero when the lock file is corrupt', async () => {
     // Arrange
     const { scanStaleLockEntries } = await serviceModule
@@ -680,6 +693,19 @@ describe('pruneLockEntries', () => {
       failed: [],
     })
     expect(await readLockKeys()).toEqual(['kept-skill'])
+  })
+
+  test('changes nothing when no record was asked for', async () => {
+    // Arrange
+    const { pruneLockEntries } = await serviceModule
+    await writeLock(['gone-skill'])
+
+    // Act
+    const result = await pruneLockEntries([])
+
+    // Assert
+    expect(result).toEqual({ pruned: [], skipped: [], failed: [] })
+    expect(await readLockKeys()).toEqual(['gone-skill'])
   })
 
   test('passes the raw lock key to the CLI, never the sanitized directory name', async () => {

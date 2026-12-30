@@ -741,6 +741,21 @@ describe('getBulkIneligibilityReason', () => {
     )
   })
 
+  test('names the linked source folder, because bulk actions leave a link of the user alone', () => {
+    // Arrange
+    const input = {
+      isProtected: false,
+      isLinkedSource: true,
+      isLocalSkill: false,
+      selectedAgentSymlinkStatus: 'valid' as const,
+    }
+
+    // Act & Assert
+    expect(getBulkIneligibilityReason(input)).toBe(
+      'Linked source folder — manage this link on disk',
+    )
+  })
+
   test('names the local folder because bulk unlink only removes symlinks', () => {
     // Arrange — local (real folder) row for the selected agent. Its own slot
     // is not a symlink so the selected-agent slot reports no 'valid' link;

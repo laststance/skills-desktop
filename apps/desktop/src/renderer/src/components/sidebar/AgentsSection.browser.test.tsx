@@ -3,11 +3,15 @@ import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
+import { configure } from 'vitest-browser-react/pure'
 
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Agent, AgentId } from '@/shared/types'
 import { toAbsolutePath, toSkillCount } from '@/shared/types'
+
+// These tests count what runs on mount, and `StrictMode` mounts twice.
+configure({ reactStrictMode: false })
 
 const mockSettingsSet = vi.fn()
 const mockAgentsGetAll = vi.fn()

@@ -146,6 +146,31 @@ describe('ThemeSelector — Pattern 1 layout', () => {
       .toBeInTheDocument()
   })
 
+  test.each([
+    { mode: 'light' as const, label: 'Cyan · Light' },
+    { mode: 'dark' as const, label: 'Cyan · Dark' },
+  ])(
+    'the open menu names the mode next to an accent color: $label',
+    async ({ mode, label }) => {
+      // Arrange
+      const { screen, store } = await renderThemeSelector()
+      const { setModePreference, setTheme } =
+        await import('@/renderer/src/redux/slices/themeSlice')
+      store.dispatch(setModePreference(mode))
+      store.dispatch(setTheme('cyan'))
+
+      // Act
+      await screen
+        .getByRole('button', { name: /Theme and color options/i })
+        .click()
+
+      // Assert
+      await expect
+        .element(screen.getByText(label, { exact: true }))
+        .toBeVisible()
+    },
+  )
+
   test('applies the Cyan accent hue and chroma when its swatch is picked', async () => {
     // Arrange
     const { screen, store } = await renderThemeSelector()
