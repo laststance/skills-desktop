@@ -220,7 +220,7 @@ Skills can exist in two forms:
 // SymlinkInfo now includes isLocal flag
 interface SymlinkInfo {
   // ... existing fields
-  isLocal: boolean // true = real folder, false = symlink
+  isLocal: boolean // true = real folder with SKILL.md, false = symlink or nothing
 }
 
 // Agent tracks both counts

@@ -51,6 +51,7 @@ const lstatMock = vi.fn()
 const readlinkMock = vi.fn()
 const accessMock = vi.fn()
 const realpathMock = vi.fn()
+const probeSkillDirMock = vi.fn()
 
 vi.mock('fs/promises', () => ({
   lstat: lstatMock,
@@ -58,6 +59,8 @@ vi.mock('fs/promises', () => ({
   access: accessMock,
   realpath: realpathMock,
 }))
+
+vi.mock('./skillValidation', () => ({ probeSkillDir: probeSkillDirMock }))
 
 vi.mock('../constants', () => ({
   SOURCE_DIR: '/mock/source/skills',
@@ -222,6 +225,8 @@ describe('checkSymlinkStatus', () => {
 describe('checkSkillSymlinks', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    // A folder is a skill unless a test says otherwise.
+    probeSkillDirMock.mockResolvedValue('valid')
     realpathMock.mockImplementation(async (path: string) => path)
   })
 
@@ -372,6 +377,37 @@ describe('checkSkillSymlinks', () => {
       mtimeMs: 4,
     })
   })
+
+  test.each([
+    {
+      folder: 'without SKILL.md',
+      probe: 'not-a-skill',
+      expected: { status: 'missing', isLocal: false },
+    },
+    {
+      folder: 'whose SKILL.md cannot be checked',
+      probe: 'unreadable',
+      expected: { status: 'valid', isLocal: true },
+    },
+  ])(
+    'reads a real folder $folder as $expected.status',
+    async ({ probe, expected }) => {
+      // Arrange
+      lstatMock.mockResolvedValue(
+        createStats({ isSymbolicLink: false, isDirectory: true }),
+      )
+      probeSkillDirMock.mockResolvedValue(probe)
+
+      // Act
+      const { checkSkillSymlinks } = await import('./symlinkChecker')
+      const results = await checkSkillSymlinks(toSkillName('same-name'))
+
+      // Assert
+      expect(
+        results.map(({ status, isLocal }) => ({ status, isLocal })),
+      ).toEqual([expected, expected])
+    },
+  )
 
   test('reports the skill as missing on every agent when no agent has it installed', async () => {
     // Arrange
