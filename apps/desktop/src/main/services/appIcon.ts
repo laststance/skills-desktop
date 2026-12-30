@@ -8,20 +8,27 @@ const DOCK_TILE_ICON_KEY = 'appIconId'
 /** Notification that makes `AppIconDockTile.m` draw again. Change both together. */
 const DOCK_TILE_CHANGED_EVENT = 'io.laststance.skills-desktop.appIconChanged'
 
+/** Icon that {@link applyAppIcon} applied last; null before the first start call. */
+let appliedIconId: AppIconId | null = null
+
 /**
  * Shows the chosen icon in the Dock, the app switcher and the About panel, and
  * tells the Dock plug-in which icon to keep after the app quits.
  *
- * Runs at every start, from `configureAboutPanel()`, and after `settings:set`
- * saved another icon. `settings.json` is the source of truth. The user default
- * is only a copy for the plug-in, which cannot find the settings of this app.
+ * Runs at every start, from `configureAboutPanel()`, and after every change that
+ * `settings:set` saved. It compares with the icon on screen, not with the
+ * settings before the save: two saves can overlap, and going back to the first
+ * icon would then look like no change. `settings.json` is the source of truth.
+ * The user default is only a copy for the plug-in, which cannot find the
+ * settings of this app.
  *
  * @param id - Icon from the saved settings.
  * @example
  * applyAppIcon('icon_19_negative_space_cat')
  */
 export function applyAppIcon(id: AppIconId): void {
-  if (process.platform !== 'darwin') return
+  if (process.platform !== 'darwin' || id === appliedIconId) return
+  appliedIconId = id
   const image = loadAppIcon(id)
   if (image) app.dock?.setIcon(image)
 

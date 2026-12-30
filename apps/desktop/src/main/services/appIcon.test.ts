@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type * as AppIconModule from './appIcon'
+
 const electronMock = vi.hoisted(() => ({
   isPackaged: false,
   missingFiles: [] as string[],
@@ -30,12 +32,14 @@ vi.mock('electron', () => ({
   },
 }))
 
-const { applyAppIcon } = await import('./appIcon')
-
+let applyAppIcon: (typeof AppIconModule)['applyAppIcon']
 const originalPlatform = process.platform
 const originalResourcesPath = process.resourcesPath
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The service remembers the icon on screen, so every test starts the app anew.
+  vi.resetModules()
+  ;({ applyAppIcon } = await import('./appIcon'))
   // CI runs this lane on Linux; the feature is macOS only.
   Object.defineProperty(process, 'platform', { value: 'darwin' })
   Object.defineProperty(process, 'resourcesPath', {
@@ -165,6 +169,19 @@ describe('applyAppIcon', () => {
       expect(electronMock.postNotification).not.toHaveBeenCalled()
     },
   )
+
+  test('the icon on screen is not applied a second time', () => {
+    // Arrange
+    electronMock.isPackaged = true
+    applyAppIcon('icon_21_pixel_chest')
+
+    // Act
+    applyAppIcon('icon_21_pixel_chest')
+
+    // Assert
+    expect(electronMock.setIcon).toHaveBeenCalledOnce()
+    expect(electronMock.postNotification).toHaveBeenCalledOnce()
+  })
 
   test('nothing happens on a system without a Dock', () => {
     // Arrange

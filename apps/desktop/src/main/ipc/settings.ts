@@ -59,7 +59,7 @@ export function registerSettingsHandlers(): void {
         applyUpdaterPreferences(next)
       }
       // The save worked, so the icon can never show a choice that a restart loses.
-      if (next.appIconId !== before.appIconId) applyAppIcon(next.appIconId)
+      applyAppIcon(next.appIconId)
       // Only obsolete self-echoes are skipped; the latest save still reconciles overlapping windows.
       for (const window of BrowserWindow.getAllWindows()) {
         if (
