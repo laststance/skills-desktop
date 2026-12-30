@@ -37,13 +37,17 @@ const toastClassNames = {
   cancelButton: 'bg-muted text-muted-foreground hover:bg-muted/80',
   // Theme sonner's built-in close button with shadcn popover tokens so it
   // inherits the popover surface in both light/dark modes — sonner's default
-  // light/dark borders look pasted-on against our OKLCH background.
+  // light/dark borders look pasted-on against our OKLCH background. The `!`
+  // utilities outrank sonner's own 20px size and its black focus ring, so the
+  // button shows the same ring as every other button.
   closeButton:
-    'bg-popover text-muted-foreground border-border hover:bg-muted hover:text-foreground',
+    'size-6! bg-popover text-muted-foreground border-border hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2! focus-visible:ring-ring!',
 } as const
 
 const toastOptions = {
   classNames: toastClassNames,
+  // Room for the close button: 8px inset + 24px button + 8px gap.
+  style: { paddingRight: '40px' },
 } satisfies React.ComponentProps<typeof Toaster>['toastOptions']
 
 /**
@@ -55,10 +59,11 @@ const toastOptions = {
  * `unstyled` escape hatch (which would force us to recreate sonner's entire
  * default layout).
  *
- * The `--toast-close-button-*` overrides seat the built-in × inside the toast
- * at 8px from each edge instead of letting it overhang the corner (sonner's
- * default). Sonner pins the close button to `top: 0`, so we use the transform
- * variable to provide the matching 8px vertical inset.
+ * The `--toast-close-button-*` overrides seat the built-in × inside the toast,
+ * 8px from its top right corner, instead of letting it overhang the top left one
+ * (sonner's default), where it would cover the status icon. Sonner pins the
+ * close button to `top: 0`, so we use the transform variable to provide the
+ * matching 8px vertical inset.
  *
  * `--width: 312px` overrides sonner's hard-coded `TOAST_WIDTH = 356px`
  * default (set inline on the toaster root in sonner's `index.mjs`, then read
@@ -79,8 +84,8 @@ const toasterStyle: React.CSSProperties & Record<`--${string}`, string> = {
   '--normal-bg': 'var(--popover)',
   '--normal-text': 'var(--popover-foreground)',
   '--normal-border': 'var(--border)',
-  '--toast-close-button-start': '8px',
-  '--toast-close-button-end': 'unset',
+  '--toast-close-button-start': 'unset',
+  '--toast-close-button-end': '8px',
   '--toast-close-button-transform': 'translate(0, 8px)',
   '--width': '312px',
 }
@@ -97,6 +102,7 @@ const toasterBelowDialogStyle: React.CSSProperties = {
 
 /**
  * Shares themed, opaque notifications between the main and Settings window roots.
+ * It gives every toast its close button, so a toast call never sets one.
  * @param isAboveDialog - True while the details modal is open. An open modal
  * turns off pointer events for the whole page, and the Undo of a delete lasts
  * only a few seconds, so the toasts take them back. Other dialogs ask for a
@@ -118,6 +124,7 @@ export function AppToaster({
     <Toaster
       position="bottom-right"
       theme={mode}
+      closeButton
       className={cn(
         'toaster group opaque-surface',
         isAboveDialog && 'pointer-events-auto',

@@ -53,7 +53,6 @@ test('warns once that preview preferences could not be saved while failed edits 
       description:
         'Your preview choice still applies now, but may reset after restart. The update notice may appear again because preferences could not be saved.',
       duration: Infinity,
-      closeButton: true,
     },
   )
   expect(store.getState().rendererPreferences.markdownPreviewMode).toBe(

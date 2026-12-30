@@ -90,11 +90,10 @@ function warnPersistedStateNotSaved(
         scope === 'renderer'
           ? 'Your preview choice still applies now, but may reset after restart. The update notice may appear again because preferences could not be saved.'
           : 'Your latest changes are unsaved. Keep the app open and switch views to retry.',
-      // Non-expiring with an explicit close button: this is the one warning the
-      // user gets, and a 4-second auto-dismiss can be missed entirely.
+      // Non-expiring: this is the one warning the user gets, and a 4-second
+      // auto-dismiss can be missed entirely.
       id: scope === 'app' ? PERSIST_STORAGE_KEY : undefined,
       duration: Infinity,
-      closeButton: true,
     },
   )
   return true
