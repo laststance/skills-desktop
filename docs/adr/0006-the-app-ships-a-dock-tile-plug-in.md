@@ -33,7 +33,15 @@ app quits.
 - **Signing.** electron-builder never signs `Contents/PlugIns`, and then its own check
   of the app fails. `scripts/build-dock-tile.mjs` signs the plug-in after it compiled
   it. `pnpm release:prepare-assets` checks the architecture and the whole signature.
-- **When it starts.** After the app was opened once. If an older version was already in
-  the Dock, only after the Dock restarts, so at the next login. The app never restarts
-  the Dock by itself.
-- **Finder, Spotlight and the DMG** keep the default icon. They read the bundle.
+- **When it starts.** As soon as an app with the plug-in is put in the Dock. For every
+  app in it, the Dock saves whether it has a plug-in (`dock-extra` in `com.apple.dock`)
+  and does not look again. An app that was put there by v0.42.1 or earlier therefore
+  goes back to the default icon on quit. Opening the new version, a new login,
+  `lsregister -f` and Options > Keep in Dock do not change that. Removing the app from
+  the Dock and dragging it in again from Applications does, at once. The app must not
+  edit the settings of the Dock or restart it, so the release notes have to say this.
+- **What macOS tells the user.** `Dock Tile Extension Added` appears after the
+  update. The plug-in can be turned off in System Settings > General > Login Items &
+  Extensions.
+- **Finder, Spotlight, the About panel and the DMG** keep the default icon. They read
+  the bundle.

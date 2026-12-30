@@ -715,7 +715,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │       ├── symlinkChecker.ts
 │   │   │   │       ├── metadataParser.ts
 │   │   │   │       ├── fileReader.ts
-│   │   │   │       ├── appIcon.ts           # Dock, app switcher and About panel icon
+│   │   │   │       ├── appIcon.ts           # Icon in the Dock and the app switcher
 │   │   │   │       ├── settings.ts          # Atomic-write settings.json + load/parse
 │   │   │   │       ├── settingsWindow.ts    # Settings BrowserWindow lifecycle
 │   │   │   │       ├── syncService.ts       # Preview/execute per-agent missing-link recovery

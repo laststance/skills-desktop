@@ -12,7 +12,7 @@
 
 ### Added
 
-- Choose the app icon in Settings → Appearance: the default one or one of 20 new ones. The Dock keeps your icon after you quit the app. If Skills Desktop was already in your Dock, log out and in once. After that the Dock keeps your icon when the app is closed. Finder keeps the default icon.
+- Choose the app icon in Settings → Appearance: the default one or one of 20 new ones. The Dock keeps your icon after you quit the app. If you put Skills Desktop in your Dock with v0.42.1 or earlier, remove it from the Dock once and drag it in again from Applications; until then the default icon comes back when the app is closed. macOS shows `Dock Tile Extension Added` after the update: that is the part that keeps your icon. Finder keeps the default icon.
 - Protect now blocks deletion outside this app too. It takes the write permission from the folders of a skill you wrote yourself, so `rm -rf`, an AI agent or `npx skills remove` cannot delete it, also while the app is closed. You can still edit its files. The app keeps backups, the first version and the 5 newest ones, and restores them after a deletion or a bad edit. The shield on the card opens a dialog that explains all of this.
 - Skills now fill the width of the window in up to four columns, in List and in Tree. The app picks the number by itself. In Tree, opening a skill makes only its own column longer.
 - Hide the panel on the right to give its space to the skills: with the button next to List and Tree, with View > Toggle Inspector (⌃⌘I), or by dragging its edge to the side. While it is hidden, a skill or file opens in a window of its own above the list. The app remembers whether the panel was open and how wide it was.

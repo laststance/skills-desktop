@@ -173,7 +173,7 @@ const HIDDEN_AGENT_IDS_SCHEMA = z
  * - `codeThemeId`: which curated Shiki light/dark theme pair the code
  *   preview uses (see `CODE_THEME_DEFINITIONS`). The pane always picks the
  *   light or dark variant to match the app theme.
- * - `appIconId`: icon shown in the Dock, the app switcher and the About panel
+ * - `appIconId`: icon shown in the Dock and the app switcher
  *   (see `APP_ICON_DEFINITIONS`). An unknown id, for example of an icon that a
  *   later version removed, becomes `default` and leaves the other fields alone.
  * - `hiddenAgentIds`: agents the user has chosen to hide from the

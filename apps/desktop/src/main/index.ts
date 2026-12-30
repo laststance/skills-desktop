@@ -156,9 +156,9 @@ function createWindow(): void {
  * `role: 'about'` item (or `app.showAboutPanel()`).
  *
  * macOS render order: icon → applicationName → applicationVersion → credits → copyright.
- * The About panel always renders `NSApp.applicationIconImage`; `setAboutPanelOptions`
- * `iconPath` is ignored on macOS. {@link applyAppIcon} sets that image, so the
- * About panel shows the icon from the user's settings, like the Dock.
+ * `setAboutPanelOptions` ignores `iconPath` on macOS. The installed app shows the
+ * icon of its bundle here, also after {@link applyAppIcon} set another one for the
+ * Dock (checked on macOS 26.5).
  *
  * The `credits` block mirrors VS Code's convention — listing runtime versions and a
  * repo link so users can copy the block into bug reports.
