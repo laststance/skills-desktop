@@ -38,10 +38,10 @@ const toastClassNames = {
   // Theme sonner's built-in close button with shadcn popover tokens so it
   // inherits the popover surface in both light/dark modes — sonner's default
   // light/dark borders look pasted-on against our OKLCH background. The `!`
-  // utilities outrank sonner's own 20px size and its black focus ring, which
-  // cannot be seen on a dark surface.
+  // utilities outrank sonner's own 20px size and its black focus ring, so the
+  // button shows the same ring as every other button.
   closeButton:
-    'size-6! bg-popover text-muted-foreground border-border hover:bg-muted hover:text-foreground focus-visible:ring-2! focus-visible:ring-ring!',
+    'size-6! bg-popover text-muted-foreground border-border hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2! focus-visible:ring-ring!',
 } as const
 
 const toastOptions = {

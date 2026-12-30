@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { toast } from 'sonner'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
@@ -9,6 +9,7 @@ import '@/renderer/src/styles/globals.css'
 import { AppToaster } from '@/renderer/src/components/AppToaster'
 import { UndoToast } from '@/renderer/src/components/skills/UndoToast'
 import themeReducer from '@/renderer/src/redux/slices/themeSlice'
+import { paintPage } from '@/renderer/src/test-utils/contrast'
 import { toIsoTimestamp, tombstoneId, toSkillName } from '@/shared/types'
 
 beforeEach(async () => {
@@ -26,6 +27,8 @@ afterEach(async () => {
 
 /** Mount the shared toast host with the theme state it reads. */
 async function renderToaster() {
+  // The border of a toast needs the color tokens of a theme.
+  onTestFinished(paintPage('dark'))
   const store = configureStore({ reducer: { theme: themeReducer } })
   return render(
     <Provider store={store}>
@@ -206,8 +209,9 @@ test.each([
       .getBoundingClientRect()
     expect(box.width).toBe(312)
     expect([button.width, button.height]).toEqual([24, 24])
-    expect(button.top - box.top).toBeCloseTo(8, 1)
-    expect(box.right - button.right).toBeCloseTo(8, 1)
+    // 8px, inside the 1px border of the toast.
+    expect(button.top - box.top).toBeCloseTo(9, 1)
+    expect(box.right - button.right).toBeCloseTo(9, 1)
     const touching = readContentRects(toastElement).filter(
       (content) =>
         content.left < button.right &&
