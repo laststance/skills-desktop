@@ -6,8 +6,9 @@ import { expect } from '../fixtures/electron-app'
 const LIST_HEADER_HEIGHT_PX = 36
 
 /**
- * Resize the main window's content area and wait until the renderer sees the
- * new width, so container-query tiers have re-evaluated before measuring.
+ * Resize the main window's content area and wait until the renderer drew the
+ * new width, so the panes and the container-query tiers are right before a test
+ * measures them.
  * @param electronApp - Launched Electron app from the fixture.
  * @param appWindow - Main window page.
  * @param widthPx - Target content width.
@@ -28,6 +29,15 @@ export async function resizeWindowContent(
   await expect
     .poll(async () => appWindow.evaluate(() => window.innerWidth))
     .toBe(widthPx)
+  // In the first frame of the new width the panes still have their old shares;
+  // the next frame has the right ones. A slow Mac shows that first frame for up
+  // to 0.2s, long enough to measure one element in it and another one after it.
+  await appWindow.evaluate(
+    async () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      }),
+  )
 }
 
 /**
