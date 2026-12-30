@@ -27,14 +27,22 @@ never uses the network and never runs the skills CLI.
 ## Running
 
 ```bash
-pnpm test:e2e          # build + run (uses the committed fixture, hermetic)
-pnpm test:e2e:headed   # same, headed
+pnpm test:e2e                     # build + run (uses the committed fixture, hermetic)
+pnpm test:e2e:headed              # same, headed
+pnpm test:e2e:warm --workers=4    # skip the rebuild, four workers
 ```
 
-CI splits the suite over two macOS jobs with `--shard=1/2` and `--shard=2/2`, one
-worker each. `fullyParallel` is off, so Playwright assigns whole spec files to a
-shard and splits by test count, not by time. Do not start several Playwright
-processes in one checkout: they overwrite each other's `.snapshot/info.json`.
+These scripts run Playwright on Bun with `bunx --bun playwright test`. Install the
+version in `.bun-version` first. Only the test runner and its workers use Bun; the
+app under test still runs on Electron. Playwright has no watch mode under Bun, and
+a trace holds no console output of the test. To get them, use Node:
+`pnpm --filter skills-desktop exec playwright test --config=e2e/playwright.config.ts --ui`.
+
+CI splits the suite over five macOS jobs with `--shard=1/5` to `--shard=5/5`, two
+workers each. `fullyParallel` is on, so Playwright splits a spec file between
+shards and workers, by test count and not by time. No test may depend on another
+one in its file. Do not start several Playwright processes in one checkout: they
+overwrite each other's `.snapshot/info.json`.
 
 `spec/update-detection.e2e.ts` uses a loopback update feed and isolated updater
 metadata. It seeds the legacy `autoDownloadUpdates: true` setting and verifies
@@ -68,7 +76,7 @@ The test never skips, needs no setup or network, and deletes its `HOME`
 afterwards. It takes about 40 seconds because it waits for two real undo windows.
 `PATH` points at an empty directory, so a delete that needs `npx`, Node, git or gh
 from `PATH` fails; this does not detect a subprocess started by absolute path. CI
-runs it after `pnpm test:e2e` in shard 2.
+runs it after the other specs in shard 5.
 
 ## QA matrix lane (hermetic, ADR-0003 endgame gate)
 
@@ -107,8 +115,8 @@ and a per-pattern artifact directory (`e2e/matrix-artifacts/<id>/`) holding
 the discrepancy list, the filesystem-truth measurement, and the Redux display
 snapshot — all captured before teardown.
 
-CI runs the full matrix with 2 workers after the other specs in shard 2 of the
-E2E workflow, and uploads the artifact directory when it fails.
+CI runs the full matrix with 2 workers after the other specs. Shards 2 to 5 of the
+E2E workflow take a quarter each and upload the artifact directory on failure.
 
 What is compared after every operation:
 

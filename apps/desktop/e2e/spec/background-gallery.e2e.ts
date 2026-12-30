@@ -43,6 +43,9 @@ import {
   writeSettingsFile,
 } from '../helpers/settings-file'
 
+// One test applies up to four backgrounds, and each may take 15s (see `applyFixture`).
+test.describe.configure({ timeout: 90_000 })
+
 const galleryTest = test.extend<{
   settingsWindow: Page
   imagePath: string
@@ -159,15 +162,19 @@ async function applyFixture(
     } satisfies BackgroundApplyInput,
   )
   await expect
-    .poll(async () => {
-      const snapshot = await rendererPage.evaluate(async () =>
-        window.electron.backgrounds.getSnapshot(),
-      )
-      return {
-        operationId: snapshot.operation?.operationId,
-        status: snapshot.operation?.status,
-      }
-    })
+    .poll(
+      async () => {
+        const snapshot = await rendererPage.evaluate(async () =>
+          window.electron.backgrounds.getSnapshot(),
+        )
+        return {
+          operationId: snapshot.operation?.operationId,
+          status: snapshot.operation?.status,
+        }
+      },
+      // Preparing a full-size image can take over 5s while another worker shares the CPU.
+      { timeout: 15_000 },
+    )
     .toEqual({ operationId: accepted.operationId, status: 'succeeded' })
   const snapshot = await rendererPage.evaluate(async () =>
     window.electron.backgrounds.getSnapshot(),

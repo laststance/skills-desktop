@@ -7,7 +7,8 @@ const e2eRoot = __dirname
 export default defineConfig({
   testDir: resolve(e2eRoot, 'spec'),
   testMatch: '**/*.e2e.ts',
-  fullyParallel: false,
+  // Every test boots its own app in its own HOME, so CI can shard by test instead of by file.
+  fullyParallel: true,
   workers: 1,
   retries: process.env.CI ? 2 : 0,
   timeout: 30_000,

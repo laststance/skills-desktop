@@ -26,11 +26,11 @@ jobs:
   e2e:
     runs-on: macos-latest
     timeout-minutes: 30
-    # Two shards keep two overlapping runs within the limit of five concurrent macOS jobs.
+    # Five is the limit of concurrent macOS jobs, so a second run waits for the first.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5]
 
     steps:
       - name: Checkout
@@ -38,43 +38,54 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare
-        uses: ./.github/actions/prepare
-
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Also installs Node from `.node-version`.
+      - name: Install pnpm and Node.js
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          path: ~/Library/Caches/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+          install: false
 
-      - name: Install Playwright (Chromium)
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter skills-desktop exec playwright install chromium
+      # Not the shared Prepare action: on macOS, restoring its pnpm cache and installing
+      # every package took 40s, and this download of the desktop packages takes 21s.
+      - name: Install desktop dependencies
+        run: pnpm install --frozen-lockfile --filter "skills-desktop..."
 
-      # Linux skips this file's resource fork test, and only macOS has resource forks.
-      # Every other fast gate runs in the Linux workflows.
-      - name: Run the macOS-only unit test
-        if: matrix.shard == 2
-        run: pnpm --filter skills-desktop exec vitest run --project node src/main/services/skillManager/lockFile.recovery.test.ts
+      # Electron tests record video with ffmpeg and never open Playwright's own browsers.
+      # `parallel` runs its steps at once on this runner and waits for all of them.
+      - parallel:
+          - name: Install Bun
+            uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            with:
+              bun-version-file: .bun-version
+          - name: Install ffmpeg for Playwright
+            run: pnpm --filter skills-desktop exec playwright install ffmpeg
+          # Electron downloads its binary on first use, and two workers would collide.
+          - name: Install the Electron binary
+            run: pnpm --filter skills-desktop exec install-electron
+          - name: Build the app for E2E
+            run: pnpm build:e2e
 
-      # Keep the default single worker. With 2 or 3 workers on this 3-core runner,
-      # background-gallery missed its 5s limit and passed only on retry.
       - name: Run E2E tests
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+        run: pnpm test:e2e:warm --shard=${{ matrix.shard }}/5 --workers=2
 
-      # Reuses the build above. Deletes a seeded skill in a throwaway HOME.
-      # Runs in shard 2 because shard 1 holds the slowest specs.
-      - name: Run the real-filesystem E2E test
-        if: matrix.shard == 2
-        run: pnpm --filter skills-desktop exec playwright test --config=e2e/playwright.real-fs.config.ts
-
-      # Reuses the build above. 1000 executions, each in a throwaway HOME.
-      - name: Run the QA matrix
-        if: matrix.shard == 2
-        env:
-          MATRIX_WORKERS: 2
-        run: pnpm test:e2e:matrix:warm
+      # Shard 1 holds the slowest specs, so the other four share the remaining tests.
+      - parallel:
+          # 1000 executions, each in a throwaway HOME.
+          - name: Run the QA matrix
+            if: matrix.shard != 1
+            env:
+              MATRIX_WORKERS: 2
+              SHARD: ${{ matrix.shard }}
+            run: pnpm test:e2e:matrix:warm --shard=$((SHARD - 1))/4
+          # Deletes a seeded skill in a throwaway HOME.
+          - name: Run the real-filesystem E2E test
+            if: matrix.shard == 5
+            working-directory: apps/desktop
+            run: bunx --bun playwright test --config=e2e/playwright.real-fs.config.ts
+          # Linux skips this file's resource fork test, and only macOS has resource forks.
+          # Every other fast gate runs in the Linux workflows.
+          - name: Run the macOS-only unit test
+            if: matrix.shard == 1
+            run: pnpm --filter skills-desktop exec vitest run --project node src/main/services/skillManager/lockFile.recovery.test.ts
 
       - name: Upload Playwright report
         if: failure()
