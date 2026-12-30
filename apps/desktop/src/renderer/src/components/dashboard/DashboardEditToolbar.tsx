@@ -1,6 +1,6 @@
 import { LayoutGrid, Pencil, PencilOff, Plus, RotateCcw } from 'lucide-react'
 import type React from 'react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
@@ -36,6 +36,8 @@ export const DashboardEditToolbar =
     const dispatch = useAppDispatch()
     const isEditMode = useAppSelector(selectIsEditMode)
     const [isPickerOpen, setIsPickerOpen] = useState(false)
+    const widgetButtonRef = useRef<HTMLButtonElement>(null)
+    const editToggleRef = useRef<HTMLButtonElement>(null)
 
     const handleOpenPicker = (): void => {
       setIsPickerOpen(true)
@@ -43,6 +45,14 @@ export const DashboardEditToolbar =
 
     const handlePickerOpenChange = (open: boolean): void => {
       setIsPickerOpen(open)
+    }
+
+    // The picker has no DialogTrigger, so Radix would leave the focus on <body>.
+    const handlePickerCloseAutoFocus = (event: Event): void => {
+      event.preventDefault()
+      // ⌘E still works while the picker is open, and removes the Widget button.
+      const target = widgetButtonRef.current ?? editToggleRef.current
+      target?.focus()
     }
 
     const handleAddPage = (): void => {
@@ -69,10 +79,12 @@ export const DashboardEditToolbar =
 
     return (
       <>
-        <div className="flex items-center justify-end gap-1 px-3 py-1 border-b border-border shrink-0">
+        {/* Wraps because the four edit buttons are wider than the 264px panel floor. */}
+        <div className="flex flex-wrap items-center justify-end gap-1 px-3 py-1 border-b border-border shrink-0">
           {isEditMode && (
             <>
               <Button
+                ref={widgetButtonRef}
                 variant="ghost"
                 size="sm"
                 onClick={handleOpenPicker}
@@ -102,6 +114,7 @@ export const DashboardEditToolbar =
             </>
           )}
           <Button
+            ref={editToggleRef}
             variant={isEditMode ? 'secondary' : 'ghost'}
             size="sm"
             onClick={handleToggleEditMode}
@@ -124,6 +137,7 @@ export const DashboardEditToolbar =
         <WidgetPicker
           open={isPickerOpen}
           onOpenChange={handlePickerOpenChange}
+          onCloseAutoFocus={handlePickerCloseAutoFocus}
         />
       </>
     )
