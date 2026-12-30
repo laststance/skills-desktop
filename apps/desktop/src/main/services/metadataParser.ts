@@ -66,13 +66,14 @@ function readName(lines: readonly string[]): string {
     const written = /^\s*name\s*:(.*)$/.exec(line)?.[1].trim()
     if (!written) continue
 
-    // A block marker stands for the text on the next line that is not empty.
-    const next = lines.slice(index + 1).find((below) => below.trim() !== '')
-    const isBelow = /^[|>][-+\d]*$/.test(written)
-    const text = isBelow
-      ? /^\s+(\S.*)$/.exec(next ?? '')?.[1].trimEnd()
-      : stripQuotes(written)
-    name = text || name
+    // A block marker (`>`, `|-`, `>2`) stands for the first line of text below it.
+    if (/^[|>](?:[-+]?\d?|\d[-+])$/.test(written)) {
+      let below = index + 1
+      while (lines[below]?.trim() === '') below++
+      name = /^\s+(\S.*)$/.exec(lines[below] ?? '')?.[1].trimEnd() ?? name
+    } else {
+      name = stripQuotes(written) || name
+    }
   }
   return name
 }
@@ -87,24 +88,42 @@ function readName(lines: readonly string[]): string {
  * readDescription(['description: >-', '  Long', '  text']) // => 'Long text'
  */
 function readDescription(lines: readonly string[]): string {
-  const depthOf = (line: string): number => line.search(/\S/)
-  // The least indented one is the skill's own; the last one counts when it is there twice.
-  const start = lines.reduce((best, line, index) => {
-    if (!/^\s*description\s*:/.test(line)) return best
-    const isDeeper = best !== -1 && depthOf(line) > depthOf(lines[best])
-    return isDeeper ? best : index
-  }, -1)
-  if (start === -1) return ''
+  let description = ''
+  let depth = Infinity
+  for (let index = 0; index < lines.length; index++) {
+    // A deeper one belongs to another key, such as `metadata`.
+    const ownDepth = lines[index].search(/\S/)
+    if (!/^\s*description\s*:/.test(lines[index]) || ownDepth > depth) continue
 
-  // The field goes on until the next line of text that is not indented deeper.
-  const next = lines.findIndex(
-    (line, index) =>
-      index > start &&
-      line.trim() !== '' &&
-      depthOf(line) <= depthOf(lines[start]),
-  )
-  const field = lines.slice(start, next === -1 ? undefined : next).join('\n')
-  return parseDescription(field) ?? readAsWritten(field)
+    const field = [lines[index]]
+    while (index + 1 < lines.length && !endsField(lines[index + 1], ownDepth)) {
+      index++
+      field.push(lines[index])
+    }
+
+    // The last one counts when it is there twice, unless it is empty.
+    const written = field.join('\n')
+    const text = parseDescription(written) ?? readAsWritten(written)
+    if (text !== '') {
+      description = text
+      depth = ownDepth
+    }
+  }
+  return description
+}
+
+/**
+ * Tell whether a line starts something new after a field: another key, or a
+ * comment, that is not indented deeper. Any other text still belongs to the field.
+ * @param line - The line below
+ * @param depth - Indentation of the field's key
+ * @returns true when the field ends before this line
+ * @example
+ * endsField('license: MIT', 0) // => true
+ * endsField('  more text', 0) // => false
+ */
+function endsField(line: string, depth: number): boolean {
+  return line.search(/\S/) <= depth && /^\s*#|:/.test(line)
 }
 
 /**

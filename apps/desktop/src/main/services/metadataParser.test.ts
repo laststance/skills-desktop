@@ -287,6 +287,11 @@ describe('parseSkillMetadata', () => {
         'description: > Reviews a diff\n  for bugs.\n  Use before a merge.',
     },
     {
+      form: 'text that goes on without indentation, which YAML refuses',
+      frontmatter:
+        'description: Reviews a diff\nfor bugs.\nUse before a merge.\n# end',
+    },
+    {
       form: '>- below a key that is not valid YAML',
       frontmatter:
         'argument-hint: [number] [priority]\ndescription: >-\n  Reviews a diff\n  for bugs.\n  Use before a merge.',
@@ -393,6 +398,15 @@ describe('parseSkillMetadata', () => {
       frontmatter:
         'name: Old\nname: My Skill\ndescription: Old\ndescription: Finds files',
     },
+    {
+      style: 'an empty second name and description',
+      frontmatter:
+        'name: My Skill\ndescription: Finds files\nname: ""\ndescription: ""',
+    },
+    {
+      style: 'block text that is not indented deeper than its key',
+      frontmatter: '  name: |\n  My Skill\n  description: |\n  Finds files',
+    },
   ])('still reads frontmatter written with $style', async ({ frontmatter }) => {
     // Arrange
     mockFs.readFile.mockResolvedValue(`---\n${frontmatter}\n---\n`)
@@ -422,6 +436,7 @@ describe('parseSkillMetadata', () => {
     { written: "'Bob''s tools'", kept: "Bob''s tools" },
     { written: '"Bob\\u0027s tools"', kept: 'Bob\\u0027s tools' },
     { written: 'my-skill # v2', kept: 'my-skill # v2' },
+    { written: '>100', kept: '>100' },
     { written: 'my-skill\nmetadata:\n  name: inner', kept: 'inner' },
   ])(
     'keeps the name a bookmark was saved with when the name is written as: $written',
