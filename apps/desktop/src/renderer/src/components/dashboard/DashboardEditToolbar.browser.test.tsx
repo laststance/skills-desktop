@@ -1,6 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import '@/renderer/src/styles/globals.css'
@@ -236,5 +237,77 @@ describe('DashboardEditToolbar', () => {
 
     // Assert: the dashboard has returned to view mode.
     expect(store.getState().dashboard.isEditMode).toBe(false)
+  })
+
+  test('keeps all four edit buttons inside the panel at its smallest width', async () => {
+    // Arrange: 264px is the panel floor, which an 800px window gives it.
+    const { screen } = await renderToolbar({ isEditMode: true })
+    screen.container.style.width = '264px'
+    const panel = screen.container.getBoundingClientRect()
+
+    // Act
+    const buttons = ['Widget', 'Page', 'Reset', 'Done'].map((name) =>
+      screen
+        .getByRole('button', { name, exact: true })
+        .element()
+        .getBoundingClientRect(),
+    )
+
+    // Assert
+    for (const button of buttons) {
+      expect(button.left).toBeGreaterThanOrEqual(panel.left)
+      expect(button.right).toBeLessThanOrEqual(panel.right)
+    }
+  })
+
+  test('returns focus to the Widget button when Escape closes Add Widget', async () => {
+    // Arrange
+    const { screen } = await renderToolbar({ isEditMode: true })
+    const widgetButton = screen.getByRole('button', {
+      name: 'Widget',
+      exact: true,
+    })
+    await widgetButton.click()
+    await expect.element(screen.getByRole('dialog')).toBeVisible()
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect.element(widgetButton).toHaveFocus()
+  })
+
+  test('returns focus to the Widget button after a widget was added', async () => {
+    // Arrange
+    const { screen } = await renderToolbar({ isEditMode: true })
+    const widgetButton = screen.getByRole('button', {
+      name: 'Widget',
+      exact: true,
+    })
+    await widgetButton.click()
+
+    // Act
+    await screen.getByRole('button', { name: /skill stats/i }).click()
+
+    // Assert
+    await expect.element(widgetButton).toHaveFocus()
+  })
+
+  test('moves focus to the Edit button when edit mode ended while Add Widget was open', async () => {
+    // Arrange: ⌘E works while the dialog is open, and removes the Widget button.
+    const { screen, store } = await renderToolbar({ isEditMode: true })
+    await screen.getByRole('button', { name: 'Widget', exact: true }).click()
+    await expect.element(screen.getByRole('dialog')).toBeVisible()
+    const { toggleEditMode } =
+      await import('@/renderer/src/redux/slices/dashboardSlice')
+    store.dispatch(toggleEditMode())
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect
+      .element(screen.getByRole('button', { name: 'Edit', exact: true }))
+      .toHaveFocus()
   })
 })

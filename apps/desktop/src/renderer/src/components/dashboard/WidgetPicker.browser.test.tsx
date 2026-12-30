@@ -1,6 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { describe, expect, test, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import { toDashboardPageName } from '@/renderer/src/components/dashboard/types'
@@ -107,5 +108,21 @@ describe('WidgetPicker', () => {
     await expect
       .element(screen.getByTestId('widget-picker-preview-body'))
       .toHaveAttribute('data-preview-type', 'coverage')
+  })
+
+  test('draws the whole focus ring of a row, which the list would cut off outside it', async () => {
+    // Arrange
+    const { screen } = await renderPicker(vi.fn())
+    const firstRow = screen.getByRole('button', { name: /skill stats/i })
+    await expect.element(firstRow).toHaveFocus()
+
+    // Act: go to the Close button and back, so the focus comes from the keyboard.
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}')
+
+    // Assert: `inset` draws the 2px inside the row, so no edge can cut it.
+    await expect.element(firstRow).toHaveFocus()
+    expect(getComputedStyle(firstRow.element()).boxShadow).toMatch(
+      /0px 0px 0px 2px inset/,
+    )
   })
 })

@@ -39,6 +39,10 @@ const PREVIEW_INSTANCE_ID = newWidgetInstanceId()
 interface WidgetPickerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Moves the focus back to the control that opened the picker. */
+  onCloseAutoFocus?: React.ComponentProps<
+    typeof DialogContent
+  >['onCloseAutoFocus']
 }
 
 /**
@@ -54,11 +58,12 @@ interface WidgetPickerProps {
  *
  * @example
  * const [open, setOpen] = useState(false)
- * <WidgetPicker open={open} onOpenChange={setOpen} />
+ * <WidgetPicker open={open} onOpenChange={setOpen} onCloseAutoFocus={focusOpener} />
  */
 export const WidgetPicker = function WidgetPicker({
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: WidgetPickerProps): React.ReactElement {
   const dispatch = useAppDispatch()
   const availableWidgets = listAvailableWidgets(
@@ -126,6 +131,7 @@ export const WidgetPicker = function WidgetPicker({
       <DialogContent
         className="max-w-3xl max-h-[85vh] overflow-y-auto"
         onOpenAutoFocus={handleOpenAutoFocus}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
           <DialogTitle>Add Widget</DialogTitle>
@@ -160,7 +166,7 @@ export const WidgetPicker = function WidgetPicker({
                     className={cn(
                       `group w-full flex items-center gap-2.5 p-2 rounded-lg border
                        text-left transition-colors focus-visible:outline-none
-                       focus-visible:ring-2 focus-visible:ring-ring`,
+                       focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`,
                       isActive
                         ? 'bg-muted border-border/80'
                         : 'border-transparent hover:bg-muted hover:border-border/80',
