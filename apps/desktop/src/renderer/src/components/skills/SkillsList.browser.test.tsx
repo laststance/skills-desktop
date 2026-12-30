@@ -1413,7 +1413,7 @@ describe('SkillsList next step in an empty agent view', () => {
     // Arrange
     const { screen, store } = await renderEmptyAgent()
     await expect
-      .element(screen.getByText(/This agent has no skills yet/))
+      .element(screen.getByText(/No skills in the folder of this agent/))
       .toBeVisible()
 
     // Act

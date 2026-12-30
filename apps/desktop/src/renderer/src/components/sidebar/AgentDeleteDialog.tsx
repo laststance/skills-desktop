@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { buildDeletedAgentFolders } from '@/renderer/src/components/deletedItems/buildDeletedItems'
 import { viewDeletedItems } from '@/renderer/src/components/deletedItems/useUndoDelete'
 import { DestructiveConfirmDialog } from '@/renderer/src/components/shared/DestructiveConfirmDialog'
+import { useLastValue } from '@/renderer/src/hooks/useLastValue'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   removeAllSymlinksFromAgent,
@@ -20,6 +21,7 @@ export const AgentDeleteDialog =
   function AgentDeleteDialog(): React.ReactElement {
     const dispatch = useAppDispatch()
     const { agentToDelete, deleting } = useAppSelector((state) => state.agents)
+    const shownAgent = useLastValue(agentToDelete)
 
     const handleClose = (): void => {
       if (!deleting) {
@@ -82,7 +84,7 @@ export const AgentDeleteDialog =
         onClose={handleClose}
         onConfirm={handleDelete}
         loading={deleting}
-        title={`Delete skills folder for ${agentToDelete?.name ?? 'agent'}?`}
+        title={`Delete skills folder for ${shownAgent?.name ?? 'agent'}?`}
         description="This deletes all symlinks and local skills in the folder. You can restore it from Trash."
         confirmLabel="Delete"
         loadingLabel="Deleting…"

@@ -254,7 +254,7 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
               {/* Broken links add a line and a button, and then only the total fits. */}
               {hasBrokenLinks || prunableLockCount === 0
                 ? `${lockCount} lock ${pluralize(lockCount, 'record')}`
-                : `${prunableLockCount} of ${lockCount} lock records to prune`}
+                : `${lockCount} lock ${pluralize(lockCount, 'record')}, ${prunableLockCount} to prune`}
             </span>
           </p>
         ) : null}

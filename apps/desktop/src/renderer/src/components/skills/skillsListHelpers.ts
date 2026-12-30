@@ -154,7 +154,8 @@ export function getEmptyListMessage(ctx: EmptyMessageContext): string {
     .with(
       { hasSelectedAgent: true },
       () =>
-        'This agent has no skills yet. Link the ones in ~/.agents/skills to it.',
+        // Not "this agent has no skills": some agents read ~/.agents/skills too.
+        'No skills in the folder of this agent. You can link the ones in ~/.agents/skills to it.',
     )
     .otherwise(() => 'No skills match your filter')
 

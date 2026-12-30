@@ -4,6 +4,7 @@ import type React from 'react'
 import { useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectAgentItems } from '@/renderer/src/redux/slices/agentsSlice'
 import { selectSkillsItems } from '@/renderer/src/redux/slices/skillsSlice'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { AgentCount, SkillCount } from '@/shared/types'
 import { toAgentCount, toSkillCount } from '@/shared/types'
 
@@ -122,7 +123,7 @@ export const StatsWidget = function StatsWidget(): React.ReactElement {
       <div className="h-full w-full flex flex-col justify-center gap-1 pr-1 pl-2 @min-[12rem]:flex-row @min-[12rem]:gap-0 @min-[12rem]:px-0">
         <StatTile
           icon={BarChart3}
-          label="skills in all folders"
+          label={`${pluralize(totalSkills, 'skill')} in all folders`}
           value={totalSkills}
           accentClass="text-foreground"
         />
@@ -146,7 +147,7 @@ export const StatsWidget = function StatsWidget(): React.ReactElement {
         />
         <StatTile
           icon={Users}
-          label="agents installed"
+          label={`${pluralize(activeAgents, 'agent')} installed`}
           value={activeAgents}
           accentClass="text-emerald-400"
         />

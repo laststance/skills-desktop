@@ -115,7 +115,7 @@ describe('getEmptyListMessage', () => {
 
     // Assert
     expect(message).toBe(
-      'This agent has no skills yet. Link the ones in ~/.agents/skills to it.',
+      'No skills in the folder of this agent. You can link the ones in ~/.agents/skills to it.',
     )
   })
 

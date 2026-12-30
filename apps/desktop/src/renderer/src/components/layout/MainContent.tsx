@@ -82,6 +82,7 @@ import {
 } from '@/renderer/src/components/ui/tooltip'
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
 import { useInitialEffect } from '@/renderer/src/hooks/useInitialEffect'
+import { useLastValue } from '@/renderer/src/hooks/useLastValue'
 import { useRenderEffect } from '@/renderer/src/hooks/useRenderEffect'
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
@@ -1393,9 +1394,9 @@ const InstalledToolbar = function InstalledToolbar({
           />
 
           {/* Source-view orphan toggle — rendered only while orphans exist so the
-          toolbar carries no permanent chrome for a normally-empty state. While
-          active, the "marked as orphaned" FilterPill below keeps a labeled
-          exit even if cleanup drops the count to zero. */}
+              toolbar carries no permanent chrome for a normally-empty state. While
+              active, the "marked as orphaned" FilterPill below keeps a labeled
+              exit even if cleanup drops the count to zero. */}
           {shouldShowOrphanToggle(selectedAgentId, orphanCount) ? (
             <OrphanModeToggle
               orphanCount={orphanCount}
@@ -1965,7 +1966,7 @@ interface BulkConfirmCopy {
  * Words the question of {@link BulkConfirmDialog}: by name for one skill, by
  * count and with a list for more. The list leaves out the skills the action
  * skips (protected, or changed since the last scan); the description counts them.
- * @param bulkConfirm - Pending confirm, or null while the dialog fades out.
+ * @param bulkConfirm - The confirm on screen, or null before the first one.
  * @returns Title, list and button label.
  * @example getBulkConfirmCopy(confirmState).title // => 'Delete release-notes?'
  */
@@ -2011,8 +2012,10 @@ const BulkConfirmDialog = function BulkConfirmDialog({
   onCancel,
   onConfirm,
 }: BulkConfirmDialogProps): React.ReactElement {
-  const skillCount = bulkConfirm?.skillNames.length ?? 0
-  const copy = getBulkConfirmCopy(bulkConfirm)
+  const shown = useLastValue(bulkConfirm)
+  const shownSummary = useLastValue(bulkDeleteTargetSummary)
+  const skillCount = shown?.skillNames.length ?? 0
+  const copy = getBulkConfirmCopy(shown)
 
   return (
     <Dialog open={bulkConfirm !== null} onOpenChange={onCancel}>
@@ -2028,7 +2031,7 @@ const BulkConfirmDialog = function BulkConfirmDialog({
         <DialogHeader>
           <div className="flex items-start gap-2">
             <AlertTriangle
-              className={`mt-0.5 h-5 w-5 shrink-0 ${bulkConfirmIconColorClass(bulkConfirm)}`}
+              className={`mt-0.5 h-5 w-5 shrink-0 ${bulkConfirmIconColorClass(shown)}`}
             />
 
             <DialogTitle className="min-w-0 pr-6 leading-6 [overflow-wrap:anywhere]">
@@ -2036,23 +2039,17 @@ const BulkConfirmDialog = function BulkConfirmDialog({
             </DialogTitle>
           </div>
           <DialogDescription>
-            {bulkConfirm?.kind === 'delete'
+            {shown?.kind === 'delete'
               ? renderBulkDeleteDescription({
                   totalCount: skillCount,
-                  trashCount:
-                    bulkDeleteTargetSummary?.deleteTargets.length ?? skillCount,
-                  orphanCleanupCount:
-                    bulkDeleteTargetSummary?.orphanRecords.length ?? 0,
-                  staleDeleteCount:
-                    bulkDeleteTargetSummary?.staleDeleteErrors.length ?? 0,
-                  orphanRescanCount:
-                    bulkDeleteTargetSummary?.orphanErrors.length ?? 0,
-                  protectedCount: getProtectedSkippedCount(
-                    bulkDeleteTargetSummary,
-                  ),
-                  sourceSummary: bulkConfirm.sourceSummary,
+                  trashCount: shownSummary?.deleteTargets.length ?? skillCount,
+                  orphanCleanupCount: shownSummary?.orphanRecords.length ?? 0,
+                  staleDeleteCount: shownSummary?.staleDeleteErrors.length ?? 0,
+                  orphanRescanCount: shownSummary?.orphanErrors.length ?? 0,
+                  protectedCount: getProtectedSkippedCount(shownSummary),
+                  sourceSummary: shown.sourceSummary,
                 })
-              : `This removes only the ${pluralize(skillCount, 'symlink')} in ${bulkConfirm?.agentName ?? 'this agent'}. The skill files stay where they are.`}
+              : `This removes only the ${pluralize(skillCount, 'symlink')} in ${shown?.agentName ?? 'this agent'}. The skill files stay where they are.`}
           </DialogDescription>
         </DialogHeader>
         {copy.listedNames.length > 0 ? (
@@ -2063,7 +2060,7 @@ const BulkConfirmDialog = function BulkConfirmDialog({
             Cancel
           </Button>
           <Button
-            variant={bulkConfirm?.kind === 'delete' ? 'destructive' : 'default'}
+            variant={shown?.kind === 'delete' ? 'destructive' : 'default'}
             disabled={isPrimaryDisabled}
             onClick={onConfirm}
           >

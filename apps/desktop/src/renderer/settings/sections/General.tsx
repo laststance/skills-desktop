@@ -364,8 +364,8 @@ export const General = function General(): React.ReactElement {
             aria-label="Current saved startup window size"
           >
             {hasCustomWindowSize
-              ? `Now: ${persistedWindowSize.width} × ${persistedWindowSize.height} px`
-              : 'Now: maximized (default)'}
+              ? `Set to ${persistedWindowSize.width} × ${persistedWindowSize.height} px`
+              : 'Set to maximized (default)'}
           </p>
           <div className="flex items-center gap-2">
             <Button

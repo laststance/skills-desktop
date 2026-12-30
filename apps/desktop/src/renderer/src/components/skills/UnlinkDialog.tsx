@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { match } from 'ts-pattern'
 
 import { DestructiveConfirmDialog } from '@/renderer/src/components/shared/DestructiveConfirmDialog'
+import { useLastValue } from '@/renderer/src/hooks/useLastValue'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   setSkillToUnlink,
@@ -150,16 +151,18 @@ export const UnlinkDialog = function UnlinkDialog(): React.ReactElement {
   const dispatch = useAppDispatch()
   const { skillToUnlink, unlinking } = useAppSelector((state) => state.skills)
 
-  const variant: UnlinkVariant = skillToUnlink
-    ? pickVariant(skillToUnlink.symlink)
+  const shownTarget = useLastValue(skillToUnlink)
+
+  const variant: UnlinkVariant = shownTarget
+    ? pickVariant(shownTarget.symlink)
     : 'valid'
   const sharedPeerNames = getSharedScanDirPeerNames(
-    skillToUnlink?.symlink.agentId,
+    shownTarget?.symlink.agentId,
   )
   const copy = getUnlinkCopy(
     variant,
-    skillToUnlink?.skill.name ?? toSkillName(''),
-    skillToUnlink?.symlink.agentName ?? '',
+    shownTarget?.skill.name ?? toSkillName(''),
+    shownTarget?.symlink.agentName ?? '',
     sharedPeerNames,
   )
 

@@ -103,7 +103,7 @@ export function groupByReason(
  * @param reason - What the scan found blocking the prune.
  * @param count - How many records share it.
  * @returns Plain-language explanation ending in a period.
- * @example describeUnprunableReason('agent-copy', 2) // => 'Agents hold real folders…'
+ * @example describeUnprunableReason('agent-copy', 2) // => 'Agents have real folders…'
  */
 export function describeUnprunableReason(
   reason: UnprunableReason,

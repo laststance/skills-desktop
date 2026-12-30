@@ -424,6 +424,27 @@ describe('UnlinkDialog confirm action', () => {
 })
 
 describe('UnlinkDialog cancel behavior', () => {
+  test('keeps the names in its question while it fades out', async () => {
+    // Arrange — the target is null as soon as the dialog closes, and the title
+    // read "Remove from ?" until the animation ended
+    const skill = makeSkill({ name: toSkillName('task') })
+    const symlink = makeSymlink({ status: 'valid', agentName: 'Cursor' })
+    const { screen, store } = await renderUnlinkDialog({ skill, symlink })
+    const title = screen.getByRole('heading', {
+      name: 'Remove task from Cursor?',
+    })
+    await expect.element(title).toBeVisible()
+    const titleElement = title.element()
+
+    // Act
+    await screen.getByRole('button', { name: /^Cancel$/i }).click()
+
+    // Assert — the element outlives the dialog, so it holds the last text shown
+    await expect.poll(() => store.getState().skills.skillToUnlink).toBeNull()
+    await expect.poll(() => titleElement.isConnected).toBe(false)
+    expect(titleElement.textContent).toBe('Remove task from Cursor?')
+  })
+
   test('clears the unlink target when cancelled while idle', async () => {
     // Arrange
     const skill = makeSkill({ name: toSkillName('task') })

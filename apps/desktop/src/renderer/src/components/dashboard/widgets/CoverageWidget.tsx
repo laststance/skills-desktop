@@ -120,9 +120,10 @@ const CoverageRowView = function CoverageRowView({
 /**
  * Agent Coverage widget body.
  *
- * Shows a compact row per installed agent with a fill bar proportional to how many
- * source skills they've linked, and the agents that are not installed behind one line. Clicking a row filters the main skill list
- * to that agent (reuses the same selection state as the sidebar).
+ * Shows a compact row per installed agent with a fill bar proportional to how
+ * many source skills they've linked, and puts the agents that are not installed
+ * behind one line. Clicking a row filters the main skill list to that agent
+ * (reuses the same selection state as the sidebar).
  */
 export const CoverageWidget = function CoverageWidget(): React.ReactElement {
   const dispatch = useAppDispatch()
