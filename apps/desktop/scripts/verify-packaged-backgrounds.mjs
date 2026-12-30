@@ -254,11 +254,11 @@ async function verifyBundle(requestedBundle) {
     assert.equal(identity.packaged, true)
     assert.equal(identity.architecture, 'arm64')
     // A fresh QA run must never make recordings, caches or source files distributable.
+    // Icons and backgrounds are extraResources, next to app.asar and not inside it.
     assert.deepEqual(identity.packageEntries, [
       'node_modules',
       'out',
       'package.json',
-      'resources',
     ])
     assert.deepEqual(identity.decoded, {
       width: 1920,
