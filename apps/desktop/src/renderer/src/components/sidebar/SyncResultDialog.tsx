@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/renderer/src/components/ui/dialog'
 import { ScrollArea } from '@/renderer/src/components/ui/scroll-area'
+import { useDialogFocusReturn } from '@/renderer/src/hooks/useDialogFocusReturn'
 import {
   getSyncResultPresentation,
   shouldShowSyncResult,
@@ -45,6 +46,7 @@ const ACTION_LABEL: Record<SyncResultAction, string> = {
 export const SyncResultDialog =
   function SyncResultDialog(): React.ReactElement | null {
     const dispatch = useAppDispatch()
+    const focusReturn = useDialogFocusReturn()
     const syncResult = useAppSelector((state) => state.ui.syncResult)
     const isOpen = shouldShowSyncResult(syncResult)
 
@@ -66,7 +68,7 @@ export const SyncResultDialog =
 
     return (
       <Dialog open={isOpen} onOpenChange={handleClose}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg" {...focusReturn}>
           <DialogHeader>
             <div className="flex items-center gap-2">
               <HeaderIcon className={`h-5 w-5 ${iconColor}`} />

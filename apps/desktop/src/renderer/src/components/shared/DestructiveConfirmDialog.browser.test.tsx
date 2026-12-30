@@ -1,5 +1,9 @@
+import { useState } from 'react'
 import { describe, expect, test, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
+
+import { focusedOpener } from '@/renderer/src/test-utils/focusedOpener'
 
 import { DestructiveConfirmDialog } from './DestructiveConfirmDialog'
 
@@ -205,5 +209,31 @@ describe('DestructiveConfirmDialog', () => {
     // Assert — cancel routes to onClose and never confirms the deletion.
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  test('gives the focus back to the button that opened it after Escape', async () => {
+    // Arrange
+    const opener = focusedOpener()
+    function UnlinkConfirm() {
+      const [open, setOpen] = useState(true)
+      return (
+        <DestructiveConfirmDialog
+          open={open}
+          onClose={() => setOpen(false)}
+          onConfirm={vi.fn()}
+          loading={false}
+          title="Remove from Agent"
+          description="Remove this link?"
+        />
+      )
+    }
+    const screen = await render(<UnlinkConfirm />)
+    await expect.element(screen.getByRole('dialog')).toBeVisible()
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect.element(opener).toHaveFocus()
   })
 })

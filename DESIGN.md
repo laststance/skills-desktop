@@ -1028,9 +1028,13 @@ ring-ring`, and always use `focus-visible`, never bare `focus` — bare `focus`
   renders inside the control instead of clipping against a container border —
   full-width rows (`AgentItem`) and underline-style tabs both use the inset ring. So
   do rows of a scrolling list (`WidgetPicker`), whose edge would cut an outer ring.
-- Closing a dialog returns the focus to the control that opened it. Radix does this
-  only for a `DialogTrigger`; a dialog opened from state needs `onCloseAutoFocus`,
-  with a second target for when its opener is gone.
+- Closing a dialog returns the focus to the control that opened it, or to the list
+  area when that control is gone. Radix does this only for a `DialogTrigger`; a dialog
+  opened from state spreads `useDialogFocusReturn()` on its `DialogContent`. For a menu
+  item the focus goes to the button of the menu, for a row of the Tree to the Tree.
+  A menu item opens its dialog in `onSelect`, while it still has the focus.
+- A tooltip opens on hover and on keyboard focus, not when a closing dialog or menu
+  returns the focus after a click.
 
 Target sizing:
 

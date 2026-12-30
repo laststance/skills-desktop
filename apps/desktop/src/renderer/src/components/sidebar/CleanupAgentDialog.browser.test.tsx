@@ -1,8 +1,10 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
+import { focusedOpener } from '@/renderer/src/test-utils/focusedOpener'
 import type { AgentId, SyncPreviewResult } from '@/shared/types'
 import { toAgentCount, toSkillCount, toSymlinkCount } from '@/shared/types'
 
@@ -244,4 +246,51 @@ test('explains an unavailable agent instead of claiming that all its links are p
   await expect
     .element(screen.getByRole('button', { name: 'Close', exact: true }).last())
     .toBeVisible()
+})
+
+test('gives the focus back to the button that opened it after Escape', async () => {
+  // Arrange
+  const opener = focusedOpener()
+  const { screen } = await renderClosedThenOpen('claude-code')
+  await expect.element(screen.getByRole('dialog')).toBeVisible()
+
+  // Act
+  await userEvent.keyboard('{Escape}')
+
+  // Assert
+  await expect.element(opener).toHaveFocus()
+})
+
+test('gives the focus back to the button that opened it after the results close too', async () => {
+  // Arrange
+  mockSyncExecute.mockResolvedValue({
+    success: true,
+    created: 0,
+    skipped: 1,
+    errors: [],
+    details: [],
+  })
+  const opener = focusedOpener()
+  const store = await createStore()
+  const { CleanupAgentDialog } = await import('./CleanupAgentDialog')
+  const { SyncResultDialog } = await import('./SyncResultDialog')
+  const { setCleanupAgentTarget } =
+    await import('@/renderer/src/redux/slices/uiSlice')
+  const screen = await render(
+    <Provider store={store}>
+      <SyncResultDialog />
+      <CleanupAgentDialog />
+    </Provider>,
+  )
+  store.dispatch(setCleanupAgentTarget('claude-code'))
+  await screen.getByRole('button', { name: 'Cleanup 2 skills' }).click()
+  const results = screen.getByRole('dialog', { name: 'Cleanup Results' })
+  await expect.element(results).toBeVisible()
+
+  // Act
+  await userEvent.keyboard('{Escape}')
+
+  // Assert
+  await expect.poll(() => results.query()).toBeNull()
+  await expect.element(opener).toHaveFocus()
 })

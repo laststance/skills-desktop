@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/renderer/src/components/ui/dialog'
+import { useDialogFocusReturn } from '@/renderer/src/hooks/useDialogFocusReturn'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectSelectedVisibleSkillObjects } from '@/renderer/src/redux/selectors'
 import {
@@ -45,6 +46,7 @@ import { AgentSelectionOption } from './AgentSelectionOption'
 export const BulkCopyToAgentsModal =
   function BulkCopyToAgentsModal(): React.ReactElement {
     const dispatch = useAppDispatch()
+    const focusReturn = useDialogFocusReturn()
     const open = useAppSelector(selectBulkCopyModalOpen)
     const selectedSkills = useAppSelector(selectSelectedVisibleSkillObjects)
     const { items: agents } = useAppSelector((state) => state.agents)
@@ -117,7 +119,7 @@ export const BulkCopyToAgentsModal =
 
     return (
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" {...focusReturn}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Copy className="h-4 w-4" />

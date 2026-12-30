@@ -81,6 +81,8 @@ pnpm validate
 
 Runs thirteen gates in one flat `run-p`: `sherif`, `lint`, `lint:contract`, `test`, `test:contract`, `typecheck`, `typecheck:e2e`, `typecheck:contract`, `validate:website`, `fallow:dead-code`, `fallow:dupes`, `fallow:health`, and `storybook:build`. Website validation includes its tests, lint, build and typecheck. Fallow runs from the root over all three packages. On a slower machine, use `VITEST_MAX_WORKERS=1 pnpm validate --max-parallel 1` to bound concurrency. CI does not run `pnpm validate`: the Linux workflows run the same gates as separate jobs, so a new gate needs a step there too. `pnpm format:check` runs as its own CI job.
 
+`codecov/patch` is a required check too: unit and browser tests must cover 80% of the changed lines, and E2E does not count. It can arrive a few minutes after `test`. When it never arrives, the upload failed: rerun the `test` job. Dependabot PRs upload with their own `CODECOV_TOKEN` (repository secrets, Dependabot).
+
 Only after it passes, run the Electron e2e suite:
 
 ```bash

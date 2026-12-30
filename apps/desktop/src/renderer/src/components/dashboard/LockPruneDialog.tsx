@@ -12,6 +12,7 @@ import {
   DialogHeader,
 } from '@/renderer/src/components/ui/dialog'
 import { ScrollArea } from '@/renderer/src/components/ui/scroll-area'
+import { useDialogFocusReturn } from '@/renderer/src/hooks/useDialogFocusReturn'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   fetchStaleLockEntries,
@@ -47,6 +48,7 @@ import {
  */
 export const LockPruneDialog = function LockPruneDialog(): React.ReactElement {
   const dispatch = useAppDispatch()
+  const focusReturn = useDialogFocusReturn()
   const isOpen = useAppSelector(selectLockPruneDialogOpen)
   // The list as it was when the dialog opened, not as it is now. A scan
   // landing mid-dialog would otherwise change what this button deletes after
@@ -124,7 +126,11 @@ export const LockPruneDialog = function LockPruneDialog(): React.ReactElement {
       {/* The X is hidden rather than left to no-op: `handleClose` already
           refuses to close mid-prune, so a visible control that does nothing
           is the only thing the guard was still missing. */}
-      <DialogContent className="max-w-md" hideCloseButton={isPruning}>
+      <DialogContent
+        className="max-w-md"
+        hideCloseButton={isPruning}
+        {...focusReturn}
+      >
         <DialogHeader>
           <DialogIconHeader
             icon={FileWarning}

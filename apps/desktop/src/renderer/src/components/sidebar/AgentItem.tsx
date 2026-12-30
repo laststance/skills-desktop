@@ -148,7 +148,6 @@ export const AgentItem = function AgentItem({
 
   const handleDelete = (): void => {
     dispatch(setAgentToDelete(agent))
-    setContextOpen(false)
   }
 
   const handleCleanupMissing = (): void => {
@@ -156,7 +155,6 @@ export const AgentItem = function AgentItem({
     // `fetchSyncPreview({ agentId })` once it mounts, so we don't need
     // to chain it here — keeps the menu handler synchronous.
     dispatch(setCleanupAgentTarget(agent.id))
-    setContextOpen(false)
   }
 
   const handleToggleHidden = (): void => {
@@ -272,7 +270,8 @@ export const AgentItem = function AgentItem({
             {/* Folder actions go above destructive items so accidental keyboard */}
             {/* navigation (Down arrow → Enter) lands on a safe action first. */}
             {/* `onSelect` (not `onClick`) — Radix DropdownMenu.Item only fires */}
-            {/* `onSelect` for keyboard activation (Enter/Space). */}
+            {/* `onSelect` for keyboard activation (Enter/Space). It also runs while */}
+            {/* the item has the focus, which a dialog needs to return it later. */}
             <DropdownMenuItem onSelect={handleRevealInFinder}>
               <FolderOpen className="h-4 w-4 mr-2" />
               Reveal in Finder
@@ -287,13 +286,13 @@ export const AgentItem = function AgentItem({
               {isHidden ? 'Show in sidebar' : 'Hide from sidebar'}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={handleCleanupMissing}>
+            <DropdownMenuItem onSelect={handleCleanupMissing}>
               <Eraser className="h-4 w-4 mr-2" />
               Cleanup missing skills...
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onClick={handleDelete}
+              onSelect={handleDelete}
               className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
             >
               <Trash2 className="h-4 w-4 mr-2" />

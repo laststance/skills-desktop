@@ -1,8 +1,10 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
+import { focusedOpener } from '@/renderer/src/test-utils/focusedOpener'
 import type { Agent, Skill } from '@/shared/types'
 import {
   toAbsolutePath,
@@ -460,5 +462,20 @@ describe('AddSymlinkModal busy state', () => {
       .element(screen.getByRole('dialog', { name: /Add Skill to Agents/i }))
       .toBeInTheDocument()
     expect(store.getState().skills.skillToAddSymlinks?.name).toBe('task')
+  })
+
+  test('gives the focus back to the button that opened it after Escape', async () => {
+    // Arrange
+    const opener = focusedOpener()
+    await renderModal({
+      skill: makeSkill(),
+      agents: [makeAgent({ id: 'cursor', name: 'Cursor' })],
+    })
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect.element(opener).toHaveFocus()
   })
 })

@@ -306,7 +306,8 @@ const PageTab = function PageTab({
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  onClick={handleRequestDelete}
+                  // `onSelect` runs while the item has the focus, so the dialog can return it.
+                  onSelect={handleRequestDelete}
                   className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
