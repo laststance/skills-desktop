@@ -6,9 +6,8 @@ directories:
   output: dist
 
 files:
-  # Ship runtime output and the Dock icon; builder adds production dependencies.
+  # Ship runtime output; builder adds production dependencies.
   - 'out/**'
-  - 'resources/icon.icns'
   - '!**/.vercel/**'
   - '!**/.env{,.*}'
 
@@ -16,6 +15,10 @@ extraResources:
   # Build resources are excluded from app files; copy offline gallery assets explicitly.
   - from: resources/backgrounds
     to: backgrounds
+  # Dock images. The app and its Dock plug-in read them.
+  - from: resources/app-icons
+    to: app-icons
+    filter: ['*.png']
 
 asarUnpack:
   - resources/**
@@ -25,6 +28,13 @@ asarUnpack:
 
 mac:
   icon: resources/icon.icns
+  # `scripts/build-dock-tile.mjs` builds this plug-in. The Dock loads it to keep
+  # the chosen app icon after the app quits: docs/adr/0006.
+  extraFiles:
+    - from: native/app-icon-dock-tile/build/AppIcon.docktileplugin
+      to: PlugIns/AppIcon.docktileplugin
+  extendInfo:
+    NSDockTilePlugIn: AppIcon.docktileplugin
   entitlementsInherit: build/entitlements.mac.plist
   # Apple Silicon only. v0.39.1 was the last release with an Intel build.
   target:

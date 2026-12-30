@@ -56,6 +56,30 @@ async function createStore(
 }
 
 describe('Settings → Appearance', () => {
+  // protects=people whose Dock drops the chosen icon on quit find the way out;
+  // fails_when=the pane does not say it; no_claim=the Dock itself.
+  test('says below the app icons what to do when the Dock goes back to the default icon', async () => {
+    // Arrange
+    const store = await createStore()
+    const { Appearance } = await import('./Appearance')
+
+    // Act
+    const screen = await render(
+      <Provider store={store}>
+        <Appearance />
+      </Provider>,
+    )
+
+    // Assert
+    await expect
+      .element(
+        screen.getByText(
+          'If the default icon comes back when you quit, remove Skills Desktop from the Dock once and drag it in again from Applications.',
+        ),
+      )
+      .toBeVisible()
+  })
+
   test('preserves the Entire percentage and independent percentages when switching opacity modes', async () => {
     // Arrange
     const store = await createStore({

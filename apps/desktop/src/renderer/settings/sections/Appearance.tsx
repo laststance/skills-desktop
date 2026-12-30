@@ -27,6 +27,7 @@ import {
 } from '@/shared/settings'
 import type { Settings } from '@/shared/settings'
 
+import { AppIconPicker } from '../appIcons/AppIconPicker'
 import { BackgroundSettings } from '../backgrounds/BackgroundSettings'
 import { WINDOW_OPACITY_LABELS } from '../backgrounds/constants'
 
@@ -255,9 +256,8 @@ const CodeThemeSelect = function CodeThemeSelect({
 
 /**
  * Appearance pane for visual controls backed by persisted Settings: the
- * Background-only transparency, the file
- * preview typography (Markdown reading size, code size, code theme), and where
- * the Installed result count is shown.
+ * background and its opacity, the file preview typography (Markdown reading
+ * size, code size, code theme), and the app icon.
  */
 export const Appearance = function Appearance(): React.ReactElement {
   const windowBackgroundOpacityPercent = useAppSelector(
@@ -295,10 +295,7 @@ export const Appearance = function Appearance(): React.ReactElement {
   }
 
   return (
-    <SectionFrame
-      title="Appearance"
-      description="Visual options for the main window."
-    >
+    <SectionFrame title="Appearance" description="Visual options for the app.">
       <BackgroundSettings />
 
       <SectionRow label="Opacity">
@@ -380,6 +377,19 @@ export const Appearance = function Appearance(): React.ReactElement {
           value={codeThemeId}
           onValueChange={handleCodeThemeChange}
         />
+      </SectionRow>
+
+      <SectionRow
+        label="App icon"
+        description="Shown in the Dock and the app switcher. Finder keeps the default icon."
+      >
+        <AppIconPicker />
+        {/* The Dock never looks for the plug-in of an app that an older version
+            put there: docs/adr/0006. */}
+        <p className="mt-3 text-settings-description text-muted-foreground">
+          If the default icon comes back when you quit, remove Skills Desktop
+          from the Dock once and drag it in again from Applications.
+        </p>
       </SectionRow>
     </SectionFrame>
   )

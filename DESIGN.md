@@ -496,6 +496,19 @@ verification status and any remaining native/provider gates belong in
   untouched, current background cleared if active. Clear and Remove remain
   distinct actions; no silent upload-library deletion.
 
+### App icon picker
+
+- The last row of Settings → Appearance: 21 native radio buttons in one group, each a
+  tile with a 64px thumbnail and its name below in `text-xs`. A choice applies and
+  saves at once.
+- Tiles fill the row (`minmax(96px, 1fr)`, 12px gap). The checked tile has the primary
+  border and ring, like a photo in the background gallery; the focused tile has the
+  focus outline.
+- The help line below the tiles says how to keep the icon after quit when an older
+  version put the app in the Dock.
+- A Dock image has a transparent margin: 412px of picture in 512px. Without it the
+  icon is larger than its neighbours while the app runs. Thumbnails have no margin.
+
 ## Motion
 
 Motion should clarify cause and effect without making the app feel animated.

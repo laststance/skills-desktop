@@ -715,6 +715,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │       ├── symlinkChecker.ts
 │   │   │   │       ├── metadataParser.ts
 │   │   │   │       ├── fileReader.ts
+│   │   │   │       ├── appIcon.ts           # Icon in the Dock and the app switcher
 │   │   │   │       ├── settings.ts          # Atomic-write settings.json + load/parse
 │   │   │   │       ├── settingsWindow.ts    # Settings BrowserWindow lifecycle
 │   │   │   │       ├── syncService.ts       # Preview/execute per-agent missing-link recovery
@@ -730,6 +731,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │   │   ├── index.html
 │   │   │   │   │   ├── main.tsx
 │   │   │   │   │   ├── SettingsApp.tsx
+│   │   │   │   │   ├── appIcons/         # App icon picker and its thumbnails
 │   │   │   │   │   └── sections/
 │   │   │   │   │       ├── About.tsx
 │   │   │   │   │       ├── Appearance.tsx
@@ -760,7 +762,11 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │       ├── settings.ts             # SettingsSchema (Zod) + DEFAULT_SETTINGS
 │   │   │       ├── ipc-contract.ts         # Typed IPC contract (zod schemas)
 │   │   │       └── ipc-channels.ts
+│   │   ├── native/
+│   │   │   └── app-icon-dock-tile/         # Dock plug-in: keeps the app icon after quit (ADR 0006)
 │   │   └── resources/
+│   │       ├── app-icons/                  # Dock images of the app icon choices
+│   │       ├── backgrounds/
 │   │       └── icon.icns
 │   └── website/              # Landing page + Unsplash oRPC proxy (Next.js)
 └── packages/
@@ -797,7 +803,7 @@ Both routes converge on the same `BrowserWindow` instance owned by `apps/desktop
 | ----------- | -------------------------------------------------------------------------------------- |
 | About       | App version, updater status, links                                                     |
 | Agents      | Hide/show installed agents from the sidebar (visibility-only toggle)                   |
-| Appearance  | Theme presets, light/dark mode, 0–100% background opacity, preview typography          |
+| Appearance  | 0–100% background opacity, background image, preview typography, app icon              |
 | AutoUpdates | Update channel and check cadence                                                       |
 | General     | Default skill detail tab, preferred terminal, startup window size                      |
 | Keybindings | Read-only display sourced from `KEYBINDINGS` in `apps/desktop/src/shared/constants.ts` |

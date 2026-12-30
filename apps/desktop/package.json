@@ -11,7 +11,7 @@
     "dev": "ELECTRON_RUN_AS_NODE= electron-vite dev --remote-debugging-port=9222",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "build:mac": "electron-vite build && electron-builder --mac",
+    "build:mac": "electron-vite build && node scripts/build-dock-tile.mjs && electron-builder --mac",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

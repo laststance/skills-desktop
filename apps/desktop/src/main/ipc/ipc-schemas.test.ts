@@ -674,6 +674,23 @@ describe('settings:set lockstep with SettingsSchema', () => {
     ).toBe(false)
   })
 
+  // protects=the IPC boundary; fails_when=an unknown id is accepted;
+  // no_claim=UI behavior.
+  test('lets the user persist an app icon', () => {
+    // Arrange / Act / Assert
+    expect(
+      schema.safeParse([{ appIconId: 'icon_44_crt_prompt' }]).success,
+    ).toBe(true)
+  })
+
+  test.each(['icon_99_removed', '../../secret', ''])(
+    'blocks the unknown app icon "%s" from reaching disk',
+    (appIconId) => {
+      // Arrange / Act / Assert
+      expect(schema.safeParse([{ appIconId }]).success).toBe(false)
+    },
+  )
+
   test('blocks an unknown code theme id from reaching disk', () => {
     // Arrange / Act / Assert
     expect(schema.safeParse([{ codeThemeId: 'dracula' }]).success).toBe(false)

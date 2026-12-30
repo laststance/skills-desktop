@@ -321,6 +321,7 @@ describe('settings persistence', () => {
         markdownFontSizePx: 14,
         codeFontSizePx: 13,
         codeThemeId: 'github',
+        appIconId: 'default',
         hiddenAgentIds: ['cursor'],
         autoDownloadUpdates: true,
         background: {

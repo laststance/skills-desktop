@@ -1,5 +1,6 @@
 import { BrowserWindow, type WebContents } from 'electron'
 
+import { applyAppIcon } from '@/main/services/appIcon'
 import { getSettings, saveSettings } from '@/main/services/settings'
 import { createOrFocusSettingsWindow } from '@/main/services/settingsWindow'
 import { applyUpdaterPreferences } from '@/main/updater'
@@ -57,6 +58,8 @@ export function registerSettingsHandlers(): void {
       if (next.autoDownloadUpdates !== before.autoDownloadUpdates) {
         applyUpdaterPreferences(next)
       }
+      // The save worked, so the icon can never show a choice that a restart loses.
+      applyAppIcon(next.appIconId)
       // Only obsolete self-echoes are skipped; the latest save still reconciles overlapping windows.
       for (const window of BrowserWindow.getAllWindows()) {
         if (
