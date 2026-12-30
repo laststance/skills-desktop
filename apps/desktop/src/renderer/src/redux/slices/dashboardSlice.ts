@@ -94,17 +94,12 @@ const dashboardSlice = createSlice({
      * No-op if already initialized — subsequent calls are safe.
      */
     seedDefaultsIfEmpty: (state) => {
-      // state.initialized is boolean.
-      return match(state.initialized)
-        .with(true, () => undefined)
-        .with(false, () => {
-          const pages = buildDefaultDashboardPages()
-          state.pages = pages
-          /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 2-page preset); the ?? null fallback never fires */
-          state.currentPageId = pages[0]?.id ?? null
-          state.initialized = true
-        })
-        .exhaustive()
+      if (state.initialized) return
+      const pages = buildDefaultDashboardPages()
+      state.pages = pages
+      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 2-page preset); the ?? null fallback never fires */
+      state.currentPageId = pages[0]?.id ?? null
+      state.initialized = true
     },
 
     /**

@@ -142,28 +142,22 @@ export const DashboardPageTabs =
             onFinishRename={handleFinishRename}
           />
         ))}
-        {
-          // isEditMode is boolean.
-          match(isEditMode)
-            .with(true, () => (
-              <button
-                type="button"
-                onClick={handleAddPage}
-                aria-label="Add page"
-                title="Add page"
-                className="
+        {isEditMode && (
+          <button
+            type="button"
+            onClick={handleAddPage}
+            aria-label="Add page"
+            title="Add page"
+            className="
               min-h-7 min-w-7 inline-flex items-center justify-center
               rounded-md text-muted-foreground hover:text-foreground hover:bg-muted
               transition-colors focus-visible:outline-none
               focus-visible:ring-2 focus-visible:ring-ring
             "
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            ))
-            .with(false, () => null)
-            .exhaustive()
-        }
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
       </div>
     )
   }
@@ -314,61 +308,49 @@ const PageTab = function PageTab({
         >
           {page.name}
         </button>
-        {
-          // isEditMode is boolean.
-          match(isEditMode)
-            .with(true, () => (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={`Options for ${page.name}`}
-                    className="
+        {isEditMode && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Options for ${page.name}`}
+                className="
                 min-h-7 min-w-7 ml-0.5 inline-flex items-center justify-center
                 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted
                 transition-colors focus-visible:outline-none
                 focus-visible:ring-2 focus-visible:ring-ring
               "
-                  >
-                    <MoreHorizontal
-                      className="h-3.5 w-3.5"
-                      aria-hidden="true"
-                    />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={handleStartRename}>
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                    Rename
-                  </DropdownMenuItem>
-                  {
-                    // canDelete is boolean.
-                    match(canDelete)
-                      .with(true, () => (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            // `onSelect` runs while the item has the focus, so the dialog can return it.
-                            onSelect={handleRequestDelete}
-                            className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
-                          >
-                            <Trash2
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                            Delete
-                          </DropdownMenuItem>
-                        </>
-                      ))
-                      .with(false, () => null)
-                      .exhaustive()
-                  }
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ))
-            .with(false, () => null)
-            .exhaustive()
-        }
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={handleStartRename}>
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                Rename
+              </DropdownMenuItem>
+              {
+                // canDelete is boolean.
+                match(canDelete)
+                  .with(true, () => (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        // `onSelect` runs while the item has the focus, so the dialog can return it.
+                        onSelect={handleRequestDelete}
+                        className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Delete
+                      </DropdownMenuItem>
+                    </>
+                  ))
+                  .with(false, () => null)
+                  .exhaustive()
+              }
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <DestructiveConfirmDialog
           open={isDeleteDialogOpen}
           onClose={handleCancelDelete}

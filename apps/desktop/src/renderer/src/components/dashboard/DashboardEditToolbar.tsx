@@ -86,83 +86,57 @@ export const DashboardEditToolbar =
       <>
         {/* Wraps because the four edit buttons are wider than the 264px panel floor. */}
         <div className="flex flex-wrap items-center justify-end gap-1 px-3 py-1 border-b border-border shrink-0">
-          {
-            // isEditMode is boolean.
-            match(isEditMode)
-              .with(true, () => (
-                <>
-                  <Button
-                    ref={widgetButtonRef}
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleOpenPicker}
-                    className="gap-1.5 text-xs"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Widget
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleAddPage}
-                    className="gap-1.5 text-xs"
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    Page
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleResetLayout}
-                    className="gap-1.5 text-xs text-muted-foreground"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Reset
-                  </Button>
-                </>
-              ))
-              .with(false, () => null)
-              .exhaustive()
-          }
+          {isEditMode && (
+            <>
+              <Button
+                ref={widgetButtonRef}
+                variant="ghost"
+                size="sm"
+                onClick={handleOpenPicker}
+                className="gap-1.5 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Widget
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleAddPage}
+                className="gap-1.5 text-xs"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Page
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetLayout}
+                className="gap-1.5 text-xs text-muted-foreground"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </Button>
+            </>
+          )}
           <Button
             ref={editToggleRef}
-            // isEditMode is boolean.
-            variant={match(isEditMode)
-              .returnType<
-                | 'default'
-                | 'link'
-                | 'destructive'
-                | 'outline'
-                | 'secondary'
-                | 'ghost'
-                | null
-                | undefined
-              >()
-              .with(true, () => 'secondary')
-              .with(false, () => 'ghost')
-              .exhaustive()}
+            variant={isEditMode ? 'secondary' : 'ghost'}
             size="sm"
             onClick={handleToggleEditMode}
             aria-pressed={isEditMode}
             className="gap-1.5 text-xs"
           >
-            {
-              // isEditMode is boolean.
-              match(isEditMode)
-                .with(true, () => (
-                  <>
-                    <PencilOff className="h-3.5 w-3.5" />
-                    Done
-                  </>
-                ))
-                .with(false, () => (
-                  <>
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit
-                  </>
-                ))
-                .exhaustive()
-            }
+            {isEditMode ? (
+              <>
+                <PencilOff className="h-3.5 w-3.5" />
+                Done
+              </>
+            ) : (
+              <>
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
+              </>
+            )}
           </Button>
         </div>
         <WidgetPicker

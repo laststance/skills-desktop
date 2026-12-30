@@ -61,13 +61,7 @@ export const DashboardCanvas = function DashboardCanvas(): React.ReactElement {
   // Seed the default pages on first render. The reducer guards against
   // re-seeding (`initialized` flag), so calling this repeatedly is free.
   useCycleEffect(() => {
-    // isInitialized is boolean.
-    match(isInitialized)
-      .with(false, () => {
-        dispatch(seedDefaultsIfEmpty())
-      })
-      .with(true, () => undefined)
-      .exhaustive()
+    if (!isInitialized) dispatch(seedDefaultsIfEmpty())
   }, [dispatch, isInitialized])
 
   // ⌘E toggle + ⌘1-9 page switch. Registered as long as the canvas is

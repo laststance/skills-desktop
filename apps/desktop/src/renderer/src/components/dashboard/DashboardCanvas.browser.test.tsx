@@ -139,6 +139,27 @@ async function renderCanvas(
 }
 
 describe('DashboardCanvas', () => {
+  test('saved settings with damaged flags still open the default pages in view mode', async () => {
+    // Arrange: nothing checks the types of saved dashboard state.
+    const damaged = 0 as unknown as boolean
+
+    // Act
+    const { screen } = await renderCanvas({
+      pages: [],
+      currentPageId: null,
+      isEditMode: damaged,
+      initialized: damaged,
+    })
+
+    // Assert
+    await expect
+      .element(screen.getByRole('tab', { name: 'Overview' }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: 'Edit', exact: true }))
+      .toBeVisible()
+  })
+
   test('seeds the two default dashboard pages on first mount', async () => {
     // Arrange + Act: mount with no preloaded pages so the seeding effect runs.
     const { store } = await renderCanvas()

@@ -1539,20 +1539,16 @@ export async function advanceTornLockRecoveryCheckpoint(
       // about its current content, so it must survive the rebind unchanged: dropped
       // provenance would reclassify the untouched own copy as a final external
       // generation and fail the repair even though no writer ever progressed.
-      const rebound = preserved.map((occupant) =>
-        // occupant.ownBytes is SkillLockText | undefined.
-        ({
-          path: occupant.path,
-          checkpointDev: nextStats.dev,
-          checkpointIno: nextStats.ino,
-          checkpointCtimeMs: toUnixTimestampMs(nextStats.ctimeMs),
-          checkpointBirthtimeMs: toUnixTimestampMs(nextStats.birthtimeMs),
-          ...match(occupant.ownBytes)
-            .with(P.nonNullable, (ownBytes) => ({ ownBytes: ownBytes }))
-            .with(undefined, () => ({}))
-            .exhaustive(),
-        }),
-      )
+      const rebound = preserved.map((occupant) => ({
+        path: occupant.path,
+        checkpointDev: nextStats.dev,
+        checkpointIno: nextStats.ino,
+        checkpointCtimeMs: toUnixTimestampMs(nextStats.ctimeMs),
+        checkpointBirthtimeMs: toUnixTimestampMs(nextStats.birthtimeMs),
+        ...(occupant.ownBytes !== undefined
+          ? { ownBytes: occupant.ownBytes }
+          : {}),
+      }))
       await writeTornOccupantPaths(lockPath, rebound)
     })
     .exhaustive()

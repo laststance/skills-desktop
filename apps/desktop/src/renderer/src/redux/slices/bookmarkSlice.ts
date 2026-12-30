@@ -187,11 +187,7 @@ export function selectCategoryForSkill(
   name: SkillName,
 ): BookmarkCategory | undefined {
   const id = selectBookmarksByName(state).get(name)?.categoryId
-  // id is BookmarkCategoryId | undefined.
-  return match(id)
-    .with(undefined, () => undefined)
-    .with(P.nonNullable, (id) => selectCategoryById(state).get(id))
-    .exhaustive()
+  return id === undefined ? undefined : selectCategoryById(state).get(id)
 }
 
 const selectAssignedNames = createSelector(
