@@ -46,7 +46,6 @@ export function useUpdateSettings(): (partial: SettingsPatch) => void {
             id: 'settings-save-error',
             description: 'Reload this window to recover your saved settings.',
             duration: Infinity,
-            closeButton: true,
             action: {
               label: 'Reload',
               onClick: () => window.location.reload(),
