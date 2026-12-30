@@ -118,7 +118,7 @@ describe('Settings → About', () => {
     expect(screen.container.querySelector('[role="status"]')).toBeNull()
   })
 
-  test('reports checking progress when the user clicks Check for Updates', async () => {
+  test('reports checking progress when the user clicks Check for updates', async () => {
     // Arrange
     stubUpdaterAvailable()
     const { About } = await import('./About')

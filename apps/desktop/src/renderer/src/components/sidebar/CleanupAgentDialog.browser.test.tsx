@@ -109,7 +109,7 @@ describe('CleanupAgentDialog', () => {
     expect(mockSyncPreview).toHaveBeenCalledTimes(0)
     expect(screen.getByText(/Cleanup missing skills/i).query()).toBeNull()
     expect(
-      screen.getByRole('button', { name: /Cleanup \d+ skills/ }).query(),
+      screen.getByRole('button', { name: /Create \d+ symlinks/ }).query(),
     ).toBeNull()
   })
 
@@ -130,7 +130,7 @@ describe('CleanupAgentDialog', () => {
       .toBeInTheDocument()
     await expect.element(screen.getByText('Symlinks to create')).toBeVisible()
     await expect
-      .element(screen.getByRole('button', { name: 'Cleanup 2 skills' }))
+      .element(screen.getByRole('button', { name: 'Create 2 symlinks' }))
       .toBeVisible()
   })
 
@@ -157,11 +157,11 @@ describe('CleanupAgentDialog', () => {
     // Arrange
     const { screen, store } = await renderClosedThenOpen('claude-code')
     await expect
-      .element(screen.getByRole('button', { name: 'Cleanup 2 skills' }))
+      .element(screen.getByRole('button', { name: 'Create 2 symlinks' }))
       .toBeVisible()
 
     // Act
-    await screen.getByRole('button', { name: 'Cleanup 2 skills' }).click()
+    await screen.getByRole('button', { name: 'Create 2 symlinks' }).click()
 
     // Assert
     await expect
@@ -211,7 +211,7 @@ test('keeps the new agent dialog open when an obsolete preview fails after switc
     .element(screen.getByText('Cleanup missing skills — Cursor'))
     .toBeVisible()
   await expect
-    .element(screen.getByRole('button', { name: 'Cleanup 2 skills' }))
+    .element(screen.getByRole('button', { name: 'Create 2 symlinks' }))
     .toBeVisible()
   rejectOlder(new Error('obsolete agent preview'))
   await olderPreview.catch(() => undefined)
@@ -222,7 +222,7 @@ test('keeps the new agent dialog open when an obsolete preview fails after switc
   expect(store.getState().ui.cleanupAgentTarget).toBe('cursor')
   expect(mockToastError).not.toHaveBeenCalled()
   await expect
-    .element(screen.getByRole('button', { name: 'Cleanup 2 skills' }))
+    .element(screen.getByRole('button', { name: 'Create 2 symlinks' }))
     .toBeVisible()
 })
 
@@ -283,8 +283,8 @@ test('gives the focus back to the button that opened it after the results close 
     </Provider>,
   )
   store.dispatch(setCleanupAgentTarget('claude-code'))
-  await screen.getByRole('button', { name: 'Cleanup 2 skills' }).click()
-  const results = screen.getByRole('dialog', { name: 'Cleanup Results' })
+  await screen.getByRole('button', { name: 'Create 2 symlinks' }).click()
+  const results = screen.getByRole('dialog', { name: 'Cleanup results' })
   await expect.element(results).toBeVisible()
 
   // Act

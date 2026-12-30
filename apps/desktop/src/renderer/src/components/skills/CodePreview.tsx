@@ -71,7 +71,7 @@ export const CodePreview = function CodePreview({
   return match(resolvePreviewPaneState({ loading, loadFailed, activeFile }))
     .with({ kind: 'loading' }, () => (
       <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-        Loading files...
+        Loading files…
       </div>
     ))
     .with({ kind: 'unavailable' }, () => (

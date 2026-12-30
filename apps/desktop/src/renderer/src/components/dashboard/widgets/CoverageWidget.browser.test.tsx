@@ -150,20 +150,28 @@ describe('CoverageWidget', () => {
     expect(store.getState().ui.selectedAgentId).toBe('cursor')
   })
 
-  test('marks a not-installed agent as a disabled row tagged "not installed"', async () => {
-    // Arrange: Codex is discovered but its skills dir is absent (exists: false).
-    const agents = [makeAgent('codex', 'Codex', false, 0, 0)]
+  test('keeps the agents that are not installed behind one line that opens', async () => {
+    // Arrange: 70 rows of "not installed" hid the few agents that are.
+    const agents = [
+      makeAgent('claude-code', 'Claude Code', true, 1, 0),
+      makeAgent('codex', 'Codex', false, 0, 0),
+      makeAgent('cline', 'Cline', false, 0, 0),
+    ]
     const skills = [makeSkill('alpha-skill')]
 
     // Act
     const { screen } = await renderCoverage(agents, skills)
 
-    // Assert: the row is disabled (un-clickable) and shows the "not installed"
-    // tag instead of a fill bar.
+    // Assert
     await expect
-      .element(screen.getByRole('button', { name: 'Codex: 0 linked, 0 local' }))
-      .toBeDisabled()
-    await expect.element(screen.getByText('not installed')).toBeVisible()
+      .element(
+        screen.getByRole('button', { name: 'Claude Code: 1 linked, 0 local' }),
+      )
+      .toBeVisible()
+    await expect.element(screen.getByText('Codex')).not.toBeVisible()
+    await screen.getByText('2 not installed').click()
+    await expect.element(screen.getByText('Codex')).toBeVisible()
+    await expect.element(screen.getByText('Cline')).toBeVisible()
   })
 
   test('shows a bare zero for an installed agent with no skills at all', async () => {

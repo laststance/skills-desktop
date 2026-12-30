@@ -2691,16 +2691,16 @@ describe('SkillItem icon tier (card under 24rem)', () => {
         Math.round(card.right - description.getBoundingClientRect().right),
       )
       .toBe(17)
-    // The Add button ends left of the leftmost corner button
-    const add = screen
-      .getByRole('button', { name: `Add ${name} to an agent` })
+    // The name ends left of the leftmost corner button
+    const title = screen
+      .getByTitle(name, { exact: true })
       .element()
       .getBoundingClientRect()
     const shield = screen
       .getByRole('button', { name: `Protect ${name}` })
       .element()
       .getBoundingClientRect()
-    expect(add.right).toBeLessThanOrEqual(shield.left)
+    expect(title.right).toBeLessThanOrEqual(shield.left)
     // The name is cut, so hovering has to show it
     await expect.element(screen.getByTitle(name, { exact: true })).toBeVisible()
   })
@@ -2864,5 +2864,64 @@ describe('SkillItem icon tier (card under 24rem)', () => {
           wideCard.getBoundingClientRect().height,
       )
       .toBe(0)
+  })
+})
+
+describe('SkillItem name in an 800px window', () => {
+  test('keeps at least 60px of the name beside three corner buttons in an agent view', async () => {
+    // Arrange — a Local skill of the agent has shield, bookmark and X, and the
+    // Add button beside them left `_gstack-command` 31px
+    const name = '_gstack-command'
+    const path = toAbsolutePath(`/home/user/.claude/skills/${name}`)
+    const localSkill = makeSkill({
+      name: toSkillName(name),
+      path,
+      isSource: false,
+      protectableFolders: [path],
+      symlinks: [
+        {
+          agentId: 'claude-code',
+          agentName: 'Claude Code',
+          status: 'valid',
+          linkPath: path,
+          targetPath: path,
+          isLocal: true,
+        },
+      ],
+    })
+    const store = await createStore()
+    const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
+    store.dispatch(fetchSkills.fulfilled([localSkill], 'skills-request'))
+    store.dispatch(selectAgent('claude-code'))
+    const { SkillItem } = await import('./SkillItem')
+
+    // Act
+    const screen = await render(
+      <Provider store={store}>
+        <TooltipProvider>
+          <div style={{ width: FLOOR_CARD_WIDTH_PX }}>
+            <SkillItem skill={localSkill} />
+          </div>
+        </TooltipProvider>
+      </Provider>,
+    )
+
+    // Assert
+    const title = screen.getByTitle(name, { exact: true }).element()
+    await expect
+      .poll(() => title.getBoundingClientRect().width)
+      .toBeGreaterThanOrEqual(60)
+    // Add is on the last line, beside the source label
+    const add = screen
+      .getByRole('button', { name: `Add ${name} to an agent` })
+      .element()
+      .getBoundingClientRect()
+    const source = screen
+      .getByText('Local', { exact: true })
+      .element()
+      .getBoundingClientRect()
+    expect(add.top).toBeLessThan(source.bottom)
+    expect(add.bottom).toBeGreaterThan(source.top)
+    expect(add.left).toBeGreaterThan(source.left)
   })
 })

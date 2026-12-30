@@ -130,13 +130,13 @@ describe('DestructiveConfirmDialog', () => {
         title="Delete Skill"
         description="Permanently delete this skill?"
         confirmLabel="Delete"
-        loadingLabel="Deleting..."
+        loadingLabel="Deleting…"
       />,
     )
 
     // Assert — the loading label replaces the confirm label.
     await expect
-      .element(screen.getByRole('button', { name: /Deleting\.\.\./ }))
+      .element(screen.getByRole('button', { name: /Deleting…/ }))
       .toBeVisible()
     expect(screen.getByRole('button', { name: /^Delete$/ }).query()).toBeNull()
   })
@@ -152,7 +152,7 @@ describe('DestructiveConfirmDialog', () => {
         title="Delete Skill"
         description="Permanently delete this skill?"
         confirmLabel="Delete"
-        loadingLabel="Deleting..."
+        loadingLabel="Deleting…"
       />,
     )
 
@@ -161,7 +161,7 @@ describe('DestructiveConfirmDialog', () => {
       .element(screen.getByRole('button', { name: /^Cancel$/ }))
       .toBeDisabled()
     await expect
-      .element(screen.getByRole('button', { name: /Deleting\.\.\./ }))
+      .element(screen.getByRole('button', { name: /Deleting…/ }))
       .toBeDisabled()
   })
 

@@ -87,7 +87,7 @@ describe('copyToAgentsWithToast', () => {
 
     // Assert — success copy only, no warning/error.
     expect(toastSuccessMock).toHaveBeenCalledTimes(1)
-    expect(toastSuccessMock).toHaveBeenCalledWith('Copied to 2 agent(s)', {
+    expect(toastSuccessMock).toHaveBeenCalledWith('Copied to 2 agents', {
       description: 'tdd-workflow copied successfully',
     })
     expect(toastWarningMock).not.toHaveBeenCalled()
@@ -119,7 +119,7 @@ describe('copyToAgentsWithToast', () => {
     // Assert — warning toast with the joined failure descriptions.
     expect(toastWarningMock).toHaveBeenCalledTimes(1)
     expect(toastWarningMock).toHaveBeenCalledWith(
-      'Copied to 1 agent(s), 2 failed',
+      'Copied to 1 agent, 2 failed',
       {
         description: 'cursor: Already exists, codex: Permission denied',
       },

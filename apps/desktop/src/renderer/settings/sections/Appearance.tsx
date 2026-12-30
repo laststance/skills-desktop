@@ -32,6 +32,7 @@ import { BackgroundSettings } from '../backgrounds/BackgroundSettings'
 import { WINDOW_OPACITY_LABELS } from '../backgrounds/constants'
 
 import { SectionFrame, SectionRow } from './SectionFrame'
+import { SettingsSelect } from './SettingsSelect'
 
 const OPACITY_MODE_LABELS: Record<Settings['windowOpacityMode'], string> = {
   entire: 'Entire',
@@ -201,7 +202,9 @@ const RangeSettingControl = function RangeSettingControl({
         size="sm"
         onClick={onReset}
         disabled={isDefault}
-        className="w-fit shrink-0"
+        // On its own line the text starts where the other lines start, so the
+        // padding of the ghost button goes outside.
+        className={cn('w-fit shrink-0', !isCompact && '-ml-2.5')}
         aria-label={`Reset to default: ${label}`}
       >
         {isCompact ? 'Reset' : 'Reset to default'}
@@ -239,8 +242,7 @@ const CodeThemeSelect = function CodeThemeSelect({
   }
 
   return (
-    <select
-      className="h-9 min-w-56 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
+    <SettingsSelect
       value={value}
       onChange={handleChange}
       aria-label={CODE_THEME_LABEL}
@@ -250,7 +252,7 @@ const CodeThemeSelect = function CodeThemeSelect({
           {theme.label}
         </option>
       ))}
-    </select>
+    </SettingsSelect>
   )
 }
 
@@ -295,7 +297,7 @@ export const Appearance = function Appearance(): React.ReactElement {
   }
 
   return (
-    <SectionFrame title="Appearance" description="Visual options for the app.">
+    <SectionFrame title="Appearance" description="How the app looks.">
       <BackgroundSettings />
 
       <SectionRow label="Opacity">

@@ -181,7 +181,7 @@ test('Delete works right after Unprotect, without a manual refresh', async ({
   await card.hover()
   await card.getByRole('button', { name: 'Delete my-notes' }).click()
   await appWindow
-    .getByRole('dialog', { name: 'Delete 1 skill?' })
+    .getByRole('dialog', { name: 'Delete my-notes?' })
     .getByRole('button', { name: 'Delete', exact: true })
     .click()
 

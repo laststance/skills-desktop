@@ -1,0 +1,45 @@
+import type React from 'react'
+
+/**
+ * Classes of every filter button in the Installed toolbar, so they look like one
+ * group. The toolbar (`@container/toolbar`) is 232px wide in an 800px window;
+ * below 24rem the buttons drop their icons and use the short label, so three of
+ * them still fit on one line.
+ */
+export const FILTER_TRIGGER_CLASS =
+  'min-w-0 @max-[24rem]/toolbar:gap-1 @max-[24rem]/toolbar:px-1.5 @max-[24rem]/toolbar:text-xs'
+
+/**
+ * An active filter: the tint of a selected segment with full-strength text.
+ * `text-primary` is gray in the neutral themes, so an active filter looked weaker
+ * than the unused ones beside it.
+ */
+export const FILTER_TRIGGER_ACTIVE_CLASS = 'bg-primary/20'
+
+/** For the decorative icon at the start of a filter button. */
+export const FILTER_TRIGGER_ICON_CLASS = '@max-[24rem]/toolbar:hidden'
+
+/**
+ * Text of a filter button, for {@link BookmarkCategoryFilter} and the filters of
+ * the Installed toolbar.
+ * @param label - What the filter shows now, such as `All repos` or a repository.
+ * @param shortLabel - Text for a narrow toolbar. Pass it only while nothing is
+ *   filtered, or when the chosen value also stands elsewhere on screen.
+ * @returns The label, and in a narrow toolbar the short one instead.
+ * @example <FilterTriggerLabel label="All repos" shortLabel="Repo" />
+ */
+export const FilterTriggerLabel = function FilterTriggerLabel({
+  label,
+  shortLabel,
+}: {
+  label: string
+  shortLabel?: string
+}): React.ReactElement {
+  if (shortLabel === undefined) return <span className="truncate">{label}</span>
+  return (
+    <>
+      <span className="truncate @max-[24rem]/toolbar:hidden">{label}</span>
+      <span className="hidden @max-[24rem]/toolbar:inline">{shortLabel}</span>
+    </>
+  )
+}

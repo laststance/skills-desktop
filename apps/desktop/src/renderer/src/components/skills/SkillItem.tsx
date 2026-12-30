@@ -308,9 +308,7 @@ const GlobalStatusBadges = function GlobalStatusBadges({
     buckets.inaccessibleCount === 0
 
   return (
-    // pt-3, not mt-3: a margin would collapse into the "Local" source
-    // label's mb-2, leaving that card 8px shorter than its row slot.
-    <div className="flex items-center gap-2 pt-3">
+    <div className="flex min-w-0 items-center gap-2">
       {buckets.validCount > 0 && (
         <StatusBadge
           status="valid"
@@ -333,10 +331,12 @@ const GlobalStatusBadges = function GlobalStatusBadges({
         />
       )}
       {hasNoLinks && (
-        // nowrap: a second line would outgrow the row slot {@link SkillsList}
-        // reserves; in a narrow column the note runs into the right gutter.
-        <span className="whitespace-nowrap text-xs text-muted-foreground">
-          Not linked to any agent
+        // Short, because `Add` shares this line in a narrow card.
+        <span
+          className="truncate text-xs text-muted-foreground"
+          title="Not linked to any agent"
+        >
+          Not linked
         </span>
       )}
     </div>
@@ -473,7 +473,7 @@ interface SkillTitleRowProps {
  * Icon tier: below a 24rem card width (`@max-[24rem]` compiles to `width <
  * 24rem` on the card's content box, so with the 1px border it engages once
  * the outer width drops under ~386px) the word badges (`inaccessible`,
- * `orphan`, `unreadable`) and the `Add` / `G-Stack` labels
+ * `orphan`, `unreadable`) and the `G-Stack` label
  * collapse to icon-only — the words go `sr-only` and each element keeps its
  * accessible name / `title`, the same words→glyph pattern as
  * {@link SelectionIndicator}. ("Icon tier" not "narrow tier" — the list
@@ -481,6 +481,8 @@ interface SkillTitleRowProps {
  * of two, three and four columns in the usual windows, where the words would
  * cut the skill name: 336px is the narrowest card that shares a row, and a
  * single column goes down to ~232px at the {@link PANEL_MIN_WIDTH_PX} floor.
+ * There the actions also leave this line for the last line of the card
+ * (`globals.css`), because beside the corner buttons they left a name 31px.
  * Above the breakpoint the full words render because the budget fits them.
  * @param props - Skill state flags and Add click handler for one list row.
  * @returns Header row with a clean skill heading plus adjacent actions.
@@ -551,7 +553,7 @@ const SkillTitleRow = function SkillTitleRow({
         )}
       </h3>
       {(showAddButton || showGStackBadge) && (
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="bookmark-card-actions flex shrink-0 items-center gap-1">
           {showAddButton && (
             <Button
               variant="ghost"
@@ -559,19 +561,20 @@ const SkillTitleRow = function SkillTitleRow({
               onClick={onAddClick}
               className="h-6 px-2 text-xs"
               // aria-label names the row unambiguously once the "Add" word
-              // goes sr-only in the icon tier (starts with the visible
+              // goes sr-only in the smallest window (starts with the visible
               // label, WCAG 2.5.3); `title` keeps the action name available
               // on hover when the word is hidden.
               aria-label={`Add ${skill.name} to an agent`}
               title={`Add ${skill.name} to an agent`}
             >
-              {/* mr-0.5 separates icon from word; drop it in the icon tier so
-                  the lone glyph stays centered in the ghost button. */}
+              {/* The word stays in the icon tier, where Add has moved to the last
+                  line; only a card in the smallest window has no room for it.
+                  mr-0.5 separates icon from word and goes with the word. */}
               <Plus
-                className="mr-0.5 h-3 w-3 @max-[24rem]:mr-0"
+                className="mr-0.5 h-3 w-3 @max-[17rem]:mr-0"
                 aria-hidden="true"
               />
-              <span className={ICON_TIER_WORD_CLASS}>Add</span>
+              <span className="@max-[17rem]:sr-only">Add</span>
             </Button>
           )}
           {showGStackBadge && (

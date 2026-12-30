@@ -93,7 +93,9 @@ test('not-installed agent actions review empty parent paths without expanding th
 }) => {
   // Arrange
   const folders = await stageUnusedFolders(isolatedHome, appWindow)
+  // The Agent Coverage widget has a line with the same words.
   const disclosure = appWindow
+    .getByTestId('sidebar')
     .locator('details')
     .filter({ has: appWindow.getByText(/^\d+ not installed$/) })
   await expect(disclosure).not.toHaveAttribute('open', '')
@@ -103,7 +105,7 @@ test('not-installed agent actions review empty parent paths without expanding th
     .getByRole('button', { name: 'Not installed agent actions' })
     .click()
   await appWindow
-    .getByRole('menuitem', { name: 'Delete empty agent folders...' })
+    .getByRole('menuitem', { name: 'Delete empty agent folders…' })
     .click()
   const dialog = appWindow.getByRole('dialog', {
     name: 'Delete empty agent folders?',
@@ -152,7 +154,7 @@ test('not-installed cleanup trashes both empty parents and keeps settings in an 
     .getByRole('button', { name: 'Not installed agent actions' })
     .click()
   await appWindow
-    .getByRole('menuitem', { name: 'Delete empty agent folders...' })
+    .getByRole('menuitem', { name: 'Delete empty agent folders…' })
     .click()
 
   try {
@@ -179,7 +181,7 @@ test('not-installed cleanup trashes both empty parents and keeps settings in an 
       .click()
     await expect(
       appWindow.getByRole('menuitem', {
-        name: 'Delete empty agent folders...',
+        name: 'Delete empty agent folders…',
       }),
     ).toBeDisabled()
   } finally {
@@ -207,7 +209,7 @@ test('not-installed cleanup preserves folders that receive settings after confir
     .getByRole('button', { name: 'Not installed agent actions' })
     .click()
   await appWindow
-    .getByRole('menuitem', { name: 'Delete empty agent folders...' })
+    .getByRole('menuitem', { name: 'Delete empty agent folders…' })
     .click()
   writeFileSync(join(folders.clinePath, 'settings.json'), 'new settings')
   writeFileSync(join(folders.warpPath, 'history.json'), 'new history')

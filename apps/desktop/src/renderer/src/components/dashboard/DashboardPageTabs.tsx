@@ -275,7 +275,7 @@ const PageTab = function PageTab({
         className={cn(
           'min-h-8 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
           isActive
-            ? 'bg-primary/10 text-primary'
+            ? 'bg-primary/10 text-foreground'
             : 'text-muted-foreground hover:text-foreground hover:bg-muted',
         )}
       >
@@ -331,7 +331,7 @@ const PageTab = function PageTab({
           </>
         }
         confirmLabel="Delete"
-        loadingLabel="Deleting..."
+        loadingLabel="Deleting…"
       />
     </div>
   )

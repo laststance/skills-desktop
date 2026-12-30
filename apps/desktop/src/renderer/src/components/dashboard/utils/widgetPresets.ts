@@ -46,7 +46,13 @@ const PAGE_SPECS: readonly PageSpec[] = [
   {
     name: toDashboardPageName('Overview'),
     widgets: [
-      { type: 'stats', x: toGridColumnStart(0), y: toGridRowStart(0) },
+      // As tall as health beside it, or the page starts with a hole below stats.
+      {
+        type: 'stats',
+        x: toGridColumnStart(0),
+        y: toGridRowStart(0),
+        h: toGridRowSpan(3),
+      },
       // health inherits its h=3 default (sizes.ts), occupying rows 0-2 at
       // x3-5, so coverage starts at row 3 to clear it. (At y=2 the vertical
       // compactor would push coverage to 3 on mount anyway; hand-author the

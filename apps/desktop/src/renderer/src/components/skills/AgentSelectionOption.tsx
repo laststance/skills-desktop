@@ -57,7 +57,7 @@ export const AgentSelectionOption = function AgentSelectionOption({
       className={cn(
         'flex items-center gap-3 p-2 rounded-md',
         disabled
-          ? 'opacity-50 cursor-not-allowed'
+          ? 'cursor-not-allowed text-muted-foreground'
           : 'cursor-pointer transition-colors hover:bg-muted',
       )}
       onClick={handleRowClick}

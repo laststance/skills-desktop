@@ -177,8 +177,8 @@ async function renderAgentFolderMenu(
       .getByRole('menuitem', {
         name:
           group === 'hidden'
-            ? 'Delete skills folders...'
-            : 'Delete empty agent folders...',
+            ? 'Delete skills folders…'
+            : 'Delete empty agent folders…',
       })
       .click()
   }
@@ -220,9 +220,7 @@ describe('Hidden agent folder deletion', () => {
     // Keyboard activation and Escape must preserve the same cancellation path.
     await userEvent.keyboard('{Enter}')
     await expect
-      .element(
-        screen.getByRole('menuitem', { name: 'Delete skills folders...' }),
-      )
+      .element(screen.getByRole('menuitem', { name: 'Delete skills folders…' }))
       .toHaveFocus()
     await userEvent.keyboard('{Enter}')
     await expect.element(dialog).toBeVisible()
@@ -623,7 +621,7 @@ describe('Not-installed agent empty folder deletion', () => {
     // Assert
     await expect
       .element(
-        screen.getByRole('menuitem', { name: 'Delete empty agent folders...' }),
+        screen.getByRole('menuitem', { name: 'Delete empty agent folders…' }),
       )
       .toHaveAttribute('aria-disabled', 'true')
     expect(mockRemoveEmptyFolder).not.toHaveBeenCalled()

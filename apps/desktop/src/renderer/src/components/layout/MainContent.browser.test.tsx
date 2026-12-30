@@ -877,7 +877,7 @@ describe('MainContent keyboard shortcuts (Esc)', () => {
     expect(keydown.defaultPrevented).toBe(true)
   })
 
-  test('does not clear the selection when Escape closes the open Copy to Agents dialog', async () => {
+  test('does not clear the selection when Escape closes the open Copy to agents dialog', async () => {
     // Arrange — the dialog overlays the ticked rows. Escape must close ONLY
     // the dialog; without the open-dialog guard in handleKey, the same Escape
     // would also clear the selection and silently wipe the user's batch.
@@ -888,7 +888,7 @@ describe('MainContent keyboard shortcuts (Esc)', () => {
     await waitForSelectedCount(screen, 1)
     store.dispatch(setBulkCopyModalOpen(true))
     await expect
-      .element(screen.getByRole('dialog', { name: 'Copy to Agents' }))
+      .element(screen.getByRole('dialog', { name: 'Copy to agents' }))
       .toBeVisible()
 
     // Act — a real keypress: the browser runs React's close render between
@@ -897,7 +897,7 @@ describe('MainContent keyboard shortcuts (Esc)', () => {
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: 'Copy to Agents' }))
+      .element(screen.getByRole('dialog', { name: 'Copy to agents' }))
       .not.toBeInTheDocument()
     expect(store.getState().skills.selectedSkillNames).toEqual(['task'])
   })
@@ -1961,7 +1961,7 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
       vi.mocked(toast).mock.calls.find(isUndoToastCall)?.[1].duration,
     ).toBe(15_000)
     expect(store.getState().ui.undoToast?.summary).toBe(
-      'Deleted 1 skill. Cleaned up 1 orphan symlink.',
+      'Deleted source-task. Cleaned up 1 orphan symlink.',
     )
   })
 
@@ -3548,7 +3548,7 @@ describe('MainContent bulk unlink result toasts', () => {
     // Assert
     await expect.poll(() => vi.mocked(toast.success).mock.calls.length).toBe(1)
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
-      'Unlinked 1 skill from Cursor. 1 failed.',
+      'Unlinked linked-skill from Cursor. 1 failed.',
       expect.objectContaining({ duration: 15_000 }),
     )
     // The list names both: what went and what stayed, with the reason.
@@ -5020,5 +5020,130 @@ describe('MainContent source-view Orphan toggle', () => {
     await expect
       .poll(() => screen.getByRole('button', { name: /orphan view/i }).query())
       .toBeNull()
+  })
+})
+
+describe('MainContent bulk confirm names', () => {
+  /** A source skill that a delete can take. */
+  const makeDeletable = (name: string): Skill => ({
+    name: toSkillName(name),
+    description: '',
+    path: toAbsolutePath(`/Users/me/.agents/skills/${name}`),
+    filesystemIdentity: directoryIdentity,
+    symlinkCount: toSymlinkCount(0),
+    symlinks: [],
+    isSource: true,
+    isOrphan: false,
+  })
+
+  test('names the skill in the question when only one will be deleted', async () => {
+    // Arrange
+    const { screen, store } = await renderMainContent()
+    const { setBulkConfirm } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    const skill = makeDeletable('release-notes')
+
+    // Act
+    store.dispatch(
+      setBulkConfirm({
+        kind: 'delete',
+        origin: 'row',
+        skillNames: [skill.name],
+        agentId: null,
+        agentName: null,
+        sourceSummary: null,
+        ...partitionGlobalDeleteTargets([skill], [skill.name]),
+      }),
+    )
+
+    // Assert
+    await expect
+      .element(screen.getByRole('dialog', { name: 'Delete release-notes?' }))
+      .toBeVisible()
+    expect(
+      screen.getByRole('list', { name: 'Skills to delete' }).query(),
+    ).toBeNull()
+  })
+
+  test('lists only the skills that will be deleted, not the protected one it skips', async () => {
+    // Arrange
+    const { screen, store } = await renderMainContent()
+    const { setBulkConfirm } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    const skills = ['code-review', 'own-notes', 'test-writer'].map(
+      makeDeletable,
+    )
+    const names = skills.map((skill) => skill.name)
+
+    // Act
+    store.dispatch(
+      setBulkConfirm({
+        kind: 'delete',
+        origin: 'selection',
+        skillNames: names,
+        agentId: null,
+        agentName: null,
+        sourceSummary: null,
+        ...partitionGlobalDeleteTargets(
+          skills,
+          names,
+          new Set([toSkillName('own-notes')]),
+        ),
+      }),
+    )
+
+    // Assert
+    await expect
+      .element(screen.getByRole('dialog', { name: 'Delete 3 skills?' }))
+      .toBeVisible()
+    const list = screen.getByRole('list', { name: 'Skills to delete' })
+    expect(
+      list
+        .getByRole('listitem')
+        .elements()
+        .map((item) => item.textContent),
+    ).toEqual(['code-review', 'test-writer'])
+    await expect
+      .element(screen.getByText(/1 protected skill will be skipped/))
+      .toBeVisible()
+  })
+
+  test('names the skills that an agent will lose', async () => {
+    // Arrange
+    const { screen, store } = await renderMainContent()
+    const { setBulkConfirm } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    const names = [toSkillName('code-review'), toSkillName('test-writer')]
+
+    // Act
+    store.dispatch(
+      setBulkConfirm({
+        kind: 'unlink',
+        origin: 'selection',
+        skillNames: names,
+        agentId: 'cursor',
+        agentName: 'Cursor',
+        sourceSummary: null,
+        unlinkTargets: names.map((skillName) => ({
+          skillName,
+          linkPath: toAbsolutePath(`/Users/me/.cursor/skills/${skillName}`),
+          targetPath: toAbsolutePath(`/Users/me/.agents/skills/${skillName}`),
+        })),
+      }),
+    )
+
+    // Assert
+    await expect
+      .element(
+        screen.getByRole('dialog', { name: 'Unlink 2 skills from Cursor?' }),
+      )
+      .toBeVisible()
+    expect(
+      screen
+        .getByRole('list', { name: 'Skills to unlink' })
+        .getByRole('listitem')
+        .elements()
+        .map((item) => item.textContent),
+    ).toEqual(['code-review', 'test-writer'])
   })
 })

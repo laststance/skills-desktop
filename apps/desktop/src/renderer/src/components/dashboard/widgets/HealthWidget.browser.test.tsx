@@ -177,7 +177,7 @@ describe('HealthWidget', () => {
     await expect
       .element(
         screen.getByRole('img', {
-          name: '0 valid, 0 cleanup issues, 1 manual review',
+          name: '0 valid, 0 broken, 1 manual review',
         }),
       )
       .toBeInTheDocument()
@@ -202,7 +202,9 @@ describe('HealthWidget', () => {
     const { screen } = await renderHealthWidget(skills)
 
     // Assert
-    await expect.element(screen.getByText('cleanup')).toBeVisible()
+    await expect
+      .element(screen.getByText('broken', { exact: true }))
+      .toBeVisible()
     // Exact: the footer's "Manual review" label now also renders in this state,
     // and a substring match would resolve to both.
     await expect
@@ -211,7 +213,7 @@ describe('HealthWidget', () => {
     await expect
       .element(
         screen.getByRole('img', {
-          name: '1 valid, 1 cleanup issue, 1 manual review',
+          name: '1 valid, 1 broken, 1 manual review',
         }),
       )
       .toBeInTheDocument()
@@ -312,12 +314,12 @@ describe('HealthWidget stale skill-lock records', () => {
 
     // Assert
     await expect
-      .element(screen.getByText('lock', { exact: true }).first())
+      .element(screen.getByText('2 lock records to prune', { exact: true }))
       .toBeVisible()
     await expect
       .element(
         screen.getByRole('img', {
-          name: '1 valid, 0 cleanup issues, 0 manual review',
+          name: '1 valid, 0 broken, 0 manual review',
         }),
       )
       .toBeInTheDocument()
@@ -364,9 +366,10 @@ describe('HealthWidget stale skill-lock records', () => {
 
     // Assert
     await expect
-      .element(screen.getByText('lock', { exact: true }).first())
+      .element(
+        screen.getByText('2 lock records need attention', { exact: true }),
+      )
       .toBeVisible()
-    await expect.element(screen.getByText('2', { exact: true })).toBeVisible()
     expect(screen.getByText('Healthy').query()).toBeNull()
   })
 
@@ -401,6 +404,60 @@ describe('HealthWidget stale skill-lock records', () => {
     await expect
       .element(screen.getByRole('button', { name: 'Prune lock' }))
       .toBeVisible()
+  })
+})
+
+describe('HealthWidget lock line', () => {
+  test('says what each lock record needs, so 15 here does not contradict 2 in the banner', async () => {
+    // Arrange
+    const skills = [makeSkill([makeSymlink('valid')])]
+    const blocked = Array.from({ length: 13 }, (_, index) => ({
+      name: `agent-owned-${index}`,
+      reason: 'agent-copy' as const,
+    }))
+
+    // Act
+    const { screen } = await renderHealthWidget(
+      skills,
+      ['old-a', 'old-b'],
+      'ok',
+      blocked,
+    )
+
+    // Assert
+    await expect
+      .element(
+        screen.getByText('2 lock records to prune, 13 need attention', {
+          exact: true,
+        }),
+      )
+      .toBeVisible()
+  })
+
+  test('shows both actions in the 211x171 px it gets in a 1200x800 window', async () => {
+    // Arrange — the second action stood 8px below the edge
+    const skills = [makeSkill([makeSymlink('valid'), makeSymlink('broken')])]
+    const { screen } = await renderHealthWidget(
+      skills,
+      ['old-a', 'old-b'],
+      'ok',
+      [{ name: 'agent-owned', reason: 'agent-copy' }],
+      211,
+    )
+
+    // Act
+    const body = screen.getByTestId('widget-body').element() as HTMLElement
+    body.style.height = '171px'
+
+    // Assert
+    const bodyBottom = body.getBoundingClientRect().bottom
+    for (const name of ['Scan issues', 'Prune lock']) {
+      const action = screen.getByRole('button', { name }).element()
+      expect(action.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        bodyBottom,
+      )
+    }
+    expect(body.scrollHeight).toBe(body.clientHeight)
   })
 })
 
@@ -458,9 +515,15 @@ describe('HealthWidget in a narrow dashboard', () => {
     },
   )
 
-  test('at 240px, both actions show their icon beside both words', async () => {
+  test('at 260px, both actions show their icon beside both words', async () => {
     // Arrange / Act
-    const { screen } = await renderHealthWidget(busySkills, ['old-skill'])
+    const { screen } = await renderHealthWidget(
+      busySkills,
+      ['old-skill'],
+      'ok',
+      [],
+      260,
+    )
 
     // Assert
     for (const name of ['Scan issues', 'Prune lock']) {

@@ -125,7 +125,7 @@ describe('getPrimaryActionState', () => {
     // Assert
     expect(result.variantKey).toBe('global-zero')
     expect(result.isPrimaryDisabled).toBe(true)
-    expect(result.primaryLabel).toBe('No visible skills')
+    expect(result.primaryLabel).toBe('Delete')
     expect(result.primaryAriaLabel).toBe('No visible selected skills to delete')
   })
 
@@ -142,7 +142,7 @@ describe('getPrimaryActionState', () => {
     // Assert
     expect(result.variantKey).toBe('agent-zero')
     expect(result.isPrimaryDisabled).toBe(true)
-    expect(result.primaryLabel).toBe('No visible skills')
+    expect(result.primaryLabel).toBe('Unlink')
     expect(result.primaryAriaLabel).toBe(
       'No visible selected skills to unlink from Cursor',
     )
@@ -191,7 +191,7 @@ describe('getPrimaryActionState', () => {
       agentDisplayName: 'Cursor',
     })
 
-    // Assert — the compact tier has no room for 'No visible skills', so it
+    // Assert — the compact tier
     // keeps its verb-and-count form; the disabled state carries the meaning.
     expect(deleteState.compactPrimaryLabel).toBe('Delete 0')
     expect(deleteState.isPrimaryDisabled).toBe(true)
@@ -415,10 +415,10 @@ describe('formatCascadeSummary', () => {
     const summary = formatCascadeSummary(result)
 
     // Assert
-    expect(summary).toBe('Deleted 1 skill.')
+    expect(summary).toBe('Deleted task.')
   })
 
-  test('uses singular "skill" and "symlink" wording when exactly one of each is removed', () => {
+  test('names the skill when only one is deleted, and says "symlink" for one link', () => {
     // Arrange
     const result: BulkDeleteResult = {
       items: [
@@ -444,7 +444,7 @@ describe('formatCascadeSummary', () => {
     const summary = formatCascadeSummary(result)
 
     // Assert
-    expect(summary).toBe('Deleted 1 skill. 1 symlink removed.')
+    expect(summary).toBe('Deleted task. 1 symlink removed.')
   })
 
   test('excludes irreversible orphan cleanup from the undoable "Deleted" count', () => {
@@ -493,7 +493,7 @@ describe('formatCascadeSummary', () => {
 
     // Assert
     expect(summary).toBe(
-      'Deleted 1 skill. Cleaned up 2 orphan symlinks. 1 symlink removed.',
+      'Deleted task. Cleaned up 2 orphan symlinks. 1 symlink removed.',
     )
   })
 
@@ -660,7 +660,7 @@ describe('formatCascadeSummary', () => {
     const summary = formatCascadeSummary(result)
 
     // Assert
-    expect(summary).toBe('Deleted 1 skill.')
+    expect(summary).toBe('Deleted my-draft.')
   })
 })
 
@@ -689,7 +689,7 @@ describe('formatUnlinkSummary', () => {
     {
       scenario: 'one of two links cannot be removed',
       outcomes: ['unlinked', 'error'],
-      expected: 'Unlinked 1 skill from Cursor. 1 failed.',
+      expected: 'Unlinked skill-0 from Cursor. 1 failed.',
     },
     {
       scenario: 'one link was already gone',
@@ -699,7 +699,7 @@ describe('formatUnlinkSummary', () => {
     {
       scenario: 'some are gone and some fail',
       outcomes: ['unlinked', 'already-missing', 'already-missing', 'error'],
-      expected: 'Unlinked 1 skill from Cursor. 2 were already gone. 1 failed.',
+      expected: 'Unlinked skill-0 from Cursor. 2 were already gone. 1 failed.',
     },
     {
       scenario: 'every link was already gone',
@@ -732,7 +732,7 @@ describe('formatUnlinkSummary', () => {
     },
   )
 
-  test('uses singular "skill" wording when only one skill is unlinked', () => {
+  test('names the skill when only one is unlinked', () => {
     // Arrange
     const result: BulkUnlinkResult = {
       items: [{ skillName: toSkillName('task'), outcome: 'unlinked' }],
@@ -742,7 +742,7 @@ describe('formatUnlinkSummary', () => {
     const summary = formatUnlinkSummary(result, 'Cursor')
 
     // Assert
-    expect(summary).toBe('Unlinked 1 skill from Cursor.')
+    expect(summary).toBe('Unlinked task from Cursor.')
   })
 })
 

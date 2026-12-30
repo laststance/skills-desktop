@@ -149,7 +149,7 @@ export const UndoToast = function UndoToast({
               >
                 <Loader2 className="animate-spin motion-reduce:animate-none" />
                 Restoring {skillNames.length}{' '}
-                {pluralize(skillNames.length, 'skill')}...
+                {pluralize(skillNames.length, 'skill')}…
               </Button>
             ))
             .with({ isUndoableOperation: true, isRestoring: false }, () => (

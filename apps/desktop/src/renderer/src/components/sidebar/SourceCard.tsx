@@ -163,14 +163,15 @@ export const SourceCard = function SourceCard(): React.ReactElement {
       <DropdownMenu open={contextOpen} onOpenChange={handleContextOpenChange}>
         <Card
           className={cn(
-            'bg-card/50 border-l-4 border-l-transparent transition-colors cursor-pointer',
-            isActive && 'border-l-primary bg-primary/5',
+            'bg-card/50 transition-colors cursor-pointer',
+            isActive && 'border-l-4 border-l-primary bg-primary/5',
           )}
           onClick={handlePathClick}
           onContextMenu={handleContextMenu}
           title="Click to clear filters and show all skills"
         >
-          <CardContent className="p-3">
+          {/* The 3px that the selected edge takes, so the content never moves. */}
+          <CardContent className={cn('p-3', !isActive && 'pl-[15px]')}>
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <Folder className="h-4 w-4 text-primary" />

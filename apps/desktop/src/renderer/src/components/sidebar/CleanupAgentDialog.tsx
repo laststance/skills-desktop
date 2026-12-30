@@ -1,4 +1,4 @@
-import { Eraser, Loader2 } from 'lucide-react'
+import { Link2, Loader2 } from 'lucide-react'
 import type React from 'react'
 import { toast } from 'sonner'
 
@@ -38,7 +38,7 @@ import type { AgentName } from '@/shared/types'
  * Lifecycle:
  * 1. `setCleanupAgentTarget(agentId)` from AgentItem
  * 2. This component mounts, dispatches `fetchSyncPreview({ agentId })`
- * 3. Render the count + Cleanup button once preview lands
+ * 3. Render the count + Create button once preview lands
  * 4. On confirm: `executeSyncAction({ agentId })` → `SyncResultDialog`
  *    takes over to display the per-item diff
  * 5. The fulfilled reducer closes the preview and publishes results atomically.
@@ -120,25 +120,25 @@ export const CleanupAgentDialog =
         <DialogContent className="max-w-md" {...focusReturn}>
           <DialogHeader>
             <DialogIconHeader
-              icon={Eraser}
+              icon={Link2}
               title={`Cleanup missing skills${agentName ? ` — ${agentName}` : ''}`}
             />
 
             <DialogDescription>
-              Recreate symlinks for skills that exist in your source directory
-              but are missing from {agentName ?? 'this agent'}.
+              Creates a symlink in {agentName ?? 'this agent'} for every skill
+              in ~/.agents/skills that it is missing. Nothing is deleted.
             </DialogDescription>
           </DialogHeader>
 
           {isLoadingPreview ? (
             <div className="py-6 flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Calculating cleanup plan...
+              Checking symlinks…
             </div>
           ) : (
             <div className="py-4 space-y-2 text-sm">
               <StatRow
-                label="Skills considered"
+                label="Skills in ~/.agents/skills"
                 value={previewMatchesTarget.totalSkills}
               />
 
@@ -162,13 +162,13 @@ export const CleanupAgentDialog =
                 <p className="text-muted-foreground pt-1">
                   {previewMatchesTarget.totalAgents === 0
                     ? 'This agent is no longer available. Close and refresh the agent list.'
-                    : 'Nothing to clean up — every source skill is already linked.'}
+                    : 'Every skill is already linked.'}
                 </p>
               )}
               {conflictCount > 0 && (
                 <p className="text-xs text-muted-foreground pt-1">
-                  Conflicts (real folders blocking a symlink) are not touched by
-                  cleanup. Inspect this agent's folder to resolve them manually.
+                  A conflict is a real folder where the symlink would go. It
+                  stays as it is; check this agent's folder yourself.
                 </p>
               )}
             </div>
@@ -190,10 +190,10 @@ export const CleanupAgentDialog =
                 {isExecuting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                    Cleaning up...
+                    Creating symlinks…
                   </>
                 ) : (
-                  `Cleanup ${missingCount} ${pluralize(missingCount, 'skill')}`
+                  `Create ${missingCount} ${pluralize(missingCount, 'symlink')}`
                 )}
               </Button>
             )}

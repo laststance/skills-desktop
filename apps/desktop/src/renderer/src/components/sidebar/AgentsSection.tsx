@@ -53,7 +53,7 @@ export const AgentsSection = function AgentsSection(): React.ReactElement {
             Agents
           </span>
         </div>
-        <div className="text-xs text-muted-foreground">Loading...</div>
+        <div className="text-xs text-muted-foreground">Loading…</div>
       </div>
     )
   }
@@ -128,7 +128,7 @@ export const AgentsSection = function AgentsSection(): React.ReactElement {
             <summary className="min-h-6 mr-7 content-center rounded-md text-xs text-muted-foreground cursor-pointer hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
               {missingAgents.length} not installed
             </summary>
-            <div className="mt-2 space-y-1 opacity-50">
+            <div className="mt-2 space-y-1">
               {missingAgents.map((agent) => (
                 <AgentItem key={agent.id} agent={agent} />
               ))}

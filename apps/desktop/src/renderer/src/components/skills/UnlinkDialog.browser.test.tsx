@@ -156,7 +156,7 @@ async function renderUnlinkDialog(
 }
 
 describe('UnlinkDialog variant copy', () => {
-  test('shows "Remove from Agent" copy for a live valid link', async () => {
+  test('asks by skill and agent name before it removes a live link', async () => {
     // Arrange
     const skill = makeSkill({ name: toSkillName('task') })
     const symlink = makeSymlink({ status: 'valid', agentName: 'Cursor' })
@@ -166,14 +166,14 @@ describe('UnlinkDialog variant copy', () => {
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: /Remove from Agent/i }))
+      .element(screen.getByRole('dialog', { name: /^Remove task from .+\?$/ }))
       .toBeInTheDocument()
     await expect
-      .element(screen.getByText(/will remain available for other agents/i))
+      .element(screen.getByText(/stays available for other agents/))
       .toBeInTheDocument()
   })
 
-  test('shows "Delete from Agent" trash copy for a local skill folder', async () => {
+  test('asks by skill and agent name before it moves a local folder to Trash', async () => {
     // Arrange
     const skill = makeSkill({ name: toSkillName('task') })
     const symlink = makeSymlink({
@@ -187,16 +187,14 @@ describe('UnlinkDialog variant copy', () => {
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: /Delete from Agent/i }))
+      .element(screen.getByRole('dialog', { name: /^Delete task from .+\?$/ }))
       .toBeInTheDocument()
     await expect
-      .element(
-        screen.getByText(/move the local skill folder to the operating/i),
-      )
+      .element(screen.getByText('This moves the local skill folder to Trash.'))
       .toBeInTheDocument()
   })
 
-  test('shows "Remove Broken Link" copy for a dangling broken symlink', async () => {
+  test('names the broken link before it removes one', async () => {
     // Arrange
     const skill = makeSkill({ name: toSkillName('task') })
     const symlink = makeSymlink({ status: 'broken', isLocal: false })
@@ -206,7 +204,11 @@ describe('UnlinkDialog variant copy', () => {
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: /Remove Broken Link/i }))
+      .element(
+        screen.getByRole('dialog', {
+          name: /^Remove the broken link to task from .+\?$/,
+        }),
+      )
       .toBeInTheDocument()
     await expect
       .element(screen.getByText(/original skill source no longer exists/i))
@@ -229,11 +231,15 @@ describe('UnlinkDialog variant copy', () => {
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: /Remove Broken Link/i }))
+      .element(
+        screen.getByRole('dialog', {
+          name: /^Remove the broken link to task from .+\?$/,
+        }),
+      )
       .toBeInTheDocument()
   })
 
-  test('shows "Manual Review Required" copy for an inaccessible target', async () => {
+  test('asks for a manual review when the target cannot be verified', async () => {
     // Arrange
     const skill = makeSkill({ name: toSkillName('task') })
     const symlink = makeSymlink({ status: 'inaccessible', isLocal: false })
@@ -243,10 +249,10 @@ describe('UnlinkDialog variant copy', () => {
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: /Manual Review Required/i }))
+      .element(screen.getByRole('dialog', { name: 'Manual review required' }))
       .toBeInTheDocument()
     await expect
-      .element(screen.getByText(/target could not be verified/i))
+      .element(screen.getByText(/target of task in .+ could not be verified/))
       .toBeInTheDocument()
   })
 
@@ -266,9 +272,7 @@ describe('UnlinkDialog variant copy', () => {
     // Assert
     await expect
       .element(
-        screen.getByText(
-          /removes the shared link used by Antigravity and Antigravity CLI/i,
-        ),
+        screen.getByText(/link that Antigravity shares with Antigravity CLI/),
       )
       .toBeVisible()
   })
@@ -292,7 +296,7 @@ describe('UnlinkDialog variant copy', () => {
     await expect
       .element(
         screen.getByText(
-          /shared local skill folder used by Antigravity and Antigravity CLI/i,
+          /local skill folder that Antigravity shares with Antigravity CLI/,
         ),
       )
       .toBeVisible()
@@ -327,7 +331,7 @@ describe('UnlinkDialog confirm action', () => {
     const symlink = makeSymlink({ status: 'valid', agentName: 'Cursor' })
     const { screen, store } = await renderUnlinkDialog({ skill, symlink })
     await expect
-      .element(screen.getByRole('dialog', { name: /Remove from Agent/i }))
+      .element(screen.getByRole('dialog', { name: /^Remove task from .+\?$/ }))
       .toBeInTheDocument()
 
     // Act
@@ -353,7 +357,7 @@ describe('UnlinkDialog confirm action', () => {
     const symlink = makeSymlink({ status: 'valid', agentName: 'Cursor' })
     const { screen } = await renderUnlinkDialog({ skill, symlink })
     await expect
-      .element(screen.getByRole('dialog', { name: /Remove from Agent/i }))
+      .element(screen.getByRole('dialog', { name: /^Remove task from .+\?$/ }))
       .toBeInTheDocument()
 
     // Act
@@ -375,7 +379,7 @@ describe('UnlinkDialog confirm action', () => {
     const symlink = makeSymlink({ status: 'valid', agentName: 'Cursor' })
     const { screen } = await renderUnlinkDialog({ skill, symlink })
     await expect
-      .element(screen.getByRole('dialog', { name: /Remove from Agent/i }))
+      .element(screen.getByRole('dialog', { name: /^Remove task from .+\?$/ }))
       .toBeInTheDocument()
 
     // Act
@@ -394,7 +398,7 @@ describe('UnlinkDialog confirm action', () => {
     const symlink = makeSymlink({ status: 'inaccessible', isLocal: false })
     const { screen, store } = await renderUnlinkDialog({ skill, symlink })
     await expect
-      .element(screen.getByRole('dialog', { name: /Manual Review Required/i }))
+      .element(screen.getByRole('dialog', { name: 'Manual review required' }))
       .toBeInTheDocument()
 
     // Act
@@ -420,13 +424,34 @@ describe('UnlinkDialog confirm action', () => {
 })
 
 describe('UnlinkDialog cancel behavior', () => {
+  test('keeps the names in its question while it fades out', async () => {
+    // Arrange — the target is null as soon as the dialog closes, and the title
+    // read "Remove from ?" until the animation ended
+    const skill = makeSkill({ name: toSkillName('task') })
+    const symlink = makeSymlink({ status: 'valid', agentName: 'Cursor' })
+    const { screen, store } = await renderUnlinkDialog({ skill, symlink })
+    const title = screen.getByRole('heading', {
+      name: 'Remove task from Cursor?',
+    })
+    await expect.element(title).toBeVisible()
+    const titleElement = title.element()
+
+    // Act
+    await screen.getByRole('button', { name: /^Cancel$/i }).click()
+
+    // Assert — the element outlives the dialog, so it holds the last text shown
+    await expect.poll(() => store.getState().skills.skillToUnlink).toBeNull()
+    await expect.poll(() => titleElement.isConnected).toBe(false)
+    expect(titleElement.textContent).toBe('Remove task from Cursor?')
+  })
+
   test('clears the unlink target when cancelled while idle', async () => {
     // Arrange
     const skill = makeSkill({ name: toSkillName('task') })
     const symlink = makeSymlink({ status: 'valid' })
     const { screen, store } = await renderUnlinkDialog({ skill, symlink })
     await expect
-      .element(screen.getByRole('dialog', { name: /Remove from Agent/i }))
+      .element(screen.getByRole('dialog', { name: /^Remove task from .+\?$/ }))
       .toBeInTheDocument()
 
     // Act
@@ -449,7 +474,9 @@ describe('UnlinkDialog cancel behavior', () => {
     // dialog renders in its loading guard.
     store.dispatch(unlinkSkillFromAgent.pending('req-id', { skill, symlink }))
     expect(store.getState().skills.unlinking).toBe(true)
-    const dialog = screen.getByRole('dialog', { name: /Remove from Agent/i })
+    const dialog = screen.getByRole('dialog', {
+      name: /^Remove task from .+\?$/,
+    })
     await expect.element(dialog).toBeInTheDocument()
 
     // Act

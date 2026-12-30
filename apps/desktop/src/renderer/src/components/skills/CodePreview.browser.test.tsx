@@ -128,9 +128,7 @@ describe('CodePreview', () => {
     const screen = await renderCodePreview()
 
     // Assert
-    await expect
-      .element(screen.getByText('Loading files...'))
-      .toBeInTheDocument()
+    await expect.element(screen.getByText('Loading files…')).toBeInTheDocument()
   })
 
   test('tells the user no previewable files exist when the skill has none', async () => {

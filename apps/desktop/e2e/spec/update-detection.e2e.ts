@@ -281,7 +281,7 @@ test('waits for a Download click when startup finds a newer release with a legac
       .poll(() => artifactRequests)
       .toEqual(['/skills-desktop-99.0.0-mac.zip'])
     await expect(
-      appWindow.getByText('Update Error', { exact: true }),
+      appWindow.getByText('Update failed', { exact: true }),
     ).toBeVisible()
   } finally {
     // Independent, resilient cleanup: one failing step must not skip the

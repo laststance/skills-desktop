@@ -1,7 +1,7 @@
 import {
-  Eraser,
   EyeOff,
   FolderOpen,
+  Link2,
   MoreHorizontal,
   Terminal,
   Trash2,
@@ -182,7 +182,7 @@ export const AgentItem = function AgentItem({
             className={cn(
               'flex w-full items-center gap-2 min-h-8 py-1 px-2 rounded-md transition-colors border-l-4 border-l-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
               agent.exists &&
-                'cursor-pointer pr-9 group-hover/agent:bg-muted/50',
+                'cursor-pointer pr-8 group-hover/agent:bg-muted/50',
               isSelected && 'border-l-primary bg-primary/10',
             )}
             onClick={handleClick}
@@ -192,13 +192,20 @@ export const AgentItem = function AgentItem({
             <span
               className={cn(
                 'text-sm truncate min-w-0',
-                !agent.exists && 'text-muted-foreground/70',
+                !agent.exists && 'text-muted-foreground',
               )}
             >
               {agent.name}
             </span>
+            {/* The counts give way before the name does; the tooltip keeps them. */}
             {skillCountText && (
-              <span className="text-xs text-muted-foreground whitespace-nowrap">
+              <span
+                className={cn(
+                  'min-w-0 shrink-[999] truncate text-[11px]',
+                  // Muted text is 4.44:1 on the selected tint of the tinted dark themes.
+                  isSelected ? 'text-foreground' : 'text-muted-foreground',
+                )}
+              >
                 {skillCountText}
               </span>
             )}
@@ -206,6 +213,7 @@ export const AgentItem = function AgentItem({
         </TooltipTrigger>
         <TooltipContent side="right">
           <span>{tooltipPath}</span>
+          {skillCountText && <span className="block">{skillCountText}</span>}
           {agent.formerFolders?.map((folder) => (
             <span key={folder.path} className="block">
               {folder.skillCount} {pluralize(folder.skillCount, 'skill')} left
@@ -287,8 +295,8 @@ export const AgentItem = function AgentItem({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={handleCleanupMissing}>
-              <Eraser className="h-4 w-4 mr-2" />
-              Cleanup missing skills...
+              <Link2 className="h-4 w-4 mr-2" />
+              Cleanup missing skills…
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -296,7 +304,7 @@ export const AgentItem = function AgentItem({
               className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
             >
               <Trash2 className="h-4 w-4 mr-2" />
-              Delete skills folder
+              Delete skills folder…
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

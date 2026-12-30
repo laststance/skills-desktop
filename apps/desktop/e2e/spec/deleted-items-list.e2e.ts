@@ -149,7 +149,7 @@ test('View after deleting hidden agents’ folders lists exactly the paths that 
       .getByRole('button', { name: 'Hidden agent actions' })
       .click()
     await appWindow
-      .getByRole('menuitem', { name: 'Delete skills folders...' })
+      .getByRole('menuitem', { name: 'Delete skills folders…' })
       .click()
     await appWindow
       .getByRole('button', { name: 'Delete folders', exact: true })
@@ -311,7 +311,7 @@ test('a bulk unlink counts and lists only the links it removed itself', async ({
 
   // Assert
   await expect(
-    appWindow.getByText('Unlinked 1 skill from Cursor. 1 was already gone.'),
+    appWindow.getByText(/^Unlinked \S+ from Cursor\. 1 was already gone\.$/),
   ).toBeVisible()
   await appWindow.getByRole('button', { name: 'View', exact: true }).click()
   const dialog = appWindow.getByRole('dialog', {

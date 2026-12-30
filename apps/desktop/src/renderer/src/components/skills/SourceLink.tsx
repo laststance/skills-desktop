@@ -74,14 +74,14 @@ export const SourceLink = function SourceLink({
   // SourceLinkModel has three render modes; new modes must add explicit JSX here.
   return match(model)
     .with({ kind: 'local' }, () => (
-      <span className="text-sm text-muted-foreground/70 mb-2 block">
+      <span className="block text-sm text-muted-foreground">
         {LOCAL_SOURCE_LABEL}
       </span>
     ))
     .with({ kind: 'text' }, ({ source }) => (
       // One line at any width: the list's row slots assume it (DESIGN.md
       // "Installed list"), so a long name truncates and `title` keeps it whole.
-      <span className="text-sm text-muted-foreground inline-flex max-w-full items-center gap-1 mb-2">
+      <span className="text-sm text-muted-foreground inline-flex max-w-full items-center gap-1">
         <span className="truncate" title={source}>
           {source}
         </span>
@@ -117,7 +117,7 @@ export const SourceLink = function SourceLink({
         // One line at any width: the list's row slots assume it (DESIGN.md
         // "Installed list"), so a long name truncates before the GitHub icon
         // and `title` keeps it whole.
-        <span className="inline-flex max-w-full items-center gap-1 mb-2">
+        <span className="inline-flex max-w-full items-center gap-1">
           {repoFilterSuspended ? (
             <span
               className="min-w-0 truncate text-sm text-muted-foreground"

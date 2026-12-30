@@ -36,7 +36,7 @@ describe('formatRepositoryFacetLabel', () => {
     // Act
     const label = formatRepositoryFacetLabel(source)
 
-    // Assert — 12-char head + "..." + 13-char tail = 28 chars total
-    expect(label).toBe('very-long-ow...ng-repository')
+    // Assert — 13-char head + "…" + 14-char tail = 28 chars total
+    expect(label).toBe('very-long-own…ong-repository')
   })
 })

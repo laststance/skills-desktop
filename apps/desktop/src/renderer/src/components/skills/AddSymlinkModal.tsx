@@ -19,6 +19,7 @@ import {
   toggleAddAgentSelection,
 } from '@/renderer/src/redux/slices/skillsSlice'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { AgentId } from '@/shared/types'
 
 import {
@@ -72,8 +73,9 @@ export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
     )
 
     if (createSymlinks.fulfilled.match(result)) {
-      toast.success(`Added to ${result.payload.created} agent(s)`, {
-        description: `${skillToAddSymlinks.name} symlinks created`,
+      const { created } = result.payload
+      toast.success(`Added to ${created} ${pluralize(created, 'agent')}`, {
+        description: `Created ${created} ${pluralize(created, 'symlink')} for ${skillToAddSymlinks.name}`,
       })
     } else {
       toast.error('Failed to create symlinks', {
@@ -107,16 +109,16 @@ export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
         <DialogHeader>
           <div className="flex items-center gap-2">
             <Plus className="h-5 w-5 text-primary" />
-            <DialogTitle>Add Skill to Agents</DialogTitle>
+            <DialogTitle>Add skill to agents</DialogTitle>
           </div>
           <DialogDescription>
             Select agents to link or copy{' '}
-            <strong>{skillToAddSymlinks?.name}</strong> to
+            <strong>{skillToAddSymlinks?.name}</strong> to.
           </DialogDescription>
         </DialogHeader>
 
         <div className="py-4">
-          <h4 className="text-sm font-medium mb-3">Select Agents</h4>
+          <h4 className="text-sm font-medium mb-3">Agents</h4>
           <div className="max-h-60 overflow-y-auto rounded-md border p-2 space-y-1">
             {targetAgents.map((agent) => {
               const occupiedReason = occupiedAgentReasonById.get(agent.id)
@@ -141,7 +143,7 @@ export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
           </div>
           {!hasNewSelections && (
             <p className="text-sm text-muted-foreground mt-2">
-              Select at least one available agent
+              Select at least one available agent.
             </p>
           )}
         </div>
@@ -162,12 +164,12 @@ export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
             {copying ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Copying...
+                Copying…
               </>
             ) : (
               <>
                 <Copy className="h-4 w-4 mr-2" />
-                Copy Skill files
+                Copy skill files
               </>
             )}
           </Button>
@@ -178,10 +180,10 @@ export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
             {addingSymlinks ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Adding...
+                Adding…
               </>
             ) : (
-              'Add Symlink'
+              `Add ${selectedAddAgentIds.length > 1 ? 'symlinks' : 'symlink'}`
             )}
           </Button>
         </DialogFooter>

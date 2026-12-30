@@ -61,7 +61,7 @@ export const DestructiveConfirmDialog = function DestructiveConfirmDialog({
   title,
   description,
   confirmLabel = 'Remove',
-  loadingLabel = 'Removing...',
+  loadingLabel = 'Removing…',
   iconVariant = 'destructive',
 }: DestructiveConfirmDialogProps): React.ReactElement {
   const focusReturn = useDialogFocusReturn()
@@ -76,9 +76,12 @@ export const DestructiveConfirmDialog = function DestructiveConfirmDialog({
         onCloseAutoFocus={onCloseAutoFocus ?? focusReturn.onCloseAutoFocus}
       >
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <AlertTriangle className={`h-5 w-5 ${iconColor}`} />
-            <DialogTitle>{title}</DialogTitle>
+          <div className="flex items-start gap-2">
+            <AlertTriangle className={`mt-0.5 h-5 w-5 shrink-0 ${iconColor}`} />
+            {/* pr-6 keeps a long name out from under the close button. */}
+            <DialogTitle className="min-w-0 pr-6 leading-6 [overflow-wrap:anywhere]">
+              {title}
+            </DialogTitle>
           </div>
           <DialogDescription asChild>
             <div>{description}</div>

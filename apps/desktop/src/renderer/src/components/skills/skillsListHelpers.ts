@@ -72,8 +72,8 @@ function formatExcludedSkillTypeFilters(
  * @param excludedSkillTypeFilters - Active exclude filters.
  * @returns Sentence with optional `" while excluding ..."` suffix.
  * @example
- * withExcludeContext('No skills installed for this agent', ['local'])
- * // => "No skills installed for this agent while excluding local"
+ * withExcludeContext('No skills for this agent', ['local'])
+ * // => "No skills for this agent while excluding local"
  */
 function withExcludeContext(
   message: string,
@@ -111,7 +111,7 @@ function withExcludeContext(
  * - When the source-view Orphan toggle is active: `"No orphaned skills"`
  * - When `selectedAgentId` is set AND `skillTypeFilter !== 'all'`:
  *   `"No <symlinked|local|G-Stack|orphan|unique> skills for this agent"`
- * - When only `selectedAgentId` is set: `"No skills installed for this agent"`
+ * - When only `selectedAgentId` is set: that it has no skills yet, and how to link some
  * - Otherwise: `"No skills match your filter"`
  * Active excludes append `" while excluding <types>"` to whichever arm wins —
  * agent view only; excludes never apply in source view so the suffix would lie.
@@ -130,6 +130,7 @@ export function getEmptyListMessage(ctx: EmptyMessageContext): string {
     hasSearchQuery: ctx.searchQuery.length > 0,
     hasSelectedAgent: ctx.selectedAgentId !== null,
     hasTypeNarrow: ctx.skillTypeFilter !== 'all',
+    hasExcludes: (ctx.excludedSkillTypeFilters ?? []).length > 0,
     // Distinct from hasTypeNarrow because a persisted agent filter ('local',
     // 'unique', ...) is inert in source view and must not claim an orphan
     // empty state.
@@ -145,9 +146,16 @@ export function getEmptyListMessage(ctx: EmptyMessageContext): string {
       () =>
         `No ${SKILL_TYPE_FILTER_LABELS[ctx.skillTypeFilter]} skills for this agent`,
     )
+    // The excludes may hide skills the agent does have, so claim nothing more.
+    .with(
+      { hasSelectedAgent: true, hasExcludes: true },
+      () => 'No skills for this agent',
+    )
     .with(
       { hasSelectedAgent: true },
-      () => 'No skills installed for this agent',
+      () =>
+        // Not "this agent has no skills": some agents read ~/.agents/skills too.
+        'No skills in the folder of this agent. You can link the ones in ~/.agents/skills to it.',
     )
     .otherwise(() => 'No skills match your filter')
 

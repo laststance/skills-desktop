@@ -20,12 +20,15 @@ import {
   selectSkillsLoading,
 } from '@/renderer/src/redux/slices/skillsSlice'
 import {
+  clearExcludedSkillTypeFilters,
   clearSelectedSources,
   selectExcludedSkillTypeFilters,
   selectSearchQuery,
   selectSelectedAgentId,
   selectSkillTypeFilter,
+  setCleanupAgentTarget,
   setSearchQuery,
+  setSkillTypeFilter,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { Skill, SkillName } from '@/shared/types'
@@ -161,6 +164,57 @@ function HiddenMatches({
 }
 
 /**
+ * Message for a list that the agent view, the skill type or the excludes leave
+ * empty, with the next step below it. {@link SkillsList} renders it last, after
+ * the causes that have a message of their own.
+ * @returns One muted line and, when something can be done, one button.
+ * @example <EmptyFilterMessage />
+ */
+function EmptyFilterMessage(): React.ReactElement {
+  const dispatch = useAppDispatch()
+  const selectedAgentId = useAppSelector(selectSelectedAgentId)
+  const skillTypeFilter = useAppSelector(selectSkillTypeFilter)
+  const excludedSkillTypeFilters = useAppSelector(
+    selectExcludedSkillTypeFilters,
+  )
+  const isTypeFiltered =
+    skillTypeFilter !== 'all' || excludedSkillTypeFilters.length > 0
+
+  const handleShowAllTypes = (): void => {
+    dispatch(setSkillTypeFilter('all'))
+    dispatch(clearExcludedSkillTypeFilters())
+    // This button leaves with the empty list; keep the keyboard in the pane.
+    document.getElementById('main-content')?.focus()
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-3 py-12 text-center">
+      <p className="text-sm text-muted-foreground">
+        {getEmptyListMessage({
+          searchQuery: '',
+          selectedAgentId,
+          skillTypeFilter,
+          excludedSkillTypeFilters,
+        })}
+      </p>
+      {isTypeFiltered ? (
+        <Button variant="ghost" size="sm" onClick={handleShowAllTypes}>
+          Show all types
+        </Button>
+      ) : selectedAgentId !== null ? (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => dispatch(setCleanupAgentTarget(selectedAgentId))}
+        >
+          Cleanup missing skills…
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+/**
  * List of all skills with search, agent filtering, and the messages for an
  * empty list. {@link SkillCardGrid} draws the cards; `children` replaces them,
  * which is how the Tree reuses the loading, error and empty states.
@@ -175,11 +229,7 @@ export const SkillsList = function SkillsList({
   const loading = useAppSelector(selectSkillsLoading)
   const error = useAppSelector(selectSkillsError)
   const selectedAgentId = useAppSelector(selectSelectedAgentId)
-  const skillTypeFilter = useAppSelector(selectSkillTypeFilter)
   const searchQuery = useAppSelector(selectSearchQuery).trim()
-  const excludedSkillTypeFilters = useAppSelector(
-    selectExcludedSkillTypeFilters,
-  )
   const filteredSkills = useAppSelector(selectFilteredSkills)
   const hiddenMatchCount = useAppSelector(selectSourceHiddenMatchCount)
   const filter = useAppSelector((state) => state.ui.installedCategoryFilter)
@@ -241,7 +291,7 @@ export const SkillsList = function SkillsList({
   if (loading && skills.length === 0) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-muted-foreground">Loading skills...</div>
+        <div className="text-muted-foreground">Loading skills…</div>
       </div>
     )
   }
@@ -313,17 +363,9 @@ export const SkillsList = function SkillsList({
   }
 
   if (filteredSkills.length === 0) {
-    const emptyMessage = getEmptyListMessage({
-      searchQuery,
-      selectedAgentId,
-      skillTypeFilter,
-      excludedSkillTypeFilters,
-    })
     return (
       <EmptyList>
-        <div className="flex items-center justify-center py-12">
-          <div className="text-muted-foreground">{emptyMessage}</div>
-        </div>
+        <EmptyFilterMessage />
       </EmptyList>
     )
   }

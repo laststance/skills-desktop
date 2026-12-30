@@ -56,19 +56,19 @@ export const UpdateToast = function UpdateToast(): React.ReactElement | null {
     .exhaustive()
 
   const headerTitle = match(status)
-    .with('available', () => 'Update Available')
-    .with('downloading', () => 'Downloading Update')
-    .with('ready', () => 'Update Ready')
-    .with('error', () => 'Update Error')
+    .with('available', () => 'Update available')
+    .with('downloading', () => 'Downloading update')
+    .with('ready', () => 'Update ready')
+    .with('error', () => 'Update failed')
     .exhaustive()
 
   const bodyText = match(status)
     .with('error', () => error)
     .with('available', () => `Version ${version} is available. Download now?`)
-    .with('downloading', () => `Downloading version ${version}...`)
+    .with('downloading', () => `Downloading version ${version}…`)
     .with(
       'ready',
-      () => `Version ${version} is ready to install. Restart to apply update.`,
+      () => `Version ${version} is ready to install. Restart to update.`,
     )
     .exhaustive()
 
@@ -89,7 +89,7 @@ export const UpdateToast = function UpdateToast(): React.ReactElement | null {
           Later
         </Button>
         <Button size="sm" onClick={handleInstall}>
-          Restart Now
+          Restart now
         </Button>
       </>
     ))

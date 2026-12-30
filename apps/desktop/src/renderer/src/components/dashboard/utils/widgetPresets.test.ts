@@ -25,7 +25,7 @@ describe('buildDefaultDashboardPages', () => {
         h,
       })),
     ).toEqual([
-      { type: 'stats', x: 0, y: 0, w: 3, h: 2 },
+      { type: 'stats', x: 0, y: 0, w: 3, h: 3 },
       { type: 'health', x: 3, y: 0, w: 3, h: 3 },
       { type: 'coverage', x: 0, y: 3, w: 6, h: 3 },
     ])
@@ -51,18 +51,16 @@ describe('buildDefaultDashboardPages', () => {
     expect(new Set(pageIds).size).toBe(pageIds.length)
   })
 
-  test('sizes a size-less preset widget from its registry default so the stats card mounts at 3x2', () => {
+  test('starts without a hole beside Symlink Health, because Skill Stats is as tall', () => {
     // Arrange
     const [overviewPage] = buildDefaultDashboardPages()
 
-    // Act — the stats preset omits w/h, so the builder must fall back to the registry defaultSize.
-    const statsWidget = overviewPage.widgets.find(
-      (widget) => widget.type === 'stats',
-    )
+    // Act
+    const [stats, health] = overviewPage.widgets
 
     // Assert
-    expect(statsWidget?.w).toBe(3)
-    expect(statsWidget?.h).toBe(2)
+    expect([stats.type, stats.y, stats.h]).toEqual(['stats', 0, 3])
+    expect([health.type, health.y, health.h]).toEqual(['health', 0, 3])
   })
 
   test('places every default widget on-grid with a positive footprint', () => {

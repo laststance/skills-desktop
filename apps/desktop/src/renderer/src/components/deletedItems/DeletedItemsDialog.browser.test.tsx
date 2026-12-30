@@ -317,7 +317,7 @@ describe('undo in the dialog', () => {
     // Act: a double click, then Escape while the restore runs.
     await screen.getByRole('button', { name: 'Undo' }).dblClick()
     await expect
-      .element(screen.getByRole('button', { name: 'Restoring...' }))
+      .element(screen.getByRole('button', { name: 'Restoring…' }))
       .toBeDisabled()
     await userEvent.keyboard('{Escape}')
     await expect

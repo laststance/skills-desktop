@@ -25,7 +25,7 @@ const ICON_CLASS_BY_TONE: Record<DialogIconHeaderTone, string> = {
 }
 
 interface DialogIconHeaderProps {
-  /** A `lucide-react` icon component (e.g. `Eraser`, `FolderSync`, `AlertTriangle`). */
+  /** A `lucide-react` icon component (e.g. `Link2`, `FolderSync`, `AlertTriangle`). */
   icon: LucideIcon
   /** Title text rendered inside `<DialogTitle>`. */
   title: React.ReactNode
@@ -38,7 +38,7 @@ interface DialogIconHeaderProps {
  *
  * @example
  * <DialogHeader>
- *   <DialogIconHeader icon={Eraser} title="Cleanup missing skills" />
+ *   <DialogIconHeader icon={Link2} title="Cleanup missing skills" />
  *   <DialogDescription>…</DialogDescription>
  * </DialogHeader>
  * @example

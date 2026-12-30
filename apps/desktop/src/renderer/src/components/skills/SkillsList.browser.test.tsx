@@ -246,7 +246,7 @@ function measureInstalledListLayout(
 }
 
 describe('SkillsList loading branch — scroll-preservation regression', () => {
-  test('shows the "Loading skills..." placeholder on initial fetch (loading=true, items=[])', async () => {
+  test('shows the "Loading skills…" placeholder on initial fetch (loading=true, items=[])', async () => {
     // Arrange
     // Pin getAll on a never-resolving promise so the on-mount fetchSkills
     // useEffect cannot flip loading→false before the assertion polls the
@@ -260,7 +260,7 @@ describe('SkillsList loading branch — scroll-preservation regression', () => {
 
     // Assert
     await expect
-      .element(screen.getByText('Loading skills...'))
+      .element(screen.getByText('Loading skills…'))
       .toBeInTheDocument()
   })
 
@@ -280,7 +280,7 @@ describe('SkillsList loading branch — scroll-preservation regression', () => {
     })
 
     // Assert
-    expect(screen.getByText('Loading skills...').query()).toBeNull()
+    expect(screen.getByText('Loading skills…').query()).toBeNull()
   })
 })
 
@@ -733,11 +733,9 @@ describe('personal bookmark categories in Installed', () => {
 })
 
 describe('SkillsList global card spacing', () => {
-  test('keeps the full 20px gap between a Local source label and the status badges instead of collapsing it to 12px', async () => {
+  test('keeps the Local source label apart from the description and close to the status badges', async () => {
     // Arrange
     mockGetAll.mockReturnValue(new Promise(() => {}))
-    // No `source`, so SourceLink renders the block "Local" label, whose mb-2
-    // sits right above the status badges.
     const localSkill = makeSkill({
       name: toSkillName('local-skill'),
       description: 'A skill with no recorded source repository.',
@@ -761,17 +759,51 @@ describe('SkillsList global card spacing', () => {
     await expect.element(validBadge).toBeVisible()
 
     // Assert
-    // The label's 8px mb-2 plus the badge row's 12px top spacing. If that
-    // spacing were a margin, the two would collapse to 12px and the card
-    // would lose 8px of the row slot {@link SkillsList} reserves for it.
-    const gapPx = Math.round(
-      validBadge.element().getBoundingClientRect().top -
-        localLabel.element().getBoundingClientRect().bottom,
-    )
-    expect(gapPx).toBe(20)
+    // It touched the description and stood 20px above the badges, as if it
+    // were the last line of the description.
+    const labelBox = localLabel.element().getBoundingClientRect()
+    const description = screen
+      .getByText('A skill with no recorded source repository.')
+      .element()
+      .getBoundingClientRect()
+    expect(Math.round(labelBox.top - description.bottom)).toBe(6)
+    expect(
+      Math.round(
+        validBadge.element().getBoundingClientRect().top - labelBox.bottom,
+      ),
+    ).toBe(7)
   })
 
-  test('keeps the "Not linked to any agent" note on one line in the minimum window, so the card does not outgrow its row slot', async () => {
+  test('leaves as much room below the last line of a card as above its name', async () => {
+    // Arrange
+    mockGetAll.mockReturnValue(new Promise(() => {}))
+    const localSkill = makeSkill({
+      name: toSkillName('local-skill'),
+      description: 'A skill with no recorded source repository.',
+    })
+
+    // Act
+    const screen = await renderInstalledListShell({ items: [localSkill] })
+    const note = screen.getByText('Not linked', { exact: true })
+    await expect.element(note).toBeVisible()
+
+    // Assert
+    const card = document
+      .querySelector('[data-skill-name="local-skill"]')
+      ?.getBoundingClientRect()
+    if (!card) throw new Error('card did not render')
+    const title = screen
+      .getByRole('heading', { name: 'local-skill' })
+      .element()
+      .getBoundingClientRect()
+    const roomAbove = title.top - card.top
+    const roomBelow =
+      card.bottom - note.element().getBoundingClientRect().bottom
+    expect(Math.abs(roomAbove - roomBelow)).toBeLessThanOrEqual(4)
+    expect(card.height).toBe(158)
+  })
+
+  test('keeps the "Not linked" note whole beside Add in the minimum window', async () => {
     // Arrange
     mockGetAll.mockReturnValue(new Promise(() => {}))
     const unlinkedSkill = makeSkill({
@@ -785,10 +817,13 @@ describe('SkillsList global card spacing', () => {
       { items: [unlinkedSkill] },
       MIN_WINDOW_LIST_COLUMN_WIDTH_PX,
     )
-    const unlinkedNote = screen.getByText('Not linked to any agent')
+    const unlinkedNote = screen.getByText('Not linked', { exact: true })
     await expect.element(unlinkedNote).toBeVisible()
 
     // Assert
+    expect(unlinkedNote.element().scrollWidth).toBe(
+      unlinkedNote.element().clientWidth,
+    )
     // One text-xs line is 16px tall; a wrapped note would be 32px.
     expect(
       Math.round(unlinkedNote.element().getBoundingClientRect().height),
@@ -1351,5 +1386,60 @@ describe('SkillsList filtered-empty branch', () => {
     await expect
       .element(screen.getByText('No skills match your filter'))
       .toBeInTheDocument()
+  })
+})
+
+describe('SkillsList next step in an empty agent view', () => {
+  /** Shows an agent that holds none of the installed skills. */
+  async function renderEmptyAgent() {
+    mockGetAll.mockReturnValue(new Promise(() => {}))
+    const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
+    const store = await createStore({ items: [makeSkill()] })
+    store.dispatch(selectAgent('codex'))
+    const { SkillsList } = await import('./SkillsList')
+    const screen = await render(
+      <Provider store={store}>
+        <TooltipProvider>
+          <div id="main-content" tabIndex={-1} style={{ height: 600 }}>
+            <SkillsList />
+          </div>
+        </TooltipProvider>
+      </Provider>,
+    )
+    return { screen, store }
+  }
+
+  test('offers Cleanup missing skills when the agent has no skills yet', async () => {
+    // Arrange
+    const { screen, store } = await renderEmptyAgent()
+    await expect
+      .element(screen.getByText(/No skills in the folder of this agent/))
+      .toBeVisible()
+
+    // Act
+    await screen
+      .getByRole('button', { name: 'Cleanup missing skills…' })
+      .click()
+
+    // Assert
+    expect(store.getState().ui.cleanupAgentTarget).toBe('codex')
+  })
+
+  test('offers to show all types when a type filter leaves the agent empty', async () => {
+    // Arrange
+    const { screen, store } = await renderEmptyAgent()
+    const { setSkillTypeFilter } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    store.dispatch(setSkillTypeFilter('local'))
+    await expect
+      .element(screen.getByText('No local skills for this agent'))
+      .toBeVisible()
+
+    // Act
+    await screen.getByRole('button', { name: 'Show all types' }).click()
+
+    // Assert
+    expect(store.getState().ui.skillTypeFilter).toBe('all')
+    await expect.poll(() => document.activeElement?.id).toBe('main-content')
   })
 })

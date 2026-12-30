@@ -221,7 +221,7 @@ describe('SymlinkCleanupDialog', () => {
   test('shows destructive path evidence as a readable inspection block', async () => {
     // Arrange
     const destructivePath =
-      '/Users/test/.cursor/skills/readable-task -> /Users/test/.agents/skills/readable-task'
+      '/Users/test/.cursor/skills/readable-task → /Users/test/.agents/skills/readable-task'
     mockGetSkills.mockResolvedValueOnce([
       makeSkillWithBrokenSlot(toSkillName('readable-task'), 'cursor'),
     ])
@@ -230,7 +230,7 @@ describe('SymlinkCleanupDialog', () => {
     const screen = await renderOpenedDialog()
 
     // Assert
-    const pathText = screen.getByText(destructivePath)
+    const pathText = screen.getByText(destructivePath).first()
     await expect.element(pathText).toBeVisible()
     const evidence = pathText
       .element()
@@ -261,7 +261,7 @@ describe('SymlinkCleanupDialog', () => {
       .element(screen.getByRole('button', { name: 'Clean 1 selected' }))
       .toBeVisible()
     await expect
-      .element(screen.getByText('retry-task', { exact: true }))
+      .element(screen.getByText('retry-task', { exact: true }).first())
       .toBeVisible()
   })
 
@@ -375,7 +375,7 @@ describe('SymlinkCleanupDialog', () => {
     await expect.element(screen.getByText('Permission denied')).toBeVisible()
     expect(screen.getByText('fixed-task', { exact: true }).query()).toBeNull()
     await expect
-      .element(screen.getByText('failed-task', { exact: true }))
+      .element(screen.getByText('failed-task', { exact: true }).first())
       .toBeVisible()
   })
 
@@ -482,7 +482,7 @@ describe('SymlinkCleanupDialog', () => {
 
     // Assert
     await expect
-      .element(screen.getByText('next-refresh-task', { exact: true }))
+      .element(screen.getByText('next-refresh-task', { exact: true }).first())
       .toBeVisible()
     await expect
       .element(screen.getByRole('button', { name: 'Clean 1 selected' }))
@@ -830,7 +830,7 @@ describe('SymlinkCleanupDialog', () => {
       .element(screen.getByText('Cleaning selected issues'))
       .toBeVisible()
     await expect
-      .element(screen.getByRole('button', { name: 'Cleaning...' }))
+      .element(screen.getByRole('button', { name: 'Cleaning…' }))
       .toBeDisabled()
     await expect
       .element(screen.getByRole('button', { name: 'Cancel' }))
@@ -957,7 +957,7 @@ describe('SymlinkCleanupDialog', () => {
     await expect
       .element(
         screen.getByText(
-          'Codex: /Users/test/.codex/skills/abandoned-task -> /Users/test/.agents/skills/abandoned-task',
+          'Codex: /Users/test/.codex/skills/abandoned-task → /Users/test/.agents/skills/abandoned-task',
         ),
       )
       .toBeVisible()
@@ -1010,7 +1010,7 @@ describe('SymlinkCleanupDialog', () => {
     await expect
       .element(
         screen.getByText(
-          '/Users/test/.cursor/skills/link-folder-name -> /Users/test/.agents/skills/missing-target',
+          '/Users/test/.cursor/skills/link-folder-name → /Users/test/.agents/skills/missing-target',
         ),
       )
       .toBeVisible()
@@ -1065,7 +1065,7 @@ describe('SymlinkCleanupDialog', () => {
     ])
     const { screen, store } = await renderOpenedDialogWithStore()
     await expect
-      .element(screen.getByText('cancel-task', { exact: true }))
+      .element(screen.getByText('cancel-task', { exact: true }).first())
       .toBeVisible()
 
     // Act

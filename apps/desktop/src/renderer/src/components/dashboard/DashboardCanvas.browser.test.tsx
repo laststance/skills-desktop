@@ -180,9 +180,7 @@ describe('DashboardCanvas', () => {
     const { screen } = await renderCanvas({ pages: [page] })
 
     // Assert: the Skill Stats widget body renders inside the grid shell.
-    await expect
-      .element(screen.getByText('Linked', { exact: true }))
-      .toBeVisible()
+    await expect.element(screen.getByText('linked to agents')).toBeVisible()
   })
 
   test('keeps its widgets and scroll position while the Inspector is hidden', async () => {
@@ -196,7 +194,7 @@ describe('DashboardCanvas', () => {
       }),
     ])
     const { screen } = await renderCanvas({ pages: [page] })
-    const widget = screen.getByText('Linked', { exact: true })
+    const widget = screen.getByText('linked to agents')
     await expect.element(widget).toBeVisible()
     const widgetElement = widget.element()
     const scroller = widgetElement
@@ -255,9 +253,7 @@ describe('DashboardCanvas', () => {
 
     // Assert: the known widget still renders; the unknown one is silently
     // dropped (no crash, no stray frame).
-    await expect
-      .element(screen.getByText('Linked', { exact: true }))
-      .toBeVisible()
+    await expect.element(screen.getByText('linked to agents')).toBeVisible()
     expect(screen.getByText('legacy-removed-widget').query()).toBeNull()
   })
 
@@ -290,6 +286,6 @@ describe('DashboardCanvas', () => {
 
     // Assert: no widget bodies render, and the empty state holds.
     expect(store.getState().dashboard.pages).toEqual([])
-    expect(screen.getByText('Linked', { exact: true }).query()).toBeNull()
+    expect(screen.getByText('linked to agents').query()).toBeNull()
   })
 })

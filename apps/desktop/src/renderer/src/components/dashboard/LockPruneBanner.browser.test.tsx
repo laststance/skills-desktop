@@ -103,9 +103,7 @@ describe('LockPruneBanner', () => {
 
     // Assert
     await expect
-      .element(
-        screen.getByText(/still tracks 1 record for a skill you deleted,/),
-      )
+      .element(screen.getByText(/has 1 record for a skill you deleted/))
       .toBeVisible()
   })
 
@@ -145,5 +143,34 @@ describe('LockPruneBanner', () => {
     expect(
       screen.getByRole('button', { name: 'Prune lock' }).query(),
     ).toBeNull()
+  })
+})
+
+describe('LockPruneBanner in a narrow Inspector', () => {
+  test('gives its text the full line and puts Prune lock below, so the notice stays under 160px', async () => {
+    // Arrange — the banner is 223px wide in an 800px window; the text had 46px
+    // of it, broke into 21 lines and made the banner 358px high
+    const { screen } = await renderBanner(['old-a', 'old-b'])
+    const text = screen.getByText(/has 2 records for skills you deleted/)
+    await expect.element(text).toBeVisible()
+
+    // Act
+    const container = document.body.querySelector<HTMLElement>(
+      '[data-testid^="__vitest"], body > div',
+    )
+    if (!container) throw new Error('no render container')
+    container.style.width = '223px'
+
+    // Assert
+    const button = screen.getByRole('button', { name: 'Prune lock' })
+    await expect
+      .poll(
+        () =>
+          button.element().getBoundingClientRect().top -
+          text.element().getBoundingClientRect().bottom,
+      )
+      .toBeGreaterThanOrEqual(0)
+    const banner = text.element().closest('.rounded-lg')
+    expect(banner?.getBoundingClientRect().height).toBeLessThanOrEqual(160)
   })
 })

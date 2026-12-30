@@ -154,7 +154,11 @@ Rules:
 - Keep letter spacing at `0` unless matching an existing local pattern.
 - Do not use hero-scale type inside the app shell.
 - Use mono only for technical values, file paths, code, and exact commands.
-- Prefer sentence case for UI labels.
+- Use sentence case for UI labels, titles and buttons. The names of the widgets
+  (`Skill Stats`) and the items of the macOS menu bar keep title case.
+- An ellipsis is one character, `…`. It ends a menu item or button that opens a
+  dialog, and a label for work in progress. Counts agree with their noun
+  (`pluralize`), never `agent(s)`.
 - The UI face is the macOS system font (SF Pro), reached through `system-ui`
   at the head of `font-sans`. Do not put a web font ahead of it unless the
   font is bundled: an unbundled name renders only on machines that happen to
@@ -629,12 +633,24 @@ Rules:
   never leaves the field.
 - Reset native form chrome to the token palette. macOS Chromium renders the
   `type="search"` clear control (`::-webkit-search-cancel-button`) in the system
-  accent (blue), which breaks the muted OKLCH surface. Prefer a palette-matched
-  affordance: recolor the pseudo-element via `appearance: none` + a masked SVG in
-  `--muted-foreground` (preserves one-click clear), or supply a custom clear
-  button. Top-tier tools (Linear, Raycast, Notion) never expose raw browser
-  chrome. The current native blue × is an accepted low-priority item — see Polish
-  Backlog Guidance.
+  accent (blue), which breaks the muted OKLCH surface. `globals.css` recolors the
+  pseudo-element for every search field: `appearance: none` + a masked SVG in
+  `--muted-foreground`, `--foreground` on hover. One click still clears.
+- A native `<select>` in Settings is `SettingsSelect`: the menu stays native, the
+  arrow is drawn 12px from the right border.
+- A placeholder is never cut. The Installed search has 178px for it in an 800px
+  window, so it is `Search skills or repos`; the accessible name and the `title`
+  say that the search covers name, repository, and description.
+- The filters of the Installed toolbar are one group: the same `outline` button,
+  `FILTER_TRIGGER_CLASS`, in one box that never wraps inside, so no filter ever
+  stands alone on a line. Below 24rem of the toolbar's own width they drop the icon
+  and use the short name of the filter (`Category`, `Repo`, `Type`, `Orphan 2`). An
+  icon alone would not say what the button filters.
+- An unused filter says what it covers (`All types`, not `All`). An active one shows
+  its value, truncated last, on the `bg-primary/20` tint of a selected segment, with
+  `foreground` text: `text-primary` is gray in the neutral themes and looks disabled.
+  In a narrow toolbar one shown repository keeps the word `Repo`, because the pill
+  below names it and the category beside it needs the room.
 
 ### Tabs and Segmented Controls
 
@@ -681,6 +697,11 @@ Rules:
   complexity. This is reading density, not a target size.
 - One-line sidebar rows, such as `AgentItem`, are 32px (`min-h-8`): the height
   AppKit gives a medium sidebar row on macOS 27, with room for the 24px row menu.
+  The counts give way before the agent's name does, and the tooltip repeats them.
+- An agent that is not installed has the same muted text as the counts, without an
+  extra opacity: the list tells its state, and at half opacity the names fell to
+  1.7:1. Many such agents share one closed line, `70 not installed`, in the sidebar
+  and in Agent Coverage. Never repeat the state on every row.
 - Status should be visible from peripheral vision through color, text, and
   spatial placement.
 - Hover should clarify clickability through tint, not depth.
@@ -700,9 +721,15 @@ Rules:
     row, not the card's raw top edge. Only the title line reserves it, because
     only that line is as high as the buttons. The lines below use the full
     width of the card.
+- A card reads as three groups: name and description, repository, status. The
+  repository line is 6px below the description and 7px above the badges, both lines
+  are 24px high, and the room below the last line equals the room above the name
+  (within 4px). With a two-line description a card is 158px in the global view and
+  130px in an agent view. The heights live in `globals.css` and `SkillCardGrid.tsx`;
+  change them together.
 - The Installed list is virtualized with computed row heights, so a card's
   height must not depend on its width. One-line metadata (the status badges,
-  the "Not linked to any agent" note) stays on one line in a narrow column
+  the `Not linked` note) stays on one line in a narrow column
   instead of wrapping. A line that holds a
   value of any length, like the source repository, truncates at the text
   column instead (its `title` keeps the whole value), since a long value
@@ -725,6 +752,12 @@ Rules:
   second shield cut the name `rex` to `r…`. A badge may never cost the name what
   another control in the row already says. Collapse horizontally only: the card's height must never
   depend on its width.
+- In the icon tier the title line belongs to the name and the corner buttons. `Add`
+  and `G-Stack` stand at the end of the last line instead: the status line, or the
+  source line where an agent view has no status. `Add` keeps its word there until
+  17rem, so only the cards of the smallest windows show a bare `+`. A bookmark without
+  a category shows its tag icon only. So at the 264px panel floor a name keeps at
+  least 60px beside three corner buttons; it had 31px.
 - A skill name cut by a narrow card keeps the whole name in its `title`.
 
 ### Bulk Selection
@@ -770,7 +803,8 @@ Finder list view.)
   Esc pressed from a header button), focus moves to the master checkbox, the
   one control both states share. Focus outside the header stays where it is.
 - The header is an `@container` row that never wraps, in three tiers. From a
-  30rem content width up (full) every label shows. Below 30rem (narrow), Copy
+  30rem content width up (full) every label shows. Below 30rem (narrow), the primary
+  shortens to `Delete N` / `Unlink N` as soon as an indicator is there, Copy
   turns into a 24px icon-only button and the indicators keep only their
   numbers, each led by a 10px glyph in place of the `+` — a funnel for
   hidden-by-filter, a ban for not-eligible — the words become `sr-only` and
@@ -778,7 +812,9 @@ Finder list view.)
   Below 24rem (compact) the summary becomes screen-reader-only, the primary
   label shortens to `Delete N` / `Unlink N`, and Clear becomes a 24px icon-only
   button. Accessible names stay the same in every tier, and a control that
-  drops its visible label always has a tooltip naming the action.
+  drops its visible label always has a tooltip naming the action. With every
+  selected row hidden the primary says only its verb and is disabled; its tooltip,
+  which also opens while it is disabled, says why.
 - In every tier the `N selected` count and the indicators' `+N` numbers stay
   whole. When the row runs out of room, the indicator words give way first
   (their `title` keeps the sentence), then the primary label truncates (its
@@ -828,6 +864,8 @@ Finder list view.)
   - Rare / terminal failures (network error, skill list unavailable) earn the
     fuller icon + heading + description treatment, because they signal that
     something actually broke and may need user action.
+- An empty state names the next step. An agent without skills offers
+  `Cleanup missing skills…`; a skill type that leaves an agent view empty offers `Show all types`.
 - Never dress an expected empty as a failure: no `h-12` icon or `text-lg`
   heading for a search miss. This is the operational reading of principle 5's
   "no noisy empty states."
@@ -922,7 +960,14 @@ Use them on toolbar buttons where the shortcut is non-obvious:
   different standard.
 - Avoid marketing-card behavior: no hover scale, no large glow, no decorative
   gradient borders.
-- Widget headers should stay compact and stable, typically 32-36px.
+- Widget headers should stay compact and stable, typically 32-36px. Below 8rem the
+  header drops its icon, so the name of the widget stays whole.
+- A number says what it counts, on the screen and not only in a tooltip, wherever two
+  numbers could be compared. Skill Stats says `skills in all folders`, because the
+  sidebar and the list count `~/.agents/skills` only. Symlink Health gives the lock
+  records a line of their own, `2 lock records to prune, 13 need attention`: they are
+  not symlinks, and the percentage does not count them.
+- Widgets that share a row of the first layout have the same height.
 
 ### Toggleable Protection Controls
 
@@ -951,6 +996,8 @@ A strip above the list says something that no row can say, because the thing has
 
 - Amber (`bg-amber-500/10`, icon `text-amber-400`) for something that needs a decision. It stays until the cause is gone, so it has no close button.
 - `bg-primary/5` for something to read once, such as the result of an upgrade. It has a close button.
+- The skill lock notice of the Dashboard follows the same idea in the Inspector: below
+  24rem its text gets the full line and the button goes below it.
 - Several strips stack and scroll inside 40% of the window height, so the list stays usable. One accident can take ten skills, so keep a strip to two lines: in a pane under 24rem only the main action stays, and the dialog behind it holds the others.
 - A strip never deletes anything by itself. An action that cannot be undone opens a question first.
 
@@ -959,7 +1006,16 @@ A strip above the list says something that no row can say, because the thing has
 - Dialogs should be narrow, task-specific, and action-oriented. Two are reading
   surfaces instead, at most 960×720px: the details modal, which stands in for the
   Inspector, and the skill lock (`SkillLockDialog`).
-- A path in a dialog uses `PathText`: monospace, at full length, wrapping after a slash.
+- A path in a dialog or the Inspector uses `PathText`: monospace, at full length,
+  wrapping after a slash and never inside a folder or skill name.
+- A question names its object: `Delete release-notes?` for one skill, `Delete 3 skills?`
+  with the list of names (`SkillNameList`) for more. The list holds only what the
+  action will touch; the text counts what it skips. The message afterwards names a
+  single skill too.
+- The button says what happens, `Create 27 symlinks` or `Remove 2 records`, not the
+  name of the feature. An icon must not contradict it: an action that creates links
+  has no eraser.
+- A reason that holds for several rows stands once above their names.
 - A button that opens a dialog gets the focus back. If it has a tooltip, that opens
   only for `:focus-visible`, so closing with the pointer does not leave it open.
 - An open dialog blocks toasts. Only above the details modal do toasts take
@@ -1157,13 +1213,6 @@ Likely app-safe improvements:
 - Add 120-180ms color/opacity transitions to selected rows and tabs.
 - Add 250-350ms width transitions to progress indicators only when they track
   real progress.
-- Recolor the native search clear control to the palette. The skill search input
-  uses `type="search"`, so macOS Chromium paints the
-  `::-webkit-search-cancel-button` in system-accent blue. A single global rule
-  (`appearance: none` + masked SVG in `--muted-foreground` on the pseudo-element)
-  recolors it while preserving one-click clear; Electron's pinned
-  Chromium keeps the mask approach low-risk. Low priority — the blue × is the
-  only off-palette element in an otherwise clean search surface.
 
 ## Agent Prompt Guide
 

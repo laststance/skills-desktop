@@ -687,3 +687,28 @@ describe('Sidebar → SourceCard skill lock', () => {
     expect(toastError).not.toHaveBeenCalled()
   })
 })
+
+describe('Sidebar → SourceCard border', () => {
+  test('keeps an edge on all four sides while an agent is selected', async () => {
+    // Arrange
+    const { screen, store } = await renderSourceCard()
+    const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
+    const path = screen.getByText('~/.agents/skills')
+    const card = screen
+      .getByTitle('Click to clear filters and show all skills')
+      .element()
+    const leftWhenSelected = path.element().getBoundingClientRect().left
+
+    // Act
+    store.dispatch(selectAgent('claude-code'))
+
+    // Assert — the left edge was transparent, so the box looked open
+    await expect.poll(() => getComputedStyle(card).borderLeftWidth).toBe('1px')
+    const style = getComputedStyle(card)
+    await expect
+      .poll(() => getComputedStyle(card).borderLeftColor)
+      .toBe(style.borderRightColor)
+    // The path stays where it was; the thicker edge takes its room from the padding
+    expect(path.element().getBoundingClientRect().left).toBe(leftWhenSelected)
+  })
+})

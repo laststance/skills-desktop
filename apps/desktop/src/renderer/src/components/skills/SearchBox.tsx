@@ -114,7 +114,10 @@ export const SearchBox = function SearchBox(): React.ReactElement {
             : undefined
         }
         autoComplete="off"
-        placeholder="Search by name, repository, or description..."
+        // Short enough for the 178px of an 800px window; the label and the
+        // tooltip say what the search covers.
+        placeholder="Search skills or repos"
+        title="Searches name, repository, and description"
         value={searchQuery}
         onChange={handleQueryChange}
         onFocus={openList}

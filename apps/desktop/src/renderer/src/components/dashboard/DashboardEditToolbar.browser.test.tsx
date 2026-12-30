@@ -120,7 +120,7 @@ describe('DashboardEditToolbar', () => {
     expect(screen.getByRole('button', { name: /reset/i }).query()).toBeNull()
   })
 
-  test('opens the Add Widget picker when the Widget button is clicked', async () => {
+  test('opens the Add widget picker when the Widget button is clicked', async () => {
     // Arrange
     const { screen } = await renderToolbar({ isEditMode: true })
 
@@ -131,7 +131,7 @@ describe('DashboardEditToolbar', () => {
     await expect.element(screen.getByRole('dialog')).toBeVisible()
   })
 
-  test('closes the Add Widget picker when Escape is pressed', async () => {
+  test('closes the Add widget picker when Escape is pressed', async () => {
     // Arrange: open the picker so onOpenChange(false) can fire through the
     // semantic handlePickerOpenChange wrapper (not the raw setState).
     const { screen } = await renderToolbar({ isEditMode: true })
@@ -260,7 +260,7 @@ describe('DashboardEditToolbar', () => {
     }
   })
 
-  test('returns focus to the Widget button when Escape closes Add Widget', async () => {
+  test('returns focus to the Widget button when Escape closes Add widget', async () => {
     // Arrange
     const { screen } = await renderToolbar({ isEditMode: true })
     const widgetButton = screen.getByRole('button', {
@@ -293,7 +293,7 @@ describe('DashboardEditToolbar', () => {
     await expect.element(widgetButton).toHaveFocus()
   })
 
-  test('moves focus to the Edit button when edit mode ended while Add Widget was open', async () => {
+  test('moves focus to the Edit button when edit mode ended while Add widget was open', async () => {
     // Arrange: ⌘E works while the dialog is open, and removes the Widget button.
     const { screen, store } = await renderToolbar({ isEditMode: true })
     await screen.getByRole('button', { name: 'Widget', exact: true }).click()

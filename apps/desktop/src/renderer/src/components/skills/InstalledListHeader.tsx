@@ -466,6 +466,10 @@ const SelectedHeaderContent = function SelectedHeaderContent({
       ? `${bulkProgress.current} of ${bulkProgress.total}`
       : null
 
+  const labelClasses = getPrimaryLabelClasses(
+    hiddenSelectedCount + visibleIneligibleSelectedCount,
+  )
+
   const handleClear = (): void => {
     dispatch(clearSelection())
   }
@@ -555,31 +559,40 @@ const SelectedHeaderContent = function SelectedHeaderContent({
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button
-              variant={
-                primaryActionState.isDestructive ? 'destructive' : 'default'
-              }
-              size="xs"
-              onClick={onPrimaryAction}
-              disabled={primaryActionState.isPrimaryDisabled || isBulkOpBusy}
-              aria-label={primaryActionState.primaryAriaLabel}
-              className="min-w-0"
+            {/* span wrapper, as for Copy to…: disabled, the label is only the verb, so
+                the tooltip has to say why. */}
+            <span
+              className="flex min-w-0"
+              tabIndex={primaryActionState.isPrimaryDisabled ? 0 : undefined}
             >
-              {isBulkOpBusy ? (
-                <Loader2 className="animate-spin motion-reduce:animate-none" />
-              ) : primaryActionState.isDestructive ? (
-                <Trash2 />
-              ) : (
-                <Unlink />
-              )}
-              {/* A long agent name truncates instead of wrapping the row. */}
-              <span className="min-w-0 max-w-48 truncate @max-[24rem]:hidden">
-                {primaryActionState.primaryLabel}
-              </span>
-              <span className="hidden @max-[24rem]:inline">
-                {primaryActionState.compactPrimaryLabel}
-              </span>
-            </Button>
+              <Button
+                variant={
+                  primaryActionState.isDestructive ? 'destructive' : 'default'
+                }
+                size="xs"
+                onClick={onPrimaryAction}
+                disabled={primaryActionState.isPrimaryDisabled || isBulkOpBusy}
+                aria-label={primaryActionState.primaryAriaLabel}
+                className="min-w-0"
+              >
+                {isBulkOpBusy ? (
+                  <Loader2 className="animate-spin motion-reduce:animate-none" />
+                ) : primaryActionState.isDestructive ? (
+                  <Trash2 />
+                ) : (
+                  <Unlink />
+                )}
+                {/* A long agent name truncates instead of wrapping the row. */}
+                <span
+                  className={cn('min-w-0 max-w-48 truncate', labelClasses.long)}
+                >
+                  {primaryActionState.primaryLabel}
+                </span>
+                <span className={cn('hidden', labelClasses.short)}>
+                  {primaryActionState.compactPrimaryLabel}
+                </span>
+              </Button>
+            </span>
           </TooltipTrigger>
           <TooltipContent side="bottom">
             {primaryActionState.primaryAriaLabel}
@@ -616,6 +629,23 @@ const SelectedHeaderContent = function SelectedHeaderContent({
       </div>
     </>
   )
+}
+
+/**
+ * Picks the width below which the primary button swaps its long label for the
+ * short one. Beside a `+N` note the narrow tier has no room for the long label: it
+ * was cut to "Delete 9 s…", so the short one takes over at 30rem and not at 24rem.
+ * @param noteCount - Rows that the `+N` notes of the summary count.
+ * @returns Classes for the long and for the short label.
+ * @example getPrimaryLabelClasses(128).long // => '@max-[30rem]:hidden'
+ */
+function getPrimaryLabelClasses(noteCount: number): {
+  long: string
+  short: string
+} {
+  return noteCount > 0
+    ? { long: '@max-[30rem]:hidden', short: '@max-[30rem]:inline' }
+    : { long: '@max-[24rem]:hidden', short: '@max-[24rem]:inline' }
 }
 
 interface SelectionIndicatorProps {
@@ -659,7 +689,9 @@ const SelectionIndicator = function SelectionIndicator({
       className="contents text-xs tabular-nums text-muted-foreground"
       title={title}
     >
-      <span className="ml-2 shrink-0">
+      {/* nowrap: a line break after the glyph would leave it out of the summary's
+          minimum width, and the number would run into the first button. */}
+      <span className="ml-2 shrink-0 whitespace-nowrap">
         {/* 24–30rem band only: below 24rem the whole summary <p> goes
             sr-only; above 30rem the words already disambiguate so the `+`
             convention reads `+2 hidden by filter`. In between, the glyph

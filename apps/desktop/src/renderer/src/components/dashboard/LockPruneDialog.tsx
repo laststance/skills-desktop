@@ -3,6 +3,7 @@ import type React from 'react'
 import { toast } from 'sonner'
 
 import { DialogIconHeader } from '@/renderer/src/components/shared/dialog-icon-header'
+import { SkillNameList } from '@/renderer/src/components/shared/SkillNameList'
 import { Button } from '@/renderer/src/components/ui/button'
 import {
   Dialog,
@@ -11,7 +12,6 @@ import {
   DialogFooter,
   DialogHeader,
 } from '@/renderer/src/components/ui/dialog'
-import { ScrollArea } from '@/renderer/src/components/ui/scroll-area'
 import { useDialogFocusReturn } from '@/renderer/src/hooks/useDialogFocusReturn'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
@@ -33,6 +33,7 @@ import {
   selectRemovableNames,
   describeUnprunableReason,
   describeUnprunableSection,
+  groupByReason,
 } from './lockPruneCopy'
 
 /**
@@ -158,18 +159,7 @@ export const LockPruneDialog = function LockPruneDialog(): React.ReactElement {
         </DialogHeader>
 
         {hasRemovableRecords ? (
-          <ScrollArea className="max-h-48 rounded-md border border-border">
-            <ul className="p-3 space-y-1 text-sm">
-              {removableNames.map((name) => (
-                <li
-                  key={name}
-                  className="font-mono text-xs text-muted-foreground"
-                >
-                  {name}
-                </li>
-              ))}
-            </ul>
-          </ScrollArea>
+          <SkillNameList names={removableNames} label="Records to remove" />
         ) : null}
 
         {unprunableEntries.length > 0 ? (
@@ -178,22 +168,21 @@ export const LockPruneDialog = function LockPruneDialog(): React.ReactElement {
               {describeUnprunableSection(unprunableEntries.length)}
             </h3>
             {/* Capped like the removable list above: a lock can collide on
-                many names at once, and two lines each would push the footer
-                off screen. */}
-            <ScrollArea className="mt-2 max-h-40">
-              <ul className="space-y-2 pr-3">
-                {unprunableEntries.map((entry) => (
-                  <li key={entry.name} className="text-xs">
-                    <span className="font-mono text-foreground">
-                      {entry.name}
-                    </span>
-                    <p className="text-muted-foreground">
-                      {describeUnprunableReason(entry.reason)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </ScrollArea>
+                many names at once, which would push the footer off screen. */}
+            <div className="mt-1 max-h-40 space-y-3 overflow-y-auto pr-3 text-xs">
+              {groupByReason(unprunableEntries).map(({ reason, names }) => (
+                <div key={reason}>
+                  <p className="text-muted-foreground">
+                    {describeUnprunableReason(reason, names.length)}
+                  </p>
+                  <ul className="mt-1.5 space-y-1 font-mono text-foreground">
+                    {names.map((name) => (
+                      <li key={name}>{name}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
           </section>
         ) : null}
 
@@ -209,7 +198,7 @@ export const LockPruneDialog = function LockPruneDialog(): React.ReactElement {
               {isPruning ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  Pruning...
+                  Pruning…
                 </>
               ) : (
                 copy.confirmLabel

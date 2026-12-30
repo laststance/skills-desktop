@@ -15,7 +15,7 @@ describe('Settings → Keybindings', () => {
     await expect
       .element(
         screen.getByText(
-          'Keyboard shortcuts wired into the app menu. Read-only for now.',
+          'Shortcuts of the app menu. You cannot change them here.',
         ),
       )
       .toBeVisible()

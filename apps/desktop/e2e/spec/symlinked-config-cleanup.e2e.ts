@@ -329,7 +329,9 @@ test('Symlink Health cleanup IPC refuses a reviewed broken slot that becomes val
       .getByLabel('Symlink cleanup')
       .getByText(STALE_CLEANUP_PRESERVES_REPLACEMENT_SKILL_NAME, {
         exact: true,
-      }),
+      })
+      // The row's name; the paths below it end with the same word.
+      .first(),
   ).toBeVisible()
 
   const reviewedTargetPath = join(
@@ -402,7 +404,7 @@ test('Symlink Health cleanup removes orphan records without creating an Undo aff
   ).toBeVisible()
   await expect(appWindow.getByText('Orphan records')).toBeVisible()
   await expect(
-    appWindow.getByText(ORPHAN_CLEANUP_UI_SKILL_NAME, { exact: true }),
+    appWindow.getByText(ORPHAN_CLEANUP_UI_SKILL_NAME, { exact: true }).first(),
   ).toBeVisible()
   await appWindow.getByRole('button', { name: 'Clean 1 selected' }).click()
 
