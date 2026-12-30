@@ -65,6 +65,8 @@
 
 ### Fixed
 
+- The sidebar and the list of an agent show the same number of skills again. A folder of the agent that has the name of a shared skill but holds no `SKILL.md`, such as an empty folder, had a card with the `Local` badge. The app now treats it like a missing skill and leaves the folder alone.
+- When a skill cannot be linked or copied to any of the agents you picked, the message names each agent and the reason, for example `Codex: Already exists`.
 - In the smallest window, the notice about the skill lock no longer breaks after every word, `Claude Code` is no longer cut in the sidebar, the search hint is whole, and both buttons of Symlink Health are visible. A long path in the Inspector breaks after a slash, not in the middle of a word.
 - Text that was too faint is readable in both themes: agents that are not installed, `Local` on a card, and the `linked` note in the dialog that adds a skill to agents.
 - The clear button of the search fields has the color of the theme instead of blue.

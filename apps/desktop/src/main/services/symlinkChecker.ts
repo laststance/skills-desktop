@@ -17,6 +17,7 @@ import { toAbsolutePath, toSymlinkCount } from '@/shared/types'
 
 import { filesystemIdentityFromStats } from './filesystemIdentity'
 import { type RawSymlinkTarget, toRawSymlinkTarget } from './rawSymlinkTarget'
+import { probeSkillDir } from './skillValidation'
 
 /**
  * Result from checking if a path is a symlink or local folder
@@ -32,7 +33,7 @@ interface LinkOrLocalResult {
  * @returns
  * - Symlink: { status: 'valid'|'broken'|'inaccessible', isLocal: false }
  * - Local folder: { status: 'valid', isLocal: true }
- * - Missing: { status: 'missing', isLocal: false }
+ * - Missing, or a folder without SKILL.md: { status: 'missing', isLocal: false }
  * @example
  * checkLinkOrLocal('/Users/.claude/skills/foo')
  * // => { status: 'valid', isLocal: false } (symlink)
@@ -46,7 +47,7 @@ async function checkLinkOrLocal(
 
     // Discriminate on file-stat kind:
     //   symlink   → check target (valid vs broken)
-    //   directory → local skill (real folder)
+    //   directory → local skill (real folder), when it holds SKILL.md
     //   other     → treat as missing (file, socket, etc.)
     return await match({
       isSymlink: stats.isSymbolicLink(),
@@ -73,10 +74,19 @@ async function checkLinkOrLocal(
       })
       .with(
         { isSymlink: false, isDirectory: true },
-        async (): Promise<LinkOrLocalResult> => ({
-          status: 'valid',
-          isLocal: true,
-        }),
+        async (): Promise<LinkOrLocalResult> => {
+          // The same rule as the count in the sidebar. A folder that cannot be
+          // checked stays Local: nothing proves that the skill is not there.
+          // probeSkillDir() is SkillDirProbe.
+          return match(await probeSkillDir(path))
+            .returnType<LinkOrLocalResult>()
+            .with('valid', 'unreadable', () => ({
+              status: 'valid',
+              isLocal: true,
+            }))
+            .with('not-a-skill', () => ({ status: 'missing', isLocal: false }))
+            .exhaustive()
+        },
       )
       .with(
         { isSymlink: false, isDirectory: false },

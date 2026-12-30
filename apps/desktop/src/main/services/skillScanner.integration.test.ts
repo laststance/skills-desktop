@@ -24,6 +24,7 @@ vi.mock('../constants', () => ({
 
 const { scanSkills, getSourceStats } = await import('./skillScanner')
 const { syncPreview } = await import('./syncService')
+const { scanAgents } = await import('./agentScanner')
 
 beforeEach(() => {
   rmSync(home, { recursive: true, force: true })
@@ -429,4 +430,27 @@ test('reports no skill lock while there is no such file', async () => {
   // Assert
   expect(withoutFile.skillLockPath).toBeNull()
   expect(withFolder.skillLockPath).toBeNull()
+})
+
+test('an agent folder without SKILL.md counts neither in the list nor in the sidebar', async () => {
+  // Arrange: three shared skills. The agent links one, has its own copy of the
+  // second, and an empty folder with the name of the third.
+  installFixture(source, 'linked', 'linked')
+  installFixture(source, 'copied', 'copied')
+  installFixture(source, 'empty', 'empty')
+  symlinkSync(join(source, 'linked'), join(agent, 'linked'))
+  installFixture(agent, 'copied', 'copied')
+  mkdirSync(join(agent, 'empty'))
+
+  // Act
+  const [skills, [goose]] = await Promise.all([scanSkills(), scanAgents()])
+
+  // Assert
+  const inList = skills.filter((skill) =>
+    skill.symlinks.some(
+      (link) => link.agentId === 'goose' && link.status !== 'missing',
+    ),
+  )
+  expect(inList.map((skill) => skill.name).sort()).toEqual(['copied', 'linked'])
+  expect(goose).toMatchObject({ skillCount: 1, localSkillCount: 1 })
 })

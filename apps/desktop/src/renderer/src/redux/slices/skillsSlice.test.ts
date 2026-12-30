@@ -506,12 +506,12 @@ describe('skillsSlice', () => {
     expect(store.getState().skills.addingSymlinks).toBe(false)
   })
 
-  test('surfaces an error when every requested symlink fails to create', async () => {
+  test('names the agent and the reason when every requested symlink fails to create', async () => {
     // Arrange
     mockCreateSymlinks.mockResolvedValue({
       success: false,
       created: 0,
-      failures: ['cursor'],
+      failures: [{ agentId: 'cursor', error: 'Already exists' }],
     })
     const store = await createTestStore()
     const { createSymlinks } = await import('./skillsSlice')
@@ -522,7 +522,7 @@ describe('skillsSlice', () => {
     )
 
     // Assert
-    expect(store.getState().skills.error).toBe('Failed to create any symlinks')
+    expect(store.getState().skills.error).toBe('Cursor: Already exists')
   })
 
   // --- copyToAgents thunk ---
@@ -568,7 +568,7 @@ describe('skillsSlice', () => {
     mockCopyToAgents.mockResolvedValue({
       success: false,
       copied: 0,
-      failures: ['codex'],
+      failures: [{ agentId: 'codex', error: 'Already exists' }],
     })
     const store = await createTestStore()
     const { copyToAgents } = await import('./skillsSlice')
@@ -583,7 +583,7 @@ describe('skillsSlice', () => {
     )
 
     // Assert
-    expect(store.getState().skills.error).toBe('Failed to copy to any agent')
+    expect(store.getState().skills.error).toBe('Codex: Already exists')
   })
 })
 
