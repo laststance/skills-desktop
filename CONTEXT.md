@@ -51,9 +51,8 @@ _Avoid_: deleted, lost, orphan
 ### App icon
 
 **App icon**:
-The icon the user chose in Settings for the Dock and the app switcher. Finder,
-Spotlight, the About panel and the DMG always show the icon of the app bundle, which is
-also the choice called `Default`.
+The icon the user chose in Settings for the Dock, the app switcher, Finder and the
+About panel. `Default` is the icon the app ships with; the DMG always shows that one.
 _Avoid_: theme, logo, Dock icon
 
 ### Skill lock

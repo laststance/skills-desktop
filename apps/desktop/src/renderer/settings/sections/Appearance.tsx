@@ -398,7 +398,7 @@ export const Appearance = function Appearance(): React.ReactElement {
 
       <SectionRow
         label="App icon"
-        description="Shown in the Dock and the app switcher. Finder keeps the default icon."
+        description="Shown in the Dock, the app switcher and Finder."
       >
         <AppIconPicker />
         {/* The Dock never looks for the plug-in of an app that an older version

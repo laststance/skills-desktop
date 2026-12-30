@@ -517,6 +517,9 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      node-api-headers:
+        specifier: ^1.9.0
+        version: 1.9.0
       playwright:
         specifier: 'catalog:'
         version: 1.66.1
@@ -4656,6 +4659,9 @@ packages:
 
   node-addon-api@7.1.1:
     resolution: {integrity: sha512-5m3bsyrjFWE1xf7nz7YXdN4udnVtXK6/Yfgn5qnahL6bCkf2yKt4k3nuTKAtT4r3IG8JNR2ncsIMdZuAzJjHQQ==}
+
+  node-api-headers@1.9.0:
+    resolution: {integrity: sha512-2oNILP4jXwRB4ywnYKjVk1YyJ96n2D4EOVJO6S3oYZ5PtbJrw3Yt9TpAuX3nBLMuzn74rnfGQrv13pS9vC+YiA==}
 
   node-api-version@0.2.1:
     resolution: {integrity: sha512-2xP/IGGMmmSQpI1+O/k72jF/ykvZ89JeuKX3TLJAYPDVLUalrshrLHkeVcCCZqG/eEa635cr8IBYzgnDvM2O8Q==}
@@ -9729,6 +9735,8 @@ snapshots:
 
   node-addon-api@7.1.1:
     optional: true
+
+  node-api-headers@1.9.0: {}
 
   node-api-version@0.2.1:
     dependencies:
