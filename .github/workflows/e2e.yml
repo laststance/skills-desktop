@@ -44,8 +44,7 @@ jobs:
         with:
           install: false
 
-      # Not the shared Prepare action: on macOS, restoring its pnpm cache and installing
-      # every package took 40s, and this download of the desktop packages takes 21s.
+      # Not the shared Prepare action, which also installs the Website packages.
       - name: Install desktop dependencies
         run: pnpm install --frozen-lockfile --filter "skills-desktop..."
 
