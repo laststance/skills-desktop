@@ -648,7 +648,8 @@ Rules:
   icon alone would not say what the button filters.
 - An unused filter says what it covers (`All types`, not `All`). An active one shows
   its value, truncated last, on the `bg-primary/20` tint of a selected segment, with
-  `foreground` text: `text-primary` is gray in the neutral themes and looks disabled.
+  `foreground` text (in a narrow toolbar a single repository is `1 repo`, because the
+  pill below names it and the category beside it needs the room): `text-primary` is gray in the neutral themes and looks disabled.
 
 ### Tabs and Segmented Controls
 
@@ -752,8 +753,9 @@ Rules:
   depend on its width.
 - In the icon tier the title line belongs to the name and the corner buttons. `Add`
   and `G-Stack` stand at the end of the last line instead: the status line, or the
-  source line where an agent view has no status. A bookmark without a category shows
-  its tag icon only. So at the 264px panel floor a name keeps at least 60px beside
+  source line where an agent view has no status. `Add` keeps its word there until
+  17rem, so only the cards of the smallest windows show a bare `+`. A bookmark without
+  a category shows its tag icon only. So at the 264px panel floor a name keeps at least 60px beside
   three corner buttons; it had 31px.
 - A skill name cut by a narrow card keeps the whole name in its `title`.
 
@@ -800,7 +802,8 @@ Finder list view.)
   Esc pressed from a header button), focus moves to the master checkbox, the
   one control both states share. Focus outside the header stays where it is.
 - The header is an `@container` row that never wraps, in three tiers. From a
-  30rem content width up (full) every label shows. Below 30rem (narrow), Copy
+  30rem content width up (full) every label shows. Below 30rem (narrow), the primary
+  shortens to `Delete N` / `Unlink N` as soon as an indicator is there, Copy
   turns into a 24px icon-only button and the indicators keep only their
   numbers, each led by a 10px glyph in place of the `+` — a funnel for
   hidden-by-filter, a ban for not-eligible — the words become `sr-only` and

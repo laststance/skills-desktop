@@ -473,7 +473,7 @@ interface SkillTitleRowProps {
  * Icon tier: below a 24rem card width (`@max-[24rem]` compiles to `width <
  * 24rem` on the card's content box, so with the 1px border it engages once
  * the outer width drops under ~386px) the word badges (`inaccessible`,
- * `orphan`, `unreadable`) and the `Add` / `G-Stack` labels
+ * `orphan`, `unreadable`) and the `G-Stack` label
  * collapse to icon-only — the words go `sr-only` and each element keeps its
  * accessible name / `title`, the same words→glyph pattern as
  * {@link SelectionIndicator}. ("Icon tier" not "narrow tier" — the list
@@ -561,19 +561,20 @@ const SkillTitleRow = function SkillTitleRow({
               onClick={onAddClick}
               className="h-6 px-2 text-xs"
               // aria-label names the row unambiguously once the "Add" word
-              // goes sr-only in the icon tier (starts with the visible
+              // goes sr-only in the smallest window (starts with the visible
               // label, WCAG 2.5.3); `title` keeps the action name available
               // on hover when the word is hidden.
               aria-label={`Add ${skill.name} to an agent`}
               title={`Add ${skill.name} to an agent`}
             >
-              {/* mr-0.5 separates icon from word; drop it in the icon tier so
-                  the lone glyph stays centered in the ghost button. */}
+              {/* The word stays in the icon tier, where Add has moved to the last
+                  line; only a card in the smallest window has no room for it.
+                  mr-0.5 separates icon from word and goes with the word. */}
               <Plus
-                className="mr-0.5 h-3 w-3 @max-[24rem]:mr-0"
+                className="mr-0.5 h-3 w-3 @max-[17rem]:mr-0"
                 aria-hidden="true"
               />
-              <span className={ICON_TIER_WORD_CLASS}>Add</span>
+              <span className="@max-[17rem]:sr-only">Add</span>
             </Button>
           )}
           {showGStackBadge && (

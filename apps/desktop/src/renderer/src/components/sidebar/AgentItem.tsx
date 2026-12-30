@@ -199,7 +199,13 @@ export const AgentItem = function AgentItem({
             </span>
             {/* The counts give way before the name does; the tooltip keeps them. */}
             {skillCountText && (
-              <span className="min-w-0 shrink-[999] truncate text-[11px] text-muted-foreground">
+              <span
+                className={cn(
+                  'min-w-0 shrink-[999] truncate text-[11px]',
+                  // Muted text is 4.44:1 on the selected tint of the tinted dark themes.
+                  isSelected ? 'text-foreground' : 'text-muted-foreground',
+                )}
+              >
                 {skillCountText}
               </span>
             )}

@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
-import { type Locator, userEvent } from 'vitest/browser'
+import { type Locator, page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 // Real Tailwind output: the header's layout tiers are container queries.
@@ -1284,8 +1284,8 @@ describe('InstalledListHeader layout tiers', () => {
     // Act
     store.dispatch(setSearchQuery(toSearchQuery('alpha')))
 
-    // Assert — the count and `+1` end before the Unlink button starts, and the
-    // Unlink label is the one that gave up its room
+    // Assert — the count and `+1` end before the Unlink button starts, which
+    // says the number only and is whole
     const unlinkButton = screen.getByRole('button', {
       name: `Unlink 12 visible selected skills from ${agentDisplayName}`,
     })
@@ -1310,10 +1310,13 @@ describe('InstalledListHeader layout tiers', () => {
     if (!hiddenNumber) throw new Error('expected the hidden-count span')
     expect(hiddenNumber.width).toBeGreaterThan(0)
     expect(hiddenNumber.right).toBeLessThanOrEqual(unlinkLeft)
-    const label = screen
-      .getByText(`Unlink 12 from ${agentDisplayName}`)
-      .element()
-    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+    const label = screen.getByText('Unlink 12', { exact: true }).element()
+    expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
+      unlinkButton.element().getBoundingClientRect().right,
+    )
+    await expect
+      .element(screen.getByText(`Unlink 12 from ${agentDisplayName}`))
+      .not.toBeVisible()
     expectInsideHeader(
       screen.getByRole('button', { name: 'Clear selection' }),
       screen.getByRole('group', { name: 'List header' }),
@@ -1487,5 +1490,60 @@ describe('InstalledListHeader with every selected row hidden', () => {
           (count?.getBoundingClientRect().right ?? Infinity),
       )
       .toBeGreaterThanOrEqual(4)
+  })
+})
+
+describe('InstalledListHeader beside a hidden count', () => {
+  test('says "Delete 1" in a 1200px window instead of cutting the long label', async () => {
+    // Arrange — 432px header; "Delete 9 skills" was cut to "Delete 9 s…"
+    const { screen, store } = await renderHeader({
+      skills: [
+        makeCursorSkill(toSkillName('alpha'), 'valid'),
+        makeCursorSkill(toSkillName('zeta'), 'valid'),
+      ],
+      selectedNames: [toSkillName('alpha'), toSkillName('zeta')],
+      agentId: null,
+      headerWidthPx: 432,
+      onCopyAction: vi.fn(),
+    })
+    const { setSearchQuery } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+
+    // Act
+    store.dispatch(setSearchQuery(toSearchQuery('alpha')))
+
+    // Assert
+    await expect
+      .element(screen.getByText('Delete 1', { exact: true }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('Delete skill', { exact: true }))
+      .not.toBeVisible()
+  })
+
+  test('says why Delete is off, although the button itself takes no pointer', async () => {
+    // Arrange — every selected row is hidden
+    const { screen, store } = await renderHeader({
+      skills: [makeCursorSkill(toSkillName('alpha'), 'valid')],
+      selectedNames: [toSkillName('alpha')],
+      agentId: null,
+    })
+    const { setSearchQuery } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+    store.dispatch(setSearchQuery(toSearchQuery('nothing-matches')))
+    const deleteButton = screen.getByRole('button', {
+      name: 'No visible selected skills to delete',
+    })
+    await expect.element(deleteButton).toBeDisabled()
+
+    // Act
+    const trigger = deleteButton.element().parentElement
+    if (!trigger) throw new Error('expected the tooltip trigger')
+    await page.elementLocator(trigger).hover()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('tooltip'))
+      .toHaveTextContent('No visible selected skills to delete')
   })
 })

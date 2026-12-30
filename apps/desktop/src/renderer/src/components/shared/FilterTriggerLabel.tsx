@@ -23,8 +23,8 @@ export const FILTER_TRIGGER_ICON_CLASS = '@max-[24rem]/toolbar:hidden'
  * Text of a filter button, for {@link BookmarkCategoryFilter} and the filters of
  * the Installed toolbar.
  * @param label - What the filter shows now, such as `All repos` or a repository.
- * @param shortLabel - Name of the filter for a narrow toolbar. Pass it only while
- *   nothing is filtered: a chosen value always stays readable.
+ * @param shortLabel - Text for a narrow toolbar. Pass it only while nothing is
+ *   filtered, or when the chosen value also stands elsewhere on screen.
  * @returns The label, and in a narrow toolbar the short one instead.
  * @example <FilterTriggerLabel label="All repos" shortLabel="Repo" />
  */

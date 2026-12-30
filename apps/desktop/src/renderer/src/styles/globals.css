@@ -706,7 +706,7 @@
   .bookmark-card-category {
     grid-row: 3;
     align-self: end;
-    max-width: min(7rem, 38cqi);
+    max-width: min(9rem, 38cqi);
   }
   .bookmark-card-layout:has(.bookmark-card-category) .bookmark-card-source {
     grid-column: 1;

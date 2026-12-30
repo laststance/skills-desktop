@@ -1521,6 +1521,24 @@ const SOURCE_FILTER_MODE_OPTIONS = [
 }[]
 
 /**
+ * Label of the repository filter in a narrow toolbar. One repository is a count
+ * there, because the pill below the toolbar names it; its name would only cut the
+ * category beside it to three letters.
+ * @param selectedSources - Ticked sources of the filter.
+ * @returns The short label, or undefined where the normal one is short enough.
+ * @example getNarrowRepoLabel([repositoryId('vercel-labs/skills')]) // => '1 repo'
+ */
+function getNarrowRepoLabel(
+  selectedSources: readonly SourceKey[],
+): string | undefined {
+  if (selectedSources.length === 0) return 'Repo'
+  const [firstSource, ...others] = selectedSources
+  return others.length === 0 && firstSource !== LOCAL_SOURCE_LABEL
+    ? '1 repo'
+    : undefined
+}
+
+/**
  * Hosts the repository filter menu used by the Installed toolbar. The menu
  * never grows past the window: only the source rows scroll, so the mode and
  * the two actions stay in reach however many repositories there are.
@@ -1538,6 +1556,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
   onSourceFilterModeChange,
   onKeepDropdownOpen,
 }: SourceRepositoryFilterMenuProps): React.ReactElement {
+  const narrowLabel = getNarrowRepoLabel(sourceFilter.selectedSources)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -1557,6 +1576,8 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
             FILTER_TRIGGER_CLASS,
             'max-w-44',
             sourceFilter.selectedSources.length === 0 && 'shrink-0',
+            // A count cannot truncate, so the category beside it gives way.
+            narrowLabel !== undefined && '@max-[24rem]/toolbar:shrink-0',
             sourceFilter.selectedSources.length > 0 &&
               !disabled &&
               FILTER_TRIGGER_ACTIVE_CLASS,
@@ -1565,9 +1586,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
           <GitBranch aria-hidden className={FILTER_TRIGGER_ICON_CLASS} />
           <FilterTriggerLabel
             label={sourceFilter.triggerLabel}
-            shortLabel={
-              sourceFilter.selectedSources.length === 0 ? 'Repo' : undefined
-            }
+            shortLabel={narrowLabel}
           />
           <ChevronDown aria-hidden className="size-3!" />
         </Button>
