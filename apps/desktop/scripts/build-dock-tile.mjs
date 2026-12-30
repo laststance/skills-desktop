@@ -49,10 +49,10 @@ const { stdout: identities } = await run('security', [
   '-p',
   'codesigning',
 ])
-// Without the release certificate, sign for this Mac only, like electron-builder.
-const identity = identities.includes('"Developer ID Application:')
-  ? 'Developer ID Application'
-  : '-'
+// The fingerprint, because a Mac can hold two certificates with a similar name.
+// Without one, `-` signs for this Mac only. electron-builder does both the same way.
+const identity =
+  /([0-9A-F]{40}) "Developer ID Application:/.exec(identities)?.[1] ?? '-'
 // Notarization asks for the hardened runtime and a secure timestamp.
 await run('codesign', [
   '--sign',

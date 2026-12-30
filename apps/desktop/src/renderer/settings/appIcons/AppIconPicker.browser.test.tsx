@@ -6,7 +6,7 @@ import { render } from 'vitest-browser-react'
 
 import settingsReducer from '@/renderer/src/redux/slices/settingsSlice'
 import '@/renderer/src/styles/globals.css'
-import { APP_ICON_DEFINITIONS, type AppIconId } from '@/shared/constants'
+import type { AppIconId } from '@/shared/constants'
 import { DEFAULT_SETTINGS, type SettingsPatch } from '@/shared/settings'
 
 import { AppIconPicker } from './AppIconPicker'
@@ -53,8 +53,29 @@ test('shows the 21 icons with their names and images, and checks Default at firs
     .getByRole('radio')
     .elements()
     .map((radio) => radio.closest('label')?.textContent)
-  expect(names).toEqual(APP_ICON_DEFINITIONS.map((icon) => icon.label))
-  expect(names).toHaveLength(21)
+  expect(names).toEqual([
+    'Default',
+    'Liquid Glass',
+    'Halftone Rocket',
+    'Layered Papercut',
+    'Isometric Workshop',
+    'Negative Space Cat',
+    'Pixel Chest',
+    'Crayon Robot',
+    'Chalk Whale',
+    'Neon Infinity',
+    'Synthwave Pyramid',
+    'Vaporwave Column',
+    'Hologram Jellyfish',
+    'Wireframe Torus',
+    'Aurora Gradient',
+    'CRT Prompt',
+    'Anime Sky Island',
+    'Tarot Hand',
+    'Neumorphic Hub',
+    'Macro Dewdrop',
+    'Macaron Stack',
+  ])
   await expect
     .poll(() =>
       [...document.querySelectorAll('img')].map((image) => image.naturalWidth),
