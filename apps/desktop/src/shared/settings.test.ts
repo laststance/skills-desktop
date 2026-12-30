@@ -358,6 +358,28 @@ describe('SettingsSchema', () => {
     expect(parsed.codeThemeId).toBe('vitesse')
   })
 
+  // protects=saved settings survive an icon that a later version removed;
+  // fails_when=one bad id resets other fields; no_claim=no real disk read.
+  test('an unknown saved app icon becomes the default one and keeps the other settings', () => {
+    // Arrange / Act
+    const parsed = SettingsSchema.parse({
+      appIconId: 'icon_99_removed',
+      codeThemeId: 'vitesse',
+      hiddenAgentIds: ['cursor'],
+    })
+    // Assert
+    expect(parsed.appIconId).toBe('default')
+    expect(parsed.codeThemeId).toBe('vitesse')
+    expect(parsed.hiddenAgentIds).toEqual(['cursor'])
+  })
+
+  test('settings from before the app icon choice get the default icon', () => {
+    // Arrange / Act
+    const parsed = SettingsSchema.parse({ codeThemeId: 'vitesse' })
+    // Assert
+    expect(parsed.appIconId).toBe('default')
+  })
+
   test('rejects an unknown code theme id', () => {
     // Arrange / Act / Assert
     expect(() => SettingsSchema.parse({ codeThemeId: 'dracula' })).toThrow()

@@ -8,6 +8,7 @@ import {
 } from '@/shared/backgrounds'
 import {
   AGENT_IDS,
+  APP_ICON_IDS,
   CODE_THEME_IDS,
   TERMINAL_APP_IDS,
   THEME_PRESETS,
@@ -434,6 +435,8 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
       markdownFontSizePx: MARKDOWN_FONT_SIZE_SCHEMA.optional(),
       codeFontSizePx: CODE_FONT_SIZE_SCHEMA.optional(),
       codeThemeId: z.enum(CODE_THEME_IDS).optional(),
+      // Strict, unlike the forgiving disk field: an unknown id here is a bug.
+      appIconId: z.enum(APP_ICON_IDS).optional(),
       // Strict z.enum here — renderers should only ever emit valid ids.
       // Intentionally NOT chained off `SettingsSchema.shape.hiddenAgentIds`:
       // that field carries a `.default([])` for forgiving disk reads, and

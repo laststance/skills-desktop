@@ -2,9 +2,11 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { ElectronApplication, Page } from '@playwright/test'
+
 import type { Settings } from '@/shared/settings'
 
-import { test, expect } from '../fixtures/electron-app'
+import { test, expect, launchIsolatedElectron } from '../fixtures/electron-app'
 import { readSettingsFile, writeSettingsFile } from '../helpers/settings-file'
 
 type IsolatedHomeUse = (home: string) => Promise<void>
@@ -144,3 +146,89 @@ freshAppearanceTest(
     })
   },
 )
+
+// protects=the chosen app icon reaches settings.json and comes back after a
+//   restart; fails_when=the choice is lost, or an unknown id resets the file;
+// no_claim=the Dock image, because E2E hides the app from the Dock.
+freshAppearanceTest(
+  'keeps the chosen app icon across a restart of the app',
+  async ({ isolatedHome }) => {
+    // Arrange
+    const firstApp = await launchIsolatedElectron(isolatedHome)
+    try {
+      const picker = await openAppIconPicker(firstApp)
+      await expect(
+        picker.getByRole('radio', { name: 'Default', exact: true }),
+      ).toBeChecked()
+
+      // Act
+      await picker.getByText('Negative Space Cat').click()
+
+      // Assert
+      await expect
+        .poll(
+          () =>
+            (readSettingsFile(isolatedHome) as Partial<Settings> | null)
+              ?.appIconId,
+        )
+        .toBe('icon_19_negative_space_cat')
+    } finally {
+      await firstApp.close()
+    }
+
+    // Act
+    const secondApp = await launchIsolatedElectron(isolatedHome)
+    try {
+      const picker = await openAppIconPicker(secondApp)
+
+      // Assert
+      await expect(
+        picker.getByRole('radio', { name: 'Negative Space Cat' }),
+      ).toBeChecked()
+    } finally {
+      await secondApp.close()
+    }
+  },
+)
+
+const removedIconTest = test.extend<{ isolatedHome: string }>({
+  // eslint-disable-next-line no-empty-pattern
+  isolatedHome: async ({}, use) => {
+    await useAppearanceHome(use, {
+      windowBackgroundOpacityPercent: 100,
+      appIconId: 'icon_99_removed',
+      codeThemeId: 'vitesse',
+    })
+  },
+})
+
+removedIconTest(
+  'shows the default app icon for a saved one that no longer exists, and keeps the other settings',
+  async ({ electronApp }) => {
+    // Act
+    const picker = await openAppIconPicker(electronApp)
+
+    // Assert
+    await expect(
+      picker.getByRole('radio', { name: 'Default', exact: true }),
+    ).toBeChecked()
+    await expect(
+      picker.getByRole('combobox', { name: 'Code theme' }),
+    ).toHaveValue('vitesse')
+  },
+)
+
+/**
+ * Open Settings → Appearance, where the app icon picker is the last row.
+ * @returns The Settings window.
+ */
+async function openAppIconPicker(app: ElectronApplication): Promise<Page> {
+  const mainWindow = await app.firstWindow()
+  const opened = app.waitForEvent('window')
+  await mainWindow.getByRole('button', { name: 'Open settings' }).click()
+  const settingsWindow = await opened
+  await settingsWindow
+    .getByRole('button', { name: 'Appearance', exact: true })
+    .click()
+  return settingsWindow
+}

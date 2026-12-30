@@ -7,6 +7,9 @@
  * notarizes + staples the DMG, re-measures it into the yml, and copies the
  * space-named ZIP to the hyphenated name the yml already references.
  *
+ * It first checks that the packaged app and its Dock plug-in are arm64 and that
+ * the signature is complete.
+ *
  * Run by `/electron-release` after the build: `pnpm release:prepare-assets`.
  * Idempotent: an already-stapled DMG is not resubmitted.
  */
@@ -31,20 +34,23 @@ let yml = await readFile(ymlPath, 'utf8')
 const parsed = parseLatestMacYml(yml)
 
 // The build config decides the architecture, so check the app that was really packaged.
-const executable = join(
-  DIST_DIR,
-  'mac-arm64',
-  'Skills Desktop.app',
-  'Contents',
-  'MacOS',
-  'Skills Desktop',
-)
-const { stdout: architectures } = await execFileAsync('lipo', [
-  '-archs',
-  executable,
-])
-if (architectures.trim() !== 'arm64')
-  throw new Error(`Expected an arm64 app, found: ${architectures.trim()}`)
+// A missing plug-in fails here too: without it the Dock drops the chosen icon on quit.
+const app = join(DIST_DIR, 'mac-arm64', 'Skills Desktop.app')
+for (const executable of [
+  'MacOS/Skills Desktop',
+  'PlugIns/AppIcon.docktileplugin/Contents/MacOS/AppIconDockTile',
+]) {
+  const { stdout: architectures } = await execFileAsync('lipo', [
+    '-archs',
+    join(app, 'Contents', executable),
+  ])
+  if (architectures.trim() !== 'arm64')
+    throw new Error(
+      `${executable}: expected arm64, found: ${architectures.trim()}`,
+    )
+}
+// Exits with an error when any nested code is unsigned or was changed later.
+await execFileAsync('codesign', ['--verify', '--deep', '--strict', app])
 
 // Prove the hash method on the untouched ZIP before trusting it for the DMG rewrite.
 const builtZip = join(

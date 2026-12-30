@@ -48,6 +48,14 @@ user restores it or deletes the backups. A missing symlink slot is another thing
 agent that never had the skill.
 _Avoid_: deleted, lost, orphan
 
+### App icon
+
+**App icon**:
+The icon the user chose in Settings for the Dock, the app switcher and the About panel.
+Finder, Spotlight and the DMG always show the icon of the app bundle, which is also
+the choice called `Default`.
+_Avoid_: theme, logo, Dock icon
+
 ### Skill lock
 
 **Skill lock**:

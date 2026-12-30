@@ -1,12 +1,13 @@
 import { join } from 'path'
 
-import { app, BrowserWindow, Menu, nativeImage, screen } from 'electron'
+import { app, BrowserWindow, Menu, screen } from 'electron'
 
 import { MACOS_TRAFFIC_LIGHT_POSITION_PX } from '@/shared/constants'
 import { toAbsolutePath, toPixelHeight, toPixelWidth } from '@/shared/types'
 
 import { registerAllHandlers } from './ipc/handlers'
 import { typedSend } from './ipc/typedSend'
+import { applyAppIcon } from './services/appIcon'
 import { initializeBackgrounds } from './services/backgrounds'
 import { getMainWindow, setMainWindow } from './services/mainWindowState'
 import { openRecordStore } from './services/protection/protectionRecords'
@@ -156,10 +157,8 @@ function createWindow(): void {
  *
  * macOS render order: icon → applicationName → applicationVersion → credits → copyright.
  * The About panel always renders `NSApp.applicationIconImage`; `setAboutPanelOptions`
- * `iconPath` is ignored on macOS. We therefore override the Dock icon via
- * `app.dock.setIcon()` — which updates `applicationIconImage` and propagates to the
- * About panel. In packaged builds the `.icns` bundle already supplies the correct
- * icon, so this is primarily a dev-mode fix.
+ * `iconPath` is ignored on macOS. {@link applyAppIcon} sets that image, so the
+ * About panel shows the icon from the user's settings, like the Dock.
  *
  * The `credits` block mirrors VS Code's convention — listing runtime versions and a
  * repo link so users can copy the block into bug reports.
@@ -174,19 +173,7 @@ function configureAboutPanel(): void {
   const platformAndArch = `${process.platform}-${process.arch}`
   const currentYear = new Date().getFullYear()
 
-  // Resolve the bundled app icon (works in both dev and packaged builds).
-  // In dev: `__dirname` is `out/main/`, so `../../resources/icon.icns` walks up to the repo root.
-  // In packaged: `resources/` is asarUnpacked per electron-builder.yml, and the same
-  // relative walk lands in `<app>.app/Contents/Resources/app.asar.unpacked/resources/`.
-  const iconPath = join(__dirname, '../../resources/icon.icns')
-  const appIconImage = nativeImage.createFromPath(iconPath)
-  const isAppIconAvailable = !appIconImage.isEmpty()
-
-  // Force the About panel (and Dock) to use our bundled icon.
-  // In dev, the Electron default icon ships otherwise; this pulls in the real brand.
-  if (isAppIconAvailable && process.platform === 'darwin' && app.dock) {
-    app.dock.setIcon(appIconImage)
-  }
+  applyAppIcon(getSettings().appIconId)
 
   const creditsLines = [
     'Visualize installed Skills and symlink status across AI agents.',
@@ -300,7 +287,7 @@ app.whenReady().then(async () => {
   if (!isPrimaryInstance) return
 
   // E2E: hide from Dock / Cmd-Tab BEFORE any other init runs. Done first
-  // because `configureAboutPanel()` below calls `app.dock.setIcon()`,
+  // because `applyAppIcon()` below calls `app.dock.setIcon()`,
   // which would briefly flash the Dock icon if the policy is still
   // `regular`. macOS-only API; guard with platform check to avoid
   // runtime errors on Linux/Windows CI runners.

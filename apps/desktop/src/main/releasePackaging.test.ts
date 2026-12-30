@@ -37,6 +37,30 @@ test('the release packager builds a DMG and a ZIP for Apple Silicon only', async
   ])
 })
 
+test('the release packager ships the Dock plug-in and every Dock image', async () => {
+  // Arrange
+  const packager = new Packager({ projectDir: desktopDir })
+
+  // Act
+  await packager.validateConfig()
+
+  // Assert — without the Info.plist key macOS never loads the plug-in
+  expect(packager.config.mac?.extendInfo).toEqual({
+    NSDockTilePlugIn: 'AppIcon.docktileplugin',
+  })
+  expect(packager.config.mac?.extraFiles).toEqual([
+    {
+      from: 'native/app-icon-dock-tile/build/AppIcon.docktileplugin',
+      to: 'PlugIns/AppIcon.docktileplugin',
+    },
+  ])
+  expect(packager.config.extraResources).toContainEqual({
+    from: 'resources/app-icons',
+    to: 'app-icons',
+    filter: ['*.png'],
+  })
+})
+
 test('the macOS signer leaves Chromium locale data to the framework seal and signs native code individually', async () => {
   // Arrange
   const packager = new Packager({ projectDir: desktopDir })

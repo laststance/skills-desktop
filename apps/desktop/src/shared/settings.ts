@@ -6,7 +6,9 @@ import {
 } from './backgrounds'
 import {
   AGENT_IDS,
+  APP_ICON_IDS,
   CODE_THEME_IDS,
+  DEFAULT_APP_ICON_ID,
   DEFAULT_CODE_THEME_ID,
   WINDOW_OPACITY_MAX_PERCENT,
   WINDOW_OPACITY_MIN_PERCENT,
@@ -171,6 +173,9 @@ const HIDDEN_AGENT_IDS_SCHEMA = z
  * - `codeThemeId`: which curated Shiki light/dark theme pair the code
  *   preview uses (see `CODE_THEME_DEFINITIONS`). The pane always picks the
  *   light or dark variant to match the app theme.
+ * - `appIconId`: icon shown in the Dock, the app switcher and the About panel
+ *   (see `APP_ICON_DEFINITIONS`). An unknown id, for example of an icon that a
+ *   later version removed, becomes `default` and leaves the other fields alone.
  * - `hiddenAgentIds`: agents the user has chosen to hide from the
  *   sidebar's installed list. Pure visibility toggle — the agent's
  *   skills folder and symlinks are unaffected.
@@ -211,6 +216,8 @@ export const SettingsSchema = z.object({
   ),
   codeFontSizePx: CODE_FONT_SIZE_SCHEMA.default(CODE_FONT_SIZE_DEFAULT_PX),
   codeThemeId: z.enum(CODE_THEME_IDS).default(DEFAULT_CODE_THEME_ID),
+  // `.catch`, not `.default`: one unknown id would reset the whole file.
+  appIconId: z.enum(APP_ICON_IDS).catch(DEFAULT_APP_ICON_ID),
   hiddenAgentIds: HIDDEN_AGENT_IDS_SCHEMA,
   // Preserve legacy data without letting it enable automatic downloads.
   autoDownloadUpdates: z.boolean().default(false),
@@ -239,6 +246,7 @@ export const SettingsSchema = z.object({
  *   markdownFontSizePx: 14,
  *   codeFontSizePx: 13,
  *   codeThemeId: 'github',
+ *   appIconId: 'default',
  *   hiddenAgentIds: ['claude-code'],
  *   autoDownloadUpdates: false,
  * }
@@ -268,6 +276,7 @@ export const DEFAULT_SETTINGS: Settings = {
   markdownFontSizePx: MARKDOWN_FONT_SIZE_DEFAULT_PX,
   codeFontSizePx: CODE_FONT_SIZE_DEFAULT_PX,
   codeThemeId: DEFAULT_CODE_THEME_ID,
+  appIconId: DEFAULT_APP_ICON_ID,
   hiddenAgentIds: [],
   autoDownloadUpdates: false,
   background: DEFAULT_BACKGROUND_SETTINGS,

@@ -1308,6 +1308,58 @@ export const CODE_THEME_IDS = _CODE_THEME_IDS as unknown as readonly [
 ]
 
 /**
+ * App icons the user can choose in Settings → Appearance, in the order of the
+ * picker. The `id` is saved in `settings.json` (`appIconId`) and is also the
+ * file name of the Dock image (`resources/app-icons/<id>.png`) and of the
+ * thumbnail (`settings/appIcons/thumbnails/<id>.webp`). Never change an id: the
+ * saved choice would fall back to `default`. The numbers have gaps on purpose.
+ * @example
+ * APP_ICON_DEFINITIONS[1] // => { id: 'icon_03_liquid_glass', label: 'Liquid Glass' }
+ */
+export const APP_ICON_DEFINITIONS = [
+  { id: 'default', label: 'Default' },
+  { id: 'icon_03_liquid_glass', label: 'Liquid Glass' },
+  { id: 'icon_15_halftone_rocket', label: 'Halftone Rocket' },
+  { id: 'icon_16_layered_papercut', label: 'Layered Papercut' },
+  { id: 'icon_18_isometric_workshop', label: 'Isometric Workshop' },
+  { id: 'icon_19_negative_space_cat', label: 'Negative Space Cat' },
+  { id: 'icon_21_pixel_chest', label: 'Pixel Chest' },
+  { id: 'icon_32_crayon_robot', label: 'Crayon Robot' },
+  { id: 'icon_33_chalk_whale', label: 'Chalk Whale' },
+  { id: 'icon_34_neon_infinity', label: 'Neon Infinity' },
+  { id: 'icon_35_synthwave_pyramid', label: 'Synthwave Pyramid' },
+  { id: 'icon_36_vaporwave_column', label: 'Vaporwave Column' },
+  { id: 'icon_37_hologram_jellyfish', label: 'Hologram Jellyfish' },
+  { id: 'icon_39_wireframe_torus', label: 'Wireframe Torus' },
+  { id: 'icon_40_aurora_gradient', label: 'Aurora Gradient' },
+  { id: 'icon_44_crt_prompt', label: 'CRT Prompt' },
+  { id: 'icon_52_anime_sky_island', label: 'Anime Sky Island' },
+  { id: 'icon_54_tarot_hand', label: 'Tarot Hand' },
+  { id: 'icon_55_neumorphic_hub', label: 'Neumorphic Hub' },
+  { id: 'icon_59_macro_dewdrop', label: 'Macro Dewdrop' },
+  { id: 'icon_63_macaron_stack', label: 'Macaron Stack' },
+] as const satisfies readonly { id: string; label: string }[]
+
+/**
+ * Persisted app icon identifier.
+ * @example "icon_19_negative_space_cat"
+ */
+export type AppIconId = (typeof APP_ICON_DEFINITIONS)[number]['id']
+
+/** The icon of the app bundle. New profiles and unknown saved ids use it. */
+export const DEFAULT_APP_ICON_ID: AppIconId = 'default'
+
+/**
+ * Non-empty tuple of every {@link AppIconId} for `z.enum`; same cast as
+ * {@link CODE_THEME_IDS}.
+ * @example
+ * z.enum(APP_ICON_IDS).safeParse('icon_21_pixel_chest').success // => true
+ */
+export const APP_ICON_IDS = APP_ICON_DEFINITIONS.map(
+  (icon) => icon.id,
+) as unknown as readonly [AppIconId, ...AppIconId[]]
+
+/**
  * Keyboard shortcuts surfaced read-only in the Settings window's
  * `Keybindings` section. Anything that is actually wired in
  * `src/main/index.ts` (menu accelerators) or via Electron defaults belongs
