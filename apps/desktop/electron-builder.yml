@@ -15,7 +15,7 @@ extraResources:
   # Build resources are excluded from app files; copy offline gallery assets explicitly.
   - from: resources/backgrounds
     to: backgrounds
-  # Dock images. The app and its Dock plug-in read them.
+  # App icon choices. The app, its Dock plug-in and its Finder addon read them.
   - from: resources/app-icons
     to: app-icons
     filter: ['*.png']

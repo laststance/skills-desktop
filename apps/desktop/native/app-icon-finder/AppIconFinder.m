@@ -1,5 +1,5 @@
-// Gives an app the icon that Finder shows. Electron has
-// no function for that. The app loads this file into its main process: see
+// Gives an app the icon that Finder shows. Electron has no function for that. The
+// app loads this file into its main process: see
 // docs/adr/0007-the-app-writes-its-icon-into-its-own-bundle.md.
 #import <AppKit/AppKit.h>
 #import <node_api.h>
