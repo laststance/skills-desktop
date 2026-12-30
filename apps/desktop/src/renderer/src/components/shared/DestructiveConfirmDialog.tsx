@@ -1,5 +1,6 @@
 import { AlertTriangle, Loader2 } from 'lucide-react'
 import type React from 'react'
+import { match } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -65,8 +66,11 @@ export const DestructiveConfirmDialog = function DestructiveConfirmDialog({
   iconVariant = 'destructive',
 }: DestructiveConfirmDialogProps): React.ReactElement {
   const focusReturn = useDialogFocusReturn()
-  const iconColor =
-    iconVariant === 'warning' ? 'text-warning' : 'text-destructive'
+  // iconVariant is 'destructive' | 'warning'.
+  const iconColor = match(iconVariant)
+    .with('warning', () => 'text-warning')
+    .with('destructive', () => 'text-destructive')
+    .exhaustive()
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -93,14 +97,18 @@ export const DestructiveConfirmDialog = function DestructiveConfirmDialog({
             Cancel
           </Button>
           <Button variant="destructive" onClick={onConfirm} disabled={loading}>
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                {loadingLabel}
-              </>
-            ) : (
-              confirmLabel
-            )}
+            {
+              // loading is boolean.
+              match(loading)
+                .with(true, () => (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                    {loadingLabel}
+                  </>
+                ))
+                .with(false, () => confirmLabel)
+                .exhaustive()
+            }
           </Button>
         </DialogFooter>
       </DialogContent>

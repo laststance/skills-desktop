@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { useAppSelector } from '@/renderer/src/redux/hooks'
 import { toSkillFilesRequestId } from '@/shared/skillFiles'
@@ -70,8 +71,13 @@ export class SkillFilesCache {
    */
   invalidate(generation: number): void {
     for (const entry of this.entries.values()) {
-      if (entry.request)
-        void this.files.cancelList(entry.request).catch(() => undefined)
+      // entry.request is SkillFilesRequest | undefined.
+      match(entry.request)
+        .with(P.nonNullable, (request) => {
+          void this.files.cancelList(request).catch(() => undefined)
+        })
+        .with(undefined, () => undefined)
+        .exhaustive()
     }
     this.generation = generation
     this.entries.clear()
@@ -93,59 +99,66 @@ export class SkillFilesCache {
       }
       return Promise.resolve(previous.result)
     }
-    if (!this.makeRoom(root, 0, 0)) {
-      const result = unavailableSkillFiles('busy')
-      this.refused.set(root, { result, bytes: 0 })
-      if (this.refused.size > 64)
-        this.refused.delete(this.refused.keys().next().value!)
-      this.changed()
-      return Promise.resolve(result)
-    }
-    this.refused.delete(root)
-    const request: SkillFilesRequest = {
-      root,
-      requestId: toSkillFilesRequestId(crypto.randomUUID()),
-      generation: this.generation,
-    }
-    const entry: CachedListing = {
-      result: previous?.result,
-      bytes: previous?.bytes ?? 0,
-      request,
-    }
-    const pending = this.files
-      .listDetailed(request)
-      .catch(() => unavailableSkillFiles('unavailable'))
-      .then((result) => {
-        if (
-          this.generation !== request.generation ||
-          this.entries.get(root) !== entry
-        )
-          return result
-        const retained =
-          result.status === 'error' && previous?.result?.files.length
-            ? {
-                ...result,
-                status: 'partial' as const,
-                files: previous.result.files,
-                issues: previous.result.issues,
-              }
-            : result
-        const bytes = new TextEncoder().encode(JSON.stringify(retained)).length
-        // All pinned roots may fill the budget; deny admission instead of growing memory silently.
-        entry.result = this.makeRoom(root, retained.files.length, bytes)
-          ? retained
-          : unavailableSkillFiles('busy')
-        entry.bytes = entry.result === retained ? bytes : 0
-        entry.pending = undefined
-        entry.request = undefined
-        this.entries.set(root, { ...entry })
+    // this.makeRoom(root, 0, 0) is boolean.
+    return match(this.makeRoom(root, 0, 0))
+      .with(false, async () => {
+        const result = unavailableSkillFiles('busy')
+        this.refused.set(root, { result, bytes: 0 })
+        if (this.refused.size > 64)
+          this.refused.delete(this.refused.keys().next().value!)
         this.changed()
-        return entry.result
+        return Promise.resolve(result)
       })
-    entry.pending = pending
-    this.entries.set(root, entry)
-    this.changed()
-    return pending
+      .with(true, async () => {
+        this.refused.delete(root)
+        const request: SkillFilesRequest = {
+          root,
+          requestId: toSkillFilesRequestId(crypto.randomUUID()),
+          generation: this.generation,
+        }
+        const entry: CachedListing = {
+          result: previous?.result,
+          bytes: previous?.bytes ?? 0,
+          request,
+        }
+        const pending = this.files
+          .listDetailed(request)
+          .catch(() => unavailableSkillFiles('unavailable'))
+          .then((result) => {
+            if (
+              this.generation !== request.generation ||
+              this.entries.get(root) !== entry
+            )
+              return result
+            const retained =
+              result.status === 'error' && previous?.result?.files.length
+                ? {
+                    ...result,
+                    status: 'partial' as const,
+                    files: previous.result.files,
+                    issues: previous.result.issues,
+                  }
+                : result
+            const bytes = new TextEncoder().encode(
+              JSON.stringify(retained),
+            ).length
+            // All pinned roots may fill the budget; deny admission instead of growing memory silently.
+            entry.result = this.makeRoom(root, retained.files.length, bytes)
+              ? retained
+              : unavailableSkillFiles('busy')
+            entry.bytes = entry.result === retained ? bytes : 0
+            entry.pending = undefined
+            entry.request = undefined
+            this.entries.set(root, { ...entry })
+            this.changed()
+            return entry.result
+          })
+        entry.pending = pending
+        this.entries.set(root, entry)
+        this.changed()
+        return pending
+      })
+      .exhaustive()
   }
 
   /** Evicts only unpinned, settled roots; subscribers remove their model children in the same render cycle.

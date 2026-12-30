@@ -121,7 +121,11 @@ export const UndoToast = function UndoToast({
         <span
           className={cn(
             'text-xs tabular-nums transition-colors motion-reduce:transition-none',
-            isUrgent ? 'text-foreground' : 'text-muted-foreground',
+            // isUrgent is boolean.
+            match(isUrgent)
+              .with(true, () => 'text-foreground')
+              .with(false, () => 'text-muted-foreground')
+              .exhaustive(),
           )}
           aria-label={`${remainingSeconds} seconds remaining`}
         >

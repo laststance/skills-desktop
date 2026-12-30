@@ -1,4 +1,5 @@
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { AgentDeleteDialog } from '@/renderer/src/components/sidebar/AgentDeleteDialog'
 import { AgentsSection } from '@/renderer/src/components/sidebar/AgentsSection'
@@ -31,12 +32,18 @@ export const Sidebar = function Sidebar(): React.ReactElement {
           <SourceCard />
           <Separator />
           <AgentsSection />
-          {bookmarks.length > 0 && (
-            <>
-              <Separator />
-              <BookmarksSection />
-            </>
-          )}
+          {
+            // bookmarks is BookmarkedSkill[].
+            match(bookmarks)
+              .with([P._, ...P.array()], () => (
+                <>
+                  <Separator />
+                  <BookmarksSection />
+                </>
+              ))
+              .with([], () => null)
+              .exhaustive()
+          }
         </div>
       </ScrollArea>
       <SidebarFooter />

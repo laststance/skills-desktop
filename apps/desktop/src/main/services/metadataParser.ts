@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises'
 import { join, basename } from 'path'
 
+import { match, P } from 'ts-pattern'
 import { isMap, isScalar, parseDocument } from 'yaml'
 
 import type { AbsolutePath, SkillMetadata } from '@/shared/types'
@@ -137,21 +138,40 @@ function endsField(line: string, depth: number): boolean {
 function parseDescription(field: string): string | null {
   // `failsafe` reads every value as text, so `1.10` and `true` stay as written.
   const document = parseDocument(field, { schema: 'failsafe' })
-  if (document.errors.length > 0 || document.warnings.length > 0) return null
+  // document.errors is YAMLError[], document.warnings is YAMLWarning[].
+  return match([document.errors, document.warnings])
+    .with([[P._, ...P.array()], P._], [[], [P._, ...P.array()]], () => null)
+    .with([[], []], () => {
+      const node = isMap(document.contents)
+        ? document.contents.get('description', true)
+        : undefined
+      if (!isScalar(node)) return null
 
-  const node = isMap(document.contents)
-    ? document.contents.get('description', true)
-    : undefined
-  if (!isScalar(node)) return null
-
-  // To YAML the end of `Fixes issue #42` is a comment; here it is a part of the text.
-  // A lone `#` at the end gives an empty comment, so look at the type.
-  const hasComment = [node.comment, document.comment].some(
-    (comment) => typeof comment === 'string',
-  )
-  if (node.type === 'PLAIN' && hasComment) return null
-
-  return joinLines(String(node.value))
+      // To YAML the end of `Fixes issue #42` is a comment; here it is a part of the text.
+      // A lone `#` at the end gives an empty comment, so look at the type.
+      const hasComment = [node.comment, document.comment].some(
+        (comment) => typeof comment === 'string',
+      )
+      // node.type is Type | undefined, hasComment is boolean.
+      return match([node.type, hasComment])
+        .with(['PLAIN', true], () => null)
+        .with(
+          [
+            P.union(
+              undefined,
+              'BLOCK_FOLDED',
+              'BLOCK_LITERAL',
+              'QUOTE_DOUBLE',
+              'QUOTE_SINGLE',
+            ),
+            P._,
+          ],
+          ['PLAIN', false],
+          () => joinLines(String(node.value)),
+        )
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**

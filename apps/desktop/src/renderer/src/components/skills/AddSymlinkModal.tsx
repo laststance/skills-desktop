@@ -1,6 +1,7 @@
 import { Copy, Loader2, Plus } from 'lucide-react'
 import type React from 'react'
 import { toast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -45,8 +46,13 @@ export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
   const targetAgents = getTargetAgentsForSelection(agents)
 
   const occupiedAgentReasonById = (() => {
-    if (!skillToAddSymlinks) return new Map<AgentId, OccupiedAgentReason>()
-    return getOccupiedAgentReasonById(skillToAddSymlinks.symlinks)
+    // skillToAddSymlinks is Skill | null.
+    return match(skillToAddSymlinks)
+      .with(null, () => new Map<AgentId, OccupiedAgentReason>())
+      .with(P.nonNullable, (skillToAddSymlinks) =>
+        getOccupiedAgentReasonById(skillToAddSymlinks.symlinks),
+      )
+      .exhaustive()
   })()
 
   const isSubmitting = addingSymlinks || copying
@@ -141,11 +147,17 @@ export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
               )
             })}
           </div>
-          {!hasNewSelections && (
-            <p className="text-sm text-muted-foreground mt-2">
-              Select at least one available agent.
-            </p>
-          )}
+          {
+            // hasNewSelections is boolean.
+            match(hasNewSelections)
+              .with(false, () => (
+                <p className="text-sm text-muted-foreground mt-2">
+                  Select at least one available agent.
+                </p>
+              ))
+              .with(true, () => null)
+              .exhaustive()
+          }
         </div>
 
         <DialogFooter>
@@ -161,30 +173,44 @@ export const AddSymlinkModal = function AddSymlinkModal(): React.ReactElement {
             onClick={handleCopySkillFiles}
             disabled={isSubmitting || !hasNewSelections}
           >
-            {copying ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Copying…
-              </>
-            ) : (
-              <>
-                <Copy className="h-4 w-4 mr-2" />
-                Copy skill files
-              </>
-            )}
+            {
+              // copying is boolean.
+              match(copying)
+                .with(true, () => (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                    Copying…
+                  </>
+                ))
+                .with(false, () => (
+                  <>
+                    <Copy className="h-4 w-4 mr-2" />
+                    Copy skill files
+                  </>
+                ))
+                .exhaustive()
+            }
           </Button>
           <Button
             onClick={handleAddSymlinks}
             disabled={isSubmitting || !hasNewSelections}
           >
-            {addingSymlinks ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Adding…
-              </>
-            ) : (
-              `Add ${selectedAddAgentIds.length > 1 ? 'symlinks' : 'symlink'}`
-            )}
+            {
+              // addingSymlinks is boolean.
+              match(addingSymlinks)
+                .with(true, () => (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                    Adding…
+                  </>
+                ))
+                .with(
+                  false,
+                  () =>
+                    `Add ${selectedAddAgentIds.length > 1 ? 'symlinks' : 'symlink'}`,
+                )
+                .exhaustive()
+            }
           </Button>
         </DialogFooter>
       </DialogContent>

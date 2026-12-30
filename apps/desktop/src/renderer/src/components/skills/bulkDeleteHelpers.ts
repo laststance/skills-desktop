@@ -180,9 +180,15 @@ export const countOrphanSymlinksRemoved = (
   toSymlinkCount(
     result.items.reduce(
       (total, item) =>
-        item.outcome === 'deleted'
-          ? total
-          : total + (item.removed?.length ?? 0),
+        // item.outcome is 'deleted' | 'orphan-cleared' | 'error'.
+        match(item)
+          .with({ outcome: 'deleted' }, () => total)
+          .with(
+            { outcome: 'orphan-cleared' },
+            { outcome: 'error' },
+            (item) => total + (item.removed?.length ?? 0),
+          )
+          .exhaustive(),
       0,
     ),
   )
@@ -379,8 +385,11 @@ export const computeRangeSelection = (
   // just clicked) but guard the return type: no range is possible.
   if (targetIndex === -1) return targetOnlyRange
 
-  const anchorIndex =
-    anchorName === null ? -1 : visibleOrdered.indexOf(anchorName)
+  // anchorName is SkillName | null.
+  const anchorIndex = match(anchorName)
+    .with(null, () => -1)
+    .with(P.nonNullable, (anchorName) => visibleOrdered.indexOf(anchorName))
+    .exhaustive()
   if (anchorIndex === -1) return targetOnlyRange
 
   const start = Math.min(anchorIndex, targetIndex)

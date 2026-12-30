@@ -1,4 +1,5 @@
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'
 import { cn } from '@/renderer/src/lib/utils'
@@ -38,7 +39,13 @@ export const AgentSelectionOption = function AgentSelectionOption({
   onToggle,
 }: AgentSelectionOptionProps): React.ReactElement {
   const handleToggle = (_checked?: CheckboxCheckedState): void => {
-    if (!disabled) onToggle(agentId)
+    // disabled is boolean.
+    match(disabled)
+      .with(false, () => {
+        onToggle(agentId)
+      })
+      .with(true, () => undefined)
+      .exhaustive()
   }
 
   // Native row clicks use a named handler wrapper instead of passing
@@ -56,9 +63,11 @@ export const AgentSelectionOption = function AgentSelectionOption({
     <div
       className={cn(
         'flex items-center gap-3 p-2 rounded-md',
-        disabled
-          ? 'cursor-not-allowed text-muted-foreground'
-          : 'cursor-pointer transition-colors hover:bg-muted',
+        // disabled is boolean.
+        match(disabled)
+          .with(true, () => 'cursor-not-allowed text-muted-foreground')
+          .with(false, () => 'cursor-pointer transition-colors hover:bg-muted')
+          .exhaustive(),
       )}
       onClick={handleRowClick}
     >
@@ -74,15 +83,25 @@ export const AgentSelectionOption = function AgentSelectionOption({
       <div
         className={cn(
           'text-sm',
-          disabled ? 'cursor-not-allowed' : 'cursor-pointer',
+          // disabled is boolean.
+          match(disabled)
+            .with(true, () => 'cursor-not-allowed')
+            .with(false, () => 'cursor-pointer')
+            .exhaustive(),
         )}
       >
         {name}
-        {secondaryLabel !== undefined && (
-          <span className="text-xs text-muted-foreground ml-2">
-            {secondaryLabel}
-          </span>
-        )}
+        {
+          // secondaryLabel is string | undefined.
+          match(secondaryLabel)
+            .with(P.nonNullable, (secondaryLabel) => (
+              <span className="text-xs text-muted-foreground ml-2">
+                {secondaryLabel}
+              </span>
+            ))
+            .with(undefined, () => null)
+            .exhaustive()
+        }
       </div>
     </div>
   )

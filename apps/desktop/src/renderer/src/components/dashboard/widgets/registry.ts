@@ -6,6 +6,7 @@ import {
   Grid3x3,
   HeartPulse,
 } from 'lucide-react'
+import { match } from 'ts-pattern'
 
 import type {
   WidgetDefinition,
@@ -99,7 +100,11 @@ export function listAvailableWidgets(
   experimentalEnabled: boolean,
 ): readonly WidgetDefinition[] {
   const all = Object.values(WIDGET_REGISTRY)
-  return experimentalEnabled ? all : all.filter((w) => !w.experimental)
+  // experimentalEnabled is boolean.
+  return match(experimentalEnabled)
+    .with(true, () => all)
+    .with(false, () => all.filter((w) => !w.experimental))
+    .exhaustive()
 }
 
 /**

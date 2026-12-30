@@ -1,7 +1,7 @@
 import { lstat, readlink, access, realpath } from 'fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'path'
 
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import { AGENTS } from '@/main/constants'
 import { isMissingPathError } from '@/main/utils/errorCode'
@@ -61,7 +61,12 @@ async function checkLinkOrLocal(
           return { status: 'valid', isLocal: false }
         } catch (error) {
           return {
-            status: isMissingPathError(error) ? 'broken' : 'inaccessible',
+            // isMissingPathError(error) is boolean.
+            status: match(isMissingPathError(error))
+              .returnType<SymlinkStatus>()
+              .with(true, () => 'broken')
+              .with(false, () => 'inaccessible')
+              .exhaustive(),
             isLocal: false,
           }
         }
@@ -73,10 +78,14 @@ async function checkLinkOrLocal(
           isLocal: true,
         }),
       )
-      .otherwise(async (): Promise<LinkOrLocalResult> => ({
-        status: 'missing',
-        isLocal: false,
-      }))
+      .with(
+        { isSymlink: false, isDirectory: false },
+        async (): Promise<LinkOrLocalResult> => ({
+          status: 'missing',
+          isLocal: false,
+        }),
+      )
+      .exhaustive()
   } catch {
     return { status: 'missing', isLocal: false }
   }
@@ -108,28 +117,46 @@ export async function checkSkillSymlinks(
       let targetPath: AbsolutePath | undefined
       let skillMdSymlinkTarget: AbsolutePath | undefined
       let filesystemIdentity: FilesystemEntryIdentity | undefined
-      if (status !== 'missing' && !isLocal) {
-        try {
-          const target = toRawSymlinkTarget(await readlink(linkPath))
-          targetPath = await resolveRawSymlinkTarget(linkPath, target)
-        } catch {
-          // Leave undefined — the link disappeared between lstat and readlink
-        }
-      } else if (isLocal) {
-        // Local folder: probe the SKILL.md inside it for a gstack-managed
-        // symlink. Per-agent so the renderer's badge attribution is bound to
-        // THIS slot, not to a sibling agent that happens to share the name.
-        const [skillMdTarget, localStats] = await Promise.all([
-          readSymlinkTargetIfPresent(
-            toAbsolutePath(join(linkPath, 'SKILL.md')),
-          ),
-          lstat(linkPath).catch(() => undefined),
-        ])
-        skillMdSymlinkTarget = skillMdTarget
-        filesystemIdentity = localStats
-          ? filesystemIdentityFromStats(localStats)
-          : undefined
-      }
+      // status is SymlinkStatus, isLocal is boolean.
+      await match([status, isLocal])
+        .with([P.union('valid', 'broken', 'inaccessible'), false], async () => {
+          try {
+            const target = toRawSymlinkTarget(await readlink(linkPath))
+            targetPath = await resolveRawSymlinkTarget(linkPath, target)
+          } catch {
+            // Leave undefined — the link disappeared between lstat and readlink
+          }
+        })
+        .with(
+          ['missing', P._],
+          [P.union('valid', 'broken', 'inaccessible'), true],
+          async () => {
+            // isLocal is boolean.
+            await match(isLocal)
+              .with(true, async () => {
+                // Local folder: probe the SKILL.md inside it for a gstack-managed
+                // symlink. Per-agent so the renderer's badge attribution is bound to
+                // THIS slot, not to a sibling agent that happens to share the name.
+                const [skillMdTarget, localStats] = await Promise.all([
+                  readSymlinkTargetIfPresent(
+                    toAbsolutePath(join(linkPath, 'SKILL.md')),
+                  ),
+                  lstat(linkPath).catch(() => undefined),
+                ])
+                skillMdSymlinkTarget = skillMdTarget
+                // localStats is Stats | undefined.
+                filesystemIdentity = match(localStats)
+                  .with(P.nonNullable, (localStats) =>
+                    filesystemIdentityFromStats(localStats),
+                  )
+                  .with(undefined, () => undefined)
+                  .exhaustive()
+              })
+              .with(false, async () => undefined)
+              .exhaustive()
+          },
+        )
+        .exhaustive()
 
       return {
         agentId: agent.id,
@@ -270,7 +297,12 @@ async function resolveSymlinkTarget(
     await access(resolvedTarget)
     return 'valid'
   } catch (error) {
-    return isMissingPathError(error) ? 'broken' : 'inaccessible'
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<SymlinkStatus>()
+      .with(true, () => 'broken')
+      .with(false, () => 'inaccessible')
+      .exhaustive()
   }
 }
 

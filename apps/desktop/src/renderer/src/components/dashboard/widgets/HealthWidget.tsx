@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle, FileWarning, Search } from 'lucide-react'
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
@@ -167,10 +168,11 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
   // link AND an unreadable one was never told about the second.
   const hasManualReview = totals.inaccessible > 0
   const lockSummary = describeLockRecords(prunableLockCount, lockCount)
-  const actionIconClass =
-    hasBrokenLinks && hasStaleLockEntries
-      ? 'size-3.5! @max-[16rem]:hidden'
-      : 'size-3.5! @max-[9rem]:hidden'
+  // hasBrokenLinks is boolean, hasStaleLockEntries is boolean.
+  const actionIconClass = match([hasBrokenLinks, hasStaleLockEntries])
+    .with([true, true], () => 'size-3.5! @max-[16rem]:hidden')
+    .with([false, P._], [true, false], () => 'size-3.5! @max-[9rem]:hidden')
+    .exhaustive()
   const isHealthy =
     !hasBrokenLinks && !hasStaleLockEntries && totals.inaccessible === 0
 
@@ -193,7 +195,13 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
     <div className="@container h-full w-full">
       <div className="h-full w-full flex flex-col gap-1 px-1 py-1.5 @min-[6rem]:px-2 @min-[9rem]:gap-2 @min-[9rem]:px-4 @min-[9rem]:py-3">
         <span className="text-base font-semibold tabular-nums text-foreground @min-[6rem]:text-xl @min-[6rem]:leading-5 @min-[9rem]:text-2xl">
-          {percentLabel === null ? '—' : percentLabel}
+          {
+            // percentLabel is string | null.
+            match(percentLabel)
+              .with(null, () => '—')
+              .with(P.nonNullable, (percentLabel) => percentLabel)
+              .exhaustive()
+          }
         </span>
         <HealthBar
           valid={totals.valid}
@@ -259,44 +267,72 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
           </p>
         ) : null}
         <div className="mt-auto flex flex-wrap items-center justify-end gap-1 @min-[9rem]:gap-1.5">
-          {hasBrokenLinks ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={handleScanIssues}
-              className="px-2 text-dense"
-              data-symlink-cleanup-trigger="true"
-            >
-              <Search className={actionIconClass} aria-hidden="true" />
-              <span>
-                Scan<span className="@max-[6rem]:sr-only"> issues</span>
-              </span>
-            </Button>
-          ) : null}
-          {hasStaleLockEntries ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={handlePruneLock}
-              className="px-2 text-dense"
-            >
-              <FileWarning className={actionIconClass} aria-hidden="true" />
-              {/* Nothing to prune means the dialog is pure explanation, and a
+          {
+            // hasBrokenLinks is boolean.
+            match(hasBrokenLinks)
+              .with(true, () => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleScanIssues}
+                  className="px-2 text-dense"
+                  data-symlink-cleanup-trigger="true"
+                >
+                  <Search className={actionIconClass} aria-hidden="true" />
+                  <span>
+                    Scan<span className="@max-[6rem]:sr-only"> issues</span>
+                  </span>
+                </Button>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
+          {
+            // hasStaleLockEntries is boolean.
+            match(hasStaleLockEntries)
+              .with(true, () => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handlePruneLock}
+                  className="px-2 text-dense"
+                >
+                  <FileWarning className={actionIconClass} aria-hidden="true" />
+                  {/* Nothing to prune means the dialog is pure explanation, and a
                   button promising a delete would be lying about what it opens. */}
-              <span>
-                {prunableLockCount > 0 ? 'Prune' : 'Review'}
-                <span className="@max-[6rem]:sr-only"> lock</span>
-              </span>
-            </Button>
-          ) : null}
-          {hasManualReview ? (
-            <span className="text-dense text-needs-review">Manual review</span>
-          ) : null}
-          {isHealthy ? (
-            <span className="text-dense text-muted-foreground">Healthy</span>
-          ) : null}
+                  <span>
+                    {prunableLockCount > 0 ? 'Prune' : 'Review'}
+                    <span className="@max-[6rem]:sr-only"> lock</span>
+                  </span>
+                </Button>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
+          {
+            // hasManualReview is boolean.
+            match(hasManualReview)
+              .with(true, () => (
+                <span className="text-dense text-needs-review">
+                  Manual review
+                </span>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
+          {
+            // isHealthy is boolean.
+            match(isHealthy)
+              .with(true, () => (
+                <span className="text-dense text-muted-foreground">
+                  Healthy
+                </span>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
         </div>
       </div>
     </div>

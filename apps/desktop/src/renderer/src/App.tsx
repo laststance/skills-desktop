@@ -1,6 +1,7 @@
 import type React from 'react'
 import { Activity } from 'react'
 import { Panel, Group } from 'react-resizable-panels'
+import { match } from 'ts-pattern'
 
 import {
   SIDEBAR_DEFAULT_WIDTH_PX,
@@ -198,7 +199,14 @@ const App = function App(): React.ReactElement {
                   groupResizeBehavior={inspector.groupResizeBehavior}
                 >
                   {/* Hidden, not unmounted: the Dashboard keeps its scroll position. */}
-                  <Activity mode={inspector.isOpen ? 'visible' : 'hidden'}>
+                  <Activity
+                    // inspector.isOpen is boolean.
+                    mode={match(inspector.isOpen)
+                      .returnType<'hidden' | 'visible' | undefined>()
+                      .with(true, () => 'visible')
+                      .with(false, () => 'hidden')
+                      .exhaustive()}
+                  >
                     <div
                       data-window-section="right"
                       className="window-surface h-full"

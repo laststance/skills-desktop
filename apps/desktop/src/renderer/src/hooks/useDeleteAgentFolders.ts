@@ -1,5 +1,6 @@
 import { useRef, useTransition } from 'react'
 import { toast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import {
   buildDeletedAgentFolders,
@@ -94,7 +95,13 @@ async function deleteEmptyFolders(
       }
       completedCount += 1
       // A folder that had already disappeared is not our deletion.
-      if (result.deleted) deletedPaths.push(emptyParentFolder.path)
+      // result.deleted is boolean.
+      match(result.deleted)
+        .with(true, () => {
+          deletedPaths.push(emptyParentFolder.path)
+        })
+        .with(false, () => undefined)
+        .exhaustive()
     } catch (error) {
       skip(error instanceof Error ? error.message : 'Folder deletion failed')
     }
@@ -201,17 +208,23 @@ function reportOutcome(
       },
     )
   }
-  if (failures.length > 0) {
-    toast.error(
-      group === 'unused'
-        ? 'Some empty agent folders could not be deleted'
-        : 'Some skills folders could not be deleted',
-      {
-        description: failures.join('; '),
-        ...(completedCount > 0 ? {} : view),
-      },
-    )
-  }
+  // failures is string[].
+  match(failures)
+    .with([P._, ...P.array()], () => {
+      toast.error(
+        // group is AgentFolderGroup.
+        match(group)
+          .with('unused', () => 'Some empty agent folders could not be deleted')
+          .with('hidden', () => 'Some skills folders could not be deleted')
+          .exhaustive(),
+        {
+          description: failures.join('; '),
+          ...(completedCount > 0 ? {} : view),
+        },
+      )
+    })
+    .with([], () => undefined)
+    .exhaustive()
 }
 
 /**
@@ -234,11 +247,16 @@ export function useDeleteAgentFolders(
   const deletingRef = useRef(false)
   const eligibleAgents = getDeletableAgentFolders(agents, group)
   const protectedCount = useAppSelector((state) =>
-    (group === 'hidden' ? (review?.agents ?? []) : []).reduce(
-      (count, agent) =>
-        count + collectProtectedAgentSlotPaths(state, agent).length,
-      0,
-    ),
+    // group is AgentFolderGroup.
+    match(group)
+      .with('hidden', () => review?.agents ?? [])
+      .with('unused', () => [])
+      .exhaustive()
+      .reduce(
+        (count, agent) =>
+          count + collectProtectedAgentSlotPaths(state, agent).length,
+        0,
+      ),
   )
 
   /**
@@ -281,9 +299,18 @@ export function useDeleteAgentFolders(
         reportOutcome(
           dispatch,
           group,
-          group === 'unused'
-            ? await deleteEmptyFolders(review.agents, store)
-            : await deleteHiddenFolders(review.agents, store, dispatch),
+          // group is AgentFolderGroup.
+          await match(group)
+            .with(
+              'unused',
+              async () => await deleteEmptyFolders(review.agents, store),
+            )
+            .with(
+              'hidden',
+              async () =>
+                await deleteHiddenFolders(review.agents, store, dispatch),
+            )
+            .exhaustive(),
         )
       } finally {
         deletingRef.current = false

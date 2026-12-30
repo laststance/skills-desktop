@@ -1,4 +1,5 @@
 import { toast, type ExternalToast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import { useAppDispatch } from '@/renderer/src/redux/hooks'
 import { undoLastBulkDelete } from '@/renderer/src/redux/slices/skillsSlice'
@@ -29,17 +30,21 @@ export function viewDeletedItems(
   dispatch: AppDispatch,
   deletedItems: DeletedItems | null,
 ): Pick<ExternalToast, 'action' | 'duration'> {
-  if (!deletedItems) return {}
-  return {
-    duration: UNDO_WINDOW_MS,
-    action: {
-      label: 'View',
-      onClick: (event): void => {
-        event.preventDefault()
-        dispatch(showDeletedItems(deletedItems))
+  // deletedItems is DeletedItems | null.
+  return match(deletedItems)
+    .returnType<Pick<ExternalToast, 'action' | 'duration'>>()
+    .with(null, () => ({}))
+    .with(P.nonNullable, (deletedItems) => ({
+      duration: UNDO_WINDOW_MS,
+      action: {
+        label: 'View',
+        onClick: (event): void => {
+          event.preventDefault()
+          dispatch(showDeletedItems(deletedItems))
+        },
       },
-    },
-  }
+    }))
+    .exhaustive()
 }
 
 /**
@@ -83,13 +88,17 @@ export function useUndoDelete(): {
     if (!undoLastBulkDelete.fulfilled.match(action)) {
       return { isDone: false, message: errorToastDescription(action) }
     }
-    if (deletedItems.undo) {
-      const { toastId } = deletedItems.undo
-      toast.dismiss(toastId)
-      // Its View would open the list from before this restore.
-      toast.dismiss(getFailureToastId(toastId))
-      dispatch(clearUndoToastIfCurrent(toastId))
-    }
+    // deletedItems.undo is { toastId: ToastId; expiresAt: IsoTimestamp; } | null.
+    match(deletedItems.undo)
+      .with(P.nonNullable, (undo) => {
+        const { toastId } = undo
+        toast.dismiss(toastId)
+        // Its View would open the list from before this restore.
+        toast.dismiss(getFailureToastId(toastId))
+        dispatch(clearUndoToastIfCurrent(toastId))
+      })
+      .with(null, () => undefined)
+      .exhaustive()
     return {
       isDone: true,
       deletedItems: { ...deletedItems, restored: action.payload },
@@ -100,30 +109,43 @@ export function useUndoDelete(): {
     deletedItems: DeletedItems,
   ): Promise<void> => {
     const outcome = await undoDelete(deletedItems)
-    if (!outcome.isDone) {
-      // The skills are still in the trash folder; View offers Undo again.
-      toast.error('Restore failed', {
-        ...(deletedItems.undo && {
-          id: getFailureToastId(deletedItems.undo.toastId),
-        }),
-        description: outcome.message,
-        ...viewDeletedItems(dispatch, deletedItems),
+    // outcome.isDone is boolean.
+    return match(outcome)
+      .with({ isDone: false }, (outcome) => {
+        // The skills are still in the trash folder; View offers Undo again.
+        toast.error('Restore failed', {
+          ...(deletedItems.undo && {
+            id: getFailureToastId(deletedItems.undo.toastId),
+          }),
+          description: outcome.message,
+          ...viewDeletedItems(dispatch, deletedItems),
+        })
+        return
       })
-      return
-    }
-    const { title, summary } = describeDeletedItems(outcome.deletedItems, false)
-    const isEverythingBack = outcome.deletedItems.restored?.every(
-      ({ result }) =>
-        result.outcome === 'restored' && result.notRestored.length === 0,
-    )
-    if (isEverythingBack) {
-      toast.success(title)
-      return
-    }
-    toast.warning(title, {
-      description: summary,
-      ...viewDeletedItems(dispatch, outcome.deletedItems),
-    })
+      .with({ isDone: true }, (outcome) => {
+        const { title, summary } = describeDeletedItems(
+          outcome.deletedItems,
+          false,
+        )
+        const isEverythingBack = outcome.deletedItems.restored?.every(
+          ({ result }) =>
+            result.outcome === 'restored' && result.notRestored.length === 0,
+        )
+        // isEverythingBack is boolean | undefined.
+        return match(isEverythingBack)
+          .with(true, () => {
+            toast.success(title)
+            return
+          })
+          .with(undefined, false, () => {
+            toast.warning(title, {
+              description: summary,
+              ...viewDeletedItems(dispatch, outcome.deletedItems),
+            })
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   }
 
   return { undoDelete, undoDeleteFromToast }

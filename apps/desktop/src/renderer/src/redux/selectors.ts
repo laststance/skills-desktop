@@ -1,5 +1,5 @@
 import { createSelector } from '@reduxjs/toolkit'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import { formatRepositoryFacetLabel } from '@/renderer/src/utils/formatRepositoryFacetLabel'
 import {
@@ -159,34 +159,46 @@ function applyAgentAndTypeFilters(
   skillTypeFilter: SkillTypeFilter,
   excludedSkillTypeFilters: ExcludableSkillTypeFilter[],
 ): Skill[] {
-  if (selectedAgentId === null) {
-    // Source view normally lists source-directory skills. The toolbar's Orphan
-    // toggle flips the population to orphan rows instead — 'orphan' is
-    // intercepted here because {@link matchesSkillTypeFilter} is agent-scoped
-    // (it early-returns false for a null agent). Other persisted type filters
-    // stay inert in source view.
-    return isSourceOrphanMode(selectedAgentId, skillTypeFilter)
-      ? skills.filter((skill) => skill.isOrphan)
-      : skills.filter((skill) => skill.isSource)
-  }
-
-  let result = skills.filter((skill) =>
-    matchesSkillTypeFilter(skill, selectedAgentId, skillTypeFilter),
-  )
-  if (excludedSkillTypeFilters.length === 0) return result
-
-  const excludedTypes = new Set<ExcludableSkillTypeFilter>(
-    excludedSkillTypeFilters,
-  )
-  result = result.filter((skill) => {
-    for (const excludedType of excludedTypes) {
-      if (matchesSkillTypeFilter(skill, selectedAgentId, excludedType)) {
-        return false
-      }
-    }
-    return true
-  })
-  return result
+  // selectedAgentId is AgentId | null.
+  return match(selectedAgentId)
+    .with(null, () => {
+      // Source view normally lists source-directory skills. The toolbar's Orphan
+      // toggle flips the population to orphan rows instead — 'orphan' is
+      // intercepted here because {@link matchesSkillTypeFilter} is agent-scoped
+      // (it early-returns false for a null agent). Other persisted type filters
+      // stay inert in source view.
+      // isSourceOrphanMode() is boolean.
+      return match(isSourceOrphanMode(selectedAgentId, skillTypeFilter))
+        .with(true, () => skills.filter((skill) => skill.isOrphan))
+        .with(false, () => skills.filter((skill) => skill.isSource))
+        .exhaustive()
+    })
+    .with(P.nonNullable, (selectedAgentId) => {
+      let result = skills.filter((skill) =>
+        matchesSkillTypeFilter(skill, selectedAgentId, skillTypeFilter),
+      )
+      // excludedSkillTypeFilters is ExcludableSkillTypeFilter[].
+      return match(excludedSkillTypeFilters)
+        .with([], () => result)
+        .with([P._, ...P.array()], () => {
+          const excludedTypes = new Set<ExcludableSkillTypeFilter>(
+            excludedSkillTypeFilters,
+          )
+          result = result.filter((skill) => {
+            for (const excludedType of excludedTypes) {
+              if (
+                matchesSkillTypeFilter(skill, selectedAgentId, excludedType)
+              ) {
+                return false
+              }
+            }
+            return true
+          })
+          return result
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -227,7 +239,13 @@ const selectVisibleInCategory = createSelector(
       selectCategoryMemberNames(state, state.ui.installedCategoryFilter),
   ],
   (skills, included) =>
-    included ? skills.filter((skill) => included.has(skill.name)) : skills,
+    // included is ReadonlySet<SkillName> | undefined.
+    match(included)
+      .with(P.nonNullable, (included) =>
+        skills.filter((skill) => included.has(skill.name)),
+      )
+      .with(undefined, () => skills)
+      .exhaustive(),
 )
 
 /**
@@ -278,9 +296,21 @@ const selectIsSourceShown = createSelector(
       return (): boolean => true
     }
     const ticked = new Set(selectedSources)
-    return mode === 'include'
-      ? (source: SourceKey): boolean => ticked.has(source)
-      : (source: SourceKey): boolean => !ticked.has(source)
+    // mode is SourceFilterMode.
+    return match(mode)
+      .with(
+        'include',
+        () =>
+          (source: SourceKey): boolean =>
+            ticked.has(source),
+      )
+      .with(
+        'exclude',
+        () =>
+          (source: SourceKey): boolean =>
+            !ticked.has(source),
+      )
+      .exhaustive()
   },
 )
 
@@ -308,10 +338,19 @@ export const selectFilteredSkills = createSelector(
         if (query) {
           const aExact = a.name.toLowerCase() === query
           const bExact = b.name.toLowerCase() === query
-          if (aExact !== bExact) return aExact ? -1 : 1
+          if (aExact !== bExact)
+            // aExact is boolean.
+            return match(aExact)
+              .with(true, () => -1)
+              .with(false, () => 1)
+              .exhaustive()
         }
         const cmp = a.name.localeCompare(b.name)
-        return sortOrder === 'asc' ? cmp : -cmp
+        // sortOrder is SortOrder.
+        return match(sortOrder)
+          .with('asc', () => cmp)
+          .with('desc', () => -cmp)
+          .exhaustive()
       })
   },
 )
@@ -471,17 +510,32 @@ function formatSourceFilterTriggerLabel(
   selectedSources: SourceKey[],
   mode: SourceFilterMode,
 ): string {
-  if (selectedSources.length === 0) return 'All repos'
-  if (mode === 'exclude') return `${selectedSources.length} excluded`
-  const repositories = getRepositories(selectedSources)
-  if (repositories.length === 0) return LOCAL_SOURCE_LABEL
-  const repositoryCount = `${repositories.length} ${pluralize(repositories.length, 'repo')}`
-  if (repositories.length < selectedSources.length) {
-    return `${repositoryCount} + ${LOCAL_SOURCE_LABEL}`
-  }
-  return repositories.length === 1
-    ? formatRepositoryFacetLabel(repositories[0])
-    : repositoryCount
+  // selectedSources is SourceKey[].
+  return match(selectedSources)
+    .with([], () => 'All repos')
+    .with([P._, ...P.array()], () => {
+      // mode is SourceFilterMode.
+      return match(mode)
+        .with('exclude', () => `${selectedSources.length} excluded`)
+        .with('include', () => {
+          const repositories = getRepositories(selectedSources)
+          // repositories is RepositoryId[].
+          return match(repositories)
+            .with([], () => LOCAL_SOURCE_LABEL)
+            .with([P._, ...P.array()], () => {
+              const repositoryCount = `${repositories.length} ${pluralize(repositories.length, 'repo')}`
+              if (repositories.length < selectedSources.length) {
+                return `${repositoryCount} + ${LOCAL_SOURCE_LABEL}`
+              }
+              return repositories.length === 1
+                ? formatRepositoryFacetLabel(repositories[0])
+                : repositoryCount
+            })
+            .exhaustive()
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -506,27 +560,43 @@ function formatSourceFilterAriaLabel(
   selectedSources: SourceKey[],
   mode: SourceFilterMode,
 ): string {
-  if (selectedSources.length === 0) return 'Filter by source repository'
-  if (mode === 'exclude') {
-    return `Excluding skills from ${formatSourceNames(selectedSources)}`
-  }
-  const repositories = getRepositories(selectedSources)
-  if (repositories.length === 0) {
-    return 'Filtering by skills with no recorded repository'
-  }
-  const localSuffix =
-    repositories.length < selectedSources.length
-      ? `, and ${LOCAL_SOURCE_LABEL}`
-      : ''
-  if (repositories.length === 1) {
-    return `Filtering by source repository ${repositories[0]}${localSuffix}`
-  }
-  const spelled = repositories
-    .slice(0, SOURCE_FILTER_MAX_VISIBLE_REPOS)
-    .join(', ')
-  const remainder = repositories.length - SOURCE_FILTER_MAX_VISIBLE_REPOS
-  const remainderSuffix = remainder > 0 ? `, and ${remainder} more` : ''
-  return `Filtering by ${repositories.length} source repositories: ${spelled}${remainderSuffix}${localSuffix}`
+  // selectedSources is SourceKey[].
+  return match(selectedSources)
+    .with([], () => 'Filter by source repository')
+    .with([P._, ...P.array()], () => {
+      // mode is SourceFilterMode.
+      return match(mode)
+        .with(
+          'exclude',
+          () => `Excluding skills from ${formatSourceNames(selectedSources)}`,
+        )
+        .with('include', () => {
+          const repositories = getRepositories(selectedSources)
+          // repositories is RepositoryId[].
+          return match(repositories)
+            .with([], () => 'Filtering by skills with no recorded repository')
+            .with([P._, ...P.array()], () => {
+              const localSuffix =
+                repositories.length < selectedSources.length
+                  ? `, and ${LOCAL_SOURCE_LABEL}`
+                  : ''
+              if (repositories.length === 1) {
+                return `Filtering by source repository ${repositories[0]}${localSuffix}`
+              }
+              const spelled = repositories
+                .slice(0, SOURCE_FILTER_MAX_VISIBLE_REPOS)
+                .join(', ')
+              const remainder =
+                repositories.length - SOURCE_FILTER_MAX_VISIBLE_REPOS
+              const remainderSuffix =
+                remainder > 0 ? `, and ${remainder} more` : ''
+              return `Filtering by ${repositories.length} source repositories: ${spelled}${remainderSuffix}${localSuffix}`
+            })
+            .exhaustive()
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -591,7 +661,11 @@ export const selectSourceFilterViewModel = createSelector(
     const hasUnreadableSource = visibleInCategory.some(
       (skill) => skill.isSourceUnreadable && isSourceShown(getSourceKey(skill)),
     )
-    const caveat = hasUnreadableSource ? { hasUnreadableSource } : {}
+    // hasUnreadableSource is boolean.
+    const caveat = match(hasUnreadableSource)
+      .with(true, () => ({ hasUnreadableSource }))
+      .with(false, () => ({}))
+      .exhaustive()
     let summary: SourceFilterSummary | null = null
     if (isInclude && (sourcesInView.length > 0 || localHiddenCount > 0)) {
       summary = {
@@ -600,14 +674,26 @@ export const selectSourceFilterViewModel = createSelector(
         localHiddenCount,
         ...caveat,
       }
-    } else if (!isInclude && sourcesInView.length > 0) {
-      summary = { mode: 'exclude', sources: sourcesInView, ...caveat }
-    }
+    } else
+      // isInclude is boolean, sourcesInView is SourceKey[].
+      match([isInclude, sourcesInView])
+        .with([false, [P._, ...P.array()]], () => {
+          summary = { mode: 'exclude', sources: sourcesInView, ...caveat }
+        })
+        .with([true, P._], [false, []], () => undefined)
+        .exhaustive()
     // Zero in include, where the pills and the hidden-local hint speak instead.
-    const excludedCount = isInclude
-      ? 0
-      : visibleInCategory.filter((skill) => !isSourceShown(getSourceKey(skill)))
-          .length
+    // isInclude is boolean.
+    const excludedCount = match(isInclude)
+      .with(true, () => 0)
+      .with(
+        false,
+        () =>
+          visibleInCategory.filter(
+            (skill) => !isSourceShown(getSourceKey(skill)),
+          ).length,
+      )
+      .exhaustive()
 
     const triggerLabel = formatSourceFilterTriggerLabel(selectedSources, mode)
 
@@ -652,15 +738,21 @@ function getBookmarkInstallStatus(
   repo: RepositoryId | '',
   local: Skill | undefined,
 ): BookmarkInstallStatus {
-  if (!local) return 'not-installed'
-  // Neither side names a repository, so the bookmark was made from this skill.
-  if (repo === '' && !local.source) return 'installed'
-  // With one side missing, a shared name does not prove a shared source.
-  if (repo === '' || !local.source) return 'unknown-source'
-  // GitHub owner/repo identifiers are case-insensitive, including older lock records.
-  return local.source.toLowerCase() === repo.toLowerCase()
-    ? 'installed'
-    : 'different-source'
+  // local is Skill | undefined.
+  return match(local)
+    .returnType<BookmarkInstallStatus>()
+    .with(undefined, () => 'not-installed')
+    .with(P.nonNullable, (local) => {
+      // Neither side names a repository, so the bookmark was made from this skill.
+      if (repo === '' && !local.source) return 'installed'
+      // With one side missing, a shared name does not prove a shared source.
+      if (repo === '' || !local.source) return 'unknown-source'
+      // GitHub owner/repo identifiers are case-insensitive, including older lock records.
+      return local.source.toLowerCase() === repo.toLowerCase()
+        ? 'installed'
+        : 'different-source'
+    })
+    .exhaustive()
 }
 
 /** Attach the latest scan's install status to every saved bookmark.
@@ -692,9 +784,13 @@ export const selectSidebarBookmarks = createSelector(
       selectCategoryMemberNames(state, state.ui.sidebarCategoryFilter),
   ],
   (bookmarks, included) =>
-    included
-      ? bookmarks.filter((bookmark) => included.has(bookmark.name))
-      : bookmarks,
+    // included is ReadonlySet<SkillName> | undefined.
+    match(included)
+      .with(P.nonNullable, (included) =>
+        bookmarks.filter((bookmark) => included.has(bookmark.name)),
+      )
+      .with(undefined, () => bookmarks)
+      .exhaustive(),
 )
 
 /**
@@ -727,16 +823,26 @@ function isBulkSelectableSkill(
   selectedAgentId: AgentId | null,
   protectedNames: ReadonlySet<SkillName>,
 ): boolean {
-  if (isLinkedSourceSkill(skill)) return false
-  if (selectedAgentId === null) return true
-  if (protectedNames.has(skill.name)) return false
+  // isLinkedSourceSkill(skill) is boolean.
+  return match(isLinkedSourceSkill(skill))
+    .with(true, () => false)
+    .with(false, () => {
+      // selectedAgentId is AgentId | null.
+      return match(selectedAgentId)
+        .with(null, () => true)
+        .with(P.nonNullable, (selectedAgentId) => {
+          if (protectedNames.has(skill.name)) return false
 
-  return skill.symlinks.some(
-    (symlink) =>
-      symlink.agentId === selectedAgentId &&
-      symlink.status === 'valid' &&
-      !symlink.isLocal,
-  )
+          return skill.symlinks.some(
+            (symlink) =>
+              symlink.agentId === selectedAgentId &&
+              symlink.status === 'valid' &&
+              !symlink.isLocal,
+          )
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -767,17 +873,22 @@ export const selectBulkSelectableVisibleSkillNames = createSelector(
     skillsError,
   ): SkillName[] => {
     // The error screen hides every row; ambiguous names cannot identify one mutation target.
-    if (skillsError !== null) return []
-    const counts = new Map<SkillName, number>()
-    for (const skill of allSkills)
-      counts.set(skill.name, (counts.get(skill.name) ?? 0) + 1)
-    return filteredSkills
-      .filter(
-        (skill) =>
-          counts.get(skill.name) === 1 &&
-          isBulkSelectableSkill(skill, selectedAgentId, protectedNames),
-      )
-      .map((skill) => skill.name)
+    // skillsError is string | null.
+    return match(skillsError)
+      .with(P.nonNullable, () => [])
+      .with(null, () => {
+        const counts = new Map<SkillName, number>()
+        for (const skill of allSkills)
+          counts.set(skill.name, (counts.get(skill.name) ?? 0) + 1)
+        return filteredSkills
+          .filter(
+            (skill) =>
+              counts.get(skill.name) === 1 &&
+              isBulkSelectableSkill(skill, selectedAgentId, protectedNames),
+          )
+          .map((skill) => skill.name)
+      })
+      .exhaustive()
   },
 )
 
@@ -837,13 +948,18 @@ export const selectHiddenSelectedCount = createSelector(
   (selectedNames, visibleNames, skillsError): number => {
     // While the error screen replaces the rows, the header must not count
     // invisible ticks as "hidden by filter" — the list is not drawn at all.
-    if (skillsError !== null) return 0
-    const visibleSet = new Set(visibleNames)
-    let hidden = 0
-    for (const name of selectedNames) {
-      if (!visibleSet.has(name)) hidden += 1
-    }
-    return hidden
+    // skillsError is string | null.
+    return match(skillsError)
+      .with(P.nonNullable, () => 0)
+      .with(null, () => {
+        const visibleSet = new Set(visibleNames)
+        let hidden = 0
+        for (const name of selectedNames) {
+          if (!visibleSet.has(name)) hidden += 1
+        }
+        return hidden
+      })
+      .exhaustive()
   },
 )
 
@@ -865,16 +981,21 @@ export const selectVisibleIneligibleSelectedCount = createSelector(
     // While the error screen replaces the rows, every ticked name would
     // count as "not eligible" (selectBulkSelectableVisibleSkillNames is [])
     // — suppress the indicator instead of mislabeling an undrawn list.
-    if (skillsError !== null) return 0
-    const selectedSet = new Set(selectedNames)
-    const eligibleSet = new Set(eligibleVisibleNames)
-    let visibleIneligible = 0
-    for (const name of visibleNames) {
-      if (selectedSet.has(name) && !eligibleSet.has(name)) {
-        visibleIneligible += 1
-      }
-    }
-    return visibleIneligible
+    // skillsError is string | null.
+    return match(skillsError)
+      .with(P.nonNullable, () => 0)
+      .with(null, () => {
+        const selectedSet = new Set(selectedNames)
+        const eligibleSet = new Set(eligibleVisibleNames)
+        let visibleIneligible = 0
+        for (const name of visibleNames) {
+          if (selectedSet.has(name) && !eligibleSet.has(name)) {
+            visibleIneligible += 1
+          }
+        }
+        return visibleIneligible
+      })
+      .exhaustive()
   },
 )
 
@@ -896,10 +1017,15 @@ const EMPTY_SKILL_NAME_SET: ReadonlySet<SkillName> = new Set()
 export const selectAnyInFlightRemovalSet = createSelector(
   [selectInFlightDeleteNames, selectInFlightUnlinkNames],
   (deleteNames, unlinkNames): ReadonlySet<SkillName> => {
-    if (deleteNames.length === 0 && unlinkNames.length === 0) {
-      return EMPTY_SKILL_NAME_SET
-    }
-    return new Set<SkillName>([...deleteNames, ...unlinkNames])
+    // deleteNames is SkillName[], unlinkNames is SkillName[].
+    return match([deleteNames, unlinkNames])
+      .with([[], []], () => EMPTY_SKILL_NAME_SET)
+      .with(
+        [[P._, ...P.array()], P._],
+        [[], [P._, ...P.array()]],
+        () => new Set<SkillName>([...deleteNames, ...unlinkNames]),
+      )
+      .exhaustive()
   },
 )
 

@@ -5,6 +5,7 @@ import {
 } from '@skills-desktop/unsplash-contract'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { useDebouncedCallback } from '@/renderer/src/hooks/useDebouncedCallback'
 import { toBackgroundImageUrl } from '@/shared/backgrounds'
@@ -84,13 +85,23 @@ export function useUnsplashGallery(enabled: boolean) {
       })
     }
   const loadMore = async (): Promise<void> => {
-    if (!result.hasNextPage || result.isFetching || fetchingMore.current) return
-    fetchingMore.current = true
-    try {
-      await result.fetchNextPage({ cancelRefetch: false })
-    } finally {
-      fetchingMore.current = false
-    }
+    // result.hasNextPage is boolean, result.isFetching is boolean, fetchingMore.current is boolean.
+    return match([result.hasNextPage, result.isFetching, fetchingMore.current])
+      .with(
+        [false, P._, P._],
+        [true, true, P._],
+        [true, false, true],
+        async () => undefined,
+      )
+      .with([true, false, false], async () => {
+        fetchingMore.current = true
+        try {
+          await result.fetchNextPage({ cancelRefetch: false })
+        } finally {
+          fetchingMore.current = false
+        }
+      })
+      .exhaustive()
   }
   const refresh = async (): Promise<void> => {
     await client.cancelQueries({ queryKey: options.queryKey, exact: true })

@@ -1,5 +1,6 @@
 import { useTransition, type ReactElement } from 'react'
 import { toast } from 'sonner'
+import { match } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { retryBackgroundDisplay } from '@/renderer/src/hooks/useBackgroundSnapshot'
@@ -30,7 +31,13 @@ export function BackgroundImageRetry(): ReactElement {
         })
       }
     >
-      {pending ? 'Retrying…' : 'Retry image'}
+      {
+        // pending is boolean.
+        match(pending)
+          .with(true, () => 'Retrying…')
+          .with(false, () => 'Retry image')
+          .exhaustive()
+      }
     </Button>
   )
 }

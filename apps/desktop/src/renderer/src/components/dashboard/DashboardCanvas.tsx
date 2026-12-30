@@ -4,6 +4,7 @@ import ReactGridLayout, {
   useContainerWidth,
   type Layout,
 } from 'react-grid-layout'
+import { match, P } from 'ts-pattern'
 
 import {
   toGridColumnSpan,
@@ -60,7 +61,13 @@ export const DashboardCanvas = function DashboardCanvas(): React.ReactElement {
   // Seed the default pages on first render. The reducer guards against
   // re-seeding (`initialized` flag), so calling this repeatedly is free.
   useCycleEffect(() => {
-    if (!isInitialized) dispatch(seedDefaultsIfEmpty())
+    // isInitialized is boolean.
+    match(isInitialized)
+      .with(false, () => {
+        dispatch(seedDefaultsIfEmpty())
+      })
+      .with(true, () => undefined)
+      .exhaustive()
   }, [dispatch, isInitialized])
 
   // ⌘E toggle + ⌘1-9 page switch. Registered as long as the canvas is
@@ -82,13 +89,19 @@ export const DashboardCanvas = function DashboardCanvas(): React.ReactElement {
         <div className="px-4 pt-1 empty:hidden">
           <LockPruneBanner />
         </div>
-        {currentPage ? (
-          <DashboardGrid
-            pageId={currentPage.id}
-            widgets={currentPage.widgets}
-            isEditMode={isEditMode}
-          />
-        ) : null}
+        {
+          // currentPage is DashboardPage | null.
+          match(currentPage)
+            .with(P.nonNullable, (currentPage) => (
+              <DashboardGrid
+                pageId={currentPage.id}
+                widgets={currentPage.widgets}
+                isEditMode={isEditMode}
+              />
+            ))
+            .with(null, () => null)
+            .exhaustive()
+        }
       </div>
     </div>
   )
@@ -177,12 +190,18 @@ const DashboardGrid = function DashboardGrid({
         >
           {widgets.map((widget) => {
             const def = getWidgetDefinition(widget.type)
-            if (!def) return null // defensive: persisted state may reference removed types
-            return (
-              <div key={widget.id}>
-                <WidgetShell instance={widget} definition={def} />
-              </div>
-            )
+            // def is WidgetDefinition | undefined.
+            return match(def)
+              .with(undefined, () => null)
+              .with(P.nonNullable, (def) => {
+                // defensive: persisted state may reference removed types
+                return (
+                  <div key={widget.id}>
+                    <WidgetShell instance={widget} definition={def} />
+                  </div>
+                )
+              })
+              .exhaustive()
           })}
         </ReactGridLayout>
       )}

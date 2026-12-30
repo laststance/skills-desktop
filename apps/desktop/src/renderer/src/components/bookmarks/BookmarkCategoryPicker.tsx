@@ -1,5 +1,6 @@
 import { Check, Pencil, Plus, Tag } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import {
   DropdownMenu,
@@ -76,8 +77,15 @@ export function BookmarkCategoryPicker({
   const movingToEditor = useRef(false)
   const title = current?.name ?? 'Set category'
   const apply = (change: () => void): void => {
-    if (onChangeBookmark) onChangeBookmark(change)
-    else change()
+    // onChangeBookmark is ((change: () => void) => void) | undefined.
+    match(onChangeBookmark)
+      .with(P.nonNullable, (onChangeBookmark) => {
+        onChangeBookmark(change)
+      })
+      .with(undefined, () => {
+        change()
+      })
+      .exhaustive()
   }
   const choose = (categoryId?: BookmarkCategoryId): void =>
     apply(() =>
@@ -127,15 +135,21 @@ export function BookmarkCategoryPicker({
                   className,
                 )}
               >
-                {current ? (
-                  <span
-                    aria-hidden="true"
-                    style={categoryAppearance(current)}
-                    className="category-dot"
-                  />
-                ) : (
-                  <Tag aria-hidden="true" className="size-3 shrink-0" />
-                )}
+                {
+                  // current is BookmarkCategory | undefined.
+                  match(current)
+                    .with(P.nonNullable, (current) => (
+                      <span
+                        aria-hidden="true"
+                        style={categoryAppearance(current)}
+                        className="category-dot"
+                      />
+                    ))
+                    .with(undefined, () => (
+                      <Tag aria-hidden="true" className="size-3 shrink-0" />
+                    ))
+                    .exhaustive()
+                }
                 {/* "Set cate…" said less than the icon and cut the repository. */}
                 <span
                   ref={label}
@@ -157,15 +171,25 @@ export function BookmarkCategoryPicker({
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
           onCloseAutoFocus={(event) => {
-            if (movingToEditor.current) {
-              event.preventDefault()
-              movingToEditor.current = false
-            }
+            // movingToEditor.current is boolean.
+            match(movingToEditor.current)
+              .with(true, () => {
+                event.preventDefault()
+                movingToEditor.current = false
+              })
+              .with(false, () => undefined)
+              .exhaustive()
           }}
         >
           <DropdownMenuItem onSelect={() => choose()}>
             <span className="flex-1">Uncategorized</span>
-            {!current && <Check className="size-3.5" />}
+            {
+              // current is BookmarkCategory | undefined.
+              match(current)
+                .with(undefined, () => <Check className="size-3.5" />)
+                .with(P.nonNullable, () => null)
+                .exhaustive()
+            }
           </DropdownMenuItem>
           {categories.map((category) => (
             <div key={category.id} className="group/edit flex items-center">
@@ -201,18 +225,24 @@ export function BookmarkCategoryPicker({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {editor && (
-        <BookmarkCategoryEditor
-          skillName={skillName}
-          category={categories.find(
-            (category) => category.id === editor.categoryId,
-          )}
-          confirming={editor.confirmingDelete}
-          onClose={() => dispatch(closeBookmarkCategoryEditor(pickerId))}
-          apply={apply}
-          restoreFocus={restore}
-        />
-      )}
+      {
+        // editor can be null.
+        match(editor)
+          .with(P.nonNullable, (editor) => (
+            <BookmarkCategoryEditor
+              skillName={skillName}
+              category={categories.find(
+                (category) => category.id === editor.categoryId,
+              )}
+              confirming={editor.confirmingDelete}
+              onClose={() => dispatch(closeBookmarkCategoryEditor(pickerId))}
+              apply={apply}
+              restoreFocus={restore}
+            />
+          ))
+          .with(null, () => null)
+          .exhaustive()
+      }
     </>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { match } from 'ts-pattern'
 
 import { useAppDispatch } from '@/renderer/src/redux/hooks'
 import { setSettings } from '@/renderer/src/redux/slices/settingsSlice'
@@ -23,7 +24,13 @@ export function useSettingsSync(): void {
       // between the IPC call and its resolution — dispatch on an
       // unmounted store is harmless but the cleanup contract is
       // clearer when we explicitly skip the late write.
-      if (!isCancelled) dispatch(setSettings(nextSettings))
+      // isCancelled is boolean.
+      match(isCancelled)
+        .with(false, () => {
+          dispatch(setSettings(nextSettings))
+        })
+        .with(true, () => undefined)
+        .exhaustive()
     })
 
     const unsubscribe = window.electron.settings.onChanged((nextSettings) => {

@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import type * as React from 'react'
+import { match, P } from 'ts-pattern'
 
 import {
   ToggleGroup,
@@ -86,7 +87,13 @@ export function SegmentedControl<TValue extends string>({
   // active) and narrows `next` to TValue without an `as` cast.
   const handleValueChange = (next: string): void => {
     const selected = options.find((option) => option.value === next)
-    if (selected) onValueChange(selected.value)
+    // selected is SegmentedControlOption<TValue> | undefined.
+    match(selected)
+      .with(P.nonNullable, (selected) => {
+        onValueChange(selected.value)
+      })
+      .with(undefined, () => undefined)
+      .exhaustive()
   }
 
   return (
@@ -100,7 +107,15 @@ export function SegmentedControl<TValue extends string>({
       disabled={disabled}
       // gap-0 + per-item border collapse = one seamless control. Left-align when
       // content-sized (DESIGN.md: secondary toggles stay compact, left-anchored).
-      className={cn('gap-0', fullWidth ? 'w-full' : 'justify-start', className)}
+      className={cn(
+        'gap-0',
+        // fullWidth is boolean.
+        match(fullWidth)
+          .with(true, () => 'w-full')
+          .with(false, () => 'justify-start')
+          .exhaustive(),
+        className,
+      )}
     >
       {options.map((option, index) => {
         const isFirst = index === 0
@@ -122,7 +137,13 @@ export function SegmentedControl<TValue extends string>({
               itemClassName,
             )}
           >
-            {Icon ? <Icon aria-hidden /> : null}
+            {
+              // Icon is LucideIcon | undefined.
+              match(Icon)
+                .with(P.nonNullable, (Icon) => <Icon aria-hidden />)
+                .with(undefined, () => null)
+                .exhaustive()
+            }
             {option.label}
           </ToggleGroupItem>
         )

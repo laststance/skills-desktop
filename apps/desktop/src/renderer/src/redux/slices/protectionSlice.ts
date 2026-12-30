@@ -1,5 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 import { createAsyncThunk, createSelector, createSlice } from '@reduxjs/toolkit'
+import { match, P } from 'ts-pattern'
 
 import type { RootState } from '@/renderer/src/redux/store'
 import type {
@@ -179,9 +180,14 @@ function getSkillProtection(
     if (isListed || (record === null && !protectable.includes(path))) continue
     folders.push({ path, record })
   }
-  if (folders.length === 0) return null
-
-  return { state: getSkillState(folders), folders }
+  // folders is ProtectionFolder[].
+  return match(folders)
+    .with([], () => null)
+    .with([P._, ...P.array()], () => ({
+      state: getSkillState(folders),
+      folders,
+    }))
+    .exhaustive()
 }
 
 /** Sum up the folders of one skill. The worst news wins. */
@@ -216,7 +222,13 @@ export const selectProtectionByName = createSelector(
     const protectionByName = new Map<SkillName, SkillProtection>()
     for (const skill of skills) {
       const protection = getSkillProtection(skill, recordByPath)
-      if (protection) protectionByName.set(skill.name, protection)
+      // protection is SkillProtection | null.
+      match(protection)
+        .with(P.nonNullable, (protection) => {
+          protectionByName.set(skill.name, protection)
+        })
+        .with(null, () => undefined)
+        .exhaustive()
     }
     return protectionByName
   },
@@ -285,12 +297,23 @@ function isGuardedSlot(
   records: readonly ProtectionStatus[],
 ): boolean {
   // A broken link is counted by the record that it waits for.
-  if (slot.status === 'missing' || slot.status === 'broken') return false
-  const folder = slot.isLocal ? slot.linkPath : slot.targetPath
-  return records.some(
-    ({ state, scanPaths }) =>
-      folder !== undefined && state !== 'missing' && scanPaths.includes(folder),
-  )
+  // slot.status is SymlinkStatus.
+  return match(slot.status)
+    .with('missing', 'broken', () => false)
+    .with('valid', 'inaccessible', () => {
+      // slot.isLocal is boolean.
+      const folder = match(slot.isLocal)
+        .with(true, () => slot.linkPath)
+        .with(false, () => slot.targetPath)
+        .exhaustive()
+      return records.some(
+        ({ state, scanPaths }) =>
+          folder !== undefined &&
+          state !== 'missing' &&
+          scanPaths.includes(folder),
+      )
+    })
+    .exhaustive()
 }
 
 /**

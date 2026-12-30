@@ -9,6 +9,7 @@ import {
 import type React from 'react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { Card, CardContent } from '@/renderer/src/components/ui/card'
@@ -113,18 +114,33 @@ export const SourceCard = function SourceCard(): React.ReactElement {
   const handleContextMenu = (e: React.MouseEvent): void => {
     e.preventDefault()
     e.stopPropagation()
-    if (!sourceStats) return
-    setContextOpen(true)
+    // sourceStats is SourceStats | null.
+    return match(sourceStats)
+      .with(null, () => undefined)
+      .with(P.nonNullable, () => {
+        setContextOpen(true)
+      })
+      .exhaustive()
   }
 
   const handleRevealInFinder = (): void => {
-    if (!sourceStats) return
-    void revealInFinder(sourceStats.path)
+    // sourceStats is SourceStats | null.
+    return match(sourceStats)
+      .with(null, () => undefined)
+      .with(P.nonNullable, (sourceStats) => {
+        void revealInFinder(sourceStats.path)
+      })
+      .exhaustive()
   }
 
   const handleOpenInTerminal = (): void => {
-    if (!sourceStats) return
-    void openInTerminal(sourceStats.path)
+    // sourceStats is SourceStats | null.
+    return match(sourceStats)
+      .with(null, () => undefined)
+      .with(P.nonNullable, (sourceStats) => {
+        void openInTerminal(sourceStats.path)
+      })
+      .exhaustive()
   }
 
   const handleContextOpenChange = (open: boolean): void => {
@@ -201,16 +217,20 @@ export const SourceCard = function SourceCard(): React.ReactElement {
                   ref={refreshButtonRef}
                   variant="ghost"
                   size="icon"
-                  aria-label={
-                    isRefreshing
-                      ? 'Refreshing skills and agent status'
-                      : 'Refresh skills and agent status'
-                  }
+                  // isRefreshing is boolean.
+                  aria-label={match(isRefreshing)
+                    .with(true, () => 'Refreshing skills and agent status')
+                    .with(false, () => 'Refresh skills and agent status')
+                    .exhaustive()}
                   onClick={handleRefreshClick}
                   disabled={isRefreshing}
                 >
                   <RefreshCw
-                    className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`}
+                    // isRefreshing is boolean.
+                    className={`h-3 w-3 ${match(isRefreshing)
+                      .with(true, () => 'animate-spin')
+                      .with(false, () => '')
+                      .exhaustive()}`}
                   />
                 </Button>
                 {/* Kebab uses asChild so the Button itself becomes the trigger — */}
@@ -231,25 +251,36 @@ export const SourceCard = function SourceCard(): React.ReactElement {
             </div>
             <div className="hover:text-primary transition-colors">
               <p className="text-sm font-medium truncate">~/.agents/skills</p>
-              {sourceStats &&
-                (sourceStats.isUnreadable ? (
-                  // A folder we could not open must never be reported as "0 skills" —
-                  // that reads as "you have no skills" and sends users reinstalling.
-                  // `needs-review` is DESIGN.md's token for a state like this;
-                  // the `text-amber-300` exception is only for badge text sitting
-                  // on an amber tint, and this notice has no background.
-                  <div className="mt-2 text-xs text-needs-review">
-                    Folder could not be read — check its permissions
-                  </div>
-                ) : (
-                  <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
-                    <span>
-                      {sourceStats.skillCount}{' '}
-                      {pluralize(sourceStats.skillCount, 'skill')}
-                    </span>
-                    <span>{sourceStats.totalSize}</span>
-                  </div>
-                ))}
+              {
+                // sourceStats is SourceStats | null.
+                // sourceStats.isUnreadable is boolean | undefined.
+                match(sourceStats)
+                  .with(P.nonNullable, (sourceStats) =>
+                    match(sourceStats.isUnreadable)
+                      .with(true, () => (
+                        // A folder we could not open must never be reported as "0 skills" —
+                        // that reads as "you have no skills" and sends users reinstalling.
+                        // `needs-review` is DESIGN.md's token for a state like this;
+                        // the `text-amber-300` exception is only for badge text sitting
+                        // on an amber tint, and this notice has no background.
+                        <div className="mt-2 text-xs text-needs-review">
+                          Folder could not be read — check its permissions
+                        </div>
+                      ))
+                      .with(undefined, false, () => (
+                        <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
+                          <span>
+                            {sourceStats.skillCount}{' '}
+                            {pluralize(sourceStats.skillCount, 'skill')}
+                          </span>
+                          <span>{sourceStats.totalSize}</span>
+                        </div>
+                      ))
+                      .exhaustive(),
+                  )
+                  .with(null, () => null)
+                  .exhaustive()
+              }
             </div>
           </CardContent>
         </Card>
@@ -269,14 +300,20 @@ export const SourceCard = function SourceCard(): React.ReactElement {
       </DropdownMenu>
       {/* Outside the card: React events of a dialog bubble to its React parents, so
         a click in it would clear the filters. */}
-      {skillLock && (
-        <SkillLockDialog
-          path={skillLock.path}
-          open={skillLock.isOpen}
-          onOpenChange={(isOpen) => setSkillLock({ ...skillLock, isOpen })}
-          onCloseAutoFocus={handleSkillLockCloseAutoFocus}
-        />
-      )}
+      {
+        // skillLock is { path: AbsolutePath; isOpen: boolean; } | null.
+        match(skillLock)
+          .with(P.nonNullable, (skillLock) => (
+            <SkillLockDialog
+              path={skillLock.path}
+              open={skillLock.isOpen}
+              onOpenChange={(isOpen) => setSkillLock({ ...skillLock, isOpen })}
+              onCloseAutoFocus={handleSkillLockCloseAutoFocus}
+            />
+          ))
+          .with(null, () => null)
+          .exhaustive()
+      }
     </>
   )
 }

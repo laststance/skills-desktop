@@ -1,6 +1,6 @@
 import { ExternalLink } from 'lucide-react'
 import type React from 'react'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
@@ -94,17 +94,29 @@ export const SourceLink = function SourceLink({
         event: React.MouseEvent<HTMLButtonElement>,
       ): void => {
         event.stopPropagation()
-        if (event.altKey) {
-          const exclude = (): void => {
-            dispatch(excludeSource(source))
-          }
-          if (onExclude) onExclude(exclude)
-          else exclude()
-          return
-        }
-        // Replace active repo filters with this focused "show me this repo"
-        // jump, rather than adding another filter to the existing selection.
-        dispatch(showOnlySource(source))
+        // event.altKey is boolean.
+        return match(event.altKey)
+          .with(true, () => {
+            const exclude = (): void => {
+              dispatch(excludeSource(source))
+            }
+            // onExclude is ((change: () => void) => void) | undefined.
+            match(onExclude)
+              .with(P.nonNullable, (onExclude) => {
+                onExclude(exclude)
+              })
+              .with(undefined, () => {
+                exclude()
+              })
+              .exhaustive()
+            return
+          })
+          .with(false, () => {
+            // Replace active repo filters with this focused "show me this repo"
+            // jump, rather than adding another filter to the existing selection.
+            dispatch(showOnlySource(source))
+          })
+          .exhaustive()
       }
 
       const handleExternalClick = (
@@ -118,25 +130,31 @@ export const SourceLink = function SourceLink({
         // "Installed list"), so a long name truncates before the GitHub icon
         // and `title` keeps it whole.
         <span className="inline-flex max-w-full items-center gap-1">
-          {repoFilterSuspended ? (
-            <span
-              className="min-w-0 truncate text-sm text-muted-foreground"
-              title={source}
-            >
-              {source}
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={handleFilterClick}
-              data-source-filter
-              aria-label={`Filter skills by repository ${source}`}
-              title={`${source}\nOption-click to exclude`}
-              className="min-w-0 truncate text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              {source}
-            </button>
-          )}
+          {
+            // repoFilterSuspended is boolean.
+            match(repoFilterSuspended)
+              .with(true, () => (
+                <span
+                  className="min-w-0 truncate text-sm text-muted-foreground"
+                  title={source}
+                >
+                  {source}
+                </span>
+              ))
+              .with(false, () => (
+                <button
+                  type="button"
+                  onClick={handleFilterClick}
+                  data-source-filter
+                  aria-label={`Filter skills by repository ${source}`}
+                  title={`${source}\nOption-click to exclude`}
+                  className="min-w-0 truncate text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  {source}
+                </button>
+              ))
+              .exhaustive()
+          }
           <a
             href={href}
             target="_blank"

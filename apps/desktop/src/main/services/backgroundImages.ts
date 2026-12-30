@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 
 import { app } from 'electron'
 import sharp from 'sharp'
+import { match, P } from 'ts-pattern'
 
 import {
   BACKGROUND_CHUNK_HEADER_BYTES,
@@ -248,11 +249,16 @@ function assertCompleteChunk(end: number, containerEnd: number): void {
  * @example assertStaticChunk(kind === 'acTL')
  */
 function assertStaticChunk(animated: boolean): void {
-  if (animated)
-    throw new BackgroundImageError(
-      'invalid-image',
-      'Animated PNG and WebP images are not supported. Choose a static image.',
-    )
+  // animated is boolean.
+  return match(animated)
+    .with(true, () => {
+      throw new BackgroundImageError(
+        'invalid-image',
+        'Animated PNG and WebP images are not supported. Choose a static image.',
+      )
+    })
+    .with(false, () => undefined)
+    .exhaustive()
 }
 
 /** Walks PNG chunks for {@link staticImageFormat}; acTL is authoritative even when Sharp reports one page.
@@ -447,12 +453,16 @@ async function writePreview(
  */
 function getDraft(draftId: BackgroundDraftId): BackgroundDraft {
   const draft = drafts.get(BackgroundDraftIdSchema.parse(draftId))
-  if (!draft)
-    throw new BackgroundImageError(
-      'source-missing',
-      'This upload draft has expired. Choose the image again.',
-    )
-  return draft
+  // draft is BackgroundDraft | undefined.
+  return match(draft)
+    .with(undefined, () => {
+      throw new BackgroundImageError(
+        'source-missing',
+        'This upload draft has expired. Choose the image again.',
+      )
+    })
+    .with(P.nonNullable, (draft) => draft)
+    .exhaustive()
 }
 
 /** Copies and validates native-picker input for {@link registerBackgroundHandlers}, keeping originals app-owned.
@@ -555,13 +565,19 @@ export function claimBackgroundDraft(
   draftId: BackgroundDraftId,
 ): BackgroundUpload {
   const draft = getDraft(draftId)
-  if (draft.claimed)
-    throw new BackgroundImageError(
-      'source-missing',
-      'This upload is already being applied.',
-    )
-  draft.claimed = true
-  return draft.upload
+  // draft.claimed is boolean.
+  return match(draft.claimed)
+    .with(true, () => {
+      throw new BackgroundImageError(
+        'source-missing',
+        'This upload is already being applied.',
+      )
+    })
+    .with(false, () => {
+      draft.claimed = true
+      return draft.upload
+    })
+    .exhaustive()
 }
 
 /** Cancels gallery-owned tokens while accepted Main-owned inputs survive late Cancel/close messages.
@@ -604,23 +620,33 @@ export async function publishBackgroundDraft(
 ): Promise<BackgroundUpload> {
   return queueImageProcessing(async () => {
     const draft = getDraft(draftId)
-    if (!draft.claimed)
-      throw new BackgroundImageError(
-        'source-missing',
-        'The upload has not been accepted.',
-      )
-    if (!draft.published) {
-      const target = uploadDirectory(draft.upload.id)
-      await fs.mkdir(join(backgroundDirectory(), 'uploads'), {
-        recursive: true,
-        mode: BACKGROUND_DIRECTORY_MODE,
+    // draft.claimed is boolean.
+    return match(draft.claimed)
+      .with(false, async () => {
+        throw new BackgroundImageError(
+          'source-missing',
+          'The upload has not been accepted.',
+        )
       })
-      // Publish first; a save failure keeps this claimed input available for Retry.
-      await fs.rename(draft.directory, target)
-      draft.directory = target
-      draft.published = true
-    }
-    return draft.upload
+      .with(true, async () => {
+        // draft.published is boolean.
+        await match(draft.published)
+          .with(false, async () => {
+            const target = uploadDirectory(draft.upload.id)
+            await fs.mkdir(join(backgroundDirectory(), 'uploads'), {
+              recursive: true,
+              mode: BACKGROUND_DIRECTORY_MODE,
+            })
+            // Publish first; a save failure keeps this claimed input available for Retry.
+            await fs.rename(draft.directory, target)
+            draft.directory = target
+            draft.published = true
+          })
+          .with(true, async () => undefined)
+          .exhaustive()
+        return draft.upload
+      })
+      .exhaustive()
   })
 }
 
@@ -635,8 +661,13 @@ export async function finishBackgroundDraft(
   const draft = drafts.get(BackgroundDraftIdSchema.parse(draftId))
   drafts.delete(draftId)
   return queueImageProcessing(async () => {
-    if (draft && !committed)
-      await fs.rm(draft.directory, { recursive: true, force: true })
+    // draft is BackgroundDraft | undefined, committed is boolean.
+    await match([draft, committed])
+      .with([P.nonNullable, false], async ([draft]) => {
+        await fs.rm(draft.directory, { recursive: true, force: true })
+      })
+      .with([undefined, P._], [P.nonNullable, true], async () => undefined)
+      .exhaustive()
   })
 }
 
@@ -648,50 +679,65 @@ function localImageInput(
   source: LocalBackgroundSource,
   uploads: readonly BackgroundUpload[],
 ): BackgroundImageInput {
-  if (source.kind === 'builtin') {
-    const photo = bundledBackgrounds.photos.find(
-      (candidate) => candidate.id === source.builtinId,
-    )
-    if (!photo)
-      throw new BackgroundImageError(
-        'source-missing',
-        'This built-in background is unavailable.',
+  // source.kind is 'builtin' | 'upload' | 'upload-draft'.
+  return match(source)
+    .with({ kind: 'builtin' }, (source) => {
+      const photo = bundledBackgrounds.photos.find(
+        (candidate) => candidate.id === source.builtinId,
       )
-    return {
-      path: bundledBackgroundPath(photo.filename),
-      title: photo.name,
-      width: toPixelWidth(photo.width),
-      height: toPixelHeight(photo.height),
-      credit: {
-        photographerName: photo.photographer.name,
-        photographerUrl: photo.photographer.url,
-        photoUrl: photo.source.url,
-      },
-    }
-  }
-  if (source.kind === 'upload-draft') {
-    const draft = getDraft(source.draftId)
-    return {
-      path: toAbsolutePath(join(draft.directory, 'original')),
-      title: draft.upload.title,
-      width: draft.upload.width,
-      height: draft.upload.height,
-      credit: null,
-    }
-  }
-  const upload = uploads.find((candidate) => candidate.id === source.uploadId)
-  if (!upload)
-    throw new BackgroundImageError(
-      'source-missing',
-      'This image was removed from your library. Choose another image.',
-    )
-  return {
-    path: toAbsolutePath(join(uploadDirectory(upload.id), 'original')),
-    title: upload.title,
-    width: upload.width,
-    height: upload.height,
-    credit: null,
-  }
+      // photo can be undefined.
+      return match(photo)
+        .with(undefined, () => {
+          throw new BackgroundImageError(
+            'source-missing',
+            'This built-in background is unavailable.',
+          )
+        })
+        .with(P.nonNullable, (photo) => ({
+          path: bundledBackgroundPath(photo.filename),
+          title: photo.name,
+          width: toPixelWidth(photo.width),
+          height: toPixelHeight(photo.height),
+          credit: {
+            photographerName: photo.photographer.name,
+            photographerUrl: photo.photographer.url,
+            photoUrl: photo.source.url,
+          },
+        }))
+        .exhaustive()
+    })
+    .with({ kind: 'upload-draft' }, (source) => {
+      const draft = getDraft(source.draftId)
+      return {
+        path: toAbsolutePath(join(draft.directory, 'original')),
+        title: draft.upload.title,
+        width: draft.upload.width,
+        height: draft.upload.height,
+        credit: null,
+      }
+    })
+    .with({ kind: 'upload' }, (source) => {
+      const upload = uploads.find(
+        (candidate) => candidate.id === source.uploadId,
+      )
+      // upload can be undefined.
+      return match(upload)
+        .with(undefined, () => {
+          throw new BackgroundImageError(
+            'source-missing',
+            'This image was removed from your library. Choose another image.',
+          )
+        })
+        .with(P.nonNullable, (upload) => ({
+          path: toAbsolutePath(join(uploadDirectory(upload.id), 'original')),
+          title: upload.title,
+          width: upload.width,
+          height: upload.height,
+          credit: null,
+        }))
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /** Supplies catalog metadata to {@link applyBackground}, without exposing original files to either renderer.
@@ -776,77 +822,90 @@ export async function getBackgroundPreview(
 ): Promise<BackgroundPreview> {
   const previewRequestId = ++latestPreviewRequestId
   const input = localImageInput(source, uploads)
-  if (source.kind === 'upload-draft')
-    return {
+  // source.kind is 'builtin' | 'upload' | 'upload-draft'.
+  return match(source)
+    .with({ kind: 'upload-draft' }, (source) => ({
       source,
       title: input.title,
       width: input.width,
       height: input.height,
       image: getDraft(source.draftId).preview,
       credit: null,
-    }
-  return queueImageProcessing(async () => {
-    // Skip old editor selections before reading/decoding; accepted displays and imports own separate work.
-    if (previewRequestId !== latestPreviewRequestId)
-      throw new BackgroundImageError(
-        'source-missing',
-        'This image preview was superseded by a newer selection.',
-      )
-    if (source.kind === 'upload')
-      return {
-        source,
-        title: input.title,
-        width: input.width,
-        height: input.height,
-        image: await imageDescriptor(
-          toAbsolutePath(
-            join(uploadDirectory(source.uploadId), 'preview.webp'),
-          ),
-          BACKGROUND_PREVIEW_LONG_EDGE_PX,
-        ),
-        credit: null,
-      }
-    const cached = builtinPreviews.get(source.builtinId)
-    if (cached) return cached
-    const bytes = await readBoundedImage(input.path)
-    const { data, info } = await sharp(bytes, {
-      failOn: 'warning',
-      limitInputPixels: BACKGROUND_MAX_UPLOAD_PIXELS,
-    })
-      .autoOrient()
-      .resize({
-        width: BACKGROUND_PREVIEW_LONG_EDGE_PX,
-        height: BACKGROUND_PREVIEW_LONG_EDGE_PX,
-        fit: 'inside',
-        withoutEnlargement: true,
-      })
-      .webp({
-        quality: BACKGROUND_WEBP_QUALITY,
-        effort: BACKGROUND_WEBP_EFFORT,
-      })
-      .toBuffer({ resolveWithObject: true })
-    if (data.length > BACKGROUND_MAX_UPLOAD_BYTES)
-      throw new BackgroundImageError(
-        'invalid-image',
-        'The background preview is too large.',
-      )
-    const preview: BackgroundPreview = {
-      source,
-      title: input.title,
-      width: input.width,
-      height: input.height,
-      image: {
-        url: toBackgroundImageUrl(
-          `data:image/webp;base64,${data.toString('base64')}`,
-        ),
-        width: toPixelWidth(info.width),
-        height: toPixelHeight(info.height),
-      },
-      credit: input.credit,
-    }
-    builtinPreviews.set(source.builtinId, preview)
-    return preview
-  })
+    }))
+    .with({ kind: 'builtin' }, { kind: 'upload' }, async (source) =>
+      queueImageProcessing(async () => {
+        // Skip old editor selections before reading/decoding; accepted displays and imports own separate work.
+        if (previewRequestId !== latestPreviewRequestId)
+          throw new BackgroundImageError(
+            'source-missing',
+            'This image preview was superseded by a newer selection.',
+          )
+        // source.kind is 'builtin' | 'upload'.
+        return match(source)
+          .with({ kind: 'upload' }, async (source) => ({
+            source,
+            title: input.title,
+            width: input.width,
+            height: input.height,
+            image: await imageDescriptor(
+              toAbsolutePath(
+                join(uploadDirectory(source.uploadId), 'preview.webp'),
+              ),
+              BACKGROUND_PREVIEW_LONG_EDGE_PX,
+            ),
+            credit: null,
+          }))
+          .with({ kind: 'builtin' }, async (source) => {
+            const cached = builtinPreviews.get(source.builtinId)
+            // cached is BackgroundPreview | undefined.
+            return match(cached)
+              .with(P.nonNullable, async (cached) => cached)
+              .with(undefined, async () => {
+                const bytes = await readBoundedImage(input.path)
+                const { data, info } = await sharp(bytes, {
+                  failOn: 'warning',
+                  limitInputPixels: BACKGROUND_MAX_UPLOAD_PIXELS,
+                })
+                  .autoOrient()
+                  .resize({
+                    width: BACKGROUND_PREVIEW_LONG_EDGE_PX,
+                    height: BACKGROUND_PREVIEW_LONG_EDGE_PX,
+                    fit: 'inside',
+                    withoutEnlargement: true,
+                  })
+                  .webp({
+                    quality: BACKGROUND_WEBP_QUALITY,
+                    effort: BACKGROUND_WEBP_EFFORT,
+                  })
+                  .toBuffer({ resolveWithObject: true })
+                if (data.length > BACKGROUND_MAX_UPLOAD_BYTES)
+                  throw new BackgroundImageError(
+                    'invalid-image',
+                    'The background preview is too large.',
+                  )
+                const preview: BackgroundPreview = {
+                  source,
+                  title: input.title,
+                  width: input.width,
+                  height: input.height,
+                  image: {
+                    url: toBackgroundImageUrl(
+                      `data:image/webp;base64,${data.toString('base64')}`,
+                    ),
+                    width: toPixelWidth(info.width),
+                    height: toPixelHeight(info.height),
+                  },
+                  credit: input.credit,
+                }
+                builtinPreviews.set(source.builtinId, preview)
+                return preview
+              })
+              .exhaustive()
+          })
+          .exhaustive()
+      }),
+    )
+    .exhaustive()
 }
 
 /** Extracts real original pixels for {@link applyBackground}, publishing a bounded local crop before its settings reference.
@@ -860,68 +919,81 @@ export async function prepareBackgroundDisplay(
   isCurrent: () => boolean,
 ): Promise<PreparedBackgroundDisplay | null> {
   return queueImageProcessing(async () => {
-    if (!isCurrent()) return null
-    const input = localImageInput(source, uploads)
-    const pixels = backgroundCropPixels(crop, input.width, input.height)
-    if (!pixels?.isLargeEnough)
-      throw new BackgroundImageError(
-        'invalid-crop',
-        'The crop needs a long edge of at least 1920 px and a short edge of at least 1080 px.',
-      )
-    const bytes = await readBoundedImage(input.path)
-    const dimensions = await validateBackgroundImage(bytes)
-    if (dimensions.width !== input.width || dimensions.height !== input.height)
-      throw new BackgroundImageError(
-        'invalid-image',
-        'The original image changed. Choose the image again.',
-      )
-    if (!isCurrent()) return null
-    const displayId = toBackgroundDisplayId(randomUUID())
-    const stagingDirectory = join(backgroundDirectory(), 'display-staging')
-    const temporaryPath = toAbsolutePath(
-      join(stagingDirectory, `${displayId}.webp`),
-    )
-    const targetDirectory = join(backgroundDirectory(), 'displays')
-    const target = join(targetDirectory, `${displayId}.webp`)
-    try {
-      await fs.mkdir(stagingDirectory, {
-        recursive: true,
-        mode: BACKGROUND_DIRECTORY_MODE,
+    // isCurrent() is boolean.
+    return match(isCurrent())
+      .with(false, async () => null)
+      .with(true, async () => {
+        const input = localImageInput(source, uploads)
+        const pixels = backgroundCropPixels(crop, input.width, input.height)
+        if (!pixels?.isLargeEnough)
+          throw new BackgroundImageError(
+            'invalid-crop',
+            'The crop needs a long edge of at least 1920 px and a short edge of at least 1080 px.',
+          )
+        const bytes = await readBoundedImage(input.path)
+        const dimensions = await validateBackgroundImage(bytes)
+        if (
+          dimensions.width !== input.width ||
+          dimensions.height !== input.height
+        )
+          throw new BackgroundImageError(
+            'invalid-image',
+            'The original image changed. Choose the image again.',
+          )
+        if (!isCurrent()) return null
+        const displayId = toBackgroundDisplayId(randomUUID())
+        const stagingDirectory = join(backgroundDirectory(), 'display-staging')
+        const temporaryPath = toAbsolutePath(
+          join(stagingDirectory, `${displayId}.webp`),
+        )
+        const targetDirectory = join(backgroundDirectory(), 'displays')
+        const target = join(targetDirectory, `${displayId}.webp`)
+        try {
+          await fs.mkdir(stagingDirectory, {
+            recursive: true,
+            mode: BACKGROUND_DIRECTORY_MODE,
+          })
+          const { left, top, width, height } = pixels
+          await sharp(bytes, {
+            failOn: 'warning',
+            limitInputPixels: BACKGROUND_MAX_UPLOAD_PIXELS,
+          })
+            .autoOrient()
+            .extract({ left, top, width, height })
+            .resize({
+              width: BACKGROUND_DISPLAY_LONG_EDGE_PX,
+              height: BACKGROUND_DISPLAY_LONG_EDGE_PX,
+              fit: 'inside',
+              withoutEnlargement: true,
+            })
+            .toColourspace('srgb')
+            .webp({
+              quality: BACKGROUND_WEBP_QUALITY,
+              effort: BACKGROUND_WEBP_EFFORT,
+            })
+            .toFile(temporaryPath)
+          await fs.chmod(temporaryPath, BACKGROUND_FILE_MODE)
+          const image = await imageDescriptor(
+            temporaryPath,
+            BACKGROUND_DISPLAY_LONG_EDGE_PX,
+          )
+          // isCurrent() is boolean.
+          return await match(isCurrent())
+            .with(false, async () => null)
+            .with(true, async () => {
+              await fs.mkdir(targetDirectory, {
+                recursive: true,
+                mode: BACKGROUND_DIRECTORY_MODE,
+              })
+              await fs.rename(temporaryPath, target)
+              return { displayId, image }
+            })
+            .exhaustive()
+        } finally {
+          await fs.rm(temporaryPath, { force: true })
+        }
       })
-      const { left, top, width, height } = pixels
-      await sharp(bytes, {
-        failOn: 'warning',
-        limitInputPixels: BACKGROUND_MAX_UPLOAD_PIXELS,
-      })
-        .autoOrient()
-        .extract({ left, top, width, height })
-        .resize({
-          width: BACKGROUND_DISPLAY_LONG_EDGE_PX,
-          height: BACKGROUND_DISPLAY_LONG_EDGE_PX,
-          fit: 'inside',
-          withoutEnlargement: true,
-        })
-        .toColourspace('srgb')
-        .webp({
-          quality: BACKGROUND_WEBP_QUALITY,
-          effort: BACKGROUND_WEBP_EFFORT,
-        })
-        .toFile(temporaryPath)
-      await fs.chmod(temporaryPath, BACKGROUND_FILE_MODE)
-      const image = await imageDescriptor(
-        temporaryPath,
-        BACKGROUND_DISPLAY_LONG_EDGE_PX,
-      )
-      if (!isCurrent()) return null
-      await fs.mkdir(targetDirectory, {
-        recursive: true,
-        mode: BACKGROUND_DIRECTORY_MODE,
-      })
-      await fs.rename(temporaryPath, target)
-      return { displayId, image }
-    } finally {
-      await fs.rm(temporaryPath, { force: true })
-    }
+      .exhaustive()
   })
 }
 

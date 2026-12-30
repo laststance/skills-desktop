@@ -8,6 +8,7 @@ import type {
   UnsplashClient,
   UnsplashPhoto,
 } from '@skills-desktop/unsplash-contract'
+import { match } from 'ts-pattern'
 
 import {
   BACKGROUND_HTTP_TIMEOUT_MS,
@@ -144,11 +145,15 @@ export function backgroundPhotoUrl(
   url.searchParams.set('ixid', ixid)
   url.searchParams.set('fm', 'jpg')
   url.searchParams.set('q', String(BACKGROUND_REMOTE_JPEG_QUALITY))
-  if (preview) {
-    url.searchParams.set('w', String(BACKGROUND_PREVIEW_LONG_EDGE_PX))
-    url.searchParams.set('h', String(BACKGROUND_PREVIEW_LONG_EDGE_PX))
-    url.searchParams.set('fit', 'max')
-  }
+  // preview is boolean.
+  match(preview)
+    .with(true, () => {
+      url.searchParams.set('w', String(BACKGROUND_PREVIEW_LONG_EDGE_PX))
+      url.searchParams.set('h', String(BACKGROUND_PREVIEW_LONG_EDGE_PX))
+      url.searchParams.set('fit', 'max')
+    })
+    .with(false, () => undefined)
+    .exhaustive()
   return toBackgroundImageUrl(url.href)
 }
 
@@ -248,19 +253,24 @@ export async function prepareOnlineBackground(
   crop: BackgroundCrop,
   isCurrent?: () => boolean,
 ): Promise<BackgroundImageDescriptor> {
-  if (
-    !backgroundCropPixels(
+  // the value is boolean | undefined.
+  return match(
+    backgroundCropPixels(
       crop,
       toPixelWidth(photo.width),
       toPixelHeight(photo.height),
-    )?.isLargeEnough
-  ) {
-    throw new BackgroundImageError(
-      'invalid-crop',
-      'The crop needs a long edge of at least 1920 px and a short edge of at least 1080 px.',
+    )?.isLargeEnough,
+  )
+    .with(undefined, false, () => {
+      throw new BackgroundImageError(
+        'invalid-crop',
+        'The crop needs a long edge of at least 1920 px and a short edge of at least 1080 px.',
+      )
+    })
+    .with(true, async () =>
+      downloadBackgroundDescriptor(photo, false, isCurrent),
     )
-  }
-  return downloadBackgroundDescriptor(photo, false, isCurrent)
+    .exhaustive()
 }
 
 /** Sends the sole Apply side effect through the shared oRPC contract, without automatic retries or caching.

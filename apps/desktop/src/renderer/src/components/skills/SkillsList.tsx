@@ -1,6 +1,7 @@
 import { SearchX } from 'lucide-react'
 import type React from 'react'
 import { useLayoutEffect, useRef } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { useInitialEffect } from '@/renderer/src/hooks/useInitialEffect'
@@ -66,24 +67,39 @@ function getPendingFocus(
   next: Skill | undefined,
   isListEmpty: boolean,
 ): PendingFocus {
-  if (control === 'category') {
-    return next
-      ? {
+  // control is FilteredEditControl.
+  // next is Skill | undefined.
+  return match(control)
+    .with('category', () =>
+      match(next)
+        .with(P.nonNullable, (next) => ({
           rowName: next.name,
           selector: `[data-category-for="${CSS.escape(next.name)}"]`,
-        }
-      : { rowName: null, selector: '#installed-bookmark-category-filter' }
-  }
-  if (next) {
-    return {
-      rowName: next.name,
-      selector: `[data-skill-name="${CSS.escape(next.name)}"] [data-source-filter]`,
-    }
-  }
-  return {
-    rowName: null,
-    selector: isListEmpty ? `#${SHOW_HIDDEN_MATCHES_ID}` : '#main-content',
-  }
+        }))
+        .with(undefined, () => ({
+          rowName: null,
+          selector: '#installed-bookmark-category-filter',
+        }))
+        .exhaustive(),
+    )
+    .with('source', () => {
+      // next is Skill | undefined.
+      return match(next)
+        .with(P.nonNullable, (next) => ({
+          rowName: next.name,
+          selector: `[data-skill-name="${CSS.escape(next.name)}"] [data-source-filter]`,
+        }))
+        .with(undefined, () => ({
+          rowName: null,
+          // isListEmpty is boolean.
+          selector: match(isListEmpty)
+            .with(true, () => `#${SHOW_HIDDEN_MATCHES_ID}`)
+            .with(false, () => '#main-content')
+            .exhaustive(),
+        }))
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -119,9 +135,11 @@ function HiddenMatches({
 }): React.ReactElement {
   const dispatch = useAppDispatch()
   const hasSearch = searchQuery.length > 0
-  const noun = hasSearch
-    ? pluralize(hiddenMatchCount, 'match', 'matches')
-    : pluralize(hiddenMatchCount, 'skill')
+  // hasSearch is boolean.
+  const noun = match(hasSearch)
+    .with(true, () => pluralize(hiddenMatchCount, 'match', 'matches'))
+    .with(false, () => pluralize(hiddenMatchCount, 'skill'))
+    .exhaustive()
 
   const handleShowHidden = (): void => {
     dispatch(clearSelectedSources())
@@ -197,19 +215,33 @@ function EmptyFilterMessage(): React.ReactElement {
           excludedSkillTypeFilters,
         })}
       </p>
-      {isTypeFiltered ? (
-        <Button variant="ghost" size="sm" onClick={handleShowAllTypes}>
-          Show all types
-        </Button>
-      ) : selectedAgentId !== null ? (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => dispatch(setCleanupAgentTarget(selectedAgentId))}
-        >
-          Cleanup missing skills…
-        </Button>
-      ) : null}
+      {
+        // isTypeFiltered is boolean.
+        // selectedAgentId is AgentId | null.
+        match(isTypeFiltered)
+          .with(true, () => (
+            <Button variant="ghost" size="sm" onClick={handleShowAllTypes}>
+              Show all types
+            </Button>
+          ))
+          .with(false, () =>
+            match(selectedAgentId)
+              .with(P.nonNullable, (selectedAgentId) => (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    dispatch(setCleanupAgentTarget(selectedAgentId))
+                  }
+                >
+                  Cleanup missing skills…
+                </Button>
+              ))
+              .with(null, () => null)
+              .exhaustive(),
+          )
+          .exhaustive()
+      }
     </div>
   )
 }
@@ -263,12 +295,20 @@ export const SkillsList = function SkillsList({
     if (pendingFocus.current === undefined) return
     const { rowName, selector } = pendingFocus.current
     // The Inspector repeats some card controls, so a card's is sought in the list only.
-    const scope = rowName === null ? document : grid.current?.element
+    // rowName is SkillName | null.
+    const scope = match(rowName)
+      .with(null, () => document)
+      .with(P.nonNullable, () => grid.current?.element)
+      .exhaustive()
     const control = scope?.querySelector<HTMLElement>(selector)
-    if (control) {
-      control.focus()
-      pendingFocus.current = undefined
-    }
+    // control is HTMLElement | null | undefined.
+    match(control)
+      .with(P.nonNullable, (control) => {
+        control.focus()
+        pendingFocus.current = undefined
+      })
+      .with(P.nullish, () => undefined)
+      .exhaustive()
   }
   useLayoutEffect(() => {
     if (pendingFocus.current === undefined) return
@@ -288,97 +328,111 @@ export const SkillsList = function SkillsList({
     dispatch(setSearchQuery(toSearchQuery('')))
   }
 
-  if (loading && skills.length === 0) {
-    return (
+  // loading is boolean, skills is Skill[].
+  return match([loading, skills])
+    .with([true, []], () => (
       <div className="flex items-center justify-center py-12">
         <div className="text-muted-foreground">Loading skills…</div>
       </div>
-    )
-  }
+    ))
+    .with([false, P._], [true, [P._, ...P.array()]], () => {
+      // error is string | null.
+      return match(error)
+        .with(null, '', () => {
+          // Before the category check: with a category active, the repository filter
+          // can still be the only thing between the user and the row.
+          if (filteredSkills.length === 0 && hiddenMatchCount > 0) {
+            return (
+              <EmptyList>
+                <HiddenMatches
+                  hiddenMatchCount={hiddenMatchCount}
+                  searchQuery={searchQuery}
+                  onClearSearch={handleClearSearch}
+                />
+              </EmptyList>
+            )
+          }
 
-  if (error) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-destructive">{error}</div>
-      </div>
-    )
-  }
+          if (filteredSkills.length === 0 && filter !== ALL_CATEGORIES) {
+            return (
+              <EmptyList>
+                <EmptyCategoryFilter surface="installed" />
+              </EmptyList>
+            )
+          }
 
-  // Before the category check: with a category active, the repository filter
-  // can still be the only thing between the user and the row.
-  if (filteredSkills.length === 0 && hiddenMatchCount > 0) {
-    return (
-      <EmptyList>
-        <HiddenMatches
-          hiddenMatchCount={hiddenMatchCount}
-          searchQuery={searchQuery}
-          onClearSearch={handleClearSearch}
-        />
-      </EmptyList>
-    )
-  }
+          // skills is Skill[].
+          return match(skills)
+            .with([], () => (
+              <EmptyList>
+                <div className="flex flex-col items-center justify-center py-12 text-center">
+                  <p className="text-lg font-medium mb-2">
+                    No skills installed
+                  </p>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Add a skill folder here, then refresh the list.
+                  </p>
+                  <code className="px-3 py-2 bg-muted rounded-md text-sm font-mono">
+                    ~/.agents/skills
+                  </code>
+                </div>
+              </EmptyList>
+            ))
+            .with([P._, ...P.array()], () => {
+              if (filteredSkills.length === 0 && searchQuery.length > 0) {
+                return (
+                  <EmptyList>
+                    <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
+                      <SearchX
+                        className="h-8 w-8 text-muted-foreground/40"
+                        aria-hidden="true"
+                      />
 
-  if (filteredSkills.length === 0 && filter !== ALL_CATEGORIES) {
-    return (
-      <EmptyList>
-        <EmptyCategoryFilter surface="installed" />
-      </EmptyList>
-    )
-  }
+                      <p className="text-sm text-muted-foreground">
+                        No skills match &ldquo;{searchQuery}&rdquo;
+                      </p>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleClearSearch}
+                      >
+                        Clear search
+                      </Button>
+                    </div>
+                  </EmptyList>
+                )
+              }
 
-  if (skills.length === 0) {
-    return (
-      <EmptyList>
-        <div className="flex flex-col items-center justify-center py-12 text-center">
-          <p className="text-lg font-medium mb-2">No skills installed</p>
-          <p className="text-sm text-muted-foreground mb-4">
-            Add a skill folder here, then refresh the list.
-          </p>
-          <code className="px-3 py-2 bg-muted rounded-md text-sm font-mono">
-            ~/.agents/skills
-          </code>
-        </div>
-      </EmptyList>
-    )
-  }
+              // filteredSkills is Skill[].
+              return match(filteredSkills)
+                .with([], () => (
+                  <EmptyList>
+                    <EmptyFilterMessage />
+                  </EmptyList>
+                ))
+                .with([P._, ...P.array()], () => {
+                  if (children) return <>{children}</>
 
-  if (filteredSkills.length === 0 && searchQuery.length > 0) {
-    return (
-      <EmptyList>
-        <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
-          <SearchX
-            className="h-8 w-8 text-muted-foreground/40"
-            aria-hidden="true"
-          />
-
-          <p className="text-sm text-muted-foreground">
-            No skills match &ldquo;{searchQuery}&rdquo;
-          </p>
-          <Button variant="ghost" size="sm" onClick={handleClearSearch}>
-            Clear search
-          </Button>
-        </div>
-      </EmptyList>
-    )
-  }
-
-  if (filteredSkills.length === 0) {
-    return (
-      <EmptyList>
-        <EmptyFilterMessage />
-      </EmptyList>
-    )
-  }
-
-  if (children) return <>{children}</>
-
-  return (
-    <SkillCardGrid
-      gridRef={grid}
-      skills={filteredSkills}
-      hasStatusBadges={!selectedAgentId}
-      onFilteredEdit={editFilteredRow}
-      onCardsRendered={focusRenderedCard}
-    />
-  )
+                  return (
+                    <SkillCardGrid
+                      gridRef={grid}
+                      skills={filteredSkills}
+                      hasStatusBadges={!selectedAgentId}
+                      onFilteredEdit={editFilteredRow}
+                      onCardsRendered={focusRenderedCard}
+                    />
+                  )
+                })
+                .exhaustive()
+            })
+            .exhaustive()
+        })
+        .with(P.string, (error) => (
+          <div className="flex items-center justify-center py-12">
+            <div className="text-destructive">{error}</div>
+          </div>
+        ))
+        .exhaustive()
+    })
+    .exhaustive()
 }

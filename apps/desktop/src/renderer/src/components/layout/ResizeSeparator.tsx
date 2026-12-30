@@ -1,5 +1,6 @@
 import type React from 'react'
 import { Separator, type SeparatorProps } from 'react-resizable-panels'
+import { match } from 'ts-pattern'
 
 import {
   Tooltip,
@@ -31,28 +32,38 @@ export const ResizeSeparator = function ResizeSeparator({
       // `no-drag` keeps the edge usable there.
       className={cn(
         'group/edge no-drag relative z-10 outline-none',
-        disabled ? 'w-0' : '-mr-2 w-2 cursor-col-resize',
+        // disabled is boolean.
+        match(disabled)
+          .with(true, () => 'w-0')
+          .with(false, () => '-mr-2 w-2 cursor-col-resize')
+          .exhaustive(),
       )}
       disabled={disabled}
       {...props}
     >
-      {!disabled && (
-        <>
-          <Tooltip>
-            {/* The separator has no `ref` for the trigger, so a child fills it. */}
-            <TooltipTrigger asChild>
-              <div className="absolute inset-0" />
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              Drag to resize, double-click to reset
-            </TooltipContent>
-          </Tooltip>
-          <div
-            data-edge-line
-            className="pointer-events-none absolute inset-y-0 -left-px w-0.5 transition-colors group-hover/edge:bg-primary/50 group-focus-visible/edge:bg-ring group-data-[separator=active]/edge:bg-primary"
-          />
-        </>
-      )}
+      {
+        // disabled is boolean.
+        match(disabled)
+          .with(false, () => (
+            <>
+              <Tooltip>
+                {/* The separator has no `ref` for the trigger, so a child fills it. */}
+                <TooltipTrigger asChild>
+                  <div className="absolute inset-0" />
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  Drag to resize, double-click to reset
+                </TooltipContent>
+              </Tooltip>
+              <div
+                data-edge-line
+                className="pointer-events-none absolute inset-y-0 -left-px w-0.5 transition-colors group-hover/edge:bg-primary/50 group-focus-visible/edge:bg-ring group-data-[separator=active]/edge:bg-primary"
+              />
+            </>
+          ))
+          .with(true, () => null)
+          .exhaustive()
+      }
     </Separator>
   )
 }

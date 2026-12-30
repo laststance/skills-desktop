@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import type { AgentFolderGroup } from '@/renderer/src/redux/slices/uiSlice'
 import { getAgentsReadingDir } from '@/renderer/src/utils/getAgentsReadingDir'
 import { AGENT_DEFINITIONS } from '@/shared/constants'
@@ -28,11 +30,20 @@ export function getDeletableAgentFolders(
     )
 
     // Main revalidates the reviewed identity and resolves shared-path aliases before deletion.
+    // group is AgentFolderGroup.
     return (
-      (group === 'hidden'
-        ? agent.exists && agent.filesystemIdentity?.kind === 'directory'
-        : !agent.exists &&
-          agent.emptyParentFolder?.filesystemIdentity.kind === 'directory') &&
+      match(group)
+        .with(
+          'hidden',
+          () => agent.exists && agent.filesystemIdentity?.kind === 'directory',
+        )
+        .with(
+          'unused',
+          () =>
+            !agent.exists &&
+            agent.emptyParentFolder?.filesystemIdentity.kind === 'directory',
+        )
+        .exhaustive() &&
       definition !== undefined &&
       !sharedScanDirectories.has(definition.scanDir)
     )

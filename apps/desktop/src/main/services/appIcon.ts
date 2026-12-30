@@ -1,4 +1,5 @@
 import { app, nativeImage, systemPreferences, type NativeImage } from 'electron'
+import { match, P } from 'ts-pattern'
 
 import { bundledResourcePath } from '@/main/utils/bundledResourcePath'
 import { DEFAULT_APP_ICON_ID, type AppIconId } from '@/shared/constants'
@@ -30,7 +31,13 @@ export function applyAppIcon(id: AppIconId): void {
   if (process.platform !== 'darwin' || id === appliedIconId) return
   appliedIconId = id
   const image = loadAppIcon(id)
-  if (image) app.dock?.setIcon(image)
+  // image is NativeImage | null.
+  match(image)
+    .with(P.nonNullable, (image) => {
+      app.dock?.setIcon(image)
+    })
+    .with(null, () => undefined)
+    .exhaustive()
 
   // Development, E2E and packaged test runs share the user defaults of the
   // installed app, so they must not change its Dock icon.

@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { AgentCount, BulkCopyToAgentsResult } from '@/shared/types'
 
@@ -39,54 +41,61 @@ export function summarizeBulkCopyResult(
   targetAgentCount: AgentCount,
 ): BulkCopyToastContent {
   // Defensive: callers guard against this, but never fabricate a "success".
-  if (perSkill.length === 0) {
-    return {
+  // perSkill is PerSkillCopyOutcome[].
+  return match(perSkill)
+    .returnType<BulkCopyToastContent>()
+    .with([], () => ({
       tone: 'error',
       title: 'Nothing to copy',
       description: 'No skills were selected.',
-    }
-  }
+    }))
+    .with([P._, ...P.array()], (perSkill) => {
+      const skillCount = perSkill.length
+      const skillWord = pluralize(skillCount, 'skill')
+      const totalCopied = perSkill.reduce(
+        (sum, outcome) => sum + outcome.copied,
+        0,
+      )
+      const failureLines = perSkill.flatMap((outcome) =>
+        outcome.failures.map(
+          (failure) =>
+            `${outcome.skillName} → ${failure.agentId}: ${failure.error}`,
+        ),
+      )
+      const failureCount = failureLines.length
 
-  const skillCount = perSkill.length
-  const skillWord = pluralize(skillCount, 'skill')
-  const totalCopied = perSkill.reduce((sum, outcome) => sum + outcome.copied, 0)
-  const failureLines = perSkill.flatMap((outcome) =>
-    outcome.failures.map(
-      (failure) =>
-        `${outcome.skillName} → ${failure.agentId}: ${failure.error}`,
-    ),
-  )
-  const failureCount = failureLines.length
+      // Nothing landed anywhere — surface as a hard failure.
+      if (totalCopied === 0) {
+        return {
+          tone: 'error',
+          title: `Failed to copy ${skillCount} ${skillWord}`,
+          description:
+            failureLines.join(', ') || 'An unexpected error occurred',
+        }
+      }
 
-  // Nothing landed anywhere — surface as a hard failure.
-  if (totalCopied === 0) {
-    return {
-      tone: 'error',
-      title: `Failed to copy ${skillCount} ${skillWord}`,
-      description: failureLines.join(', ') || 'An unexpected error occurred',
-    }
-  }
+      // Some targets rejected (e.g. destination already exists) — partial success.
+      if (failureCount > 0) {
+        const copyWord = pluralize(failureCount, 'copy', 'copies')
+        const fullySucceeded = perSkill.filter(
+          (outcome) => outcome.failures.length === 0,
+        ).length
+        return {
+          tone: 'warning',
+          title: `Copied ${fullySucceeded} of ${skillCount} ${skillWord}, ${failureCount} ${copyWord} failed`,
+          description: failureLines.join(', '),
+        }
+      }
 
-  // Some targets rejected (e.g. destination already exists) — partial success.
-  if (failureCount > 0) {
-    const copyWord = pluralize(failureCount, 'copy', 'copies')
-    const fullySucceeded = perSkill.filter(
-      (outcome) => outcome.failures.length === 0,
-    ).length
-    return {
-      tone: 'warning',
-      title: `Copied ${fullySucceeded} of ${skillCount} ${skillWord}, ${failureCount} ${copyWord} failed`,
-      description: failureLines.join(', '),
-    }
-  }
-
-  // Every selected skill copied to every chosen agent. Use the authoritative
-  // ticked-agent count for the title rather than inferring it from a skill's
-  // `copied`, so the wording can't drift if the IPC contract ever changes.
-  const agentWord = pluralize(targetAgentCount, 'agent')
-  return {
-    tone: 'success',
-    title: `Copied ${skillCount} ${skillWord} to ${targetAgentCount} ${agentWord}`,
-    description: perSkill.map((outcome) => outcome.skillName).join(', '),
-  }
+      // Every selected skill copied to every chosen agent. Use the authoritative
+      // ticked-agent count for the title rather than inferring it from a skill's
+      // `copied`, so the wording can't drift if the IPC contract ever changes.
+      const agentWord = pluralize(targetAgentCount, 'agent')
+      return {
+        tone: 'success',
+        title: `Copied ${skillCount} ${skillWord} to ${targetAgentCount} ${agentWord}`,
+        description: perSkill.map((outcome) => outcome.skillName).join(', '),
+      }
+    })
+    .exhaustive()
 }

@@ -2,6 +2,8 @@ import { constants, type Dirent } from 'node:fs'
 import { lstat, open, opendir } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
 
+import { match } from 'ts-pattern'
+
 import {
   classifyFile,
   getNormalizedExtension,
@@ -91,7 +93,11 @@ async function collectPreviewFile(
 ): Promise<void> {
   const info = await lstat(path)
   if (state.stopped() || !info.isFile() || info.isSymbolicLink()) return
-  const limit = kind === 'image' ? MAX_IMAGE_FILE_BYTES : MAX_TEXT_FILE_BYTES
+  // kind is 'text' | 'image'.
+  const limit = match(kind)
+    .with('image', () => MAX_IMAGE_FILE_BYTES)
+    .with('text', () => MAX_TEXT_FILE_BYTES)
+    .exhaustive()
   const name = basename(path)
   const file = {
     name: toFileName(name),
@@ -126,11 +132,16 @@ async function visitDiscoveryEntry(
   const path = join(directory.path, entry.name)
   if (entry.isSymbolicLink()) return
   if (entry.isDirectory()) {
-    if (shouldExcludeDir(entry.name)) return
-    if (directory.depth >= MAX_TREE_DEPTH)
-      recordDiscoveryIssue(state, path, 'depth')
-    else state.pending.push({ path, depth: directory.depth + 1 })
-    return
+    // shouldExcludeDir(entry.name) is boolean.
+    return match(shouldExcludeDir(entry.name))
+      .with(true, () => undefined)
+      .with(false, () => {
+        if (directory.depth >= MAX_TREE_DEPTH)
+          recordDiscoveryIssue(state, path, 'depth')
+        else state.pending.push({ path, depth: directory.depth + 1 })
+        return
+      })
+      .exhaustive()
   }
   const kind = classifyFile(entry.name)
   if (!entry.isFile() || kind === 'binary') return
@@ -199,16 +210,21 @@ export async function discoverSkillFiles(
     if (!identity.isDirectory()) return unavailableSkillFiles('missing')
     while (state.pending.length > 0 && !stopped())
       await visitDiscoveryDirectory(state, state.pending.shift()!)
-    if (stopped()) return unavailableSkillFiles('cancelled')
-    const current = await lstat(root)
-    if (current.dev !== identity.dev || current.ino !== identity.ino)
-      return unavailableSkillFiles('missing')
-    state.result.files.sort((a, b) => {
-      if (a.relativePath === 'SKILL.md') return -1
-      if (b.relativePath === 'SKILL.md') return 1
-      return a.relativePath.localeCompare(b.relativePath)
-    })
-    return state.result
+    // stopped() is boolean.
+    return await match(stopped())
+      .with(true, async () => unavailableSkillFiles('cancelled'))
+      .with(false, async () => {
+        const current = await lstat(root)
+        if (current.dev !== identity.dev || current.ino !== identity.ino)
+          return unavailableSkillFiles('missing')
+        state.result.files.sort((a, b) => {
+          if (a.relativePath === 'SKILL.md') return -1
+          if (b.relativePath === 'SKILL.md') return 1
+          return a.relativePath.localeCompare(b.relativePath)
+        })
+        return state.result
+      })
+      .exhaustive()
   } catch (error) {
     return unavailableSkillFiles(skillFilesErrorCode(error))
   }
@@ -328,53 +344,76 @@ export async function readSkillFileDetailed(
         return { status: 'error', code: 'denied' }
     }
     const kind = classifyFile(basename(target))
-    if (kind === 'binary') return { status: 'error', code: 'denied' }
-    const limit = kind === 'image' ? MAX_IMAGE_FILE_BYTES : MAX_TEXT_FILE_BYTES
-    handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
-    const info = await handle.stat()
-    if (!info.isFile()) return { status: 'error', code: 'denied' }
-    if (info.size > limit) return { status: 'error', code: 'limit' }
-    const bytes = Buffer.alloc(Math.min(info.size, limit) + 1)
-    let length = 0
-    // The spare byte detects concurrent growth without allocating the full preview limit.
-    while (length < bytes.length) {
-      const read = await handle.read(bytes, length, bytes.length - length, null)
-      if (read.bytesRead === 0) break
-      length += read.bytesRead
-    }
-    if (length > limit || length > info.size)
-      return { status: 'error', code: 'limit' }
-    const latest = await lstat(root)
-    if (latest.dev !== identity.dev || latest.ino !== identity.ino)
-      return { status: 'error', code: 'missing' }
-    const name = toFileName(basename(target))
-    if (kind === 'image') {
-      const mime = IMAGE_MIME_TYPES[getNormalizedExtension(name)]
-      if (!mime) return { status: 'error', code: 'denied' }
-      return {
-        status: 'ready',
-        kind,
-        data: {
-          name,
-          dataUrl: toDataUrl(
-            `data:${mime};base64,${bytes.subarray(0, length).toString('base64')}`,
-          ),
-          mimeType: toMimeType(mime),
-          size: toFileSizeBytes(length),
-        },
-      }
-    }
-    const content = bytes.subarray(0, length).toString('utf8')
-    return {
-      status: 'ready',
-      kind: 'text',
-      data: {
-        name,
-        content,
-        extension: toFileExtension(getNormalizedExtension(name).slice(1)),
-        lineCount: toLineCount(content.split('\n').length),
-      },
-    }
+    // kind is FilePreviewKind.
+    return await match(kind)
+      .returnType<Promise<SkillFileRead>>()
+      .with('binary', async () => ({ status: 'error', code: 'denied' }))
+      .with('text', 'image', async (kind) => {
+        // kind is 'text' | 'image'.
+        const limit = match(kind)
+          .with('image', () => MAX_IMAGE_FILE_BYTES)
+          .with('text', () => MAX_TEXT_FILE_BYTES)
+          .exhaustive()
+        handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
+        const info = await handle.stat()
+        if (!info.isFile()) return { status: 'error', code: 'denied' }
+        if (info.size > limit) return { status: 'error', code: 'limit' }
+        const bytes = Buffer.alloc(Math.min(info.size, limit) + 1)
+        let length = 0
+        // The spare byte detects concurrent growth without allocating the full preview limit.
+        while (length < bytes.length) {
+          const read = await handle.read(
+            bytes,
+            length,
+            bytes.length - length,
+            null,
+          )
+          if (read.bytesRead === 0) break
+          length += read.bytesRead
+        }
+        if (length > limit || length > info.size)
+          return { status: 'error', code: 'limit' }
+        const latest = await lstat(root)
+        if (latest.dev !== identity.dev || latest.ino !== identity.ino)
+          return { status: 'error', code: 'missing' }
+        const name = toFileName(basename(target))
+        // kind is 'text' | 'image'.
+        return match(kind)
+          .returnType<SkillFileRead>()
+          .with('image', (kind) => {
+            const mime = IMAGE_MIME_TYPES[getNormalizedExtension(name)]
+            if (!mime) return { status: 'error', code: 'denied' }
+            return {
+              status: 'ready',
+              kind,
+              data: {
+                name,
+                dataUrl: toDataUrl(
+                  `data:${mime};base64,${bytes.subarray(0, length).toString('base64')}`,
+                ),
+                mimeType: toMimeType(mime),
+                size: toFileSizeBytes(length),
+              },
+            }
+          })
+          .with('text', () => {
+            const content = bytes.subarray(0, length).toString('utf8')
+            return {
+              status: 'ready',
+              kind: 'text',
+              data: {
+                name,
+                content,
+                extension: toFileExtension(
+                  getNormalizedExtension(name).slice(1),
+                ),
+                lineCount: toLineCount(content.split('\n').length),
+              },
+            }
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   } catch (error) {
     return { status: 'error', code: skillFilesErrorCode(error) }
   } finally {

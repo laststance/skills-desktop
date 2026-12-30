@@ -1,6 +1,7 @@
 import { LayoutGrid, Pencil, PencilOff, Plus, RotateCcw } from 'lucide-react'
 import type React from 'react'
 import { useRef, useState } from 'react'
+import { match } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
@@ -66,10 +67,14 @@ export const DashboardEditToolbar =
       const userConfirmed = window.confirm(
         'Reset dashboard to default layout? Your current arrangement will be lost.',
       )
-      if (userConfirmed) {
-        dispatch(closeSymlinkCleanupDialog())
-        dispatch(resetToDefaults())
-      }
+      // userConfirmed is boolean.
+      match(userConfirmed)
+        .with(true, () => {
+          dispatch(closeSymlinkCleanupDialog())
+          dispatch(resetToDefaults())
+        })
+        .with(false, () => undefined)
+        .exhaustive()
     }
 
     const handleToggleEditMode = (): void => {
@@ -81,57 +86,83 @@ export const DashboardEditToolbar =
       <>
         {/* Wraps because the four edit buttons are wider than the 264px panel floor. */}
         <div className="flex flex-wrap items-center justify-end gap-1 px-3 py-1 border-b border-border shrink-0">
-          {isEditMode && (
-            <>
-              <Button
-                ref={widgetButtonRef}
-                variant="ghost"
-                size="sm"
-                onClick={handleOpenPicker}
-                className="gap-1.5 text-xs"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Widget
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleAddPage}
-                className="gap-1.5 text-xs"
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Page
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleResetLayout}
-                className="gap-1.5 text-xs text-muted-foreground"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset
-              </Button>
-            </>
-          )}
+          {
+            // isEditMode is boolean.
+            match(isEditMode)
+              .with(true, () => (
+                <>
+                  <Button
+                    ref={widgetButtonRef}
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleOpenPicker}
+                    className="gap-1.5 text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Widget
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleAddPage}
+                    className="gap-1.5 text-xs"
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                    Page
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetLayout}
+                    className="gap-1.5 text-xs text-muted-foreground"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset
+                  </Button>
+                </>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
           <Button
             ref={editToggleRef}
-            variant={isEditMode ? 'secondary' : 'ghost'}
+            // isEditMode is boolean.
+            variant={match(isEditMode)
+              .returnType<
+                | 'default'
+                | 'link'
+                | 'destructive'
+                | 'outline'
+                | 'secondary'
+                | 'ghost'
+                | null
+                | undefined
+              >()
+              .with(true, () => 'secondary')
+              .with(false, () => 'ghost')
+              .exhaustive()}
             size="sm"
             onClick={handleToggleEditMode}
             aria-pressed={isEditMode}
             className="gap-1.5 text-xs"
           >
-            {isEditMode ? (
-              <>
-                <PencilOff className="h-3.5 w-3.5" />
-                Done
-              </>
-            ) : (
-              <>
-                <Pencil className="h-3.5 w-3.5" />
-                Edit
-              </>
-            )}
+            {
+              // isEditMode is boolean.
+              match(isEditMode)
+                .with(true, () => (
+                  <>
+                    <PencilOff className="h-3.5 w-3.5" />
+                    Done
+                  </>
+                ))
+                .with(false, () => (
+                  <>
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit
+                  </>
+                ))
+                .exhaustive()
+            }
           </Button>
         </div>
         <WidgetPicker

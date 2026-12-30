@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import type { DeletedItems } from '@/renderer/src/redux/slices/uiSlice'
 import { pluralize } from '@/renderer/src/utils/pluralize'
 import type {
@@ -70,33 +72,52 @@ export function buildDeletedAgentFolders(
     ({ result }) => result.removed.length > 0,
   )
   const entries = changedFolders.flatMap(({ result }) => result.removed)
-  if (entries.length === 0) return null
+  // entries is RemovedEntry[].
+  return match(entries)
+    .with([], () => null)
+    .with([P._, ...P.array()], () => {
+      // isHiddenGroup is boolean.
+      const origin = match(isHiddenGroup)
+        .with(
+          true,
+          () =>
+            `${changedFolders.length} hidden ${pluralize(changedFolders.length, 'agent')}`,
+        )
+        .with(false, () => changedFolders[0].agentName)
+        .exhaustive()
 
-  const origin = isHiddenGroup
-    ? `${changedFolders.length} hidden ${pluralize(changedFolders.length, 'agent')}`
-    : changedFolders[0].agentName
-
-  return {
-    title: `Deleted ${entries.length} ${pluralize(entries.length, 'item')}`,
-    summary: `From ${origin}: ${describeKinds(entries)}. ${entries.length === 1 ? 'It is' : 'They are'} ${TRASH_SENTENCE}`,
-    groups: changedFolders.map(({ agentName, agentPath, result }) => ({
-      label: agentName,
-      folderPath: agentPath,
-      note: result.trashName
-        ? `In Trash as ${result.trashName}`
-        : 'In Trash, each name ends with .trash-<id>',
-      entries: sortEntries(result.removed),
-    })),
-    kept: folders.flatMap(({ result }) => result.kept),
-    notDeleted: [
-      ...folders.flatMap(({ result }) =>
-        result.failed.map(({ path, message }) => ({ label: path, message })),
-      ),
-      ...failures,
-    ],
-    undo: null,
-    restored: null,
-  }
+      return {
+        title: `Deleted ${entries.length} ${pluralize(entries.length, 'item')}`,
+        summary: `From ${origin}: ${describeKinds(entries)}. ${entries.length === 1 ? 'It is' : 'They are'} ${TRASH_SENTENCE}`,
+        groups: changedFolders.map(({ agentName, agentPath, result }) => ({
+          label: agentName,
+          folderPath: agentPath,
+          // result.trashName is string | undefined.
+          note: match(result.trashName)
+            .with(
+              undefined,
+              '',
+              () => 'In Trash, each name ends with .trash-<id>',
+            )
+            .with(P.string, (trashName) => `In Trash as ${trashName}`)
+            .exhaustive(),
+          entries: sortEntries(result.removed),
+        })),
+        kept: folders.flatMap(({ result }) => result.kept),
+        notDeleted: [
+          ...folders.flatMap(({ result }) =>
+            result.failed.map(({ path, message }) => ({
+              label: path,
+              message,
+            })),
+          ),
+          ...failures,
+        ],
+        undo: null,
+        restored: null,
+      }
+    })
+    .exhaustive()
 }
 
 /**
@@ -110,23 +131,26 @@ export function buildDeletedEmptyFolders(
   folderPaths: readonly AbsolutePath[],
   notDeleted: DeletedItems['notDeleted'],
 ): DeletedItems | null {
-  if (folderPaths.length === 0) return null
-  return {
-    title: `Deleted ${folderPaths.length} empty agent ${pluralize(folderPaths.length, 'folder')}`,
-    summary: `${folderPaths.length === 1 ? 'It is' : 'They are'} ${TRASH_SENTENCE} Each name there ends with .cleanup-<id>.`,
-    groups: [
-      {
-        label: '',
-        entries: sortEntries(
-          folderPaths.map((path) => ({ path, kind: 'folder' })),
-        ),
-      },
-    ],
-    kept: [],
-    notDeleted,
-    undo: null,
-    restored: null,
-  }
+  // folderPaths is readonly AbsolutePath[].
+  return match(folderPaths)
+    .with([], () => null)
+    .with([P._, ...P.array()], () => ({
+      title: `Deleted ${folderPaths.length} empty agent ${pluralize(folderPaths.length, 'folder')}`,
+      summary: `${folderPaths.length === 1 ? 'It is' : 'They are'} ${TRASH_SENTENCE} Each name there ends with .cleanup-<id>.`,
+      groups: [
+        {
+          label: '',
+          entries: sortEntries(
+            folderPaths.map((path) => ({ path, kind: 'folder' })),
+          ),
+        },
+      ],
+      kept: [],
+      notDeleted,
+      undo: null,
+      restored: null,
+    }))
+    .exhaustive()
 }
 
 /**
@@ -143,31 +167,47 @@ export function buildUnlinkedSkills(
   result: BulkUnlinkResult,
 ): DeletedItems | null {
   const entries = result.items.flatMap((item, index): RemovedEntry[] =>
-    item.outcome === 'unlinked'
-      ? [{ path: linkPaths[index], kind: 'symlink' }]
-      : [],
+    // item.outcome is 'unlinked' | 'already-missing' | 'error'.
+    match(item.outcome)
+      .returnType<RemovedEntry[]>()
+      .with('unlinked', () => [{ path: linkPaths[index], kind: 'symlink' }])
+      .with('already-missing', 'error', () => [])
+      .exhaustive(),
   )
-  if (entries.length === 0) return null
-  const failedItems = result.items.flatMap((item, index) =>
-    item.outcome === 'error'
-      ? [{ path: linkPaths[index], error: item.error }]
-      : [],
-  )
+  // entries is RemovedEntry[].
+  return match(entries)
+    .with([], () => null)
+    .with([P._, ...P.array()], () => {
+      const failedItems = result.items.flatMap((item, index) =>
+        // item.outcome is 'unlinked' | 'already-missing' | 'error'.
+        match(item)
+          .with({ outcome: 'error' }, (item) => [
+            { path: linkPaths[index], error: item.error },
+          ])
+          .with(
+            { outcome: 'unlinked' },
+            { outcome: 'already-missing' },
+            () => [],
+          )
+          .exhaustive(),
+      )
 
-  return {
-    title: `Unlinked ${entries.length} ${pluralize(entries.length, 'skill')} from ${agentName}`,
-    summary: `${describeKinds(entries)} removed. The ${pluralize(entries.length, 'skill')} ${entries.length === 1 ? 'itself was' : 'themselves were'} not touched.`,
-    groups: [{ label: '', entries: sortEntries(entries) }],
-    // The main process refuses a protected link: a skip, not a failure.
-    kept: failedItems
-      .filter(({ error }) => error.code === 'EPROTECTED')
-      .map(({ path }) => path),
-    notDeleted: failedItems
-      .filter(({ error }) => error.code !== 'EPROTECTED')
-      .map(({ path, error }) => ({ label: path, message: error.message })),
-    undo: null,
-    restored: null,
-  }
+      return {
+        title: `Unlinked ${entries.length} ${pluralize(entries.length, 'skill')} from ${agentName}`,
+        summary: `${describeKinds(entries)} removed. The ${pluralize(entries.length, 'skill')} ${entries.length === 1 ? 'itself was' : 'themselves were'} not touched.`,
+        groups: [{ label: '', entries: sortEntries(entries) }],
+        // The main process refuses a protected link: a skip, not a failure.
+        kept: failedItems
+          .filter(({ error }) => error.code === 'EPROTECTED')
+          .map(({ path }) => path),
+        notDeleted: failedItems
+          .filter(({ error }) => error.code !== 'EPROTECTED')
+          .map(({ path, error }) => ({ label: path, message: error.message })),
+        undo: null,
+        restored: null,
+      }
+    })
+    .exhaustive()
 }
 
 /** Input of {@link buildDeletedSkills}. */
@@ -195,64 +235,115 @@ export function buildDeletedSkills({
   undo,
 }: DeletedSkillsInput): DeletedItems | null {
   const skillGroups = items.flatMap((item): DeletedItems['groups'] =>
-    item.outcome === 'deleted'
-      ? [
-          {
-            label: item.skillName,
-            entries: sortEntries(item.removed),
-            tombstoneId: item.tombstoneId,
-          },
-        ]
-      : [],
+    // item.outcome is 'error' | 'deleted' | 'orphan-cleared'.
+    match(item)
+      .with({ outcome: 'deleted' }, (item) => [
+        {
+          label: item.skillName,
+          entries: sortEntries(item.removed),
+          tombstoneId: item.tombstoneId,
+        },
+      ])
+      .with({ outcome: 'error' }, { outcome: 'orphan-cleared' }, () => [])
+      .exhaustive(),
   )
   const orphanEntries = items.flatMap((item) =>
-    item.outcome === 'deleted' ? [] : (item.removed ?? []),
+    // item.outcome is 'error' | 'deleted' | 'orphan-cleared'.
+    match(item)
+      .with({ outcome: 'deleted' }, () => [])
+      .with(
+        { outcome: 'error' },
+        { outcome: 'orphan-cleared' },
+        (item) => item.removed ?? [],
+      )
+      .exhaustive(),
   )
-  if (skillGroups.length === 0 && orphanEntries.length === 0) return null
+  // skillGroups is DeletedItemsGroup[], orphanEntries is RemovedEntry[].
+  return match([skillGroups, orphanEntries])
+    .with([[], []], () => null)
+    .with([[P._, ...P.array()], P._], [[], [P._, ...P.array()]], () => {
+      const failedItems = items.flatMap((item) => {
+        // item.outcome is 'error' | 'deleted' | 'orphan-cleared'.
+        return match(item)
+          .with({ outcome: 'deleted' }, { outcome: 'orphan-cleared' }, () => [])
+          .with({ outcome: 'error' }, (item) => {
+            // An orphan can lose one link before the next one fails.
+            const removedPaths = new Set(
+              item.removed?.map((entry) => entry.path),
+            )
+            const paths = (reviewedPaths.get(item.skillName) ?? []).filter(
+              (path) => !removedPaths.has(path),
+            )
+            return [{ paths, skillName: item.skillName, error: item.error }]
+          })
+          .exhaustive()
+      })
+      const orphanGroup = {
+        label: 'Orphan symlinks',
+        note: 'Cannot be undone',
+        entries: sortEntries(orphanEntries),
+      }
 
-  const failedItems = items.flatMap((item) => {
-    if (item.outcome !== 'error') return []
-    // An orphan can lose one link before the next one fails.
-    const removedPaths = new Set(item.removed?.map((entry) => entry.path))
-    const paths = (reviewedPaths.get(item.skillName) ?? []).filter(
-      (path) => !removedPaths.has(path),
-    )
-    return [{ paths, skillName: item.skillName, error: item.error }]
-  })
-  const orphanGroup = {
-    label: 'Orphan symlinks',
-    note: 'Cannot be undone',
-    entries: sortEntries(orphanEntries),
-  }
-
-  return {
-    title:
-      skillGroups.length > 0
-        ? `Deleted ${skillGroups.length} ${pluralize(skillGroups.length, 'skill')}`
-        : `Cleaned up ${orphanEntries.length} orphan ${pluralize(orphanEntries.length, 'symlink')}`,
-    summary:
-      skillGroups.length > 0
-        ? `${describeKinds(skillGroups.flatMap((group) => group.entries))}.`
-        : `${orphanEntries.length} broken ${pluralize(orphanEntries.length, 'symlink')} removed. This cannot be undone.`,
-    groups:
-      orphanEntries.length > 0 ? [...skillGroups, orphanGroup] : skillGroups,
-    kept: [
-      ...kept,
-      ...failedItems.flatMap(({ paths, error }) =>
-        error.code === 'EPROTECTED' ? paths : [],
-      ),
-    ],
-    notDeleted: failedItems
-      .filter(({ error }) => error.code !== 'EPROTECTED')
-      .flatMap(({ paths, skillName, error }) =>
-        (paths.length > 0 ? paths : [skillName]).map((label) => ({
-          label,
-          message: error.message,
-        })),
-      ),
-    undo: skillGroups.length > 0 ? undo : null,
-    restored: null,
-  }
+      return {
+        // skillGroups is DeletedItemsGroup[].
+        title: match(skillGroups)
+          .with(
+            [P._, ...P.array()],
+            () =>
+              `Deleted ${skillGroups.length} ${pluralize(skillGroups.length, 'skill')}`,
+          )
+          .with(
+            [],
+            () =>
+              `Cleaned up ${orphanEntries.length} orphan ${pluralize(orphanEntries.length, 'symlink')}`,
+          )
+          .exhaustive(),
+        // skillGroups is DeletedItemsGroup[].
+        summary: match(skillGroups)
+          .with(
+            [P._, ...P.array()],
+            () =>
+              `${describeKinds(skillGroups.flatMap((group) => group.entries))}.`,
+          )
+          .with(
+            [],
+            () =>
+              `${orphanEntries.length} broken ${pluralize(orphanEntries.length, 'symlink')} removed. This cannot be undone.`,
+          )
+          .exhaustive(),
+        // orphanEntries is RemovedEntry[].
+        groups: match(orphanEntries)
+          .with([P._, ...P.array()], () => [...skillGroups, orphanGroup])
+          .with([], () => skillGroups)
+          .exhaustive(),
+        kept: [
+          ...kept,
+          ...failedItems.flatMap(({ paths, error }) =>
+            error.code === 'EPROTECTED' ? paths : [],
+          ),
+        ],
+        notDeleted: failedItems
+          .filter(({ error }) => error.code !== 'EPROTECTED')
+          .flatMap(({ paths, skillName, error }) =>
+            // paths is AbsolutePath[].
+            match(paths)
+              .with([P._, ...P.array()], () => paths)
+              .with([], () => [skillName])
+              .exhaustive()
+              .map((label) => ({
+                label,
+                message: error.message,
+              })),
+          ),
+        // skillGroups is DeletedItemsGroup[].
+        undo: match(skillGroups)
+          .with([P._, ...P.array()], () => undo)
+          .with([], () => null)
+          .exhaustive(),
+        restored: null,
+      }
+    })
+    .exhaustive()
 }
 
 /** Title, sentence and icon of the dialog in its current state. */
@@ -276,16 +367,42 @@ export function describeDeletedItems(
   isTimeOver: boolean,
 ): DeletedItemsHeadline {
   const { restored, title, summary, undo } = deletedItems
-  if (restored) return describeRestore(deletedItems, restored)
-  if (!undo) return { title, summary, tone: 'deleted' }
-  const isSingleSkill = getTombstoneIds(deletedItems).length === 1
-  return {
-    title,
-    summary: isTimeOver
-      ? `Undo expired. This app can no longer restore ${isSingleSkill ? 'this skill, and it is' : 'these skills, and they are'} not in the macOS Trash.`
-      : `${summary} You can undo this until the countdown ends.`,
-    tone: 'deleted',
-  }
+  // restored is Array | null.
+  return match(restored)
+    .with(P.nonNullable, (restored) => describeRestore(deletedItems, restored))
+    .with(null, () => {
+      // undo is { toastId: ToastId; expiresAt: IsoTimestamp; } | null.
+      return match(undo)
+        .returnType<DeletedItemsHeadline>()
+        .with(null, () => ({ title, summary, tone: 'deleted' }))
+        .with(P.nonNullable, () => {
+          const isSingleSkill = getTombstoneIds(deletedItems).length === 1
+          return {
+            title,
+            // isTimeOver is boolean.
+            // isSingleSkill is boolean.
+            summary: match(isTimeOver)
+              .with(
+                true,
+                () =>
+                  `Undo expired. This app can no longer restore ${match(
+                    isSingleSkill,
+                  )
+                    .with(true, () => 'this skill, and it is')
+                    .with(false, () => 'these skills, and they are')
+                    .exhaustive()} not in the macOS Trash.`,
+              )
+              .with(
+                false,
+                () => `${summary} You can undo this until the countdown ends.`,
+              )
+              .exhaustive(),
+            tone: 'deleted',
+          }
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -305,7 +422,12 @@ function describeRestore(
   ).length
   const missingLinkCount = restored.reduce(
     (sum, { result }) =>
-      sum + (result.outcome === 'restored' ? result.notRestored.length : 0),
+      // result.outcome is 'restored' | 'error'.
+      sum +
+      match(result)
+        .with({ outcome: 'restored' }, (result) => result.notRestored.length)
+        .with({ outcome: 'error' }, () => 0)
+        .exhaustive(),
     0,
   )
   const missing = [
@@ -329,10 +451,18 @@ function describeRestore(
 
   return {
     title,
-    summary:
-      missing.length > 0
-        ? `${listFormat.format(missing)} did not come back.`
-        : `${describeKinds(undoableEntries)} ${undoableEntries.length === 1 ? 'is' : 'are'} back in place.`,
+    // missing is string[].
+    summary: match(missing)
+      .with(
+        [P._, ...P.array()],
+        () => `${listFormat.format(missing)} did not come back.`,
+      )
+      .with(
+        [],
+        () =>
+          `${describeKinds(undoableEntries)} ${undoableEntries.length === 1 ? 'is' : 'are'} back in place.`,
+      )
+      .exhaustive(),
     tone: backCount === total ? 'restored' : 'deleted',
   }
 }
@@ -414,25 +544,31 @@ export function getGroupOutcome(
   const result = deletedItems.restored?.find(
     ({ tombstoneId }) => tombstoneId === group.tombstoneId,
   )?.result
-  if (!result) return { restoredPaths: new Set(), reasons: new Map() }
-  if (result.outcome === 'error') {
-    return {
-      failure: result.error.message,
-      restoredPaths: new Set(),
-      reasons: new Map(),
-    }
-  }
-  const reasons = new Map(
-    result.notRestored.map(({ path, message }) => [path, message]),
-  )
-  return {
-    restoredPaths: new Set(
-      group.entries
-        .map(({ path }) => path)
-        .filter((path) => !reasons.has(path)),
-    ),
-    reasons,
-  }
+  // result is RestoreDeletedSkillResult | undefined.
+  return match(result)
+    .returnType<GroupOutcome>()
+    .with(undefined, () => ({ restoredPaths: new Set(), reasons: new Map() }))
+    .with(P.nonNullable, (result) => {
+      if (result.outcome === 'error') {
+        return {
+          failure: result.error.message,
+          restoredPaths: new Set(),
+          reasons: new Map(),
+        }
+      }
+      const reasons = new Map(
+        result.notRestored.map(({ path, message }) => [path, message]),
+      )
+      return {
+        restoredPaths: new Set(
+          group.entries
+            .map(({ path }) => path)
+            .filter((path) => !reasons.has(path)),
+        ),
+        reasons,
+      }
+    })
+    .exhaustive()
 }
 
 /**

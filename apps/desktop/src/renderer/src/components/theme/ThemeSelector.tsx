@@ -1,5 +1,6 @@
 import { Monitor, Moon, Palette, Sun } from 'lucide-react'
 import type { ReactElement } from 'react'
+import { match } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -91,8 +92,15 @@ const NEUTRAL_FAMILIES: readonly NeutralFamily[] = (() => {
       hue: config.hue,
       chroma: config.chroma,
     }
-    if (config.mode === 'dark') existing.dark = name
-    else existing.light = name
+    // config.mode is ThemeMode.
+    match(config.mode)
+      .with('dark', () => {
+        existing.dark = name
+      })
+      .with('light', () => {
+        existing.light = name
+      })
+      .exhaustive()
     families.set(familyId, existing)
   }
   return Array.from(families.values())
@@ -114,7 +122,11 @@ function formatCurrentThemeLabel(
 ): string {
   const config = THEME_PRESETS[preset]
   if ('mode' in config) return config.label
-  return `${config.label} · ${mode === 'dark' ? 'Dark' : 'Light'}`
+  // mode is ThemeMode.
+  return `${config.label} · ${match(mode)
+    .with('dark', () => 'Dark')
+    .with('light', () => 'Light')
+    .exhaustive()}`
 }
 
 /**
@@ -139,7 +151,11 @@ export function resolveNeutralFamilySelection(
   const isSelected = preset === family.dark || preset === family.light
   // Family swatches follow the displayed mode so selecting "Zinc" in dark
   // mode chooses `zinc-dark` without flipping the user's mode preference.
-  const targetPreset = mode === 'dark' ? family.dark : family.light
+  // mode is ThemeMode.
+  const targetPreset = match(mode)
+    .with('dark', () => family.dark)
+    .with('light', () => family.light)
+    .exhaustive()
   return { isSelected, targetPreset }
 }
 

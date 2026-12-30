@@ -1,5 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 import { createSlice } from '@reduxjs/toolkit'
+import { match } from 'ts-pattern'
 
 import type { ThemePresetName } from '@/shared/constants'
 import { THEME_PRESETS } from '@/shared/constants'
@@ -32,16 +33,24 @@ const initialState: ThemeState = {
  * @example resolveMode('system') // 'dark' when the OS is in Dark Mode
  */
 function resolveMode(preference: ModePreference): 'light' | 'dark' {
-  if (preference === 'light' || preference === 'dark') return preference
-  if (
-    typeof window === 'undefined' ||
-    typeof window.matchMedia !== 'function'
-  ) {
-    return 'dark'
-  }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light'
+  // preference is ModePreference.
+  return match(preference)
+    .with('dark', 'light', (preference) => preference)
+    .with('system', () => {
+      if (
+        typeof window === 'undefined' ||
+        typeof window.matchMedia !== 'function'
+      ) {
+        return 'dark'
+      }
+      // the value is boolean.
+      return match(window.matchMedia('(prefers-color-scheme: dark)').matches)
+        .returnType<'dark' | 'light'>()
+        .with(true, () => 'dark')
+        .with(false, () => 'light')
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**

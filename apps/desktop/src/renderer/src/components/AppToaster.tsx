@@ -1,5 +1,6 @@
 import type React from 'react'
 import { Toaster } from 'sonner'
+import { match } from 'ts-pattern'
 
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppSelector } from '@/renderer/src/redux/hooks'
@@ -129,7 +130,11 @@ export function AppToaster({
         'toaster group opaque-surface',
         isAboveDialog && 'pointer-events-auto',
       )}
-      style={isBelowDialog ? toasterBelowDialogStyle : toasterStyle}
+      // isBelowDialog is boolean.
+      style={match(isBelowDialog)
+        .with(true, () => toasterBelowDialogStyle)
+        .with(false, () => toasterStyle)
+        .exhaustive()}
       toastOptions={toastOptions}
     />
   )

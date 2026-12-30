@@ -1,4 +1,5 @@
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectAgentItems } from '@/renderer/src/redux/slices/agentsSlice'
@@ -94,10 +95,16 @@ const HeatmapCell = function HeatmapCell({
 }: HeatmapCellProps): React.ReactElement {
   // No explicit symlink entry == the skill isn't known to this agent at all.
   const status: SymlinkStatus = link?.status ?? 'missing'
-  const fillClass = link?.isLocal ? 'bg-local' : STATUS_FILL[status]
-  const label = link?.isLocal
-    ? `${skillName} — local to ${agentName}`
-    : `${skillName} — ${status} in ${agentName}`
+  // link?.isLocal is boolean | undefined.
+  const fillClass = match(link?.isLocal)
+    .with(true, () => 'bg-local')
+    .with(undefined, false, () => STATUS_FILL[status])
+    .exhaustive()
+  // link?.isLocal is boolean | undefined.
+  const label = match(link?.isLocal)
+    .with(true, () => `${skillName} — local to ${agentName}`)
+    .with(undefined, false, () => `${skillName} — ${status} in ${agentName}`)
+    .exhaustive()
 
   return (
     <div
@@ -180,48 +187,54 @@ export const AgentHeatmapWidget =
 
     const symlinkIndex = buildSymlinkIndex(topSkills)
 
-    if (installedAgents.length === 0 || topSkills.length === 0) {
-      return (
+    // installedAgents is Agent[], topSkills is Skill[].
+    return match([installedAgents, topSkills])
+      .with([[], P._], [[P._, ...P.array()], []], () => (
         <div className="h-full w-full flex items-center justify-center text-xs text-muted-foreground">
           Not enough data for a heatmap yet
         </div>
-      )
-    }
-
-    return (
-      <div className="h-full w-full flex flex-col overflow-hidden py-1">
-        {/* Agent column headers — sticky so they stay visible while the row list scrolls */}
-        <div
-          className="
+      ))
+      .with(
+        [
+          [P._, ...P.array()],
+          [P._, ...P.array()],
+        ],
+        () => (
+          <div className="h-full w-full flex flex-col overflow-hidden py-1">
+            {/* Agent column headers — sticky so they stay visible while the row list scrolls */}
+            <div
+              className="
           grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 py-1
           text-micro font-mono uppercase tracking-wide
           text-muted-foreground border-b border-border/60
         "
-        >
-          <span>skill</span>
-          <div className="flex items-center gap-1">
-            {installedAgents.map((agent) => (
-              <span
-                key={agent.id}
-                title={agent.name}
-                className="h-3.5 w-3.5 inline-flex items-center justify-center"
-              >
-                {abbreviateAgentName(agent.name)}
-              </span>
-            ))}
-          </div>
-        </div>
+            >
+              <span>skill</span>
+              <div className="flex items-center gap-1">
+                {installedAgents.map((agent) => (
+                  <span
+                    key={agent.id}
+                    title={agent.name}
+                    className="h-3.5 w-3.5 inline-flex items-center justify-center"
+                  >
+                    {abbreviateAgentName(agent.name)}
+                  </span>
+                ))}
+              </div>
+            </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto">
-          {topSkills.map((skill) => (
-            <HeatmapRow
-              key={skill.name}
-              skillName={skill.name}
-              agents={installedAgents}
-              symlinkIndex={symlinkIndex}
-            />
-          ))}
-        </div>
-      </div>
-    )
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              {topSkills.map((skill) => (
+                <HeatmapRow
+                  key={skill.name}
+                  skillName={skill.name}
+                  agents={installedAgents}
+                  symlinkIndex={symlinkIndex}
+                />
+              ))}
+            </div>
+          </div>
+        ),
+      )
+      .exhaustive()
   }

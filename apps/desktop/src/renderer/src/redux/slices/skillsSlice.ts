@@ -1,5 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 import { createAsyncThunk, createSlice, isPending } from '@reduxjs/toolkit'
+import { match, P } from 'ts-pattern'
 
 import { setInspectorOpen } from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 import type { RootState } from '@/renderer/src/redux/store'
@@ -310,11 +311,17 @@ export const unlinkSkillFromAgent = createAsyncThunk(
             }
           })(),
     )
-    if (!result.success) {
-      /* v8 ignore next -- the unlink IPC contract supplies a non-empty error string when success=false; the 'Failed to unlink skill' fallback only fires for a malformed result missing error */
-      throw new Error(result.error || 'Failed to unlink skill')
-    }
-    return { skillName: skill.name, agentName: symlink.agentName }
+    // result.success is boolean.
+    return match(result.success)
+      .with(false, () => {
+        /* v8 ignore next -- the unlink IPC contract supplies a non-empty error string when success=false; the 'Failed to unlink skill' fallback only fires for a malformed result missing error */
+        throw new Error(result.error || 'Failed to unlink skill')
+      })
+      .with(true, () => ({
+        skillName: skill.name,
+        agentName: symlink.agentName,
+      }))
+      .exhaustive()
   },
 )
 
@@ -441,7 +448,11 @@ export const bulkCopyToAgents = createAsyncThunk<
     // `pending` reducer, so cancelling when it is already set makes the re-entrant
     // dispatch a no-op — the only race-free point to enforce single-flight.
     condition: (_arg, { getState }) => {
-      if (getState().skills.bulkCopying) return false
+      // getState().skills.bulkCopying is boolean.
+      return match(getState().skills.bulkCopying)
+        .with(true, () => false)
+        .with(false, () => undefined)
+        .exhaustive()
     },
   },
 )
@@ -743,10 +754,14 @@ const skillsSlice = createSlice({
      */
     selectAll: (state, action: PayloadAction<SkillName[]>) => {
       state.selectedSkillNames = [...action.payload]
-      state.selectionAnchor =
-        action.payload.length > 0
-          ? action.payload[action.payload.length - 1]
-          : null
+      // action.payload is SkillName[].
+      state.selectionAnchor = match(action.payload)
+        .with(
+          [P._, ...P.array()],
+          () => action.payload[action.payload.length - 1],
+        )
+        .with([], () => null)
+        .exhaustive()
     },
     /**
      * Clear the selection + anchor. Fired by the list header's Clear button
@@ -800,10 +815,15 @@ const skillsSlice = createSlice({
       // One action for both, so no render sees a hidden Inspector with a skill
       // still selected: that state means "show the details modal".
       .addCase(setInspectorOpen, (state, action) => {
-        if (action.payload) return
-        state.selectedSkill = null
-        state.inspectedFile = null
-        state.inspectorTabOverride = null
+        // action.payload is boolean.
+        return match(action.payload)
+          .with(true, () => undefined)
+          .with(false, () => {
+            state.selectedSkill = null
+            state.inspectedFile = null
+            state.inspectorTabOverride = null
+          })
+          .exhaustive()
       })
       .addCase(fetchSkills.pending, (state) => {
         state.filesGeneration += 1

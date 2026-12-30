@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import { getMainWindow } from '@/main/services/mainWindowState'
 import { IPC_CHANNELS } from '@/shared/ipc-channels'
 import { toPixelHeight, toPixelWidth } from '@/shared/types'
@@ -17,11 +19,16 @@ import { typedHandle } from './typedHandle'
 export function registerWindowHandlers(): void {
   typedHandle(IPC_CHANNELS.WINDOW_GET_MAIN_BOUNDS, () => {
     const mainWindow = getMainWindow()
-    if (mainWindow === null) return null
-    const bounds = mainWindow.getContentBounds()
-    return {
-      width: toPixelWidth(bounds.width),
-      height: toPixelHeight(bounds.height),
-    }
+    // mainWindow is BrowserWindow | null.
+    return match(mainWindow)
+      .with(null, () => null)
+      .with(P.nonNullable, (mainWindow) => {
+        const bounds = mainWindow.getContentBounds()
+        return {
+          width: toPixelWidth(bounds.width),
+          height: toPixelHeight(bounds.height),
+        }
+      })
+      .exhaustive()
   })
 }

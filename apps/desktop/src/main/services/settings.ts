@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { join } from 'path'
 
 import { app } from 'electron'
+import { match } from 'ts-pattern'
 import { z } from 'zod'
 
 import { errorCode } from '@/main/utils/errorCode'
@@ -125,18 +126,22 @@ async function readPersistedSettings(): Promise<Settings> {
   }
 
   // Read → validate/migrate → atomic write → cache; failed writes retain the valid session values.
-  if (needsMigrationWrite) {
-    try {
-      await writeSettingsSnapshot(validated)
-      // eslint-disable-next-line require-atomic-updates -- loadSettings and saveSettings run exclusively inside settingsSaveQueue.
-      needsMigrationWrite = false
-    } catch (err) {
-      console.warn(
-        '[settings] migration could not be saved; retrying on the next save or launch:',
-        err,
-      )
-    }
-  }
+  // needsMigrationWrite is boolean.
+  await match(needsMigrationWrite)
+    .with(true, async () => {
+      try {
+        await writeSettingsSnapshot(validated)
+        // eslint-disable-next-line require-atomic-updates -- loadSettings and saveSettings run exclusively inside settingsSaveQueue.
+        needsMigrationWrite = false
+      } catch (err) {
+        console.warn(
+          '[settings] migration could not be saved; retrying on the next save or launch:',
+          err,
+        )
+      }
+    })
+    .with(false, async () => undefined)
+    .exhaustive()
   cache = validated
   return validated
 }

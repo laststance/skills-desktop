@@ -1,5 +1,6 @@
 import { ACTION_HYDRATE_COMPLETE } from '@laststance/redux-storage-middleware'
 import { createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit'
+import { match, P } from 'ts-pattern'
 
 import {
   COLOR_PRESET_CHROMA,
@@ -111,22 +112,27 @@ let systemThemeListenerInstalled = false
  * import everywhere.
  */
 function installSystemThemeListener(api: ThemeSubscriptionApi): void {
-  if (systemThemeListenerInstalled) return
-  if (
-    typeof window === 'undefined' ||
-    typeof window.matchMedia !== 'function'
-  ) {
-    return
-  }
-  const systemQuery = window.matchMedia('(prefers-color-scheme: dark)')
-  systemQuery.addEventListener('change', () => {
-    // Explicit light/dark must stay sticky; only the "Auto" path reacts.
-    const { theme } = api.getState()
-    if (theme.modePreference === 'system') {
-      api.dispatch(setModePreference('system'))
-    }
-  })
-  systemThemeListenerInstalled = true
+  // systemThemeListenerInstalled is boolean.
+  return match(systemThemeListenerInstalled)
+    .with(true, () => undefined)
+    .with(false, () => {
+      if (
+        typeof window === 'undefined' ||
+        typeof window.matchMedia !== 'function'
+      ) {
+        return
+      }
+      const systemQuery = window.matchMedia('(prefers-color-scheme: dark)')
+      systemQuery.addEventListener('change', () => {
+        // Explicit light/dark must stay sticky; only the "Auto" path reacts.
+        const { theme } = api.getState()
+        if (theme.modePreference === 'system') {
+          api.dispatch(setModePreference('system'))
+        }
+      })
+      systemThemeListenerInstalled = true
+    })
+    .exhaustive()
 }
 
 /**
@@ -151,12 +157,17 @@ let themeBroadcastListenerInstalled = false
  * above.
  */
 function installThemeBroadcastListener(api: ThemeSubscriptionApi): void {
-  if (themeBroadcastListenerInstalled) return
-  if (typeof window === 'undefined' || !window.electron?.theme) return
-  window.electron.theme.onChanged((nextTheme) => {
-    api.dispatch(syncTheme(nextTheme))
-  })
-  themeBroadcastListenerInstalled = true
+  // themeBroadcastListenerInstalled is boolean.
+  return match(themeBroadcastListenerInstalled)
+    .with(true, () => undefined)
+    .with(false, () => {
+      if (typeof window === 'undefined' || !window.electron?.theme) return
+      window.electron.theme.onChanged((nextTheme) => {
+        api.dispatch(syncTheme(nextTheme))
+      })
+      themeBroadcastListenerInstalled = true
+    })
+    .exhaustive()
 }
 
 /**
@@ -306,24 +317,35 @@ function isSameBulkTarget(
         identity: link.filesystemIdentity,
       }))
 
-  if (before.isOrphan || after.isOrphan) {
-    const linksBefore = listLinks(before)
-    return (
-      before.isOrphan === after.isOrphan &&
-      listLinks(after).every((link) =>
-        linksBefore.some((seen) => isSameEntry(seen, link)),
+  // before.isOrphan is boolean, after.isOrphan is boolean.
+  return match([before.isOrphan, after.isOrphan])
+    .with([true, P._], [false, true], () => {
+      const linksBefore = listLinks(before)
+      return (
+        before.isOrphan === after.isOrphan &&
+        listLinks(after).every((link) =>
+          linksBefore.some((seen) => isSameEntry(seen, link)),
+        )
       )
-    )
-  }
-
-  const isSameFolder = isSameEntry(
-    { path: before.path, identity: before.filesystemIdentity },
-    { path: after.path, identity: after.filesystemIdentity },
-  )
-  if (!isSameFolder || selectedAgentId === null) return isSameFolder
-  const [linkBefore] = listLinks(before, selectedAgentId)
-  const [linkAfter] = listLinks(after, selectedAgentId)
-  return Boolean(linkBefore && linkAfter && isSameEntry(linkBefore, linkAfter))
+    })
+    .with([false, false], () => {
+      const isSameFolder = isSameEntry(
+        { path: before.path, identity: before.filesystemIdentity },
+        { path: after.path, identity: after.filesystemIdentity },
+      )
+      // isSameFolder is boolean, selectedAgentId is AgentId | null.
+      return match([isSameFolder, selectedAgentId])
+        .with([false, P._], [true, null], () => isSameFolder)
+        .with([true, P.nonNullable], () => {
+          const [linkBefore] = listLinks(before, selectedAgentId)
+          const [linkAfter] = listLinks(after, selectedAgentId)
+          return Boolean(
+            linkBefore && linkAfter && isSameEntry(linkBefore, linkAfter),
+          )
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /** What {@link reviewTicksAfterRefresh} found once a skills refresh landed. */
@@ -412,7 +434,13 @@ listenerMiddleware.startListening({
       listenerApi.dispatch(narrowSelection(safeTicks))
     }
     // Like a failed refresh, which closes the dialog for the same reason.
-    if (isDialogOutdated) listenerApi.dispatch(clearBulkConfirm())
+    // isDialogOutdated is boolean.
+    match(isDialogOutdated)
+      .with(true, () => {
+        listenerApi.dispatch(clearBulkConfirm())
+      })
+      .with(false, () => undefined)
+      .exhaustive()
   },
 })
 
@@ -462,9 +490,14 @@ listenerMiddleware.startListening({
   actionCreator: setUndoToast,
   effect: async (action, listenerApi) => {
     // Unlink toasts tombstone nothing, so no eviction and no prune follows.
-    if (action.payload.kind !== 'delete') return
-    listenerApi.cancelActiveListeners()
-    await listenerApi.delay(UNDO_WINDOW_MS + LOCK_RESCAN_GRACE_MS)
-    void listenerApi.dispatch(fetchStaleLockEntries())
+    // action.payload.kind is 'delete' | 'unlink'.
+    return match(action.payload.kind)
+      .with('unlink', async () => undefined)
+      .with('delete', async () => {
+        listenerApi.cancelActiveListeners()
+        await listenerApi.delay(UNDO_WINDOW_MS + LOCK_RESCAN_GRACE_MS)
+        void listenerApi.dispatch(fetchStaleLockEntries())
+      })
+      .exhaustive()
   },
 })

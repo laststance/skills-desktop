@@ -1,4 +1,4 @@
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import type { BackgroundApplySource } from '@/shared/backgrounds'
 
@@ -9,11 +9,16 @@ import type { BackgroundApplySource } from '@/shared/backgrounds'
 export function backgroundSourceKey(
   source: BackgroundApplySource | null | undefined,
 ): string {
-  if (!source) return ''
+  // source is BackgroundApplySource | undefined | null.
   return match(source)
-    .with({ kind: 'builtin' }, ({ builtinId }) => `builtin:${builtinId}`)
-    .with({ kind: 'upload' }, ({ uploadId }) => `upload:${uploadId}`)
-    .with({ kind: 'upload-draft' }, ({ draftId }) => `draft:${draftId}`)
-    .with({ kind: 'unsplash' }, ({ photo }) => `unsplash:${photo.id}`)
+    .with(P.nullish, () => '')
+    .with(P.nonNullable, (source) =>
+      match(source)
+        .with({ kind: 'builtin' }, ({ builtinId }) => `builtin:${builtinId}`)
+        .with({ kind: 'upload' }, ({ uploadId }) => `upload:${uploadId}`)
+        .with({ kind: 'upload-draft' }, ({ draftId }) => `draft:${draftId}`)
+        .with({ kind: 'unsplash' }, ({ photo }) => `unsplash:${photo.id}`)
+        .exhaustive(),
+    )
     .exhaustive()
 }

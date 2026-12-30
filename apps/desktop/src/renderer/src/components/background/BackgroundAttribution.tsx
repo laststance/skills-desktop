@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { BackgroundCredit } from '@/renderer/src/components/background/BackgroundCredit'
 import { useBackgroundSnapshot } from '@/renderer/src/hooks/useBackgroundSnapshot'
@@ -14,12 +15,15 @@ export function BackgroundAttribution(): ReactElement | null {
   const failedUrl = useAppSelector((state) => state.ui.failedBackgroundUrl)
   const credit = getVisibleBackgroundCredit(display, failedUrl)
   // No credited image on screen; while one fails, BackgroundCanvas's Retry notice owns this corner.
-  if (!credit) return null
-  return (
-    <div className="flex h-8 shrink-0 items-center justify-end border-t border-border px-2">
-      <div className="opaque-surface flex min-w-0 rounded-md bg-background px-2">
-        <BackgroundCredit credit={credit} />
+  // credit is BackgroundCredit | null.
+  return match(credit)
+    .with(null, () => null)
+    .with(P.nonNullable, (credit) => (
+      <div className="flex h-8 shrink-0 items-center justify-end border-t border-border px-2">
+        <div className="opaque-surface flex min-w-0 rounded-md bg-background px-2">
+          <BackgroundCredit credit={credit} />
+        </div>
       </div>
-    </div>
-  )
+    ))
+    .exhaustive()
 }

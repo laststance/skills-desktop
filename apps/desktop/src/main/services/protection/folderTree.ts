@@ -3,6 +3,7 @@ import { constants, createReadStream, type Dirent, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
+import { match, P } from 'ts-pattern'
 import { z } from 'zod'
 
 import {
@@ -104,7 +105,11 @@ export async function readTree(root: AbsolutePath): Promise<TreeEntry[]> {
         relativePath,
         kind,
         mode: stats.mode & PERMISSION_BITS,
-        size: kind === 'file' ? stats.size : 0,
+        // kind is 'folder' | 'file' | 'link'.
+        size: match(kind)
+          .with('file', () => stats.size)
+          .with('folder', 'link', () => 0)
+          .exhaustive(),
       })
     }
   }
@@ -133,12 +138,17 @@ async function digestEntry(
   path: AbsolutePath,
   kind: TreeEntry['kind'],
 ): Promise<ContentDigest> {
-  if (kind === 'folder') return toContentDigest('')
-  if (kind === 'link') return toContentDigest(await fs.readlink(path))
-  const hash = createHash('sha256')
-  // In pieces, so a file that grew far past the limit needs no memory of its size.
-  for await (const chunk of createReadStream(path)) hash.update(chunk)
-  return toContentDigest(hash.digest('hex'))
+  // kind is 'folder' | 'file' | 'link'.
+  return match(kind)
+    .with('folder', async () => toContentDigest(''))
+    .with('link', async () => toContentDigest(await fs.readlink(path)))
+    .with('file', async () => {
+      const hash = createHash('sha256')
+      // In pieces, so a file that grew far past the limit needs no memory of its size.
+      for await (const chunk of createReadStream(path)) hash.update(chunk)
+      return toContentDigest(hash.digest('hex'))
+    })
+    .exhaustive()
 }
 
 /**
@@ -184,16 +194,21 @@ export async function copyTree(
   for (const { relativePath, kind } of await readTree(from)) {
     const source = join(from, relativePath)
     const target = join(to, relativePath)
-    if (kind === 'folder') {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- parents must exist before their content.
-      await fs.mkdir(target, { recursive: true })
-      // `mkdir` applies the umask and keeps an existing folder as it is.
-      await fs.chmod(target, folderMode(relativePath))
-    } else if (kind === 'link') {
-      await fs.symlink(await fs.readlink(source), target)
-    } else {
-      await fs.copyFile(source, target, constants.COPYFILE_EXCL)
-    }
+    // kind is 'folder' | 'file' | 'link'.
+    await match(kind)
+      .with('folder', async () => {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- parents must exist before their content.
+        await fs.mkdir(target, { recursive: true })
+        // `mkdir` applies the umask and keeps an existing folder as it is.
+        await fs.chmod(target, folderMode(relativePath))
+      })
+      .with('link', async () => {
+        await fs.symlink(await fs.readlink(source), target)
+      })
+      .with('file', async () => {
+        await fs.copyFile(source, target, constants.COPYFILE_EXCL)
+      })
+      .exhaustive()
   }
 }
 
@@ -208,8 +223,13 @@ export async function flushTree(root: AbsolutePath): Promise<void> {
   for (const { relativePath, kind } of await readTree(root)) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time; it runs only for a new version.
     // A link has no content of its own: the folder around it holds it.
-    if (kind !== 'link')
-      await fsyncPathOrThrow(toAbsolutePath(join(root, relativePath)))
+    // kind is 'folder' | 'file' | 'link'.
+    await match(kind)
+      .with('folder', 'file', async () => {
+        await fsyncPathOrThrow(toAbsolutePath(join(root, relativePath)))
+      })
+      .with('link', async () => undefined)
+      .exhaustive()
   }
 }
 
@@ -338,9 +358,14 @@ export function collectFolderModes(
     const recorded = modes.get(relativePath)
     modes.set(
       relativePath,
-      isWritable || recorded === undefined
-        ? mode | OWNER_BITS
-        : (recorded & (mode | WRITE_BITS)) | OWNER_BITS,
+      // isWritable is boolean, recorded is number | undefined.
+      match([isWritable, recorded])
+        .with([true, P._], [false, undefined], () => mode | OWNER_BITS)
+        .with(
+          [false, P.nonNullable],
+          ([, recorded]) => (recorded & (mode | WRITE_BITS)) | OWNER_BITS,
+        )
+        .exhaustive(),
     )
   }
   return Object.fromEntries(modes)
@@ -388,11 +413,15 @@ export async function removeWriteBits(root: AbsolutePath): Promise<void> {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of folders; in order, so an error names the first one that failed.
     await fs.chmod(join(root, relativePath), mode & ~WRITE_BITS)
   }
-  if ((await findChangeableFolder(root, await readTree(root))) !== null) {
-    throw new ProtectRefusal(
-      'An access control list (ACL) still allows changes in this folder. Remove it, then try again.',
-    )
-  }
+  // findChangeableFolder() is PosixRelativePath | null.
+  return match(await findChangeableFolder(root, await readTree(root)))
+    .with(P.nonNullable, () => {
+      throw new ProtectRefusal(
+        'An access control list (ACL) still allows changes in this folder. Remove it, then try again.',
+      )
+    })
+    .with(null, () => undefined)
+    .exhaustive()
 }
 
 /**
@@ -507,7 +536,13 @@ export async function moveIn(
       errors.push(error)
     }
   }
-  if (errors.length > 0) throw errors[0]
+  // errors is unknown[].
+  return match(errors)
+    .with([P._, ...P.array()], () => {
+      throw errors[0]
+    })
+    .with([], () => undefined)
+    .exhaustive()
 }
 
 /** Answers of a volume that has no hard links. */

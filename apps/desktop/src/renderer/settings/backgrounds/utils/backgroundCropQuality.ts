@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import type { BackgroundCrop } from '@/shared/backgrounds'
 import {
   BACKGROUND_MIN_LONG_EDGE_PX,
@@ -19,8 +21,15 @@ export function backgroundCropQuality(
   return {
     width: pixels?.width ?? 0,
     height: pixels?.height ?? 0,
-    error: pixels?.isLargeEnough
-      ? null
-      : `Select a larger area: the long edge must be at least ${BACKGROUND_MIN_LONG_EDGE_PX} px and the short edge at least ${BACKGROUND_MIN_SHORT_EDGE_PX} px.`,
+    // pixels?.isLargeEnough is boolean | undefined.
+    error: match(pixels?.isLargeEnough)
+      .with(true, () => null)
+      .with(
+        undefined,
+        false,
+        () =>
+          `Select a larger area: the long edge must be at least ${BACKGROUND_MIN_LONG_EDGE_PX} px and the short edge at least ${BACKGROUND_MIN_SHORT_EDGE_PX} px.`,
+      )
+      .exhaustive(),
   }
 }

@@ -1,6 +1,8 @@
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { match, P } from 'ts-pattern'
+
 import { scanSkills } from '@/main/services/skillScanner'
 import { isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
@@ -42,7 +44,13 @@ export async function protectScannedFolders(
           reason:
             'Only a Local skill with its own folder and SKILL.md can be protected.',
         }
-    items.push(failure ? { path, error: failure.reason } : { path })
+    items.push(
+      // failure is ProtectFailure | null.
+      match(failure)
+        .with(P.nonNullable, (failure) => ({ path, error: failure.reason }))
+        .with(null, () => ({ path }))
+        .exhaustive(),
+    )
   }
   return { items }
 }
@@ -92,9 +100,20 @@ export async function adoptSavedProtection(
       unreadable.size > 0 ||
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a handful of names, once per upgrade.
       (await hasUnreadableFolder([...scannedByReal.keys()], name))
-    if (candidates.length === 0) {
-      items.push({ name, outcome: isListIncomplete ? 'waiting' : 'not-found' })
-    }
+    // candidates is Skill[].
+    match(candidates)
+      .with([], () => {
+        items.push({
+          name,
+          // isListIncomplete is boolean.
+          outcome: match(isListIncomplete)
+            .with(true, () => 'waiting' as const)
+            .with(false, () => 'not-found' as const)
+            .exhaustive(),
+        })
+      })
+      .with([P._, ...P.array()], () => undefined)
+      .exhaustive()
     for (const skill of candidates) {
       const item = await adoptSkill(skill, isListIncomplete)
       items.push(
@@ -138,9 +157,16 @@ function findSavedSkills(
   const exact = sameInode.find(
     ({ filesystemIdentity }) => filesystemIdentity?.dev === folder?.dev,
   )
-  if (exact) return [exact]
-  const byName = skills.filter((candidate) => candidate.name === name)
-  return [...new Set([...byName, ...(sameInode.length === 1 ? sameInode : [])])]
+  // exact is Skill | undefined.
+  return match(exact)
+    .with(P.nonNullable, (exact) => [exact])
+    .with(undefined, () => {
+      const byName = skills.filter((candidate) => candidate.name === name)
+      return [
+        ...new Set([...byName, ...(sameInode.length === 1 ? sameInode : [])]),
+      ]
+    })
+    .exhaustive()
 }
 
 /** Protect one folder, unless a second try would take back a choice of the user. */

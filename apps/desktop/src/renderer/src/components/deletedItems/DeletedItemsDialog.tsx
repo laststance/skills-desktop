@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import type React from 'react'
 import { useRef, useState, useTransition } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { CopyButton } from '@/renderer/src/components/shared/CopyButton'
 import { PathText } from '@/renderer/src/components/shared/PathText'
@@ -51,7 +52,13 @@ import { useUndoDelete } from './useUndoDelete'
  */
 export function DeletedItemsDialog(): React.ReactElement | null {
   const deletedItems = useAppSelector(selectDeletedItems)
-  return deletedItems ? <OpenDialog deletedItems={deletedItems} /> : null
+  // deletedItems is DeletedItems | null.
+  return match(deletedItems)
+    .with(P.nonNullable, (deletedItems) => (
+      <OpenDialog deletedItems={deletedItems} />
+    ))
+    .with(null, () => null)
+    .exhaustive()
 }
 
 /**
@@ -95,19 +102,37 @@ function OpenDialog({
 
   const handleClose = (): void => {
     // Closing mid-restore would hide which skills came back.
-    if (!isRestoring) dispatch(closeDeletedItems())
+    // isRestoring is boolean.
+    match(isRestoring)
+      .with(false, () => {
+        dispatch(closeDeletedItems())
+      })
+      .with(true, () => undefined)
+      .exhaustive()
   }
 
   const handleUndo = (): void => {
-    if (!canUndo || isRestoring) return
-    setErrorMessage('')
-    startRestore(async () => {
-      const outcome = await undoDelete(deletedItems)
-      if (outcome.isDone) dispatch(showDeletedItems(outcome.deletedItems))
-      else setErrorMessage(`Could not restore: ${outcome.message}`)
-      // The Undo button is gone or disabled now, so give focus a stable place.
-      titleRef.current?.focus()
-    })
+    // canUndo is boolean, isRestoring is boolean.
+    return match([canUndo, isRestoring])
+      .with([false, P._], [true, true], () => undefined)
+      .with([true, false], () => {
+        setErrorMessage('')
+        startRestore(async () => {
+          const outcome = await undoDelete(deletedItems)
+          // outcome.isDone is boolean.
+          match(outcome)
+            .with({ isDone: true }, (outcome) => {
+              dispatch(showDeletedItems(outcome.deletedItems))
+            })
+            .with({ isDone: false }, (outcome) => {
+              setErrorMessage(`Could not restore: ${outcome.message}`)
+            })
+            .exhaustive()
+          // The Undo button is gone or disabled now, so give focus a stable place.
+          titleRef.current?.focus()
+        })
+      })
+      .exhaustive()
   }
 
   return (
@@ -146,17 +171,23 @@ function OpenDialog({
       >
         <DialogHeader className="pr-8">
           <div className="flex items-center gap-2">
-            {headline.tone === 'restored' ? (
-              <CheckCircle
-                className="h-5 w-5 shrink-0 text-success"
-                aria-hidden
-              />
-            ) : (
-              <Trash2
-                className="h-5 w-5 shrink-0 text-destructive"
-                aria-hidden
-              />
-            )}
+            {
+              // headline.tone is 'deleted' | 'restored'.
+              match(headline.tone)
+                .with('restored', () => (
+                  <CheckCircle
+                    className="h-5 w-5 shrink-0 text-success"
+                    aria-hidden
+                  />
+                ))
+                .with('deleted', () => (
+                  <Trash2
+                    className="h-5 w-5 shrink-0 text-destructive"
+                    aria-hidden
+                  />
+                ))
+                .exhaustive()
+            }
             <DialogTitle
               ref={titleRef}
               tabIndex={-1}
@@ -191,61 +222,87 @@ function OpenDialog({
           )}
         </div>
 
-        {isEmpty ? (
-          <div className="flex min-h-35 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-            <p>No paths match “{query.trim()}”</p>
-            <Button variant="ghost" size="sm" onClick={() => setQuery('')}>
-              Clear
-            </Button>
-          </div>
-        ) : (
-          <>
-            {groups.length > 0 && (
-              <div
-                data-testid="deleted-items-list"
-                className="overflow-y-auto rounded-md border"
-              >
-                {groups.map(({ group, entries }) => (
-                  <DeletedGroup
-                    // Agents, skills and the orphan group never share a label.
-                    key={group.tombstoneId ?? group.label}
-                    deletedItems={deletedItems}
-                    group={group}
-                    entries={entries}
-                  />
-                ))}
+        {
+          // isEmpty is boolean.
+          match(isEmpty)
+            .with(true, () => (
+              <div className="flex min-h-35 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+                <p>No paths match “{query.trim()}”</p>
+                <Button variant="ghost" size="sm" onClick={() => setQuery('')}>
+                  Clear
+                </Button>
               </div>
-            )}
-            {kept.length + notDeleted.length > 0 && (
-              <div className="max-h-[25vh] shrink-0 space-y-2 overflow-y-auto">
-                {notDeleted.length > 0 && (
-                  <OtherPaths title={`${notDeleted.length} not deleted`}>
-                    {notDeleted.map(({ label, message }) => (
-                      <li key={label}>
-                        <PathText path={label} />
-                        <p className="break-words text-destructive">
-                          {message}
-                        </p>
-                      </li>
-                    ))}
-                  </OtherPaths>
+            ))
+            .with(false, () => (
+              <>
+                {
+                  // groups is { group: DeletedItemsGroup; entries: RemovedEntry[]; }[].
+                  match(groups)
+                    .with([P._, ...P.array()], () => (
+                      <div
+                        data-testid="deleted-items-list"
+                        className="overflow-y-auto rounded-md border"
+                      >
+                        {groups.map(({ group, entries }) => (
+                          <DeletedGroup
+                            // Agents, skills and the orphan group never share a label.
+                            key={group.tombstoneId ?? group.label}
+                            deletedItems={deletedItems}
+                            group={group}
+                            entries={entries}
+                          />
+                        ))}
+                      </div>
+                    ))
+                    .with([], () => null)
+                    .exhaustive()
+                }
+                {kept.length + notDeleted.length > 0 && (
+                  <div className="max-h-[25vh] shrink-0 space-y-2 overflow-y-auto">
+                    {
+                      // notDeleted is { label: string; message: string; }[].
+                      match(notDeleted)
+                        .with([P._, ...P.array()], () => (
+                          <OtherPaths
+                            title={`${notDeleted.length} not deleted`}
+                          >
+                            {notDeleted.map(({ label, message }) => (
+                              <li key={label}>
+                                <PathText path={label} />
+                                <p className="break-words text-destructive">
+                                  {message}
+                                </p>
+                              </li>
+                            ))}
+                          </OtherPaths>
+                        ))
+                        .with([], () => null)
+                        .exhaustive()
+                    }
+                    {
+                      // kept is AbsolutePath[].
+                      match(kept)
+                        .with([P._, ...P.array()], () => (
+                          <OtherPaths
+                            icon={<Lock className="h-3 w-3" aria-hidden />}
+                            title={`Kept ${kept.length} protected ${pluralize(kept.length, 'item')}`}
+                          >
+                            {kept.map((path) => (
+                              <li key={path}>
+                                <PathText path={path} />
+                              </li>
+                            ))}
+                          </OtherPaths>
+                        ))
+                        .with([], () => null)
+                        .exhaustive()
+                    }
+                  </div>
                 )}
-                {kept.length > 0 && (
-                  <OtherPaths
-                    icon={<Lock className="h-3 w-3" aria-hidden />}
-                    title={`Kept ${kept.length} protected ${pluralize(kept.length, 'item')}`}
-                  >
-                    {kept.map((path) => (
-                      <li key={path}>
-                        <PathText path={path} />
-                      </li>
-                    ))}
-                  </OtherPaths>
-                )}
-              </div>
-            )}
-          </>
-        )}
+              </>
+            ))
+            .exhaustive()
+        }
 
         <p
           role="alert"
@@ -256,7 +313,11 @@ function OpenDialog({
 
         <div className="flex shrink-0 items-center gap-2">
           <CopyButton
-            text={paths.length === 0 ? null : paths.join('\n')}
+            // paths is AbsolutePath[].
+            text={match(paths)
+              .with([], () => null)
+              .with([P._, ...P.array()], () => paths.join('\n'))
+              .exhaustive()}
             failureMessage="Could not copy the paths"
             onSettled={(copyError) => setErrorMessage(copyError)}
           >
@@ -273,12 +334,22 @@ function OpenDialog({
                 onClick={handleUndo}
                 disabled={isRestoring}
               >
-                {isRestoring ? (
-                  <Loader2 className="animate-spin motion-reduce:animate-none" />
-                ) : (
-                  <Undo2 />
-                )}
-                {isRestoring ? 'Restoring…' : 'Undo'}
+                {
+                  // isRestoring is boolean.
+                  match(isRestoring)
+                    .with(true, () => (
+                      <Loader2 className="animate-spin motion-reduce:animate-none" />
+                    ))
+                    .with(false, () => <Undo2 />)
+                    .exhaustive()
+                }
+                {
+                  // isRestoring is boolean.
+                  match(isRestoring)
+                    .with(true, () => 'Restoring…')
+                    .with(false, () => 'Undo')
+                    .exhaustive()
+                }
               </Button>
             </>
           )}
@@ -338,14 +409,28 @@ function DeletedGroup({
                 : `−${group.entries.length}`}
             </span>
           </div>
-          {group.note && (
-            <p className="break-all text-xs text-muted-foreground">
-              {group.note}
-            </p>
-          )}
-          {failure && (
-            <p className="break-words text-xs text-destructive">{failure}</p>
-          )}
+          {
+            // group.note is string | undefined.
+            match(group.note)
+              .with(undefined, '', () => null)
+              .with(P.string, (note) => (
+                <p className="break-all text-xs text-muted-foreground">
+                  {note}
+                </p>
+              ))
+              .exhaustive()
+          }
+          {
+            // failure is string | undefined.
+            match(failure)
+              .with(undefined, '', () => null)
+              .with(P.string, (failure) => (
+                <p className="break-words text-xs text-destructive">
+                  {failure}
+                </p>
+              ))
+              .exhaustive()
+          }
         </header>
       )}
       <ul>
@@ -384,23 +469,58 @@ function DeletedRow({
         !isRestored && 'bg-destructive/13',
       )}
     >
-      {isRestored ? (
-        <Check className="mt-0.5 h-3.5 w-3.5 text-success" aria-hidden />
-      ) : (
-        <Minus className="mt-0.5 h-3.5 w-3.5 text-destructive" aria-hidden />
-      )}
+      {
+        // isRestored is boolean.
+        match(isRestored)
+          .with(true, () => (
+            <Check className="mt-0.5 h-3.5 w-3.5 text-success" aria-hidden />
+          ))
+          .with(false, () => (
+            <Minus
+              className="mt-0.5 h-3.5 w-3.5 text-destructive"
+              aria-hidden
+            />
+          ))
+          .exhaustive()
+      }
       <span className="min-w-0">
-        <span className="sr-only">{isRestored ? 'Restored' : 'Deleted'} </span>
+        <span className="sr-only">
+          {
+            // isRestored is boolean.
+            match(isRestored)
+              .with(true, () => 'Restored')
+              .with(false, () => 'Deleted')
+              .exhaustive()
+          }{' '}
+        </span>
         <PathText path={entry.path} />
       </span>
-      <span className={isRestored ? 'text-success' : 'text-muted-foreground'}>
-        {isRestored ? 'Restored' : entry.kind}
+      <span
+        // isRestored is boolean.
+        className={match(isRestored)
+          .with(true, () => 'text-success')
+          .with(false, () => 'text-muted-foreground')
+          .exhaustive()}
+      >
+        {
+          // isRestored is boolean.
+          match(isRestored)
+            .with(true, () => 'Restored')
+            .with(false, () => entry.kind)
+            .exhaustive()
+        }
       </span>
-      {reason && (
-        <p className="col-start-2 col-end-4 break-words text-foreground">
-          {reason}
-        </p>
-      )}
+      {
+        // reason is string | undefined.
+        match(reason)
+          .with(undefined, '', () => null)
+          .with(P.string, (reason) => (
+            <p className="col-start-2 col-end-4 break-words text-foreground">
+              {reason}
+            </p>
+          ))
+          .exhaustive()
+      }
     </li>
   )
 }

@@ -1,6 +1,7 @@
 import { FileWarning, Loader2 } from 'lucide-react'
 import type React from 'react'
 import { toast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import { DialogIconHeader } from '@/renderer/src/components/shared/dialog-icon-header'
 import { SkillNameList } from '@/renderer/src/components/shared/SkillNameList'
@@ -77,7 +78,13 @@ export const LockPruneDialog = function LockPruneDialog(): React.ReactElement {
   const hasRemovableRecords = removableNames.length > 0
 
   const handleClose = (): void => {
-    if (!isPruning) dispatch(closeLockPruneDialog())
+    // isPruning is boolean.
+    match(isPruning)
+      .with(false, () => {
+        dispatch(closeLockPruneDialog())
+      })
+      .with(true, () => undefined)
+      .exhaustive()
   }
 
   const handlePrune = async (): Promise<void> => {
@@ -98,25 +105,35 @@ export const LockPruneDialog = function LockPruneDialog(): React.ReactElement {
 
     // Partial failure is expected to be rare but has to be visible: the records
     // that survived will show up in the widget again on the next scan.
-    if (result.failed.length > 0) {
-      toast.error(
-        `Could not remove ${result.failed.length} of ${removableNames.length} ${pluralize(removableNames.length, 'record')}.`,
-      )
-    } else if (result.pruned.length === 0) {
-      // Nothing failed, but nothing went either — main revalidated every name
-      // and dropped it as a no-op. A success toast reading "Removed 0 records"
-      // would claim work that never happened. The wording stays neutral because
-      // `skipped` covers three different no-ops (already untracked, the skill
-      // came back, still inside its undo window) and naming only one of them
-      // would state something about disk we did not check.
-      toast.info(
-        `Kept ${result.skipped.length} ${pluralize(result.skipped.length, 'record')}: nothing stale left to remove.`,
-      )
-    } else {
-      toast.success(
-        `Removed ${result.pruned.length} ${pluralize(result.pruned.length, 'record')} from the skill lock.`,
-      )
-    }
+    // result.failed is SkillName[].
+    match(result.failed)
+      .with([P._, ...P.array()], () => {
+        toast.error(
+          `Could not remove ${result.failed.length} of ${removableNames.length} ${pluralize(removableNames.length, 'record')}.`,
+        )
+      })
+      .with([], () => {
+        // result.pruned is SkillName[].
+        match(result.pruned)
+          .with([], () => {
+            // Nothing failed, but nothing went either — main revalidated every name
+            // and dropped it as a no-op. A success toast reading "Removed 0 records"
+            // would claim work that never happened. The wording stays neutral because
+            // `skipped` covers three different no-ops (already untracked, the skill
+            // came back, still inside its undo window) and naming only one of them
+            // would state something about disk we did not check.
+            toast.info(
+              `Kept ${result.skipped.length} ${pluralize(result.skipped.length, 'record')}: nothing stale left to remove.`,
+            )
+          })
+          .with([P._, ...P.array()], () => {
+            toast.success(
+              `Removed ${result.pruned.length} ${pluralize(result.pruned.length, 'record')} from the skill lock.`,
+            )
+          })
+          .exhaustive()
+      })
+      .exhaustive()
 
     // Re-scan so the widget reflects disk, not our optimistic guess.
     void dispatch(fetchStaleLockEntries())
@@ -139,72 +156,106 @@ export const LockPruneDialog = function LockPruneDialog(): React.ReactElement {
             title="Prune skill lock"
           />
           <DialogDescription>
-            {hasRemovableRecords ? (
-              <>
-                The skills CLI still tracks {copy.subject} that{' '}
-                {copy.recordVerb} no longer installed. Until the{' '}
-                {copy.recordNoun} {copy.recordVerb} removed,{' '}
-                <code className="text-xs">skills -g update</code> reinstalls{' '}
-                {copy.pronoun}.
-              </>
-            ) : (
-              <>
-                Nothing here can be removed automatically. Until these records
-                are sorted out,{' '}
-                <code className="text-xs">skills -g update</code> keeps
-                reinstalling the skills behind them.
-              </>
-            )}
+            {
+              // hasRemovableRecords is boolean.
+              match(hasRemovableRecords)
+                .with(true, () => (
+                  <>
+                    The skills CLI still tracks {copy.subject} that{' '}
+                    {copy.recordVerb} no longer installed. Until the{' '}
+                    {copy.recordNoun} {copy.recordVerb} removed,{' '}
+                    <code className="text-xs">skills -g update</code> reinstalls{' '}
+                    {copy.pronoun}.
+                  </>
+                ))
+                .with(false, () => (
+                  <>
+                    Nothing here can be removed automatically. Until these
+                    records are sorted out,{' '}
+                    <code className="text-xs">skills -g update</code> keeps
+                    reinstalling the skills behind them.
+                  </>
+                ))
+                .exhaustive()
+            }
           </DialogDescription>
         </DialogHeader>
 
-        {hasRemovableRecords ? (
-          <SkillNameList names={removableNames} label="Records to remove" />
-        ) : null}
+        {
+          // hasRemovableRecords is boolean.
+          match(hasRemovableRecords)
+            .with(true, () => (
+              <SkillNameList names={removableNames} label="Records to remove" />
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
 
-        {unprunableEntries.length > 0 ? (
-          <section className="rounded-md border border-border bg-muted/40 p-3">
-            <h3 className="text-xs font-medium text-foreground">
-              {describeUnprunableSection(unprunableEntries.length)}
-            </h3>
-            {/* Capped like the removable list above: a lock can collide on
+        {
+          // unprunableEntries is readonly UnprunableLockEntry[].
+          match(unprunableEntries)
+            .with([P._, ...P.array()], () => (
+              <section className="rounded-md border border-border bg-muted/40 p-3">
+                <h3 className="text-xs font-medium text-foreground">
+                  {describeUnprunableSection(unprunableEntries.length)}
+                </h3>
+                {/* Capped like the removable list above: a lock can collide on
                 many names at once, which would push the footer off screen. */}
-            <div className="mt-1 max-h-40 space-y-3 overflow-y-auto pr-3 text-xs">
-              {groupByReason(unprunableEntries).map(({ reason, names }) => (
-                <div key={reason}>
-                  <p className="text-muted-foreground">
-                    {describeUnprunableReason(reason, names.length)}
-                  </p>
-                  <ul className="mt-1.5 space-y-1 font-mono text-foreground">
-                    {names.map((name) => (
-                      <li key={name}>{name}</li>
-                    ))}
-                  </ul>
+                <div className="mt-1 max-h-40 space-y-3 overflow-y-auto pr-3 text-xs">
+                  {groupByReason(unprunableEntries).map(({ reason, names }) => (
+                    <div key={reason}>
+                      <p className="text-muted-foreground">
+                        {describeUnprunableReason(reason, names.length)}
+                      </p>
+                      <ul className="mt-1.5 space-y-1 font-mono text-foreground">
+                        {names.map((name) => (
+                          <li key={name}>{name}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
+              </section>
+            ))
+            .with([], () => null)
+            .exhaustive()
+        }
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={isPruning}>
             {/* Not "Close": that is already the corner X's accessible name, and
                 two controls answering to it makes the footer ambiguous to a
                 screen reader walking the dialog. */}
-            {hasRemovableRecords ? 'Cancel' : 'Got it'}
+            {
+              // hasRemovableRecords is boolean.
+              match(hasRemovableRecords)
+                .with(true, () => 'Cancel')
+                .with(false, () => 'Got it')
+                .exhaustive()
+            }
           </Button>
-          {hasRemovableRecords ? (
-            <Button onClick={handlePrune} disabled={isPruning}>
-              {isPruning ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  Pruning…
-                </>
-              ) : (
-                copy.confirmLabel
-              )}
-            </Button>
-          ) : null}
+          {
+            // hasRemovableRecords is boolean.
+            match(hasRemovableRecords)
+              .with(true, () => (
+                <Button onClick={handlePrune} disabled={isPruning}>
+                  {
+                    // isPruning is boolean.
+                    match(isPruning)
+                      .with(true, () => (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                          Pruning…
+                        </>
+                      ))
+                      .with(false, () => copy.confirmLabel)
+                      .exhaustive()
+                  }
+                </Button>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
         </DialogFooter>
       </DialogContent>
     </Dialog>

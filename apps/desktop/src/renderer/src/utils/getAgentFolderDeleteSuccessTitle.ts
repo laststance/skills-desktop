@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import type { AgentFolderGroup } from '@/renderer/src/redux/slices/uiSlice'
 import type { AgentCount } from '@/shared/types'
 
@@ -16,11 +18,23 @@ export function getAgentFolderDeleteSuccessTitle(
 ): string {
   // Empty-parent no-ops and protected hidden folders need different completion messages.
   if (deletedAgentCount === 0) {
-    return group === 'unused'
-      ? 'Empty agent folders were already gone'
-      : 'Hidden agent cleanup complete'
+    // group is AgentFolderGroup.
+    return match(group)
+      .with('unused', () => 'Empty agent folders were already gone')
+      .with('hidden', () => 'Hidden agent cleanup complete')
+      .exhaustive()
   }
-  return group === 'unused'
-    ? `Deleted ${deletedAgentCount} empty agent ${pluralize(deletedAgentCount, 'folder')}`
-    : `Deleted skills from ${deletedAgentCount} hidden ${pluralize(deletedAgentCount, 'agent')}`
+  // group is AgentFolderGroup.
+  return match(group)
+    .with(
+      'unused',
+      () =>
+        `Deleted ${deletedAgentCount} empty agent ${pluralize(deletedAgentCount, 'folder')}`,
+    )
+    .with(
+      'hidden',
+      () =>
+        `Deleted skills from ${deletedAgentCount} hidden ${pluralize(deletedAgentCount, 'agent')}`,
+    )
+    .exhaustive()
 }

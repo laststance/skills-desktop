@@ -5,6 +5,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import type { ReactElement } from 'react'
+import { match, P } from 'ts-pattern'
 
 import {
   DropdownMenu,
@@ -58,7 +59,11 @@ export function SkillTreeActions({
   const protection = useAppSelector((state) =>
     selectProtectionByName(state).get(skill.name),
   )
-  const protectionLabel = protection ? getProtectionLabel(protection) : null
+  // protection is SkillProtection | undefined.
+  const protectionLabel = match(protection)
+    .with(P.nonNullable, (protection) => getProtectionLabel(protection))
+    .with(undefined, () => null)
+    .exhaustive()
   const isProtected = protectionLabel !== null
   const bookmarked = useAppSelector((state) =>
     selectIsBookmarked(state, skill.name),
@@ -66,44 +71,67 @@ export function SkillTreeActions({
   const busy = useAppSelector(selectIsBulkOpBusy)
   const visibility = getSkillItemVisibility(agentId, skill)
   const remove = (): void => {
-    if (busy || isProtected || ambiguous) return
-    const targets = partitionGlobalDeleteTargets(
-      [skill],
-      [skill.name],
-      new Set<SkillName>(),
-    )
-    dispatch(
-      setBulkConfirm({
-        kind: 'delete',
-        origin: 'row',
-        skillNames: [skill.name],
-        agentId: null,
-        agentName: null,
-        sourceSummary: null,
-        ...targets,
-      }),
-    )
+    // busy is boolean, isProtected is boolean, ambiguous is boolean.
+    return match([busy, isProtected, ambiguous])
+      .with(
+        [true, P._, P._],
+        [false, true, P._],
+        [false, false, true],
+        () => undefined,
+      )
+      .with([false, false, false], () => {
+        const targets = partitionGlobalDeleteTargets(
+          [skill],
+          [skill.name],
+          new Set<SkillName>(),
+        )
+        dispatch(
+          setBulkConfirm({
+            kind: 'delete',
+            origin: 'row',
+            skillNames: [skill.name],
+            agentId: null,
+            agentName: null,
+            sourceSummary: null,
+            ...targets,
+          }),
+        )
+      })
+      .exhaustive()
   }
   return (
     <div
       className="ml-auto flex shrink-0 items-center gap-0.5"
       onClick={(event) => event.stopPropagation()}
     >
-      {protectionLabel !== null &&
-        (protection?.state === 'needs-repair' ? (
-          <ShieldAlert
-            aria-label={protectionLabel}
-            className="size-3 text-needs-review"
-          />
-        ) : (
-          <ShieldCheck
-            aria-label={protectionLabel}
-            className="size-3 text-muted-foreground"
-          />
-        ))}
-      {bookmarked && (
-        <Bookmark aria-label="Bookmarked" className="size-3 text-primary" />
-      )}
+      {
+        // protectionLabel is string | null.
+        match(protectionLabel)
+          .with(P.nonNullable, (protectionLabel) =>
+            protection?.state === 'needs-repair' ? (
+              <ShieldAlert
+                aria-label={protectionLabel}
+                className="size-3 text-needs-review"
+              />
+            ) : (
+              <ShieldCheck
+                aria-label={protectionLabel}
+                className="size-3 text-muted-foreground"
+              />
+            ),
+          )
+          .with(null, () => null)
+          .exhaustive()
+      }
+      {
+        // bookmarked is boolean.
+        match(bookmarked)
+          .with(true, () => (
+            <Bookmark aria-label="Bookmarked" className="size-3 text-primary" />
+          ))
+          .with(false, () => null)
+          .exhaustive()
+      }
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <button
@@ -121,11 +149,17 @@ export function SkillTreeActions({
             document.querySelector<HTMLElement>('[role="tree"]')?.focus()
           }}
         >
-          {retry && (
-            <DropdownMenuItem onSelect={retry}>
-              Retry loading files
-            </DropdownMenuItem>
-          )}
+          {
+            // retry is (() => void) | null.
+            match(retry)
+              .with(P.nonNullable, (retry) => (
+                <DropdownMenuItem onSelect={retry}>
+                  Retry loading files
+                </DropdownMenuItem>
+              ))
+              .with(null, () => null)
+              .exhaustive()
+          }
           {protection && (
             <DropdownMenuItem
               disabled={ambiguous}
@@ -136,67 +170,117 @@ export function SkillTreeActions({
               {protectionLabel ?? 'Protect'}…
             </DropdownMenuItem>
           )}
-          {canBookmarkSkill(skill) && (
-            <DropdownMenuItem
-              disabled={ambiguous}
-              onSelect={() =>
-                dispatch(
-                  bookmarked
-                    ? removeBookmark(skill.name)
-                    : addBookmark({
-                        name: skill.name,
-                        ...skillToBookmarkData(skill),
-                      }),
-                )
-              }
-            >
-              {bookmarked ? 'Remove bookmark' : 'Bookmark'}
-            </DropdownMenuItem>
-          )}
-          {visibility.showCopyButton && (
-            <DropdownMenuItem
-              disabled={busy || ambiguous}
-              onSelect={() => dispatch(setSkillToCopy(skill))}
-            >
-              Copy to…
-            </DropdownMenuItem>
-          )}
-          {visibility.showAddButton && (
-            <DropdownMenuItem
-              disabled={busy || ambiguous}
-              onSelect={() =>
-                dispatch(
-                  agentId
-                    ? setSkillToCopy(skill)
-                    : setSkillToAddSymlinks(skill),
-                )
-              }
-            >
-              Add to agents…
-            </DropdownMenuItem>
-          )}
-          {visibility.showUnlinkButton && (
-            <DropdownMenuItem
-              disabled={busy || isProtected || ambiguous}
-              onSelect={() => {
-                const symlink =
-                  visibility.selectedAgentSymlink ??
-                  visibility.selectedLocalSkillInfo
-                if (symlink && !isProtected && !busy)
-                  dispatch(setSkillToUnlink({ skill, symlink }))
-              }}
-            >
-              Unlink…
-            </DropdownMenuItem>
-          )}
-          {visibility.showDeleteButton && (
-            <DropdownMenuItem
-              disabled={busy || isProtected || ambiguous}
-              onSelect={remove}
-            >
-              Delete…
-            </DropdownMenuItem>
-          )}
+          {
+            // canBookmarkSkill(skill) is boolean.
+            match(canBookmarkSkill(skill))
+              .with(true, () => (
+                <DropdownMenuItem
+                  disabled={ambiguous}
+                  onSelect={() =>
+                    dispatch(
+                      // bookmarked is boolean.
+                      match(bookmarked)
+                        .with(true, () => removeBookmark(skill.name))
+                        .with(false, () =>
+                          addBookmark({
+                            name: skill.name,
+                            ...skillToBookmarkData(skill),
+                          }),
+                        )
+                        .exhaustive(),
+                    )
+                  }
+                >
+                  {
+                    // bookmarked is boolean.
+                    match(bookmarked)
+                      .with(true, () => 'Remove bookmark')
+                      .with(false, () => 'Bookmark')
+                      .exhaustive()
+                  }
+                </DropdownMenuItem>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
+          {
+            // visibility.showCopyButton is boolean.
+            match(visibility.showCopyButton)
+              .with(true, () => (
+                <DropdownMenuItem
+                  disabled={busy || ambiguous}
+                  onSelect={() => dispatch(setSkillToCopy(skill))}
+                >
+                  Copy to…
+                </DropdownMenuItem>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
+          {
+            // visibility.showAddButton is boolean.
+            match(visibility.showAddButton)
+              .with(true, () => (
+                <DropdownMenuItem
+                  disabled={busy || ambiguous}
+                  onSelect={() =>
+                    dispatch(
+                      agentId
+                        ? setSkillToCopy(skill)
+                        : setSkillToAddSymlinks(skill),
+                    )
+                  }
+                >
+                  Add to agents…
+                </DropdownMenuItem>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
+          {
+            // visibility.showUnlinkButton is boolean.
+            match(visibility.showUnlinkButton)
+              .with(true, () => (
+                <DropdownMenuItem
+                  disabled={busy || isProtected || ambiguous}
+                  onSelect={() => {
+                    const symlink =
+                      visibility.selectedAgentSymlink ??
+                      visibility.selectedLocalSkillInfo
+                    // symlink is SymlinkInfo | null, isProtected is boolean, busy is boolean.
+                    match([symlink, isProtected, busy])
+                      .with([P.nonNullable, false, false], ([symlink]) => {
+                        dispatch(setSkillToUnlink({ skill, symlink }))
+                      })
+                      .with(
+                        [null, P._, P._],
+                        [P.nonNullable, true, P._],
+                        [P.nonNullable, false, true],
+                        () => undefined,
+                      )
+                      .exhaustive()
+                  }}
+                >
+                  Unlink…
+                </DropdownMenuItem>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
+          {
+            // visibility.showDeleteButton is boolean.
+            match(visibility.showDeleteButton)
+              .with(true, () => (
+                <DropdownMenuItem
+                  disabled={busy || isProtected || ambiguous}
+                  onSelect={remove}
+                >
+                  Delete…
+                </DropdownMenuItem>
+              ))
+              .with(false, () => null)
+              .exhaustive()
+          }
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

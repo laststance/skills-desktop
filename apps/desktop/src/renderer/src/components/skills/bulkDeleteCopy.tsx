@@ -1,5 +1,5 @@
 import type React from 'react'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import type { SourceFilterSummary } from '@/renderer/src/redux/slices/uiSlice'
 import {
@@ -25,48 +25,74 @@ function getSourceScopeSentences(summary: SourceFilterSummary): string[] {
   const repositories = getRepositories(sources)
   const isOnlyLocal = sources.length > 0 && repositories.length === 0
 
-  if (summary.mode === 'exclude') {
-    const excluded = isOnlyLocal
-      ? 'Local skills'
-      : `Skills from ${formatSourceNames(
-          sources,
-          (count) => `the ${count} excluded repositories`,
-        )}`
-    // One of them may be in the batch under Local, so promise nothing.
-    if (hasUnreadableSource) {
-      return [
-        `${excluded} are excluded, except skills whose lock record cannot be read.`,
-      ]
-    }
-    return sources.length <= SOURCE_FILTER_MAX_VISIBLE_REPOS
-      ? [`${excluded} are excluded and not affected.`]
-      : [`${excluded} are not affected.`]
-  }
-
-  const sentences: string[] = []
-  const unreadableScope = hasUnreadableSource
-    ? ', including skills whose lock record cannot be read'
-    : ''
-  if (isOnlyLocal) {
-    sentences.push(`Only Local skills are in scope${unreadableScope}.`)
-  } else if (repositories.length > 0) {
-    const repoScope =
-      repositories.length === 1
-        ? repositories[0]
-        : `the ${repositories.length} selected repositories`
-    const localScope = repositories.length < sources.length ? ' and Local' : ''
-    sentences.push(
-      `Only skills from ${repoScope}${localScope} are in scope${unreadableScope}.`,
-    )
-  }
-  // Reassure that source-less local skills the filter hides stay untouched.
-  const { localHiddenCount } = summary
-  if (localHiddenCount > 0) {
-    sentences.push(
-      `${localHiddenCount} local ${pluralize(localHiddenCount, 'skill')} hidden by the source filter ${pluralize(localHiddenCount, 'is', 'are')} not affected.`,
-    )
-  }
-  return sentences
+  // summary.mode is 'include' | 'exclude'.
+  return match(summary)
+    .with({ mode: 'exclude' }, () => {
+      // isOnlyLocal is boolean.
+      const excluded = match(isOnlyLocal)
+        .with(true, () => 'Local skills')
+        .with(
+          false,
+          () =>
+            `Skills from ${formatSourceNames(
+              sources,
+              (count) => `the ${count} excluded repositories`,
+            )}`,
+        )
+        .exhaustive()
+      // One of them may be in the batch under Local, so promise nothing.
+      // hasUnreadableSource is true | undefined.
+      return match(hasUnreadableSource)
+        .with(true, () => [
+          `${excluded} are excluded, except skills whose lock record cannot be read.`,
+        ])
+        .with(undefined, () =>
+          sources.length <= SOURCE_FILTER_MAX_VISIBLE_REPOS
+            ? [`${excluded} are excluded and not affected.`]
+            : [`${excluded} are not affected.`],
+        )
+        .exhaustive()
+    })
+    .with({ mode: 'include' }, (summary) => {
+      const sentences: string[] = []
+      // hasUnreadableSource is true | undefined.
+      const unreadableScope = match(hasUnreadableSource)
+        .with(true, () => ', including skills whose lock record cannot be read')
+        .with(undefined, () => '')
+        .exhaustive()
+      // isOnlyLocal is boolean.
+      match(isOnlyLocal)
+        .with(true, () => {
+          sentences.push(`Only Local skills are in scope${unreadableScope}.`)
+        })
+        .with(false, () => {
+          // repositories is RepositoryId[].
+          match(repositories)
+            .with([P._, ...P.array()], () => {
+              const repoScope =
+                repositories.length === 1
+                  ? repositories[0]
+                  : `the ${repositories.length} selected repositories`
+              const localScope =
+                repositories.length < sources.length ? ' and Local' : ''
+              sentences.push(
+                `Only skills from ${repoScope}${localScope} are in scope${unreadableScope}.`,
+              )
+            })
+            .with([], () => undefined)
+            .exhaustive()
+        })
+        .exhaustive()
+      // Reassure that source-less local skills the filter hides stay untouched.
+      const { localHiddenCount } = summary
+      if (localHiddenCount > 0) {
+        sentences.push(
+          `${localHiddenCount} local ${pluralize(localHiddenCount, 'skill')} hidden by the source filter ${pluralize(localHiddenCount, 'is', 'are')} not affected.`,
+        )
+      }
+      return sentences
+    })
+    .exhaustive()
 }
 
 /**
@@ -204,10 +230,17 @@ export const renderBulkDeleteDescription = ({
       `${orphanRescanCount} orphan ${pluralize(orphanRescanCount, 'skill')} ${pluralize(orphanRescanCount, 'needs', 'need')} a rescan before cleanup because the reviewed target identity is missing.`,
     )
   }
-  if (sourceSummary !== null) {
-    scopeSentences.push(...getSourceScopeSentences(sourceSummary))
-  }
+  // sourceSummary is SourceFilterSummary | null.
+  match(sourceSummary)
+    .with(P.nonNullable, (sourceSummary) => {
+      scopeSentences.push(...getSourceScopeSentences(sourceSummary))
+    })
+    .with(null, () => undefined)
+    .exhaustive()
 
-  if (scopeSentences.length === 0) return base
-  return `${base} ${scopeSentences.join(' ')}`
+  // scopeSentences is string[].
+  return match(scopeSentences)
+    .with([], () => base)
+    .with([P._, ...P.array()], () => `${base} ${scopeSentences.join(' ')}`)
+    .exhaustive()
 }

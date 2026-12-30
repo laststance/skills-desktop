@@ -1,5 +1,6 @@
 import { Bookmark } from 'lucide-react'
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { ALL_CATEGORIES } from '@/renderer/src/redux/bookmarkCategories'
 import { useAppSelector } from '@/renderer/src/redux/hooks'
@@ -39,14 +40,21 @@ export const BookmarksSection =
 
         <BookmarkCategoryFilter surface="sidebar" />
         <div className="space-y-1">
-          {bookmarks.length === 0 &&
-            (hasCategoryFilter ? (
-              <EmptyCategoryFilter surface="sidebar" />
-            ) : (
-              <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-                Bookmark a skill to find it here.
-              </p>
-            ))}
+          {
+            // bookmarks is an array, empty or not.
+            match(bookmarks)
+              .with([], () =>
+                hasCategoryFilter ? (
+                  <EmptyCategoryFilter surface="sidebar" />
+                ) : (
+                  <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                    Bookmark a skill to find it here.
+                  </p>
+                ),
+              )
+              .with([P._, ...P.array()], () => null)
+              .exhaustive()
+          }
           {bookmarks.map((bookmark) => (
             <BookmarkItem key={bookmark.name} bookmark={bookmark} />
           ))}

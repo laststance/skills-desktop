@@ -1,4 +1,5 @@
 import { contextBridge } from 'electron'
+import { match } from 'ts-pattern'
 
 import type { ActivityEvent, ActivityListOptions } from '@/shared/activityLog'
 import type {
@@ -286,13 +287,17 @@ contextBridge.exposeInMainWorld('electron', {
 //
 // If you find yourself reaching for this bridge from production code paths,
 // stop and add the channel to the typed `electron.*` surface instead.
-if (__E2E_BUILD__) {
-  contextBridge.exposeInMainWorld('__ipcEvents__', {
-    list: () => recordedIpcEvents.slice(),
-    clear: () => {
-      recordedIpcEvents.length = 0
-    },
-    count: (channel: string) =>
-      recordedIpcEvents.filter((event) => event.channel === channel).length,
+// __E2E_BUILD__ is boolean.
+match(__E2E_BUILD__)
+  .with(true, () => {
+    contextBridge.exposeInMainWorld('__ipcEvents__', {
+      list: () => recordedIpcEvents.slice(),
+      clear: () => {
+        recordedIpcEvents.length = 0
+      },
+      count: (channel: string) =>
+        recordedIpcEvents.filter((event) => event.channel === channel).length,
+    })
   })
-}
+  .with(false, () => undefined)
+  .exhaustive()

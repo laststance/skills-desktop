@@ -3,6 +3,8 @@ import { promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import { match } from 'ts-pattern'
+
 import type {
   AbsolutePath,
   CliCommandOperationResult,
@@ -85,14 +87,16 @@ export async function getCliCommandStatus(): Promise<CliCommandStatus> {
     }
 
     const contents = await fs.readFile(CLI_COMMAND_PATH, 'utf-8')
-    if (isManagedShim(contents)) {
-      return buildStatus('installed', 'Command is installed.')
-    }
-
-    return buildStatus(
-      'blocked',
-      `${CLI_COMMAND_PATH} is already occupied by an unmanaged file.`,
-    )
+    // isManagedShim(contents) is boolean.
+    return match(isManagedShim(contents))
+      .with(true, () => buildStatus('installed', 'Command is installed.'))
+      .with(false, () =>
+        buildStatus(
+          'blocked',
+          `${CLI_COMMAND_PATH} is already occupied by an unmanaged file.`,
+        ),
+      )
+      .exhaustive()
   } catch (error) {
     if (errorCode(error) === 'ENOENT') {
       return buildStatus('not-installed', 'Command is not installed.')
@@ -112,60 +116,60 @@ export async function getCliCommandStatus(): Promise<CliCommandStatus> {
  */
 export async function installCliCommand(): Promise<CliCommandOperationResult> {
   const before = await getCliCommandStatus()
-  if (before.status === 'installed') {
-    return {
+  // before.status is CliCommandStatusKind.
+  return match(before.status)
+    .with('installed', async () => ({
       ok: true,
       status: before,
       message: 'Command is already installed.',
-    }
-  }
-
-  if (before.status === 'blocked') {
-    return {
+    }))
+    .with('blocked', async () => ({
       ok: false,
       status: before,
       message: before.message,
-    }
-  }
+    }))
+    .with('not-installed', async () => {
+      await fs.mkdir(CLI_COMMAND_DIR, { recursive: true })
+      const temporaryPath = join(
+        CLI_COMMAND_DIR,
+        `.${CLI_COMMAND_NAME}.${randomUUID()}.tmp`,
+      )
 
-  await fs.mkdir(CLI_COMMAND_DIR, { recursive: true })
-  const temporaryPath = join(
-    CLI_COMMAND_DIR,
-    `.${CLI_COMMAND_NAME}.${randomUUID()}.tmp`,
-  )
+      try {
+        await fs.writeFile(temporaryPath, SHIM_CONTENT, {
+          encoding: 'utf-8',
+          mode: EXECUTABLE_FILE_MODE,
+          flag: 'wx',
+        })
+        await fs.chmod(temporaryPath, EXECUTABLE_FILE_MODE)
+        // Publish with link() instead of rename(): link fails when the final
+        // command path appears between status check and install, so we never
+        // overwrite an unmanaged command in a race.
+        await fs.link(temporaryPath, CLI_COMMAND_PATH)
+        await fs.rm(temporaryPath, { force: true })
+      } catch (error) {
+        await fs.rm(temporaryPath, { force: true })
+        const status = await getCliCommandStatus()
+        return {
+          ok: false,
+          status,
+          message: `Could not install command: ${extractErrorMessage(error)}`,
+        }
+      }
 
-  try {
-    await fs.writeFile(temporaryPath, SHIM_CONTENT, {
-      encoding: 'utf-8',
-      mode: EXECUTABLE_FILE_MODE,
-      flag: 'wx',
+      const status = await getCliCommandStatus()
+      return {
+        ok: status.status === 'installed',
+        status,
+        /* v8 ignore next 4 -- false arm of the message ternary is a TOCTOU race: it fires only if the shim is removed between the successful link() and the follow-up status check; normal app flow always reports installed here */
+        // status.status is CliCommandStatusKind.
+        message: match(status.status)
+          .with('installed', () => `Command installed at ${CLI_COMMAND_PATH}.`)
+          .with('not-installed', 'blocked', () => status.message)
+          .exhaustive(),
+      }
     })
-    await fs.chmod(temporaryPath, EXECUTABLE_FILE_MODE)
-    // Publish with link() instead of rename(): link fails when the final
-    // command path appears between status check and install, so we never
-    // overwrite an unmanaged command in a race.
-    await fs.link(temporaryPath, CLI_COMMAND_PATH)
-    await fs.rm(temporaryPath, { force: true })
-  } catch (error) {
-    await fs.rm(temporaryPath, { force: true })
-    const status = await getCliCommandStatus()
-    return {
-      ok: false,
-      status,
-      message: `Could not install command: ${extractErrorMessage(error)}`,
-    }
-  }
-
-  const status = await getCliCommandStatus()
-  return {
-    ok: status.status === 'installed',
-    status,
-    /* v8 ignore next 4 -- false arm of the message ternary is a TOCTOU race: it fires only if the shim is removed between the successful link() and the follow-up status check; normal app flow always reports installed here */
-    message:
-      status.status === 'installed'
-        ? `Command installed at ${CLI_COMMAND_PATH}.`
-        : status.message,
-  }
+    .exhaustive()
 }
 
 /**
@@ -175,39 +179,40 @@ export async function installCliCommand(): Promise<CliCommandOperationResult> {
  */
 export async function removeCliCommand(): Promise<CliCommandOperationResult> {
   const before = await getCliCommandStatus()
-  if (before.status === 'not-installed') {
-    return {
+  // before.status is CliCommandStatusKind.
+  return match(before.status)
+    .with('not-installed', async () => ({
       ok: true,
       status: before,
       message: 'Command is already removed.',
-    }
-  }
-
-  if (before.status === 'blocked') {
-    return {
+    }))
+    .with('blocked', async () => ({
       ok: false,
       status: before,
       message: before.message,
-    }
-  }
+    }))
+    .with('installed', async () => {
+      try {
+        await fs.unlink(CLI_COMMAND_PATH)
+      } catch (error) {
+        const status = await getCliCommandStatus()
+        return {
+          ok: false,
+          status,
+          message: `Could not remove command: ${extractErrorMessage(error)}`,
+        }
+      }
 
-  try {
-    await fs.unlink(CLI_COMMAND_PATH)
-  } catch (error) {
-    const status = await getCliCommandStatus()
-    return {
-      ok: false,
-      status,
-      message: `Could not remove command: ${extractErrorMessage(error)}`,
-    }
-  }
-
-  const status = await getCliCommandStatus()
-  return {
-    ok: status.status === 'not-installed',
-    status,
-    /* v8 ignore next 2 -- false arm of the message ternary is a TOCTOU race: it fires only if the shim reappears between the successful unlink() and the follow-up status check; normal app flow always reports not-installed here */
-    message:
-      status.status === 'not-installed' ? 'Command removed.' : status.message,
-  }
+      const status = await getCliCommandStatus()
+      return {
+        ok: status.status === 'not-installed',
+        status,
+        /* v8 ignore next 2 -- false arm of the message ternary is a TOCTOU race: it fires only if the shim reappears between the successful unlink() and the follow-up status check; normal app flow always reports not-installed here */
+        message:
+          status.status === 'not-installed'
+            ? 'Command removed.'
+            : status.message,
+      }
+    })
+    .exhaustive()
 }

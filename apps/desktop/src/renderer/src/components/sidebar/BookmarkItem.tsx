@@ -1,5 +1,6 @@
 import { Check, X } from 'lucide-react'
 import type React from 'react'
+import { match } from 'ts-pattern'
 
 import {
   Tooltip,
@@ -90,23 +91,34 @@ export const BookmarkItem = function BookmarkItem({
           </TooltipContent>
         </Tooltip>
 
-        {bookmark.installStatus === 'installed' ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              {/* Non-interactive status glyph — matches SkillItem's linked */}
-              {/* check vocabulary (text-success/70), calmer than the X beside it. */}
-              <span
-                // react-doctor-disable-next-line react-doctor/prefer-tag-over-role -- composed status glyph (Check icon) collapsed to one labelled graphic via role="img"+aria-label. <img> needs a src and cannot wrap an icon component.
-                role="img"
-                aria-label="Installed"
-                className="shrink-0 text-success/70"
-              >
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="left">Installed</TooltipContent>
-          </Tooltip>
-        ) : null}
+        {
+          // bookmark.installStatus is BookmarkInstallStatus.
+          match(bookmark.installStatus)
+            .with('installed', () => (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  {/* Non-interactive status glyph — matches SkillItem's linked */}
+                  {/* check vocabulary (text-success/70), calmer than the X beside it. */}
+                  <span
+                    // react-doctor-disable-next-line react-doctor/prefer-tag-over-role -- composed status glyph (Check icon) collapsed to one labelled graphic via role="img"+aria-label. <img> needs a src and cannot wrap an icon component.
+                    role="img"
+                    aria-label="Installed"
+                    className="shrink-0 text-success/70"
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="left">Installed</TooltipContent>
+              </Tooltip>
+            ))
+            .with(
+              'different-source',
+              'unknown-source',
+              'not-installed',
+              () => null,
+            )
+            .exhaustive()
+        }
       </div>
 
       {/* Sonner-style remove: hidden at rest, fades in small at the top-right */}

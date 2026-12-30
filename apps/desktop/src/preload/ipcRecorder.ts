@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 /**
  * IPC event recorder for E2E tests.
  * Active only when `__E2E_BUILD__` is true (via `E2E_BUILD=1` build flag).
@@ -13,6 +15,11 @@ export interface RecordedIpcEvent {
 export const recordedIpcEvents: RecordedIpcEvent[] = []
 
 export function recordIpcEvent(channel: string, data: unknown): void {
-  if (!__E2E_BUILD__) return
-  recordedIpcEvents.push({ channel, data, timestamp: Date.now() })
+  // __E2E_BUILD__ is boolean.
+  return match(__E2E_BUILD__)
+    .with(false, () => undefined)
+    .with(true, () => {
+      recordedIpcEvents.push({ channel, data, timestamp: Date.now() })
+    })
+    .exhaustive()
 }

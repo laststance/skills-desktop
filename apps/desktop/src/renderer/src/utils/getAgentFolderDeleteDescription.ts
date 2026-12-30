@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import type { AgentFolderGroup } from '@/renderer/src/redux/slices/uiSlice'
 
 import { pluralize } from './pluralize'
@@ -15,7 +17,17 @@ export function getAgentFolderDeleteDescription(
 ): string {
   const folderLabel = pluralize(folderCount, 'folder')
   // Each group explains the data its cleanup preserves, alongside the reviewed count.
-  return group === 'unused'
-    ? `Move ${folderCount} empty agent ${folderLabel} to Trash. Folders containing files, settings, history, or skills will be kept.`
-    : `Move ${folderCount} skills ${folderLabel} to Trash, including all contents. Folders containing protected skills will remain.`
+  // group is AgentFolderGroup.
+  return match(group)
+    .with(
+      'unused',
+      () =>
+        `Move ${folderCount} empty agent ${folderLabel} to Trash. Folders containing files, settings, history, or skills will be kept.`,
+    )
+    .with(
+      'hidden',
+      () =>
+        `Move ${folderCount} skills ${folderLabel} to Trash, including all contents. Folders containing protected skills will remain.`,
+    )
+    .exhaustive()
 }

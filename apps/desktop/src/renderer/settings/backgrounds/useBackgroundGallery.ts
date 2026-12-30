@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { isMatching } from 'ts-pattern'
+import { match, isMatching, P } from 'ts-pattern'
 
 import { useAppSelector, useAppStore } from '@/renderer/src/redux/hooks'
 import { setSettings } from '@/renderer/src/redux/slices/settingsSlice'
@@ -155,9 +155,30 @@ export function useBackgroundGallery(snapshot: BackgroundSnapshot) {
     try {
       const preview = await window.electron.backgrounds.preview(source)
       if (generation !== requestGeneration.current) return
-      discard(source.kind === 'upload-draft' ? source.draftId : undefined)
-      if (source.kind === 'upload-draft')
-        draftTokens.current.add(source.draftId)
+      discard(
+        // source.kind is 'builtin' | 'upload' | 'unsplash' | 'upload-draft'.
+        match(source)
+          .with({ kind: 'upload-draft' }, (source) => source.draftId)
+          .with(
+            { kind: 'builtin' },
+            { kind: 'upload' },
+            { kind: 'unsplash' },
+            () => undefined,
+          )
+          .exhaustive(),
+      )
+      // source.kind is 'builtin' | 'upload' | 'unsplash' | 'upload-draft'.
+      match(source)
+        .with({ kind: 'upload-draft' }, (source) => {
+          draftTokens.current.add(source.draftId)
+        })
+        .with(
+          { kind: 'builtin' },
+          { kind: 'upload' },
+          { kind: 'unsplash' },
+          () => undefined,
+        )
+        .exhaustive()
       const draft = {
         preview,
         crop: crop ?? DEFAULT_BACKGROUND_CROP,
@@ -205,8 +226,26 @@ export function useBackgroundGallery(snapshot: BackgroundSnapshot) {
         : null
     const selected =
       retainedOperation ?? store.getState().settings.background.selected
-    if (selected && (!state.draft || view === 'crop'))
-      void loadPreview(selected.source, selected.crop, selected.aspect, view)
+    // selected can be null, state.draft is BackgroundDraft | null, view is 'gallery' | 'crop'.
+    match([selected, state.draft, view])
+      .with(
+        [P.nonNullable, null, P._],
+        [P.nonNullable, P.nonNullable, 'crop'],
+        ([selected, , view]) => {
+          void loadPreview(
+            selected.source,
+            selected.crop,
+            selected.aspect,
+            view,
+          )
+        },
+      )
+      .with(
+        [null, P._, P._],
+        [P.nonNullable, P.nonNullable, 'gallery'],
+        () => undefined,
+      )
+      .exhaustive()
   }
 
   const close = (): void => {
@@ -258,9 +297,20 @@ export function useBackgroundGallery(snapshot: BackgroundSnapshot) {
   const cancelCrop = (): void => {
     const previousSource = state.beforeCrop?.preview.source
     discard(
-      previousSource?.kind === 'upload-draft'
-        ? previousSource.draftId
-        : undefined,
+      // previousSource?.kind can be undefined.
+      match(previousSource)
+        .with(
+          { kind: 'upload-draft' },
+          (previousSource) => previousSource.draftId,
+        )
+        .with(
+          undefined,
+          { kind: 'builtin' },
+          { kind: 'upload' },
+          { kind: 'unsplash' },
+          () => undefined,
+        )
+        .exhaustive(),
     )
     setState((current) => ({
       ...current,
@@ -285,13 +335,21 @@ export function useBackgroundGallery(snapshot: BackgroundSnapshot) {
         ? snapshot.operation
         : null
     try {
-      await window.electron.backgrounds.apply({
-        requestId,
-        source: draft.preview.source,
-        crop: draft.crop,
-        aspect: draft.aspect,
-        ...(failed ? { retryOperationId: failed.operationId } : {}),
-      })
+      await window.electron.backgrounds.apply(
+        // failed can be null.
+        {
+          requestId,
+          source: draft.preview.source,
+          crop: draft.crop,
+          aspect: draft.aspect,
+          ...match(failed)
+            .with(P.nonNullable, (failed) => ({
+              retryOperationId: failed.operationId,
+            }))
+            .with(null, () => ({}))
+            .exhaustive(),
+        },
+      )
     } catch (error: unknown) {
       if (generation === requestGeneration.current)
         setState((current) => ({

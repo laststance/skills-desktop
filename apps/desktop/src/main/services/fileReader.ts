@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 
+import { match } from 'ts-pattern'
+
 import { toSkillFilesRequestId } from '@/shared/skillFiles'
 import type {
   AbsolutePath,
@@ -38,9 +40,11 @@ export async function readSkillFile(
     toAbsolutePath(dirname(filePath)),
     filePath,
   )
-  return result.status === 'ready' && result.kind === 'text'
-    ? result.data
-    : null
+  // result is SkillFileRead.
+  return match(result)
+    .with({ status: 'ready', kind: 'text' }, (result) => result.data)
+    .with({ status: 'error' }, { status: 'ready', kind: 'image' }, () => null)
+    .exhaustive()
 }
 
 /** Adapts bounded image reads to the existing nullable image-preview contract.
@@ -53,7 +57,9 @@ export async function readBinaryFile(
     toAbsolutePath(dirname(filePath)),
     filePath,
   )
-  return result.status === 'ready' && result.kind === 'image'
-    ? result.data
-    : null
+  // result is SkillFileRead.
+  return match(result)
+    .with({ status: 'ready', kind: 'image' }, (result) => result.data)
+    .with({ status: 'error' }, { status: 'ready', kind: 'text' }, () => null)
+    .exhaustive()
 }

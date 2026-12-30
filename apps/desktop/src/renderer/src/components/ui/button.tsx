@@ -1,6 +1,7 @@
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import { match } from 'ts-pattern'
 
 import { cn } from '@/renderer/src/lib/utils'
 
@@ -54,7 +55,11 @@ const Button = function Button({
   ref,
   ...props
 }: ButtonProps & { ref?: React.Ref<HTMLButtonElement> }) {
-  const Comp = asChild ? Slot : 'button'
+  // asChild is boolean.
+  const Comp = match(asChild)
+    .with(true, () => Slot)
+    .with(false, () => 'button')
+    .exhaustive()
   return (
     <Comp
       className={cn(buttonVariants({ variant, size, className }))}

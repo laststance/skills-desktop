@@ -1,6 +1,8 @@
 import { access, lstat, readdir, realpath } from 'fs/promises'
 import { join } from 'path'
 
+import { match, P } from 'ts-pattern'
+
 import {
   AGENTS,
   isSharedAgentPath,
@@ -50,19 +52,32 @@ export async function scanAgents(): Promise<Agent[]> {
   const agents = await Promise.all(
     AGENTS.map(async (agent) => {
       const exists = await checkAgentExists(agent.path)
-      const [skillCount, localSkillCount] = exists
-        ? await Promise.all([
-            countAgentSkills(agent.path),
-            countLocalSkills(agent.path),
-          ])
-        : [toSkillCount(0), toSkillCount(0)]
-      const filesystemIdentity = exists
-        ? await lstat(agent.path)
-            .then((stats) => filesystemIdentityFromStats(stats))
-            .catch(() => undefined)
-        : undefined
+      // exists is boolean.
+      const [skillCount, localSkillCount] = await match(exists)
+        .with(
+          true,
+          async () =>
+            await Promise.all([
+              countAgentSkills(agent.path),
+              countLocalSkills(agent.path),
+            ]),
+        )
+        .with(false, async () => [toSkillCount(0), toSkillCount(0)])
+        .exhaustive()
+      // exists is boolean.
+      const filesystemIdentity = await match(exists)
+        .with(
+          true,
+          async () =>
+            await lstat(agent.path)
+              .then((stats) => filesystemIdentityFromStats(stats))
+              .catch(() => undefined),
+        )
+        .with(false, async () => undefined)
+        .exhaustive()
       const formerFolders = await findFormerFolders(agent)
 
+      // formerFolders is FormerAgentFolder[].
       return {
         id: agent.id,
         name: agent.name,
@@ -71,17 +86,27 @@ export async function scanAgents(): Promise<Agent[]> {
         skillCount,
         localSkillCount,
         filesystemIdentity,
-        emptyParentFolder: exists
-          ? undefined
-          : await getEmptyAgentFolder(agent),
-        ...(formerFolders.length > 0 ? { formerFolders } : {}),
+        // exists is boolean.
+        emptyParentFolder: await match(exists)
+          .with(true, async () => undefined)
+          .with(false, async () => await getEmptyAgentFolder(agent))
+          .exhaustive(),
+        ...match(formerFolders)
+          .with([P._, ...P.array()], () => ({ formerFolders }))
+          .with([], () => ({}))
+          .exhaustive(),
       }
     }),
   )
 
   // Sort: existing agents first, then alphabetically
   return agents.sort((a, b) => {
-    if (a.exists !== b.exists) return a.exists ? -1 : 1
+    if (a.exists !== b.exists)
+      // a.exists is boolean.
+      return match(a.exists)
+        .with(true, () => -1)
+        .with(false, () => 1)
+        .exhaustive()
     return a.name.localeCompare(b.name)
   })
 }

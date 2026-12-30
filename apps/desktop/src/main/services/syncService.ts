@@ -1,7 +1,7 @@
 import { access, lstat, mkdir, symlink } from 'fs/promises'
 import { join } from 'path'
 
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import { AGENTS } from '@/main/constants'
 import { extractErrorMessage } from '@/main/utils/errors'
@@ -41,14 +41,19 @@ async function getExistingAgent(
   agentId: AgentId,
 ): Promise<ExistingAgent | null> {
   const agent = AGENTS.find((candidate) => candidate.id === agentId)
-  if (!agent) return null
-  try {
-    // Check the agent parent; recovery can create its missing skills directory.
-    await access(join(agent.path, '..'))
-    return agent
-  } catch {
-    return null
-  }
+  // agent can be undefined.
+  return match(agent)
+    .with(undefined, async () => null)
+    .with(P.nonNullable, async (agent) => {
+      try {
+        // Check the agent parent; recovery can create its missing skills directory.
+        await access(join(agent.path, '..'))
+        return agent
+      } catch {
+        return null
+      }
+    })
+    .exhaustive()
 }
 
 /**
@@ -64,8 +69,13 @@ async function getExistingAgent(
  * @example syncableSourceSkills({ status: 'unreadable' }) // => []
  */
 function syncableSourceSkills(listing: SourceSkillDirListing): SkillDirEntry[] {
-  if (listing.status === 'unreadable') return []
-  return listing.entries.filter((entry) => !entry.isUnreadable)
+  // listing.status is 'listed' | 'unreadable'.
+  return match(listing)
+    .with({ status: 'unreadable' }, () => [])
+    .with({ status: 'listed' }, (listing) =>
+      listing.entries.filter((entry) => !entry.isUnreadable),
+    )
+    .exhaustive()
 }
 
 /**
@@ -184,12 +194,13 @@ export async function syncExecute(
             skipped++
             return 'skipped' as const
           })
-          .otherwise(async () => {
+          .with({ exists: true, isSymlink: false }, async () => {
             // Real-folder conflict is always preserved. Track as skipped so the dialog
             // can show it per-item, rather than silently folding it into the aggregate.
             skipped++
             return 'skipped' as const
           })
+          .exhaustive()
 
         details.push({
           skillName: skill.name,

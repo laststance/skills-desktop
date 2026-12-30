@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 
 import { shell } from 'electron'
+import { match, P } from 'ts-pattern'
 
 import {
   AGENTS,
@@ -71,11 +72,14 @@ export async function getEmptyAgentFolder(
     ) {
       return undefined
     }
-    if ((await readdir(folderPath)).length > 0) return undefined
-    return {
-      path: folderPath,
-      filesystemIdentity: filesystemIdentityFromStats(stats),
-    }
+    // (await readdir(folderPath)) is string[].
+    return match(await readdir(folderPath))
+      .with([P._, ...P.array()], () => undefined)
+      .with([], () => ({
+        path: folderPath,
+        filesystemIdentity: filesystemIdentityFromStats(stats),
+      }))
+      .exhaustive()
   } catch {
     // Unreadable or missing folders cannot be proven empty and stay out of the review.
     return undefined

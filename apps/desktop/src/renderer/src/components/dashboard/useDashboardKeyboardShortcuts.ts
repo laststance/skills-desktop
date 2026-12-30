@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { match } from 'ts-pattern'
 
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
@@ -36,29 +37,37 @@ export function useDashboardKeyboardShortcuts(): void {
       // Require Cmd (macOS) or Ctrl (anywhere else) so plain keypresses pass
       // through to whatever surface they're aimed at.
       const hasModifier = keyboardEvent.metaKey || keyboardEvent.ctrlKey
-      if (!hasModifier) return
+      // hasModifier is boolean.
+      return match(hasModifier)
+        .with(false, () => undefined)
+        .with(true, () => {
+          // Never hijack keys while the user is typing — Widget rename fields,
+          // search inputs, etc. all need digits and letters to work normally.
+          // isEditableTarget(keyboardEvent.target) is boolean.
+          return match(isEditableTarget(keyboardEvent.target))
+            .with(true, () => undefined)
+            .with(false, () => {
+              // ⌘E / Ctrl+E — edit mode toggle.
+              // Matching case-insensitively so Shift+⌘E still works.
+              if (keyboardEvent.key === 'e' || keyboardEvent.key === 'E') {
+                keyboardEvent.preventDefault()
+                dispatch(toggleEditMode())
+                return
+              }
 
-      // Never hijack keys while the user is typing — Widget rename fields,
-      // search inputs, etc. all need digits and letters to work normally.
-      if (isEditableTarget(keyboardEvent.target)) return
-
-      // ⌘E / Ctrl+E — edit mode toggle.
-      // Matching case-insensitively so Shift+⌘E still works.
-      if (keyboardEvent.key === 'e' || keyboardEvent.key === 'E') {
-        keyboardEvent.preventDefault()
-        dispatch(toggleEditMode())
-        return
-      }
-
-      // ⌘1-9 / Ctrl+1-9 — page switch. event.key gives "1".."9" directly.
-      if (keyboardEvent.key >= '1' && keyboardEvent.key <= '9') {
-        const pageIndex = Number(keyboardEvent.key) - 1
-        const targetPage = pages[pageIndex]
-        if (targetPage) {
-          keyboardEvent.preventDefault()
-          dispatch(setCurrentPage(targetPage.id))
-        }
-      }
+              // ⌘1-9 / Ctrl+1-9 — page switch. event.key gives "1".."9" directly.
+              if (keyboardEvent.key >= '1' && keyboardEvent.key <= '9') {
+                const pageIndex = Number(keyboardEvent.key) - 1
+                const targetPage = pages[pageIndex]
+                if (targetPage) {
+                  keyboardEvent.preventDefault()
+                  dispatch(setCurrentPage(targetPage.id))
+                }
+              }
+            })
+            .exhaustive()
+        })
+        .exhaustive()
     }
 
     window.addEventListener('keydown', handleKeyDown)

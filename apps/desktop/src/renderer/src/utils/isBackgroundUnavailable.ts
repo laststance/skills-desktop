@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import type {
   BackgroundSelection,
   BackgroundSnapshot,
@@ -12,11 +14,16 @@ export function isBackgroundUnavailable(
   selected: BackgroundSelection | null,
   failedUrl: string | null,
 ): boolean {
-  if (snapshot.display) return failedUrl === snapshot.display.image.url
-  // Main publishes settings before its display; an accepted Apply is still preparing that matching update.
-  return Boolean(
-    selected &&
-    snapshot.revision >= 0 &&
-    snapshot.operation?.status !== 'applying',
-  )
+  // snapshot.display is BackgroundDisplay | null.
+  return match(snapshot.display)
+    .with(P.nonNullable, (display) => failedUrl === display.image.url)
+    .with(null, () => {
+      // Main publishes settings before its display; an accepted Apply is still preparing that matching update.
+      return Boolean(
+        selected &&
+        snapshot.revision >= 0 &&
+        snapshot.operation?.status !== 'applying',
+      )
+    })
+    .exhaustive()
 }

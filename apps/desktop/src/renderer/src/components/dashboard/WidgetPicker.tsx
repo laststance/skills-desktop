@@ -1,5 +1,6 @@
 import type React from 'react'
 import { useRef } from 'react'
+import { match } from 'ts-pattern'
 
 import {
   toGridColumnSpan,
@@ -97,7 +98,13 @@ export const WidgetPicker = function WidgetPicker({
   // The parent only opens via `setIsPickerOpen(true)` and routes every close
   // through this callback, so this covers every close path.
   const handleOpenChange = (nextOpen: boolean): void => {
-    if (!nextOpen) dispatch(resetActivePreview())
+    // nextOpen is boolean.
+    match(nextOpen)
+      .with(false, () => {
+        dispatch(resetActivePreview())
+      })
+      .with(true, () => undefined)
+      .exhaustive()
     onOpenChange(nextOpen)
   }
 
@@ -120,10 +127,15 @@ export const WidgetPicker = function WidgetPicker({
   // extracting this helper would not improve referential stability.
   // Routes through `handleOpenChange` so the close-edge cleanup runs.
   const handleAddWidget = (widgetType: WidgetType): void => {
-    if (hasAddedRef.current) return
-    hasAddedRef.current = true
-    dispatch(addWidget({ type: widgetType }))
-    handleOpenChange(false)
+    // hasAddedRef.current is boolean.
+    return match(hasAddedRef.current)
+      .with(true, () => undefined)
+      .with(false, () => {
+        hasAddedRef.current = true
+        dispatch(addWidget({ type: widgetType }))
+        handleOpenChange(false)
+      })
+      .exhaustive()
   }
 
   return (
@@ -162,7 +174,22 @@ export const WidgetPicker = function WidgetPicker({
                       if (activePreviewType === widgetDefinition.type) return
                       dispatch(setActivePreviewType(widgetDefinition.type))
                     }}
-                    aria-current={isActive ? 'true' : undefined}
+                    // isActive is boolean.
+                    aria-current={match(isActive)
+                      .returnType<
+                        | boolean
+                        | 'time'
+                        | 'true'
+                        | 'false'
+                        | 'date'
+                        | 'page'
+                        | 'step'
+                        | 'location'
+                        | undefined
+                      >()
+                      .with(true, () => 'true')
+                      .with(false, () => undefined)
+                      .exhaustive()}
                     className={cn(
                       `group w-full flex items-center gap-2.5 p-2 rounded-lg border
                        text-left transition-colors focus-visible:outline-none
@@ -177,14 +204,20 @@ export const WidgetPicker = function WidgetPicker({
                     </span>
                     <span className="flex-1 min-w-0 text-sm font-medium text-foreground truncate flex items-center gap-1.5">
                       {widgetDefinition.label}
-                      {widgetDefinition.experimental && (
-                        <span
-                          title="Experimental widget"
-                          className="shrink-0 text-micro font-mono uppercase tracking-wide text-muted-foreground bg-muted px-1 py-0.5 rounded"
-                        >
-                          exp
-                        </span>
-                      )}
+                      {
+                        // widgetDefinition.experimental is boolean | undefined.
+                        match(widgetDefinition.experimental)
+                          .with(true, () => (
+                            <span
+                              title="Experimental widget"
+                              className="shrink-0 text-micro font-mono uppercase tracking-wide text-muted-foreground bg-muted px-1 py-0.5 rounded"
+                            >
+                              exp
+                            </span>
+                          ))
+                          .with(undefined, false, () => null)
+                          .exhaustive()
+                      }
                     </span>
                   </button>
                 </li>

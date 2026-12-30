@@ -1,5 +1,6 @@
 import { Check, ExternalLink } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import {
@@ -35,9 +36,13 @@ const INSTALL_STATUS_LABELS: Record<BookmarkInstallStatus, string> = {
  */
 export function BookmarkDetailModal() {
   const bookmark = useAppSelector(selectSelectedBookmarkForDetail)
-  return bookmark ? (
-    <BookmarkDetail key={bookmark.name} bookmark={bookmark} />
-  ) : null
+  // bookmark can be null.
+  return match(bookmark)
+    .with(P.nonNullable, (bookmark) => (
+      <BookmarkDetail key={bookmark.name} bookmark={bookmark} />
+    ))
+    .with(null, () => null)
+    .exhaustive()
 }
 
 function BookmarkDetail({ bookmark }: { bookmark: BookmarkForDetail }) {
@@ -76,7 +81,13 @@ function BookmarkDetail({ bookmark }: { bookmark: BookmarkForDetail }) {
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) close()
+        // open is boolean.
+        match(open)
+          .with(false, () => {
+            close()
+          })
+          .with(true, () => undefined)
+          .exhaustive()
       }}
     >
       <DialogContent
@@ -119,12 +130,18 @@ function BookmarkDetail({ bookmark }: { bookmark: BookmarkForDetail }) {
               {bookmark.repo}
               <ExternalLink aria-hidden="true" className="size-3" />
             </a>
-            {failed && (
-              <p role="alert" className="mt-1 text-xs text-destructive">
-                Couldn’t open the source. If it isn’t open in your browser, try
-                the link again.
-              </p>
-            )}
+            {
+              // failed is boolean.
+              match(failed)
+                .with(true, () => (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    Couldn’t open the source. If it isn’t open in your browser,
+                    try the link again.
+                  </p>
+                ))
+                .with(false, () => null)
+                .exhaustive()
+            }
           </div>
         ) : (
           <span className="text-sm text-muted-foreground/70">
@@ -139,16 +156,27 @@ function BookmarkDetail({ bookmark }: { bookmark: BookmarkForDetail }) {
         />
         <Separator />
         <div className="flex items-center justify-between gap-3">
-          {bookmark.installStatus === 'installed' ? (
-            <span className="flex items-center gap-1 text-sm text-success">
-              <Check className="size-4" />
-              {INSTALL_STATUS_LABELS.installed}
-            </span>
-          ) : (
-            <span className="text-sm text-muted-foreground">
-              {INSTALL_STATUS_LABELS[bookmark.installStatus]}
-            </span>
-          )}
+          {
+            // bookmark.installStatus is BookmarkInstallStatus.
+            match(bookmark.installStatus)
+              .with('installed', () => (
+                <span className="flex items-center gap-1 text-sm text-success">
+                  <Check className="size-4" />
+                  {INSTALL_STATUS_LABELS.installed}
+                </span>
+              ))
+              .with(
+                'different-source',
+                'unknown-source',
+                'not-installed',
+                () => (
+                  <span className="text-sm text-muted-foreground">
+                    {INSTALL_STATUS_LABELS[bookmark.installStatus]}
+                  </span>
+                ),
+              )
+              .exhaustive()
+          }
           <Button
             variant="ghost"
             // Lines the text up with the dialog edge and keeps the longest status on one line.

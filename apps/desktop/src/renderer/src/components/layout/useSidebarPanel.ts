@@ -6,6 +6,7 @@ import {
   type PanelImperativeHandle,
   usePanelRef,
 } from 'react-resizable-panels'
+import { match, P } from 'ts-pattern'
 
 import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
 import { useElementSize } from '@/renderer/src/hooks/useElementSize'
@@ -56,7 +57,12 @@ export function useSidebarPanel(): SidebarPanel {
   )
   const panelRef = usePanelRef()
   const { attach: attachGroup, width: groupWidth } = useElementSize()
-  const contentFloor = (isInspectorOpen ? 2 : 1) * PANEL_MIN_WIDTH_PX
+  // isInspectorOpen is boolean.
+  const contentFloor =
+    match(isInspectorOpen)
+      .with(true, () => 2)
+      .with(false, () => 1)
+      .exhaustive() * PANEL_MIN_WIDTH_PX
   // Before the first measurement everything counts as fitting. A zoomed-in window
   // can be too small for all floors; the sidebar then keeps its own.
   const isMeasured = groupWidth > 0
@@ -66,22 +72,29 @@ export function useSidebarPanel(): SidebarPanel {
         Math.min(SIDEBAR_MAX_WIDTH_PX, groupWidth - contentFloor),
       )
     : SIDEBAR_MAX_WIDTH_PX
-  const contentMinSize = isMeasured
-    ? Math.min(contentFloor, groupWidth - SIDEBAR_MIN_WIDTH_PX)
-    : contentFloor
+  // isMeasured is boolean.
+  const contentMinSize = match(isMeasured)
+    .with(true, () => Math.min(contentFloor, groupWidth - SIDEBAR_MIN_WIDTH_PX))
+    .with(false, () => contentFloor)
+    .exhaustive()
   /** The largest size the library works with; it takes a new one a render later. */
   const [appliedMaxSize, setAppliedMaxSize] = useState(maxSize)
 
   // Before paint, so a launch or a toggle never shows the old width first.
   useLayoutEffect(() => {
     const panel = panelRef.current
-    if (panel === null || !isMeasured) return
-    // Moving the panel now would still be cut to the old largest size.
-    if (appliedMaxSize !== maxSize) {
-      setAppliedMaxSize(maxSize)
-      return
-    }
-    panel.resize(Math.min(savedWidth ?? SIDEBAR_DEFAULT_WIDTH_PX, maxSize))
+    // panel is PanelImperativeHandle | null, isMeasured is boolean.
+    return match([panel, isMeasured])
+      .with([null, P._], [P.nonNullable, false], () => undefined)
+      .with([P.nonNullable, true], ([panel]) => {
+        // Moving the panel now would still be cut to the old largest size.
+        if (appliedMaxSize !== maxSize) {
+          setAppliedMaxSize(maxSize)
+          return
+        }
+        panel.resize(Math.min(savedWidth ?? SIDEBAR_DEFAULT_WIDTH_PX, maxSize))
+      })
+      .exhaustive()
   }, [savedWidth, isMeasured, groupWidth, maxSize, appliedMaxSize, panelRef])
 
   const reset = (): void => {

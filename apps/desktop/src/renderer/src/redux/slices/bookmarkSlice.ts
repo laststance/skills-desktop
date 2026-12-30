@@ -1,5 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 import { createSelector, createSlice } from '@reduxjs/toolkit'
+import { match, P } from 'ts-pattern'
 
 import type { RootState } from '@/renderer/src/redux/store'
 import type {
@@ -53,12 +54,16 @@ const bookmarkSlice = createSlice({
      */
     addBookmark: (state, action: PayloadAction<AddBookmarkPayload>) => {
       const exists = state.items.some((b) => b.name === action.payload.name)
-      if (!exists) {
-        state.items.push({
-          ...action.payload,
-          bookmarkedAt: toIsoTimestamp(new Date().toISOString()),
+      // exists is boolean.
+      match(exists)
+        .with(false, () => {
+          state.items.push({
+            ...action.payload,
+            bookmarkedAt: toIsoTimestamp(new Date().toISOString()),
+          })
         })
-      }
+        .with(true, () => undefined)
+        .exhaustive()
     },
     /** Commit a name and color together. Creating from a bookmark also assigns its category. */
     saveBookmarkCategory: (
@@ -69,17 +74,28 @@ const bookmarkSlice = createSlice({
     ) => {
       const { category, createFor } = payload
       const current = state.categories.find((item) => item.id === category.id)
-      if (categoryNameError(category.name, state.categories, current?.id))
-        return
-      const saved = { ...category, name: category.name.trim() }
-      if (createFor !== undefined) {
-        const bookmark = state.items.find((item) => item.name === createFor)
-        if (!bookmark || current) return
-        state.categories.push(saved)
-        bookmark.categoryId = saved.id
-      } else if (current) {
-        Object.assign(current, saved)
-      }
+      // categoryNameError() is string | undefined.
+      return match(
+        categoryNameError(category.name, state.categories, current?.id),
+      )
+        .with(undefined, '', () => {
+          const saved = { ...category, name: category.name.trim() }
+          if (createFor !== undefined) {
+            const bookmark = state.items.find((item) => item.name === createFor)
+            if (!bookmark || current) return
+            state.categories.push(saved)
+            bookmark.categoryId = saved.id
+          } else
+            // current is WritableNonArrayDraft | undefined.
+            match(current)
+              .with(P.nonNullable, (current) => {
+                Object.assign(current, saved)
+              })
+              .with(undefined, () => undefined)
+              .exhaustive()
+        })
+        .with(P.string, () => undefined)
+        .exhaustive()
     },
     /** Only saved skills can receive a category. Clearing is a single bookmark edit. */
     assignBookmarkCategory: (
@@ -89,10 +105,24 @@ const bookmarkSlice = createSlice({
       }: PayloadAction<{ name: SkillName; categoryId?: BookmarkCategoryId }>,
     ) => {
       const bookmark = state.items.find((item) => item.name === payload.name)
-      if (!bookmark) return
-      if (payload.categoryId === undefined) delete bookmark.categoryId
-      else if (state.categories.some((item) => item.id === payload.categoryId))
-        bookmark.categoryId = payload.categoryId
+      // bookmark is WritableNonArrayDraft | undefined.
+      return match(bookmark)
+        .with(undefined, () => undefined)
+        .with(P.nonNullable, (bookmark) => {
+          // payload.categoryId is BookmarkCategoryId | undefined.
+          match(payload.categoryId)
+            .with(undefined, () => {
+              delete bookmark.categoryId
+            })
+            .with(P.nonNullable, () => {
+              if (
+                state.categories.some((item) => item.id === payload.categoryId)
+              )
+                bookmark.categoryId = payload.categoryId
+            })
+            .exhaustive()
+        })
+        .exhaustive()
     },
     /** Delete the definition and release its assignments in the same dispatch. */
     deleteBookmarkCategory: (state, { payload }: PayloadAction<string>) => {
@@ -157,7 +187,11 @@ export function selectCategoryForSkill(
   name: SkillName,
 ): BookmarkCategory | undefined {
   const id = selectBookmarksByName(state).get(name)?.categoryId
-  return id === undefined ? undefined : selectCategoryById(state).get(id)
+  // id is BookmarkCategoryId | undefined.
+  return match(id)
+    .with(undefined, () => undefined)
+    .with(P.nonNullable, (id) => selectCategoryById(state).get(id))
+    .exhaustive()
 }
 
 const selectAssignedNames = createSelector(

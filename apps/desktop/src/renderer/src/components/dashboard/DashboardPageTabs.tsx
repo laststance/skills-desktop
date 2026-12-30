@@ -1,7 +1,7 @@
 import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import type React from 'react'
 import { useRef, useState } from 'react'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import { toDashboardPageName } from '@/renderer/src/components/dashboard/types'
 import { DestructiveConfirmDialog } from '@/renderer/src/components/shared/DestructiveConfirmDialog'
@@ -74,34 +74,47 @@ export const DashboardPageTabs =
     const handleTablistKeyDown = (
       keyboardEvent: React.KeyboardEvent<HTMLDivElement>,
     ): void => {
-      if (renamingPageId !== null) return
-      if (pages.length === 0) return
-
-      const currentIndex = pages.findIndex((page) => page.id === currentPageId)
-      // -1 signals "no navigation for this key" — falls through to the early
-      // return below so unrelated keys don't swallow default browser behavior.
-      const nextIndex = match(keyboardEvent.key)
-        .with('ArrowLeft', () =>
-          currentIndex > 0 ? currentIndex - 1 : pages.length - 1,
-        )
-        .with('ArrowRight', () =>
-          currentIndex < pages.length - 1 ? currentIndex + 1 : 0,
-        )
-        .with('Home', () => 0)
-        .with('End', () => pages.length - 1)
-        .otherwise(() => -1)
-      if (nextIndex === -1) return
-      keyboardEvent.preventDefault()
-      const nextPage = pages[nextIndex]
-      if (!nextPage) return
-      dispatch(setCurrentPage(nextPage.id))
-      // Defer focus until React rerenders with the new aria-selected state,
-      // so screen readers announce the newly-selected tab correctly.
-      requestAnimationFrame(() => {
-        const tabButtons =
-          tablistRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')
-        tabButtons?.[nextIndex]?.focus()
-      })
+      // renamingPageId is DashboardPageId | null.
+      return match(renamingPageId)
+        .with(P.nonNullable, () => undefined)
+        .with(null, () => {
+          // pages is DashboardPage[].
+          return match(pages)
+            .with([], () => undefined)
+            .with([P._, ...P.array()], () => {
+              const currentIndex = pages.findIndex(
+                (page) => page.id === currentPageId,
+              )
+              // -1 signals "no navigation for this key" — falls through to the early
+              // return below so unrelated keys don't swallow default browser behavior.
+              const nextIndex = match(keyboardEvent.key)
+                .with('ArrowLeft', () =>
+                  currentIndex > 0 ? currentIndex - 1 : pages.length - 1,
+                )
+                .with('ArrowRight', () =>
+                  currentIndex < pages.length - 1 ? currentIndex + 1 : 0,
+                )
+                .with('Home', () => 0)
+                .with('End', () => pages.length - 1)
+                .otherwise(() => -1)
+              if (nextIndex === -1) return
+              keyboardEvent.preventDefault()
+              const nextPage = pages[nextIndex]
+              if (!nextPage) return
+              dispatch(setCurrentPage(nextPage.id))
+              // Defer focus until React rerenders with the new aria-selected state,
+              // so screen readers announce the newly-selected tab correctly.
+              requestAnimationFrame(() => {
+                const tabButtons =
+                  tablistRef.current?.querySelectorAll<HTMLElement>(
+                    '[role="tab"]',
+                  )
+                tabButtons?.[nextIndex]?.focus()
+              })
+            })
+            .exhaustive()
+        })
+        .exhaustive()
     }
 
     // Single page + view mode: nothing meaningful to render.
@@ -129,22 +142,28 @@ export const DashboardPageTabs =
             onFinishRename={handleFinishRename}
           />
         ))}
-        {isEditMode && (
-          <button
-            type="button"
-            onClick={handleAddPage}
-            aria-label="Add page"
-            title="Add page"
-            className="
+        {
+          // isEditMode is boolean.
+          match(isEditMode)
+            .with(true, () => (
+              <button
+                type="button"
+                onClick={handleAddPage}
+                aria-label="Add page"
+                title="Add page"
+                className="
               min-h-7 min-w-7 inline-flex items-center justify-center
               rounded-md text-muted-foreground hover:text-foreground hover:bg-muted
               transition-colors focus-visible:outline-none
               focus-visible:ring-2 focus-visible:ring-ring
             "
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        )}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
       </div>
     )
   }
@@ -192,10 +211,14 @@ const PageTab = function PageTab({
   // Reset the draft to the latest canonical name each time rename mode opens.
   // Using rAF defers focus until after the input is mounted in the DOM.
   useCycleEffect(() => {
-    if (isRenaming) {
-      setDraftName(page.name)
-      requestAnimationFrame(() => renameInputRef.current?.select())
-    }
+    // isRenaming is boolean.
+    match(isRenaming)
+      .with(true, () => {
+        setDraftName(page.name)
+        requestAnimationFrame(() => renameInputRef.current?.select())
+      })
+      .with(false, () => undefined)
+      .exhaustive()
   }, [isRenaming, page.name])
 
   const handleSelect = (): void => {
@@ -225,8 +248,13 @@ const PageTab = function PageTab({
   // protects the last page, but the trigger is hidden in that case anyway —
   // keep the guard for defensive symmetry.
   const handleRequestDelete = (): void => {
-    if (!canDelete) return
-    setIsDeleteDialogOpen(true)
+    // canDelete is boolean.
+    return match(canDelete)
+      .with(false, () => undefined)
+      .with(true, () => {
+        setIsDeleteDialogOpen(true)
+      })
+      .exhaustive()
   }
 
   const handleConfirmDelete = (): void => {
@@ -238,8 +266,9 @@ const PageTab = function PageTab({
     setIsDeleteDialogOpen(false)
   }
 
-  if (isRenaming) {
-    return (
+  // isRenaming is boolean.
+  return match(isRenaming)
+    .with(true, () => (
       <input
         ref={renameInputRef}
         type="text"
@@ -262,77 +291,100 @@ const PageTab = function PageTab({
           outline-none focus:ring-2 focus:ring-ring
         "
       />
-    )
-  }
-
-  return (
-    <div className="inline-flex items-center">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={isActive}
-        onClick={handleSelect}
-        className={cn(
-          'min-h-8 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
-          isActive
-            ? 'bg-primary/10 text-foreground'
-            : 'text-muted-foreground hover:text-foreground hover:bg-muted',
-        )}
-      >
-        {page.name}
-      </button>
-      {isEditMode && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Options for ${page.name}`}
-              className="
+    ))
+    .with(false, () => (
+      <div className="inline-flex items-center">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={isActive}
+          onClick={handleSelect}
+          className={cn(
+            'min-h-8 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
+            // isActive is boolean.
+            match(isActive)
+              .with(true, () => 'bg-primary/10 text-foreground')
+              .with(
+                false,
+                () =>
+                  'text-muted-foreground hover:text-foreground hover:bg-muted',
+              )
+              .exhaustive(),
+          )}
+        >
+          {page.name}
+        </button>
+        {
+          // isEditMode is boolean.
+          match(isEditMode)
+            .with(true, () => (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={`Options for ${page.name}`}
+                    className="
                 min-h-7 min-w-7 ml-0.5 inline-flex items-center justify-center
                 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted
                 transition-colors focus-visible:outline-none
                 focus-visible:ring-2 focus-visible:ring-ring
               "
-            >
-              <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={handleStartRename}>
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              Rename
-            </DropdownMenuItem>
-            {canDelete && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  // `onSelect` runs while the item has the focus, so the dialog can return it.
-                  onSelect={handleRequestDelete}
-                  className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Delete
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-      <DestructiveConfirmDialog
-        open={isDeleteDialogOpen}
-        onClose={handleCancelDelete}
-        onConfirm={handleConfirmDelete}
-        loading={false}
-        title="Delete page"
-        description={
-          <>
-            Delete page <strong>{page.name}</strong>? All widgets on this page
-            will be removed. This action cannot be undone.
-          </>
+                  >
+                    <MoreHorizontal
+                      className="h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={handleStartRename}>
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    Rename
+                  </DropdownMenuItem>
+                  {
+                    // canDelete is boolean.
+                    match(canDelete)
+                      .with(true, () => (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            // `onSelect` runs while the item has the focus, so the dialog can return it.
+                            onSelect={handleRequestDelete}
+                            className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
+                          >
+                            <Trash2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            Delete
+                          </DropdownMenuItem>
+                        </>
+                      ))
+                      .with(false, () => null)
+                      .exhaustive()
+                  }
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ))
+            .with(false, () => null)
+            .exhaustive()
         }
-        confirmLabel="Delete"
-        loadingLabel="Deleting…"
-      />
-    </div>
-  )
+        <DestructiveConfirmDialog
+          open={isDeleteDialogOpen}
+          onClose={handleCancelDelete}
+          onConfirm={handleConfirmDelete}
+          loading={false}
+          title="Delete page"
+          description={
+            <>
+              Delete page <strong>{page.name}</strong>? All widgets on this page
+              will be removed. This action cannot be undone.
+            </>
+          }
+          confirmLabel="Delete"
+          loadingLabel="Deleting…"
+        />
+      </div>
+    ))
+    .exhaustive()
 }

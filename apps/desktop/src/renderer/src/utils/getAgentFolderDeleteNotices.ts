@@ -1,3 +1,5 @@
+import { match } from 'ts-pattern'
+
 import type { AgentFolderGroup } from '@/renderer/src/redux/slices/uiSlice'
 
 import { pluralize } from './pluralize'
@@ -19,9 +21,19 @@ export function getAgentFolderDeleteNotices(
   // Omit zero-count notices so the dialog only describes meaningful exclusions.
   if (skippedCount > 0) {
     notices.push(
-      group === 'hidden'
-        ? `${skippedCount} hidden ${pluralize(skippedCount, 'agent')} with shared or unavailable folders will be skipped.`
-        : `${skippedCount} ${pluralize(skippedCount, 'agent')} without an empty, separate folder will be skipped.`,
+      // group is AgentFolderGroup.
+      match(group)
+        .with(
+          'hidden',
+          () =>
+            `${skippedCount} hidden ${pluralize(skippedCount, 'agent')} with shared or unavailable folders will be skipped.`,
+        )
+        .with(
+          'unused',
+          () =>
+            `${skippedCount} ${pluralize(skippedCount, 'agent')} without an empty, separate folder will be skipped.`,
+        )
+        .exhaustive(),
     )
   }
   if (group === 'hidden' && protectedCount > 0) {

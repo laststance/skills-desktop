@@ -3,6 +3,8 @@ import { constants } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
+import { match, P } from 'ts-pattern'
+
 import type { FileDigest } from '@/main/services/protection/digests'
 import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { toSkillFolderName } from '@/main/services/skillManager/skillLayout'
@@ -174,8 +176,17 @@ async function followPath(
   try {
     isLink = (await fs.lstat(path)).isSymbolicLink()
   } catch (error) {
-    if (isMissingPathError(error)) return { kind: 'absent' }
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<
+        | { kind: 'reached'; realPath: AbsolutePath; identity: FolderIdentity }
+        | { kind: 'unreachable' | 'absent' }
+      >()
+      .with(true, () => ({ kind: 'absent' }))
+      .with(false, () => {
+        throw error
+      })
+      .exhaustive()
   }
   try {
     const realPath = toAbsolutePath(await fs.realpath(path))
@@ -185,8 +196,17 @@ async function followPath(
       identity: await readFolderIdentity(realPath),
     }
   } catch (error) {
-    if (!isLink) throw error
-    return { kind: 'unreachable' }
+    // isLink is boolean.
+    return match(isLink)
+      .returnType<
+        | { kind: 'reached'; realPath: AbsolutePath; identity: FolderIdentity }
+        | { kind: 'unreachable' | 'absent' }
+      >()
+      .with(false, () => {
+        throw error
+      })
+      .with(true, () => ({ kind: 'unreachable' }))
+      .exhaustive()
   }
 }
 
@@ -200,23 +220,28 @@ async function matchRecord(
 ): Promise<ProtectionRecord | null> {
   const path = toAbsolutePath(resolve(requestedPath))
   const followed = await followPath(path)
-  if (followed.kind === 'reached') {
-    const { identity } = followed
-    for (const record of records) {
-      // It says how far a stopped Restore came, so it stays with its skill.
-      const isWorkFolder = basename(path) === getWorkFolderName(record.id)
-      if (isWorkFolder || isRecordedFolder(record, identity)) return record
-      // The skills folder moved, and a link leads to it. The next check records that.
-      const hasMoved =
-        record.inode === identity.inode &&
-        record.birthTimeNs === identity.birthTimeNs &&
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- asked for one record at most.
-        (await readCurrentParent(record)) === identity.realParent
-      if (hasMoved) return record
-    }
-    return null
-  }
-  return matchMissingFolder(path, records)
+  // followed.kind is 'reached' | 'unreachable' | 'absent'.
+  return match(followed)
+    .with({ kind: 'reached' }, async (followed) => {
+      const { identity } = followed
+      for (const record of records) {
+        // It says how far a stopped Restore came, so it stays with its skill.
+        const isWorkFolder = basename(path) === getWorkFolderName(record.id)
+        if (isWorkFolder || isRecordedFolder(record, identity)) return record
+        // The skills folder moved, and a link leads to it. The next check records that.
+        const hasMoved =
+          record.inode === identity.inode &&
+          record.birthTimeNs === identity.birthTimeNs &&
+          // react-doctor-disable-next-line react-doctor/async-await-in-loop -- asked for one record at most.
+          (await readCurrentParent(record)) === identity.realParent
+        if (hasMoved) return record
+      }
+      return null
+    })
+    .with({ kind: 'unreachable' }, { kind: 'absent' }, async () =>
+      matchMissingFolder(path, records),
+    )
+    .exhaustive()
 }
 
 /** true when a path surely reaches nothing, also when its links go round in a circle. */
@@ -243,17 +268,26 @@ async function findByPlace(
     const { realParent, scannedParent, folderName } = record
     const parents = [realParent, scannedParent]
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- two lookups per record, and only for a path that leads nowhere.
-    if (await isFree(toAbsolutePath(join(realParent, folderName)))) {
-      // Only then it can be the folder that moved along with its skills folder.
-      parents.push(
-        toAbsolutePath(
-          await fs.realpath(scannedParent).catch((error: unknown) => {
-            if (leadsNowhere(error)) return realParent
-            throw error
-          }),
-        ),
-      )
-    }
+    // isFree() is boolean.
+    await match(await isFree(toAbsolutePath(join(realParent, folderName))))
+      .with(true, async () => {
+        // Only then it can be the folder that moved along with its skills folder.
+        parents.push(
+          toAbsolutePath(
+            await fs.realpath(scannedParent).catch((error: unknown) => {
+              // leadsNowhere(error) is boolean.
+              return match(leadsNowhere(error))
+                .with(true, () => realParent)
+                .with(false, () => {
+                  throw error
+                })
+                .exhaustive()
+            }),
+          ),
+        )
+      })
+      .with(false, async () => undefined)
+      .exhaustive()
     const isPlace = parents.some((parent) =>
       isSamePlace(place, toAbsolutePath(join(parent, folderName))),
     )
@@ -273,8 +307,13 @@ async function matchMissingFolder(
 ): Promise<ProtectionRecord | null> {
   // The whole skills folder can be gone. Then the path itself has to do.
   const place = await resolveParent(path).catch((error: unknown) => {
-    if (leadsNowhere(error)) return toAbsolutePath(resolve(path))
-    throw error
+    // leadsNowhere(error) is boolean.
+    return match(leadsNowhere(error))
+      .with(true, () => toAbsolutePath(resolve(path)))
+      .with(false, () => {
+        throw error
+      })
+      .exhaustive()
   })
   const target = await fs
     .readlink(path)
@@ -284,14 +323,17 @@ async function matchMissingFolder(
       if (leadsNowhere(error) || errorCode(error) === 'EINVAL') return null
       throw error
     })
-  const record =
-    target === null
-      ? await findByPlace(place, records)
-      : records.find(({ agentLinks }) =>
-          agentLinks.some(
-            (link) => link.linkPath === place && link.target === target,
-          ),
-        )
+  // target is RawSymlinkTarget | null.
+  const record = await match(target)
+    .with(null, async () => await findByPlace(place, records))
+    .with(P.nonNullable, async (target) =>
+      records.find(({ agentLinks }) =>
+        agentLinks.some(
+          (link) => link.linkPath === place && link.target === target,
+        ),
+      ),
+    )
+    .exhaustive()
   if (record || target === null || hopsLeft === 0) return record ?? null
   // Not `resolve`: it takes `..` off the text, and a folder on the way can be a link.
   const next = isAbsolute(target) ? target : `${dirname(place)}/${target}`
@@ -321,22 +363,40 @@ async function findGuard(
   { records, unreadable }: StoredRecords,
 ): Promise<Guard | null> {
   const active = records.filter(({ unprotectedAt }) => unprotectedAt === null)
-  const record = active.length > 0 ? await matchRecord(path, active) : null
-  if (record) {
-    const { kind } = await locateFolder(record)
-    return {
-      reason:
-        kind === 'missing'
-          ? `${record.skillName} is protected, but its folder is missing. Restore it, or delete its backups first.`
-          : `${record.skillName} is protected. Unprotect it first.`,
-    }
-  }
-  if (unreadable.length > 0 && (await isMaybeProtected(path))) {
-    return {
-      reason: `${basename(path)} may be protected, but the backup record ${unreadable[0].id} is damaged. Delete those backups first.`,
-    }
-  }
-  return null
+  // active is ProtectionRecord[].
+  const record = await match(active)
+    .with([P._, ...P.array()], async () => await matchRecord(path, active))
+    .with([], async () => null)
+    .exhaustive()
+  // record is ProtectionRecord | null.
+  return match(record)
+    .with(P.nonNullable, async (record) => {
+      const { kind } = await locateFolder(record)
+      return {
+        // kind is 'found' | 'missing' | 'unreadable'.
+        reason: match(kind)
+          .with(
+            'missing',
+            () =>
+              `${record.skillName} is protected, but its folder is missing. Restore it, or delete its backups first.`,
+          )
+          .with(
+            'found',
+            'unreadable',
+            () => `${record.skillName} is protected. Unprotect it first.`,
+          )
+          .exhaustive(),
+      }
+    })
+    .with(null, async () => {
+      if (unreadable.length > 0 && (await isMaybeProtected(path))) {
+        return {
+          reason: `${basename(path)} may be protected, but the backup record ${unreadable[0].id} is damaged. Delete those backups first.`,
+        }
+      }
+      return null
+    })
+    .exhaustive()
 }
 
 /**
@@ -356,7 +416,13 @@ export async function findProtectedPaths<P extends AbsolutePath>(
   if (stored.records.length + stored.unreadable.length === 0) return guarded
   for (const path of paths) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a screenful of local lookups; parallel ones would open many files at once for no gain.
-    if (await findGuard(path, stored)) guarded.add(path)
+    // await findGuard(path, stored) is Guard | null.
+    match(await findGuard(path, stored))
+      .with(P.nonNullable, () => {
+        guarded.add(path)
+      })
+      .with(null, () => undefined)
+      .exhaustive()
   }
   return guarded
 }
@@ -372,7 +438,13 @@ export async function findProtectedPaths<P extends AbsolutePath>(
  */
 export async function assertNotProtected(path: AbsolutePath): Promise<void> {
   const guard = await findGuard(path, await readRecords())
-  if (guard) throw new ProtectedSkillError(guard.reason)
+  // guard is Guard | null.
+  return match(guard)
+    .with(P.nonNullable, (guard) => {
+      throw new ProtectedSkillError(guard.reason)
+    })
+    .with(null, () => undefined)
+    .exhaustive()
 }
 
 /** Look for a folder by identity in one skills folder, first under its recorded name. */
@@ -384,7 +456,13 @@ async function findInParent(
   try {
     names = await fs.readdir(parent)
   } catch (error) {
-    return { kind: isMissingPathError(error) ? 'missing' : 'unreadable' }
+    return {
+      // isMissingPathError(error) is boolean.
+      kind: match(isMissingPathError(error))
+        .with(true, () => 'missing' as const)
+        .with(false, () => 'unreadable' as const)
+        .exhaustive(),
+    }
   }
   // The scan skips names with a dot, and Restore builds its copy under one. Only
   // listed names count: macOS also finds `Rex` under `rex`, which the scan never says.
@@ -425,19 +503,38 @@ async function findInParent(
 async function locateFolder(record: ProtectionRecord): Promise<FolderPlace> {
   const currentParent = await readCurrentParent(record)
   const place = await findInParent(currentParent, record)
-  if (place.kind === 'found') return place
-  const earlierPlace =
-    currentParent === record.realParent
-      ? place
-      : await findInParent(record.realParent, record)
-  if (earlierPlace.kind === 'found') return earlierPlace
-  // Not being able to look in one of the two is no proof that the folder is gone.
-  if (place.kind === 'unreadable') return place
-  if (earlierPlace.kind === 'unreadable') return earlierPlace
-  return findCopy(
-    toAbsolutePath(join(currentParent, record.folderName)),
-    record,
-  )
+  // place.kind is 'found' | 'missing' | 'unreadable'.
+  return match(place)
+    .with({ kind: 'found' }, async (place) => place)
+    .with({ kind: 'missing' }, { kind: 'unreadable' }, async (place) => {
+      const earlierPlace =
+        currentParent === record.realParent
+          ? place
+          : await findInParent(record.realParent, record)
+      // earlierPlace.kind is 'found' | 'missing' | 'unreadable'.
+      return match(earlierPlace)
+        .with({ kind: 'found' }, (earlierPlace) => earlierPlace)
+        .with(
+          { kind: 'missing' },
+          { kind: 'unreadable' },
+          async (earlierPlace) => {
+            // Not being able to look in one of the two is no proof that the folder is gone.
+            // place.kind is 'missing' | 'unreadable'.
+            return match(place)
+              .with({ kind: 'unreadable' }, (place) => place)
+              .with({ kind: 'missing' }, async () => {
+                if (earlierPlace.kind === 'unreadable') return earlierPlace
+                return findCopy(
+                  toAbsolutePath(join(currentParent, record.folderName)),
+                  record,
+                )
+              })
+              .exhaustive()
+          },
+        )
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /** Skills folder as the scan reaches it now. A link in its path can lead elsewhere since. */
@@ -469,12 +566,18 @@ async function findCopy(
     const isTaken = records.some(
       (other) => other.id !== record.id && isRecordedFolder(other, identity),
     )
-    if (isTaken) return { kind: 'missing' }
-    const fingerprint = await fingerprintTree(path)
-    const versions = await listVersions(record.recordFolder)
-    return versions.some((version) => version.fingerprint === fingerprint)
-      ? { kind: 'found', path: toAbsolutePath(path), identity }
-      : { kind: 'missing' }
+    // isTaken is boolean.
+    return await match(isTaken)
+      .returnType<Promise<FolderPlace>>()
+      .with(true, async () => ({ kind: 'missing' }))
+      .with(false, async () => {
+        const fingerprint = await fingerprintTree(path)
+        const versions = await listVersions(record.recordFolder)
+        return versions.some((version) => version.fingerprint === fingerprint)
+          ? { kind: 'found', path: toAbsolutePath(path), identity }
+          : { kind: 'missing' }
+      })
+      .exhaustive()
   } catch {
     // Nothing there, or something that cannot be read: not provably the folder.
     return { kind: 'missing' }
@@ -505,7 +608,11 @@ async function describePlace(
     state !== 'missing' &&
     (await readCurrentParent(record)) !== record.realParent
   const parents = folders.scannedByReal.get(record.realParent) ?? [
-    isLeftBehind ? record.realParent : record.scannedParent,
+    // isLeftBehind is boolean.
+    match(isLeftBehind)
+      .with(true, () => record.realParent)
+      .with(false, () => record.scannedParent)
+      .exhaustive(),
   ]
   const scanPaths = parents.map((parent) =>
     toAbsolutePath(join(parent, record.folderName)),
@@ -529,21 +636,32 @@ async function toStatus(
       ),
   )
   const rescuedPath = toAbsolutePath(join(record.recordFolder, RESCUED_FOLDER))
+  // (await listRescued(rescuedPath)) is string[].
+  // saveError is string | undefined.
   return {
     id: record.id,
     skillName: toSkillName(record.skillName),
     ...(await describePlace(record, state, folders)),
-    ...((await listRescued(rescuedPath)).length > 0 ? { rescuedPath } : {}),
+    ...match(await listRescued(rescuedPath))
+      .with([P._, ...P.array()], () => ({ rescuedPath }))
+      .with([], () => ({}))
+      .exhaustive(),
     state,
     checkedAt: toIsoTimestamp(record.checkedAt),
     versions: (await listVersions(record.recordFolder)).map(
       ({ id, savedAt, isFirst }) => ({ id, savedAt, isFirst }),
     ),
-    waitingLinks:
-      state === 'missing'
-        ? waitingLinks.map(({ linkPath }) => toAbsolutePath(linkPath))
-        : [],
-    ...(saveError === undefined ? {} : { saveError }),
+    // state is ProtectionState.
+    waitingLinks: match(state)
+      .with('missing', () =>
+        waitingLinks.map(({ linkPath }) => toAbsolutePath(linkPath)),
+      )
+      .with('protected', 'needs-repair', () => [])
+      .exhaustive(),
+    ...match(saveError)
+      .with(undefined, () => ({}))
+      .with(P.nonNullable, (saveError) => ({ saveError }))
+      .exhaustive(),
   }
 }
 
@@ -576,7 +694,13 @@ async function saveIfChanged(
   const isSame =
     JSON.stringify({ ...after, checkedAt: before.checkedAt }) ===
     JSON.stringify(before)
-  if (!isSame) await writeRecord(after)
+  // isSame is boolean.
+  await match(isSame)
+    .with(false, async () => {
+      await writeRecord(after)
+    })
+    .with(true, async () => undefined)
+    .exhaustive()
 }
 
 /** Check one record against the disk and save a new version when it is due. */
@@ -586,54 +710,97 @@ async function checkRecord(
 ): Promise<ProtectionStatus> {
   const place = await locateFolder(stored)
   // Not being able to look is no proof that the folder is gone.
-  if (place.kind === 'unreadable') {
-    return toStatus(stored, stored.lastState, folders)
-  }
-  const record = {
-    ...stored,
-    checkedAt: toIsoTimestamp(new Date().toISOString()),
-  }
-  if (place.kind === 'missing') return toStatus(record, 'missing', folders)
-
-  const found = withPlace(record, place)
-  const isProtected =
-    stored.unfinishedRestore === null &&
-    (await isFullyProtected(place.path, stored.recordFolder))
-  const checked: ProtectionRecord = {
-    ...found,
-    folderModes: isProtected
-      ? collectFolderModes(found.folderModes, await readTree(place.path))
-      : found.folderModes,
-    lastState: isProtected ? 'protected' : 'needs-repair',
-    // Links are only trusted while the folder is as Protect left it.
-    agentLinks: isProtected
-      ? await pickLinksTo(folders, place.path, stored.agentLinks)
-      : stored.agentLinks,
-  }
-  // Two tries of their own: a version that cannot be saved must not keep a new
-  // name or a new link out of the record.
-  await reportFailure(stored, async () => saveIfChanged(stored, checked))
-  let isSaved = false
-  const saveError = isProtected
-    ? await reportFailure(stored, async () => {
-        // Every return to the window ends here, so a skill that grew far past the
-        // limit must not be read and copied each time.
-        assertSizeWithinLimit(await readTree(place.path))
-        // One try: a file that is being edited right now is saved next time.
-        isSaved = await saveVersion(stored.recordFolder, place.path, {
-          folderModes: checked.folderModes,
-          attempts: 1,
+  // place.kind is 'found' | 'missing' | 'unreadable'.
+  return match(place)
+    .with({ kind: 'unreadable' }, async () =>
+      toStatus(stored, stored.lastState, folders),
+    )
+    .with({ kind: 'found' }, { kind: 'missing' }, async (place) => {
+      const record = {
+        ...stored,
+        checkedAt: toIsoTimestamp(new Date().toISOString()),
+      }
+      // place.kind is 'found' | 'missing'.
+      return match(place)
+        .with({ kind: 'missing' }, async () =>
+          toStatus(record, 'missing', folders),
+        )
+        .with({ kind: 'found' }, async (place) => {
+          const found = withPlace(record, place)
+          const isProtected =
+            stored.unfinishedRestore === null &&
+            (await isFullyProtected(place.path, stored.recordFolder))
+          const checked: ProtectionRecord = {
+            ...found,
+            // isProtected is boolean.
+            folderModes: await match(isProtected)
+              .with(true, async () =>
+                collectFolderModes(
+                  found.folderModes,
+                  await readTree(place.path),
+                ),
+              )
+              .with(false, async () => found.folderModes)
+              .exhaustive(),
+            // isProtected is boolean.
+            lastState: match(isProtected)
+              .returnType<'protected' | 'needs-repair'>()
+              .with(true, () => 'protected')
+              .with(false, () => 'needs-repair')
+              .exhaustive(),
+            // Links are only trusted while the folder is as Protect left it.
+            // isProtected is boolean.
+            agentLinks: await match(isProtected)
+              .with(
+                true,
+                async () =>
+                  await pickLinksTo(folders, place.path, stored.agentLinks),
+              )
+              .with(false, async () => stored.agentLinks)
+              .exhaustive(),
+          }
+          // Two tries of their own: a version that cannot be saved must not keep a new
+          // name or a new link out of the record.
+          await reportFailure(stored, async () =>
+            saveIfChanged(stored, checked),
+          )
+          let isSaved = false
+          // isProtected is boolean.
+          const saveError = await match(isProtected)
+            .with(
+              true,
+              async () =>
+                await reportFailure(stored, async () => {
+                  // Every return to the window ends here, so a skill that grew far past the
+                  // limit must not be read and copied each time.
+                  assertSizeWithinLimit(await readTree(place.path))
+                  // One try: a file that is being edited right now is saved next time.
+                  isSaved = await saveVersion(stored.recordFolder, place.path, {
+                    folderModes: checked.folderModes,
+                    attempts: 1,
+                  })
+                  await applyVersionLimit(stored.recordFolder)
+                }),
+            )
+            .with(false, async () => undefined)
+            .exhaustive()
+          const hasBackup =
+            isSaved || (await hasUsableVersion(stored.recordFolder))
+          return toStatus(
+            checked,
+            // hasBackup is boolean.
+            match(hasBackup)
+              .returnType<ProtectionState>()
+              .with(true, () => checked.lastState)
+              .with(false, () => 'needs-repair')
+              .exhaustive(),
+            folders,
+            saveError,
+          )
         })
-        await applyVersionLimit(stored.recordFolder)
-      })
-    : undefined
-  const hasBackup = isSaved || (await hasUsableVersion(stored.recordFolder))
-  return toStatus(
-    checked,
-    hasBackup ? checked.lastState : 'needs-repair',
-    folders,
-    saveError,
-  )
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -699,17 +866,22 @@ export async function checkProtection(): Promise<ProtectionCheckResult> {
       records: [],
       unreadableRecords: unreadable,
     }
-    if (records.length === 0) return result
-    const folders = await readSkillsFolders()
-    for (const record of records) {
-      if (record.unprotectedAt === null) {
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each check can copy a skill; one at a time keeps the disk quiet and the order stable.
-        result.records.push(await checkRecordSafely(record, folders))
-      } else if (isRetentionOver(record.unprotectedAt)) {
-        await deleteRecord(record.recordFolder)
-      }
-    }
-    return result
+    // records is ProtectionRecord[].
+    return match(records)
+      .with([], async () => result)
+      .with([P._, ...P.array()], async () => {
+        const folders = await readSkillsFolders()
+        for (const record of records) {
+          if (record.unprotectedAt === null) {
+            // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each check can copy a skill; one at a time keeps the disk quiet and the order stable.
+            result.records.push(await checkRecordSafely(record, folders))
+          } else if (isRetentionOver(record.unprotectedAt)) {
+            await deleteRecord(record.recordFolder)
+          }
+        }
+        return result
+      })
+      .exhaustive()
   })
 }
 
@@ -757,17 +929,22 @@ async function findRecordToContinue(
 ): Promise<ProtectionRecord | null> {
   const { records } = await readRecords()
   const own = records.find((record) => isRecordedFolder(record, identity))
-  if (own) return own
-  const path = join(identity.realParent, folderName)
-  for (const record of records) {
-    if (join(record.realParent, record.folderName) !== path) continue
-    // A folder that was only renamed keeps its backups for itself.
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- at most one or two records share a path.
-    const place = await locateFolder(record)
-    const isElsewhere = place.kind === 'found' && place.path !== path
-    if (!isElsewhere) return record
-  }
-  return null
+  // own is ProtectionRecord | undefined.
+  return match(own)
+    .with(P.nonNullable, async (own) => own)
+    .with(undefined, async () => {
+      const path = join(identity.realParent, folderName)
+      for (const record of records) {
+        if (join(record.realParent, record.folderName) !== path) continue
+        // A folder that was only renamed keeps its backups for itself.
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- at most one or two records share a path.
+        const place = await locateFolder(record)
+        const isElsewhere = place.kind === 'found' && place.path !== path
+        if (!isElsewhere) return record
+      }
+      return null
+    })
+    .exhaustive()
 }
 
 /**
@@ -823,22 +1000,39 @@ export async function protectFolder(options: {
       unfinishedRestore: null,
       unprotectedAt: null,
     }
-    const record = previous
-      ? { ...previous, ...file }
-      : await createRecord(file)
+    // previous is ProtectionRecord | null.
+    const record = await match(previous)
+      .with(P.nonNullable, async (previous) => ({ ...previous, ...file }))
+      .with(null, async () => await createRecord(file))
+      .exhaustive()
     try {
-      if (previous) await writeRecord(record)
+      // previous is ProtectionRecord | null.
+      await match(previous)
+        .with(P.nonNullable, async () => {
+          await writeRecord(record)
+        })
+        .with(null, async () => undefined)
+        .exhaustive()
       // Protected again after Unprotect: what is there now is the new start.
       await saveAndClose(record, path, previous !== null && !wasActive)
     } catch (error) {
       // An earlier Protect holds already. Opening the folder would end it.
-      if (isProtectedNow) throw error
-      // Put everything back. The first error is the one worth showing.
-      await restoreFolderModes(path, record.folderModes).catch(() => undefined)
-      await (
-        previous ? writeRecord(previous) : deleteRecord(record.recordFolder)
-      ).catch(() => undefined)
-      throw error
+      // isProtectedNow is boolean.
+      return await match(isProtectedNow)
+        .with(true, async () => {
+          throw error
+        })
+        .with(false, async () => {
+          // Put everything back. The first error is the one worth showing.
+          await restoreFolderModes(path, record.folderModes).catch(
+            () => undefined,
+          )
+          await (
+            previous ? writeRecord(previous) : deleteRecord(record.recordFolder)
+          ).catch(() => undefined)
+          throw error
+        })
+        .exhaustive()
     }
   })
 }
@@ -853,8 +1047,15 @@ async function saveAndClose(
     folderModes: record.folderModes,
     isNewFirst,
   })
-  if (!isSaved) throw new Error(CHANGED_DURING_COPY)
-  await removeWriteBits(path)
+  // isSaved is boolean.
+  return match(isSaved)
+    .with(false, async () => {
+      throw new Error(CHANGED_DURING_COPY)
+    })
+    .with(true, async () => {
+      await removeWriteBits(path)
+    })
+    .exhaustive()
 }
 
 /** Read one record that is still protected, for an action on it. */
@@ -864,8 +1065,13 @@ async function readActiveRecord(
   const record = (await readActiveRecords()).find(
     (candidate) => candidate.id === id,
   )
-  if (!record) throw new Error('This skill is no longer protected.')
-  return record
+  // record is ProtectionRecord | undefined.
+  return match(record)
+    .with(undefined, () => {
+      throw new Error('This skill is no longer protected.')
+    })
+    .with(P.nonNullable, (record) => record)
+    .exhaustive()
 }
 
 /** Read a record together with its folder, for actions that need the folder. */
@@ -874,11 +1080,19 @@ async function readRecordWithFolder(
 ): Promise<{ record: ProtectionRecord; path: AbsolutePath }> {
   const stored = await readActiveRecord(id)
   const place = await locateFolder(stored)
-  if (place.kind === 'missing') {
-    throw new Error('The folder is missing. Restore it from a backup.')
-  }
-  if (place.kind === 'unreadable') throw unreadableParentError(stored)
-  return { record: withPlace(stored, place), path: place.path }
+  // place.kind is 'found' | 'missing' | 'unreadable'.
+  return match(place)
+    .with({ kind: 'missing' }, () => {
+      throw new Error('The folder is missing. Restore it from a backup.')
+    })
+    .with({ kind: 'unreadable' }, () => {
+      throw unreadableParentError(stored)
+    })
+    .with({ kind: 'found' }, (place) => ({
+      record: withPlace(stored, place),
+      path: place.path,
+    }))
+    .exhaustive()
 }
 
 /** Say which skills folder cannot be read. */
@@ -898,17 +1112,22 @@ function unreadableParentError(record: ProtectionRecord): Error {
 export async function repairFolder(id: ProtectionRecordId): Promise<void> {
   return runInProtectionQueue(async () => {
     const { record, path } = await readRecordWithFolder(id)
-    if (await finishRestore(record, path)) return
-    await makeReadable(path)
-    const entries = await readTree(path)
-    assertSuitable(entries)
-    const repaired: ProtectionRecord = {
-      ...record,
-      folderModes: collectFolderModes(record.folderModes, entries),
-      unfinishedRestore: null,
-    }
-    await writeRecord(repaired)
-    await saveAndClose(repaired, path)
+    // await finishRestore(record, path) is boolean.
+    return match(await finishRestore(record, path))
+      .with(true, async () => undefined)
+      .with(false, async () => {
+        await makeReadable(path)
+        const entries = await readTree(path)
+        assertSuitable(entries)
+        const repaired: ProtectionRecord = {
+          ...record,
+          folderModes: collectFolderModes(record.folderModes, entries),
+          unfinishedRestore: null,
+        }
+        await writeRecord(repaired)
+        await saveAndClose(repaired, path)
+      })
+      .exhaustive()
   })
 }
 
@@ -968,19 +1187,28 @@ export async function findReasonToLeaveAlone(
   const damaged = unreadable.find(({ id }) =>
     isRecordNameOf(id, toSkillFolderName(basename(path))),
   )
-  if (damaged) {
-    // It can say that the user unprotected this very folder.
-    throw new Error(`The backup record ${damaged.id} is damaged.`)
-  }
-  for (const record of records) {
-    if (isRecordedFolder(record, identity)) {
-      return record.unprotectedAt === null ? null : 'You unprotected it.'
-    }
-    if (join(record.realParent, record.folderName) === place) {
-      return 'Another protected skill was at this place.'
-    }
-  }
-  return null
+  // damaged is { id: ProtectionRecordId; path: AbsolutePath; } | undefined.
+  return match(damaged)
+    .with(P.nonNullable, (damaged) => {
+      // It can say that the user unprotected this very folder.
+      throw new Error(`The backup record ${damaged.id} is damaged.`)
+    })
+    .with(undefined, () => {
+      for (const record of records) {
+        if (isRecordedFolder(record, identity)) {
+          // record.unprotectedAt is IsoTimestamp | null.
+          return match(record.unprotectedAt)
+            .with(null, () => null)
+            .with(P.nonNullable, () => 'You unprotected it.')
+            .exhaustive()
+        }
+        if (join(record.realParent, record.folderName) === place) {
+          return 'Another protected skill was at this place.'
+        }
+      }
+      return null
+    })
+    .exhaustive()
 }
 
 /**
@@ -995,45 +1223,58 @@ export async function deleteBackups(id: ProtectionRecordId): Promise<void> {
   return runInProtectionQueue(async () => {
     const { unreadable } = await readRecords()
     const damaged = unreadable.find((candidate) => candidate.id === id)
-    if (damaged) return deleteRecord(damaged.path)
-    const record = await readActiveRecord(id)
-    const place = await locateFolder(record)
-    if (place.kind === 'unreadable') throw unreadableParentError(record)
-    if (place.kind === 'found') {
-      throw new Error('The folder is there again. Unprotect it instead.')
-    }
-    const parents = [record.realParent, await readCurrentParent(record)]
-    const workFolders = [...new Set(parents)].map((parent) =>
-      getWorkFolder(parent, record.id),
-    )
-    // Nothing goes before the user has seen it, because the skill can still come back.
-    await refuseWhenFilesWereRescued(record, async () => {
-      for (const workFolder of workFolders) {
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one folder, or two after the skills folder moved.
-        await rescueWorkFolder(record, workFolder)
-      }
-    })
-    for (const workFolder of workFolders) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
-      if (!(await isRealFolder(workFolder))) continue
-      // From here on nothing new is kept, because the user would not see it. Whatever
-      // came in since stops this, and the next try starts with it.
-      const kept = await collectKept(record)
-      const content = listWorkContent(workFolder)
-      await removeUnusedCopy(record, workFolder)
-      await endWayBack(record, workFolder)
-      const isDeleted = await deleteKeptFolders(record, content, kept)
-      const late = (await listTaken(content)).filter(
-        (path) => basename(path) !== CHECKED_CONTENT,
-      )
-      if (!isDeleted || late.length > 0) throw new Error(CHANGED_DURING_COPY)
-    }
-    await deleteRecord(record.recordFolder)
-    // The mark was needed as long as there was a record. An empty folder is no harm.
-    for (const workFolder of workFolders) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
-      await removeWorkFolder(workFolder).catch(() => undefined)
-    }
+    // damaged is { id: ProtectionRecordId; path: AbsolutePath; } | undefined.
+    return match(damaged)
+      .with(P.nonNullable, async (damaged) => deleteRecord(damaged.path))
+      .with(undefined, async () => {
+        const record = await readActiveRecord(id)
+        const place = await locateFolder(record)
+        // place.kind is 'found' | 'missing' | 'unreadable'.
+        return match(place.kind)
+          .with('unreadable', async () => {
+            throw unreadableParentError(record)
+          })
+          .with('found', async () => {
+            throw new Error('The folder is there again. Unprotect it instead.')
+          })
+          .with('missing', async () => {
+            const parents = [record.realParent, await readCurrentParent(record)]
+            const workFolders = [...new Set(parents)].map((parent) =>
+              getWorkFolder(parent, record.id),
+            )
+            // Nothing goes before the user has seen it, because the skill can still come back.
+            await refuseWhenFilesWereRescued(record, async () => {
+              for (const workFolder of workFolders) {
+                // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one folder, or two after the skills folder moved.
+                await rescueWorkFolder(record, workFolder)
+              }
+            })
+            for (const workFolder of workFolders) {
+              // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
+              if (!(await isRealFolder(workFolder))) continue
+              // From here on nothing new is kept, because the user would not see it. Whatever
+              // came in since stops this, and the next try starts with it.
+              const kept = await collectKept(record)
+              const content = listWorkContent(workFolder)
+              await removeUnusedCopy(record, workFolder)
+              await endWayBack(record, workFolder)
+              const isDeleted = await deleteKeptFolders(record, content, kept)
+              const late = (await listTaken(content)).filter(
+                (path) => basename(path) !== CHECKED_CONTENT,
+              )
+              if (!isDeleted || late.length > 0)
+                throw new Error(CHANGED_DURING_COPY)
+            }
+            await deleteRecord(record.recordFolder)
+            // The mark was needed as long as there was a record. An empty folder is no harm.
+            for (const workFolder of workFolders) {
+              // react-doctor-disable-next-line react-doctor/async-await-in-loop -- as above.
+              await removeWorkFolder(workFolder).catch(() => undefined)
+            }
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   })
 }
 
@@ -1054,20 +1295,40 @@ export async function restoreVersion(
   return runInProtectionQueue(async () => {
     const record = await readActiveRecord(id)
     const inspection = await inspectVersion(record.recordFolder, versionId)
-    if (inspection === 'missing') {
-      throw new Error('This version is no longer saved. Pick another one.')
-    }
-    if (inspection === 'damaged') {
-      throw new Error('The files of this version changed. Pick another one.')
-    }
-    const place = await locateFolder(record)
-    if (place.kind === 'unreadable') throw unreadableParentError(record)
-    await keepVersion(record.recordFolder, versionId)
-    if (place.kind === 'found') {
-      await restoreInPlace(withPlace(record, place), place.path, versionId)
-    } else {
-      await restoreMissing(record, versionId)
-    }
+    // inspection is 'missing' | 'ok' | 'damaged'.
+    return match(inspection)
+      .with('missing', async () => {
+        throw new Error('This version is no longer saved. Pick another one.')
+      })
+      .with('damaged', async () => {
+        throw new Error('The files of this version changed. Pick another one.')
+      })
+      .with('ok', async () => {
+        const place = await locateFolder(record)
+        // place.kind is 'found' | 'missing' | 'unreadable'.
+        return match(place)
+          .with({ kind: 'unreadable' }, async () => {
+            throw unreadableParentError(record)
+          })
+          .with({ kind: 'found' }, { kind: 'missing' }, async (place) => {
+            await keepVersion(record.recordFolder, versionId)
+            // place.kind is 'found' | 'missing'.
+            await match(place)
+              .with({ kind: 'found' }, async (place) => {
+                await restoreInPlace(
+                  withPlace(record, place),
+                  place.path,
+                  versionId,
+                )
+              })
+              .with({ kind: 'missing' }, async () => {
+                await restoreMissing(record, versionId)
+              })
+              .exhaustive()
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   })
 }
 
@@ -1094,9 +1355,13 @@ async function restoreInPlace(
   versionId: BackupVersionId,
 ): Promise<void> {
   const workFolder = getWorkFolder(toAbsolutePath(dirname(path)), record.id)
-  if (!(await holdsMix(record, workFolder))) {
-    await discardWorkFolder(record, workFolder, path)
-  }
+  // await holdsMix(record, workFolder) is boolean.
+  await match(await holdsMix(record, workFolder))
+    .with(false, async () => {
+      await discardWorkFolder(record, workFolder, path)
+    })
+    .with(true, async () => undefined)
+    .exhaustive()
   // Asked again: not everything finds its place when the skill changed meanwhile.
   const isMixed = await holdsMix(record, workFolder)
   await makeReadable(path)
@@ -1107,13 +1372,17 @@ async function restoreInPlace(
     folderModes: collectFolderModes(record.folderModes, entries),
   }
   await writeRecord(current)
-  if (!isMixed) {
-    const { folderModes } = current
-    const isSaved = await saveVersion(record.recordFolder, path, {
-      folderModes,
+  // isMixed is boolean.
+  await match(isMixed)
+    .with(false, async () => {
+      const { folderModes } = current
+      const isSaved = await saveVersion(record.recordFolder, path, {
+        folderModes,
+      })
+      if (!isSaved) throw new Error(CHANGED_DURING_COPY)
     })
-    if (!isSaved) throw new Error(CHANGED_DURING_COPY)
-  }
+    .with(true, async () => undefined)
+    .exhaustive()
   // Built next to the skill first, so a full disk stops Restore before it changes
   // anything, and what follows only moves whole files.
   const restored: ProtectionRecord = {
@@ -1125,8 +1394,15 @@ async function restoreInPlace(
   // The modes of the version already count: its files can be private.
   await writeRecord({ ...restored, unfinishedRestore: versionId })
   await restoreFolderModes(path, restored.folderModes)
-  if (isMixed) await moveMixOut(record, path, workFolder)
-  else await moveOldContentOut(record, current, path, workFolder)
+  // isMixed is boolean.
+  await match(isMixed)
+    .with(true, async () => {
+      await moveMixOut(record, path, workFolder)
+    })
+    .with(false, async () => {
+      await moveOldContentOut(record, current, path, workFolder)
+    })
+    .exhaustive()
   await moveIntoSkill(restored, newContent, path)
   // Closed first, so that nothing can be added between the proof and the end.
   await removeWriteBits(path)
@@ -1151,14 +1427,19 @@ async function moveOldContentOut(
   await fs.mkdir(oldContent)
   await moveOut(path, oldContent)
   const kept = await collectKeptDigests(record.recordFolder, [])
-  if (!(await holdsOnly(oldContent, kept))) {
-    await moveIntoSkill(current, oldContent, path)
-    await discardWorkFolder(record, workFolder, null)
-    await removeWriteBits(path)
-    await writeRecord(current)
-    throw new Error(CHANGED_DURING_COPY)
-  }
-  await fs.rename(oldContent, join(workFolder, CHECKED_CONTENT))
+  // await holdsOnly(oldContent, kept) is boolean.
+  return match(await holdsOnly(oldContent, kept))
+    .with(false, async () => {
+      await moveIntoSkill(current, oldContent, path)
+      await discardWorkFolder(record, workFolder, null)
+      await removeWriteBits(path)
+      await writeRecord(current)
+      throw new Error(CHANGED_DURING_COPY)
+    })
+    .with(true, async () => {
+      await fs.rename(oldContent, join(workFolder, CHECKED_CONTENT))
+    })
+    .exhaustive()
 }
 
 /** Clear a skill that a stopped Restore left with files of two versions. */
@@ -1218,7 +1499,11 @@ async function moveIntoSkill(
     await moveIn(content, path)
   } catch (error) {
     const isTaken = ['EEXIST', 'ENOTEMPTY'].includes(errorCode(error) ?? '')
-    throw isTaken ? new Error(CHANGED_DURING_COPY) : error
+    // isTaken is boolean.
+    throw match(isTaken)
+      .with(true, () => new Error(CHANGED_DURING_COPY))
+      .with(false, () => error)
+      .exhaustive()
   }
 }
 
@@ -1246,18 +1531,23 @@ async function buildNewContent(
 ): Promise<AbsolutePath> {
   const newContent = toAbsolutePath(join(workFolder, NEW_CONTENT))
   await fs.mkdir(workFolder, { recursive: true })
-  if (!(await isRealFolder(workFolder))) {
-    throw new Error(`${workFolder} is not a real folder.`)
-  }
-  // The skill can be private while the folder around it is not.
-  await fs.chmod(workFolder, PRIVATE_FOLDER_MODE)
-  await deleteOldContent(record, [newContent])
-  await copyTree(
-    getVersionFilesPath(record.recordFolder, versionId),
-    newContent,
-    restoredMode(record.folderModes),
-  )
-  return newContent
+  // await isRealFolder(workFolder) is boolean.
+  return match(await isRealFolder(workFolder))
+    .with(false, async () => {
+      throw new Error(`${workFolder} is not a real folder.`)
+    })
+    .with(true, async () => {
+      // The skill can be private while the folder around it is not.
+      await fs.chmod(workFolder, PRIVATE_FOLDER_MODE)
+      await deleteOldContent(record, [newContent])
+      await copyTree(
+        getVersionFilesPath(record.recordFolder, versionId),
+        newContent,
+        restoredMode(record.folderModes),
+      )
+      return newContent
+    })
+    .exhaustive()
 }
 
 /** Folder modes after a Restore, never wider than when the version was saved. */
@@ -1278,13 +1568,30 @@ async function holdsMix(
   { unfinishedRestore }: ProtectionRecord,
   workFolder: AbsolutePath,
 ): Promise<boolean> {
-  if (unfinishedRestore === null) return false
-  if (await isRealFolder(workFolder)) {
-    // Whatever has the name counts: a mix that is taken for a whole skill is worse.
-    return !(await isFree(toAbsolutePath(join(workFolder, CHECKED_CONTENT))))
-  }
-  if (await isFree(workFolder)) return false
-  throw new Error(`${workFolder} is not a real folder.`)
+  // unfinishedRestore is string | null.
+  return match(unfinishedRestore)
+    .with(null, async () => false)
+    .with(P.nonNullable, async () => {
+      // await isRealFolder(workFolder) is boolean.
+      return match(await isRealFolder(workFolder))
+        .with(true, async () => {
+          // Whatever has the name counts: a mix that is taken for a whole skill is worse.
+          return !(await isFree(
+            toAbsolutePath(join(workFolder, CHECKED_CONTENT)),
+          ))
+        })
+        .with(false, async () => {
+          // await isFree(workFolder) is boolean.
+          return match(await isFree(workFolder))
+            .with(true, () => false)
+            .with(false, () => {
+              throw new Error(`${workFolder} is not a real folder.`)
+            })
+            .exhaustive()
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -1308,9 +1615,14 @@ async function refuseWhenFilesWereRescued(
 
 /** Names of the finished copies in the folder of rescued files. */
 async function listRescued(rescuedFolder: AbsolutePath): Promise<string[]> {
-  if (!(await isRealFolder(rescuedFolder))) return []
-  const names = await fs.readdir(rescuedFolder)
-  return names.filter((name) => !name.startsWith('.'))
+  // await isRealFolder(rescuedFolder) is boolean.
+  return match(await isRealFolder(rescuedFolder))
+    .with(false, async () => [])
+    .with(true, async () => {
+      const names = await fs.readdir(rescuedFolder)
+      return names.filter((name) => !name.startsWith('.'))
+    })
+    .exhaustive()
 }
 
 /**
@@ -1322,8 +1634,13 @@ async function isFree(path: AbsolutePath): Promise<boolean> {
     await fs.lstat(path)
     return false
   } catch (error) {
-    if (isMissingPathError(error)) return true
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => true)
+      .with(false, () => {
+        throw error
+      })
+      .exhaustive()
   }
 }
 
@@ -1332,8 +1649,13 @@ async function isRealFolder(path: AbsolutePath): Promise<boolean> {
   try {
     return (await fs.lstat(path)).isDirectory()
   } catch (error) {
-    if (isMissingPathError(error)) return false
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => false)
+      .with(false, () => {
+        throw error
+      })
+      .exhaustive()
   }
 }
 
@@ -1351,26 +1673,31 @@ async function discardWorkFolder(
   skillPath: AbsolutePath | null,
 ): Promise<void> {
   // Nothing there, or a link to a folder that Restore never made.
-  if (!(await isRealFolder(workFolder))) return
-  const oldContent = toAbsolutePath(join(workFolder, OLD_CONTENT))
-  const checkedContent = toAbsolutePath(join(workFolder, CHECKED_CONTENT))
-  // Both are there when a stop came between the two. Then the way back is over, as it
-  // is after a finished Restore.
-  const canGoBack =
-    skillPath !== null &&
-    record.unfinishedRestore !== null &&
-    (await isRealFolder(oldContent)) &&
-    (await isFree(checkedContent))
-  if (canGoBack) {
-    const isAllBack = await putBack(record, oldContent, skillPath)
-    if (!isAllBack) {
-      await fs.mkdir(checkedContent)
-      await deleteOldContent(record, [oldContent])
-      return
-    }
-  }
-  await clearWorkFolder(record, workFolder)
-  await removeWorkFolder(workFolder)
+  // await isRealFolder(workFolder) is boolean.
+  return match(await isRealFolder(workFolder))
+    .with(false, async () => undefined)
+    .with(true, async () => {
+      const oldContent = toAbsolutePath(join(workFolder, OLD_CONTENT))
+      const checkedContent = toAbsolutePath(join(workFolder, CHECKED_CONTENT))
+      // Both are there when a stop came between the two. Then the way back is over, as it
+      // is after a finished Restore.
+      const canGoBack =
+        skillPath !== null &&
+        record.unfinishedRestore !== null &&
+        (await isRealFolder(oldContent)) &&
+        (await isFree(checkedContent))
+      if (canGoBack) {
+        const isAllBack = await putBack(record, oldContent, skillPath)
+        if (!isAllBack) {
+          await fs.mkdir(checkedContent)
+          await deleteOldContent(record, [oldContent])
+          return
+        }
+      }
+      await clearWorkFolder(record, workFolder)
+      await removeWorkFolder(workFolder)
+    })
+    .exhaustive()
 }
 
 /**
@@ -1381,10 +1708,15 @@ async function clearWorkFolder(
   record: ProtectionRecord,
   workFolder: AbsolutePath,
 ): Promise<void> {
-  if (!(await isRealFolder(workFolder))) return
-  await removeUnusedCopy(record, workFolder)
-  await endWayBack(record, workFolder)
-  await deleteOldContent(record, listWorkContent(workFolder))
+  // await isRealFolder(workFolder) is boolean.
+  return match(await isRealFolder(workFolder))
+    .with(false, async () => undefined)
+    .with(true, async () => {
+      await removeUnusedCopy(record, workFolder)
+      await endWayBack(record, workFolder)
+      await deleteOldContent(record, listWorkContent(workFolder))
+    })
+    .exhaustive()
 }
 
 /**
@@ -1397,11 +1729,20 @@ async function removeUnusedCopy(
 ): Promise<void> {
   // Asked right before the delete, which must never follow a link out of here.
   if (!(await isRealFolder(workFolder))) return
-  if (await hasStartedToMoveIn(record, workFolder)) return
-  const unusedCopy = toAbsolutePath(join(workFolder, NEW_CONTENT))
-  if (await isRealFolder(unusedCopy)) {
-    await fs.rm(unusedCopy, { recursive: true, force: true })
-  }
+  // await hasStartedToMoveIn(record, workFolder) is boolean.
+  return match(await hasStartedToMoveIn(record, workFolder))
+    .with(true, async () => undefined)
+    .with(false, async () => {
+      const unusedCopy = toAbsolutePath(join(workFolder, NEW_CONTENT))
+      // await isRealFolder(unusedCopy) is boolean.
+      await match(await isRealFolder(unusedCopy))
+        .with(true, async () => {
+          await fs.rm(unusedCopy, { recursive: true, force: true })
+        })
+        .with(false, async () => undefined)
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -1412,21 +1753,49 @@ async function endWayBack(
   { unfinishedRestore }: ProtectionRecord,
   workFolder: AbsolutePath,
 ): Promise<void> {
-  if (unfinishedRestore === null) return
-  const oldContent = toAbsolutePath(join(workFolder, OLD_CONTENT))
-  if (!(await isRealFolder(oldContent))) return
-  // Everything went back, so the skill is whole and nothing of it can be missing.
-  if ((await fs.readdir(oldContent)).length === 0) return
-  await fs.mkdir(join(workFolder, CHECKED_CONTENT), { recursive: true })
+  // unfinishedRestore is string | null.
+  return match(unfinishedRestore)
+    .with(null, async () => undefined)
+    .with(P.nonNullable, async () => {
+      const oldContent = toAbsolutePath(join(workFolder, OLD_CONTENT))
+      // await isRealFolder(oldContent) is boolean.
+      return match(await isRealFolder(oldContent))
+        .with(false, async () => undefined)
+        .with(true, async () => {
+          // Everything went back, so the skill is whole and nothing of it can be missing.
+          // (await fs.readdir(oldContent)) is string[].
+          return match(await fs.readdir(oldContent))
+            .with([], async () => undefined)
+            .with([P._, ...P.array()], async () => {
+              await fs.mkdir(join(workFolder, CHECKED_CONTENT), {
+                recursive: true,
+              })
+            })
+            .exhaustive()
+        })
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /** Remove an emptied work folder. What Restore did not put there stays with it. */
 async function removeWorkFolder(workFolder: AbsolutePath): Promise<void> {
-  if (!(await isRealFolder(workFolder))) return
-  const mark = toAbsolutePath(join(workFolder, CHECKED_CONTENT))
-  if (await isRealFolder(mark)) await removeEmptyFolder(mark)
-  await fs.rm(join(workFolder, FINDER_METADATA_FILE), { force: true })
-  await removeEmptyFolder(workFolder)
+  // await isRealFolder(workFolder) is boolean.
+  return match(await isRealFolder(workFolder))
+    .with(false, async () => undefined)
+    .with(true, async () => {
+      const mark = toAbsolutePath(join(workFolder, CHECKED_CONTENT))
+      // await isRealFolder(mark) is boolean.
+      await match(await isRealFolder(mark))
+        .with(true, async () => {
+          await removeEmptyFolder(mark)
+        })
+        .with(false, async () => undefined)
+        .exhaustive()
+      await fs.rm(join(workFolder, FINDER_METADATA_FILE), { force: true })
+      await removeEmptyFolder(workFolder)
+    })
+    .exhaustive()
 }
 
 /** Folders in a work folder. The last one says that a skill can hold a mix. */
@@ -1456,13 +1825,18 @@ async function rescueWorkFolder(
   record: ProtectionRecord,
   workFolder: AbsolutePath,
 ): Promise<void> {
-  if (!(await isRealFolder(workFolder))) return
-  const [newContent, ...oldContent] = listWorkContent(workFolder)
-  const isNewUsed = await hasStartedToMoveIn(record, workFolder)
-  await rescueFiles(
-    record,
-    isNewUsed ? [newContent, ...oldContent] : oldContent,
-  )
+  // await isRealFolder(workFolder) is boolean.
+  return match(await isRealFolder(workFolder))
+    .with(false, async () => undefined)
+    .with(true, async () => {
+      const [newContent, ...oldContent] = listWorkContent(workFolder)
+      const isNewUsed = await hasStartedToMoveIn(record, workFolder)
+      await rescueFiles(
+        record,
+        isNewUsed ? [newContent, ...oldContent] : oldContent,
+      )
+    })
+    .exhaustive()
 }
 
 /**
@@ -1475,17 +1849,22 @@ async function putBack(
   skillPath: AbsolutePath,
 ): Promise<boolean> {
   // After a Restore that ended by itself nothing is left here, and the skill is closed.
-  if ((await fs.readdir(oldContent)).length === 0) return true
-  try {
-    await moveIntoSkill(record, oldContent, skillPath)
-    return true
-  } catch (error) {
-    console.warn('protection: could not put everything back', {
-      record: record.id,
-      message: extractErrorMessage(error),
+  // (await fs.readdir(oldContent)) is string[].
+  return match(await fs.readdir(oldContent))
+    .with([], async () => true)
+    .with([P._, ...P.array()], async () => {
+      try {
+        await moveIntoSkill(record, oldContent, skillPath)
+        return true
+      } catch (error) {
+        console.warn('protection: could not put everything back', {
+          record: record.id,
+          message: extractErrorMessage(error),
+        })
+        return false
+      }
     })
-    return false
-  }
+    .exhaustive()
 }
 
 /**
@@ -1508,7 +1887,13 @@ async function rescueFiles(
     const kept = await collectKept(record)
     const unsaved: AbsolutePath[] = []
     for (const folder of folders) {
-      if (!(await holdsOnly(folder, kept))) unsaved.push(folder)
+      // await holdsOnly(folder, kept) is boolean.
+      match(await holdsOnly(folder, kept))
+        .with(false, () => {
+          unsaved.push(folder)
+        })
+        .with(true, () => undefined)
+        .exhaustive()
     }
     if (unsaved.length === 0) return kept
     if (attempt === PROTECT_COPY_ATTEMPTS) break
@@ -1526,10 +1911,14 @@ async function collectKept({
     toAbsolutePath(join(rescuedFolder, name)),
   )
   // They count from here on, so they have to survive a power cut.
-  if (rescued.length > 0) {
-    await fsyncPathOrThrow(rescuedFolder)
-    await fsyncPathOrThrow(recordFolder)
-  }
+  // rescued is AbsolutePath[].
+  await match(rescued)
+    .with([P._, ...P.array()], async () => {
+      await fsyncPathOrThrow(rescuedFolder)
+      await fsyncPathOrThrow(recordFolder)
+    })
+    .with([], async () => undefined)
+    .exhaustive()
   return collectKeptDigests(recordFolder, rescued)
 }
 
@@ -1540,7 +1929,13 @@ async function listTaken(
   const taken: AbsolutePath[] = []
   for (const path of paths) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- four names at most.
-    if (!(await isFree(path))) taken.push(path)
+    // await isFree(path) is boolean.
+    match(await isFree(path))
+      .with(false, () => {
+        taken.push(path)
+      })
+      .with(true, () => undefined)
+      .exhaustive()
   }
   return taken
 }
@@ -1631,19 +2026,24 @@ async function finishRestore(
 ): Promise<boolean> {
   if (record.unfinishedRestore === null) return false
   const versionId = toBackupVersionId(record.unfinishedRestore)
-  if ((await inspectVersion(record.recordFolder, versionId)) !== 'ok') {
-    for (const { id } of await listVersions(record.recordFolder)) {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- stops at the first version that works.
-      if ((await inspectVersion(record.recordFolder, id)) === 'ok') {
-        throw new Error(
-          'The restore did not finish, and its version was damaged since. Pick another version and restore it first.',
-        )
+  // inspectVersion() is 'missing' | 'ok' | 'damaged'.
+  return match(await inspectVersion(record.recordFolder, versionId))
+    .with('missing', 'damaged', async () => {
+      for (const { id } of await listVersions(record.recordFolder)) {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- stops at the first version that works.
+        if ((await inspectVersion(record.recordFolder, id)) === 'ok') {
+          throw new Error(
+            'The restore did not finish, and its version was damaged since. Pick another version and restore it first.',
+          )
+        }
       }
-    }
-    return false
-  }
-  await restoreInPlace(record, path, versionId)
-  return true
+      return false
+    })
+    .with('ok', async () => {
+      await restoreInPlace(record, path, versionId)
+      return true
+    })
+    .exhaustive()
 }
 
 /** Name of the folder in which Restore works. The scan skips names with a dot. */
@@ -1676,33 +2076,38 @@ async function restoreMissing(
     }
     throw error
   })
-  if (occupant) {
-    throw new Error(
-      `Another folder is at ${join(record.scannedParent, record.folderName)}. Protect that one to go on with these backups, or move it away and restore.`,
-    )
-  }
-  const workFolder = getWorkFolder(parent, record.id)
-  await fs.mkdir(parent, { recursive: true })
-  await clearWorkFolder(record, workFolder)
-  const restored: ProtectionRecord = {
-    ...record,
-    folderModes: await getRestoredModes(record, versionId),
-  }
-  const newContent = await buildNewContent(restored, versionId, workFolder)
-  const { stats, ...identity } = await readFolderIdentity(newContent)
-  await writeRecord({
-    ...restored,
-    ...identity,
-    realParent: parent,
-    unfinishedRestore: null,
-  })
-  await fs.rename(newContent, path)
-  // Links before the lock: a stop in between has to show Needs repair, not Protected.
-  await recreateAgentLinks(restored.agentLinks, path)
-  await removeWriteBits(path)
-  await assertHoldsVersion(record, path, versionId)
-  // The skill is whole by now, and the next launch deletes what is left here.
-  await removeWorkFolder(workFolder).catch(() => undefined)
+  // occupant is Stats | null.
+  return match(occupant)
+    .with(P.nonNullable, async () => {
+      throw new Error(
+        `Another folder is at ${join(record.scannedParent, record.folderName)}. Protect that one to go on with these backups, or move it away and restore.`,
+      )
+    })
+    .with(null, async () => {
+      const workFolder = getWorkFolder(parent, record.id)
+      await fs.mkdir(parent, { recursive: true })
+      await clearWorkFolder(record, workFolder)
+      const restored: ProtectionRecord = {
+        ...record,
+        folderModes: await getRestoredModes(record, versionId),
+      }
+      const newContent = await buildNewContent(restored, versionId, workFolder)
+      const { stats, ...identity } = await readFolderIdentity(newContent)
+      await writeRecord({
+        ...restored,
+        ...identity,
+        realParent: parent,
+        unfinishedRestore: null,
+      })
+      await fs.rename(newContent, path)
+      // Links before the lock: a stop in between has to show Needs repair, not Protected.
+      await recreateAgentLinks(restored.agentLinks, path)
+      await removeWriteBits(path)
+      await assertHoldsVersion(record, path, versionId)
+      // The skill is whole by now, and the next launch deletes what is left here.
+      await removeWorkFolder(workFolder).catch(() => undefined)
+    })
+    .exhaustive()
 }
 
 /**
@@ -1742,7 +2147,11 @@ async function removeLeftovers(record: ProtectionRecord): Promise<void> {
       await discardWorkFolder(
         record,
         workFolder,
-        place.kind === 'found' ? place.path : null,
+        // place.kind is 'found' | 'missing' | 'unreadable'.
+        match(place)
+          .with({ kind: 'found' }, (place) => place.path)
+          .with({ kind: 'missing' }, { kind: 'unreadable' }, () => null)
+          .exhaustive(),
       )
     }
   } catch (error) {

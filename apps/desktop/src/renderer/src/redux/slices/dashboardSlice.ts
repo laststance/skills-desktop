@@ -1,5 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 import { createSlice } from '@reduxjs/toolkit'
+import { match, P } from 'ts-pattern'
 
 import type {
   DashboardPage,
@@ -93,12 +94,17 @@ const dashboardSlice = createSlice({
      * No-op if already initialized — subsequent calls are safe.
      */
     seedDefaultsIfEmpty: (state) => {
-      if (state.initialized) return
-      const pages = buildDefaultDashboardPages()
-      state.pages = pages
-      /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 2-page preset); the ?? null fallback never fires */
-      state.currentPageId = pages[0]?.id ?? null
-      state.initialized = true
+      // state.initialized is boolean.
+      return match(state.initialized)
+        .with(true, () => undefined)
+        .with(false, () => {
+          const pages = buildDefaultDashboardPages()
+          state.pages = pages
+          /* v8 ignore next -- pages[0] always exists with a valid id from buildDefaultDashboardPages (fixed 2-page preset); the ?? null fallback never fires */
+          state.currentPageId = pages[0]?.id ?? null
+          state.initialized = true
+        })
+        .exhaustive()
     },
 
     /**
@@ -108,7 +114,13 @@ const dashboardSlice = createSlice({
      */
     setCurrentPage: (state, action: PayloadAction<DashboardPageId>) => {
       const exists = state.pages.some((page) => page.id === action.payload)
-      if (exists) state.currentPageId = action.payload
+      // exists is boolean.
+      match(exists)
+        .with(true, () => {
+          state.currentPageId = action.payload
+        })
+        .with(false, () => undefined)
+        .exhaustive()
     },
 
     /** Toggle between view and edit mode. */
@@ -129,19 +141,29 @@ const dashboardSlice = createSlice({
       }>,
     ) => {
       const page = state.pages.find((p) => p.id === action.payload.pageId)
-      if (!page) return
-      const byId = new Map(action.payload.layout.map((item) => [item.i, item]))
-      page.widgets = page.widgets.map((widget) => {
-        const layoutItem = byId.get(widget.id)
-        if (!layoutItem) return widget
-        return {
-          ...widget,
-          x: layoutItem.x,
-          y: layoutItem.y,
-          w: layoutItem.w,
-          h: layoutItem.h,
-        }
-      })
+      // page is WritableNonArrayDraft | undefined.
+      return match(page)
+        .with(undefined, () => undefined)
+        .with(P.nonNullable, (page) => {
+          const byId = new Map(
+            action.payload.layout.map((item) => [item.i, item]),
+          )
+          page.widgets = page.widgets.map((widget) => {
+            const layoutItem = byId.get(widget.id)
+            // layoutItem is DashboardLayoutItem | undefined.
+            return match(layoutItem)
+              .with(undefined, () => widget)
+              .with(P.nonNullable, (layoutItem) => ({
+                ...widget,
+                x: layoutItem.x,
+                y: layoutItem.y,
+                w: layoutItem.w,
+                h: layoutItem.h,
+              }))
+              .exhaustive()
+          })
+        })
+        .exhaustive()
     },
 
     /**
@@ -238,7 +260,13 @@ const dashboardSlice = createSlice({
       }>,
     ) => {
       const page = state.pages.find((p) => p.id === action.payload.pageId)
-      if (page) page.name = action.payload.name
+      // page is WritableNonArrayDraft | undefined.
+      match(page)
+        .with(P.nonNullable, (page) => {
+          page.name = action.payload.name
+        })
+        .with(undefined, () => undefined)
+        .exhaustive()
     },
 
     /**

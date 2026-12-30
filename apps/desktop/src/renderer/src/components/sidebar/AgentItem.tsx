@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import type React from 'react'
 import { useRef, useState } from 'react'
+import { match, P } from 'ts-pattern'
 
 import {
   DropdownMenu,
@@ -102,19 +103,36 @@ export const AgentItem = function AgentItem({
   const updateSettings = useUpdateSettings()
 
   const handleClick = (): void => {
-    if (!agent.exists) return
-    dispatch(selectAgent(isSelected ? null : agent.id))
+    // agent.exists is boolean.
+    return match(agent.exists)
+      .with(false, () => undefined)
+      .with(true, () => {
+        dispatch(
+          selectAgent(
+            // isSelected is boolean.
+            match(isSelected)
+              .with(true, () => null)
+              .with(false, () => agent.id)
+              .exhaustive(),
+          ),
+        )
+      })
+      .exhaustive()
   }
 
   const handleContextMenu = (
     event: React.SyntheticEvent<HTMLButtonElement>,
   ): void => {
     event.preventDefault()
-    if (!agent.exists) return
-
-    // Row shortcuts bypass the dropdown trigger, so restore their invoker on close.
-    returnFocusTarget.current = event.currentTarget
-    setContextOpen(true)
+    // agent.exists is boolean.
+    return match(agent.exists)
+      .with(false, () => undefined)
+      .with(true, () => {
+        // Row shortcuts bypass the dropdown trigger, so restore their invoker on close.
+        returnFocusTarget.current = event.currentTarget
+        setContextOpen(true)
+      })
+      .exhaustive()
   }
 
   const handleContextKey = (
@@ -134,7 +152,13 @@ export const AgentItem = function AgentItem({
   ): void => {
     focusFirstActionOnEntry.current = open && activation === 'click-only'
     // The named Actions button opens on click or keyboard input and lets Radix restore its focus.
-    if (open) returnFocusTarget.current = null
+    // open is boolean.
+    match(open)
+      .with(true, () => {
+        returnFocusTarget.current = null
+      })
+      .with(false, () => undefined)
+      .exhaustive()
     setContextOpen(open)
   }
 
@@ -164,9 +188,13 @@ export const AgentItem = function AgentItem({
     setContextOpen(false)
   }
 
-  const skillCountText = agent.exists
-    ? buildSkillCountText(agent.skillCount, agent.localSkillCount)
-    : null
+  // agent.exists is boolean.
+  const skillCountText = match(agent.exists)
+    .with(true, () =>
+      buildSkillCountText(agent.skillCount, agent.localSkillCount),
+    )
+    .with(false, () => null)
+    .exhaustive()
 
   const tooltipPath = getAgentTooltipPath(agent.path, sourceStats?.path)
 
@@ -176,7 +204,11 @@ export const AgentItem = function AgentItem({
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label={`Filter skills by ${agent.name}${skillCountText ? ` (${skillCountText})` : ''}`}
+            // skillCountText is string | null.
+            aria-label={`Filter skills by ${agent.name}${match(skillCountText)
+              .with(null, '', () => '')
+              .with(P.string, (skillCountText) => ` (${skillCountText})`)
+              .exhaustive()}`}
             aria-pressed={isSelected}
             aria-disabled={!agent.exists}
             className={cn(
@@ -203,7 +235,11 @@ export const AgentItem = function AgentItem({
                 className={cn(
                   'min-w-0 shrink-[999] truncate text-dense',
                   // Muted text is 4.44:1 on the selected tint of the tinted dark themes.
-                  isSelected ? 'text-foreground' : 'text-muted-foreground',
+                  // isSelected is boolean.
+                  match(isSelected)
+                    .with(true, () => 'text-foreground')
+                    .with(false, () => 'text-muted-foreground')
+                    .exhaustive(),
                 )}
               >
                 {skillCountText}
@@ -213,7 +249,15 @@ export const AgentItem = function AgentItem({
         </TooltipTrigger>
         <TooltipContent side="right">
           <span>{tooltipPath}</span>
-          {skillCountText && <span className="block">{skillCountText}</span>}
+          {
+            // skillCountText is string | null.
+            match(skillCountText)
+              .with(null, '', () => null)
+              .with(P.string, (skillCountText) => (
+                <span className="block">{skillCountText}</span>
+              ))
+              .exhaustive()
+          }
           {agent.formerFolders?.map((folder) => (
             <span key={folder.path} className="block">
               {folder.skillCount} {pluralize(folder.skillCount, 'skill')} left
@@ -223,92 +267,133 @@ export const AgentItem = function AgentItem({
           ))}
         </TooltipContent>
       </Tooltip>
-      {agent.exists && (
-        <DropdownMenu open={contextOpen} onOpenChange={handleMenuOpenChange}>
-          <DropdownMenuTrigger
-            ref={actionsRef}
-            aria-label={`Actions for ${agent.name}`}
-            className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
-            onClick={(event) => {
-              // Radix handles pointerdown and keydown; assistive activation can send only a click.
-              if (event.detail === 0)
-                handleMenuOpenChange(!contextOpen, 'click-only')
-            }}
-            onKeyDown={handleContextKey}
-            onContextMenu={handleContextMenu}
-          >
-            <MoreHorizontal aria-hidden="true" className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            onFocus={(event) => {
-              // A click-only activation does not update Radix's last-input modality.
-              if (
-                !focusFirstActionOnEntry.current ||
-                event.target !== event.currentTarget
-              )
-                return
-              focusFirstActionOnEntry.current = false
-              const firstAction =
-                event.currentTarget.querySelector<HTMLElement>(
-                  '[role="menuitem"]:not([aria-disabled="true"])',
-                )
-              if (firstAction) {
-                event.preventDefault()
-                firstAction.focus({ preventScroll: true })
-              }
-            }}
-            onCloseAutoFocus={(event) => {
-              const shortcutTarget = returnFocusTarget.current
-              returnFocusTarget.current = null
-              // Radix restores a mounted Actions trigger according to how the menu closed.
-              if (!shortcutTarget && actionsRef.current?.isConnected) return
-
-              // Settings or a rescan can remove the invoker while its menu is open.
-              const target = shortcutTarget?.isConnected
-                ? shortcutTarget
-                : focusFallbackRef?.current
-              if (target) {
-                event.preventDefault()
-                // A dialog or outside control may already have claimed focus.
-                if (document.activeElement === document.body) target.focus()
-              }
-            }}
-          >
-            {/* Folder actions go above destructive items so accidental keyboard */}
-            {/* navigation (Down arrow → Enter) lands on a safe action first. */}
-            {/* `onSelect` (not `onClick`) — Radix DropdownMenu.Item only fires */}
-            {/* `onSelect` for keyboard activation (Enter/Space). It also runs while */}
-            {/* the item has the focus, which a dialog needs to return it later. */}
-            <DropdownMenuItem onSelect={handleRevealInFinder}>
-              <FolderOpen className="h-4 w-4 mr-2" />
-              Reveal in Finder
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={handleOpenInTerminal}>
-              <Terminal className="h-4 w-4 mr-2" />
-              Open in Terminal
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={handleToggleHidden}>
-              <EyeOff className="h-4 w-4 mr-2" />
-              {isHidden ? 'Show in sidebar' : 'Hide from sidebar'}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={handleCleanupMissing}>
-              <Link2 className="h-4 w-4 mr-2" />
-              Cleanup missing skills…
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={handleDelete}
-              className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
+      {
+        // agent.exists is boolean.
+        match(agent.exists)
+          .with(true, () => (
+            <DropdownMenu
+              open={contextOpen}
+              onOpenChange={handleMenuOpenChange}
             >
-              <Trash2 className="h-4 w-4 mr-2" />
-              Delete skills folder…
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+              <DropdownMenuTrigger
+                ref={actionsRef}
+                aria-label={`Actions for ${agent.name}`}
+                className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
+                onClick={(event) => {
+                  // Radix handles pointerdown and keydown; assistive activation can send only a click.
+                  if (event.detail === 0)
+                    handleMenuOpenChange(!contextOpen, 'click-only')
+                }}
+                onKeyDown={handleContextKey}
+                onContextMenu={handleContextMenu}
+              >
+                <MoreHorizontal aria-hidden="true" className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                onFocus={(event) => {
+                  // A click-only activation does not update Radix's last-input modality.
+                  if (
+                    !focusFirstActionOnEntry.current ||
+                    event.target !== event.currentTarget
+                  )
+                    return
+                  focusFirstActionOnEntry.current = false
+                  const firstAction =
+                    event.currentTarget.querySelector<HTMLElement>(
+                      '[role="menuitem"]:not([aria-disabled="true"])',
+                    )
+                  // firstAction is HTMLElement | null.
+                  match(firstAction)
+                    .with(P.nonNullable, (firstAction) => {
+                      event.preventDefault()
+                      firstAction.focus({ preventScroll: true })
+                    })
+                    .with(null, () => undefined)
+                    .exhaustive()
+                }}
+                onCloseAutoFocus={(event) => {
+                  const shortcutTarget = returnFocusTarget.current
+                  returnFocusTarget.current = null
+                  // Radix restores a mounted Actions trigger according to how the menu closed.
+                  // shortcutTarget is HTMLElement | null, actionsRef.current?.isConnected is boolean | undefined.
+                  return match([
+                    shortcutTarget,
+                    actionsRef.current?.isConnected,
+                  ])
+                    .with([null, true], () => undefined)
+                    .with(
+                      [P.nonNullable, P._],
+                      [null, P.union(undefined, false)],
+                      () => {
+                        // Settings or a rescan can remove the invoker while its menu is open.
+                        // shortcutTarget?.isConnected is boolean | undefined.
+                        const target = match(shortcutTarget?.isConnected)
+                          .with(true, () => shortcutTarget)
+                          .with(
+                            undefined,
+                            false,
+                            () => focusFallbackRef?.current,
+                          )
+                          .exhaustive()
+                        // target is HTMLElement | null | undefined.
+                        match(target)
+                          .with(P.nonNullable, (target) => {
+                            event.preventDefault()
+                            // A dialog or outside control may already have claimed focus.
+                            if (document.activeElement === document.body)
+                              target.focus()
+                          })
+                          .with(P.nullish, () => undefined)
+                          .exhaustive()
+                      },
+                    )
+                    .exhaustive()
+                }}
+              >
+                {/* Folder actions go above destructive items so accidental keyboard */}
+                {/* navigation (Down arrow → Enter) lands on a safe action first. */}
+                {/* `onSelect` (not `onClick`) — Radix DropdownMenu.Item only fires */}
+                {/* `onSelect` for keyboard activation (Enter/Space). It also runs while */}
+                {/* the item has the focus, which a dialog needs to return it later. */}
+                <DropdownMenuItem onSelect={handleRevealInFinder}>
+                  <FolderOpen className="h-4 w-4 mr-2" />
+                  Reveal in Finder
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={handleOpenInTerminal}>
+                  <Terminal className="h-4 w-4 mr-2" />
+                  Open in Terminal
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={handleToggleHidden}>
+                  <EyeOff className="h-4 w-4 mr-2" />
+                  {
+                    // isHidden is boolean.
+                    match(isHidden)
+                      .with(true, () => 'Show in sidebar')
+                      .with(false, () => 'Hide from sidebar')
+                      .exhaustive()
+                  }
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={handleCleanupMissing}>
+                  <Link2 className="h-4 w-4 mr-2" />
+                  Cleanup missing skills…
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={handleDelete}
+                  className="text-destructive focus:bg-destructive focus:text-destructive-foreground"
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  Delete skills folder…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ))
+          .with(false, () => null)
+          .exhaustive()
+      }
     </div>
   )
 }

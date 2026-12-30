@@ -2,7 +2,7 @@ import { BookOpenText, Code2, FileQuestion } from 'lucide-react'
 import React, { useRef, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import {
   SegmentedControl,
@@ -141,65 +141,77 @@ const TextPreview = function TextPreview({
   }
 
   // Wait for the saved mode so a Reading preference never flashes the source pane at startup.
-  if (isMarkdown && !hydrated) {
-    return (
+  // isMarkdown is boolean, hydrated is boolean.
+  return match([isMarkdown, hydrated])
+    .with([true, false], () => (
       <div
         className="flex-1 min-h-0"
         aria-busy="true"
         aria-label="Loading Markdown preview"
       />
-    )
-  }
+    ))
+    .with([false, P._], [true, true], () => (
+      <div className="flex-1 min-h-0 flex flex-col">
+        {
+          // isMarkdown is boolean.
+          match(isMarkdown)
+            .with(true, () => (
+              <div className="shrink-0 flex items-center justify-end border-b border-border/60 bg-background/60 px-2 py-1.5">
+                <SegmentedControl
+                  aria-label="Markdown preview mode"
+                  size="sm"
+                  value={mode}
+                  onValueChange={handleModeChange}
+                  options={MARKDOWN_PREVIEW_MODE_OPTIONS}
+                  disabled={!hydrated}
+                />
+              </div>
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
 
-  return (
-    <div className="flex-1 min-h-0 flex flex-col">
-      {isMarkdown && (
-        <div className="shrink-0 flex items-center justify-end border-b border-border/60 bg-background/60 px-2 py-1.5">
-          <SegmentedControl
-            aria-label="Markdown preview mode"
-            size="sm"
-            value={mode}
-            onValueChange={handleModeChange}
-            options={MARKDOWN_PREVIEW_MODE_OPTIONS}
-            disabled={!hydrated}
-          />
-        </div>
-      )}
-
-      {isMarkdown && mode === 'reading' ? (
-        <MarkdownReadingPreview
-          // Content-identity key: remount exactly when the loaded document
-          // changes — so switching Markdown files always starts at the top,
-          // even though the preview mode persists across the switch. This is
-          // deliberately keyed on the loaded content, not the requested file
-          // path: useCodePreview commits the new activeFile synchronously
-          // while its content lags one IPC read, and a path-segmented key
-          // would remount on the OLD document — visibly scrolling it to top
-          // and re-parsing it once before the new file lands. Content as the
-          // key leaves the old document painted (and its scroll position
-          // stable) during that window, then remounts atomically when the new
-          // bytes arrive. Same-file rerenders (font-size tweaks, a reload
-          // with identical content) keep one key, so mid-read scroll is never
-          // wiped; two byte-identical files sharing a key is semantically
-          // indistinguishable from the same document.
-          key={file.content}
-          content={file.content}
-          fontSizePx={markdownFontSizePx}
-        />
-      ) : (
-        <SyntaxHighlightedCode
-          // Same content-identity contract as the reading pane: a file switch
-          // remounts once the new content lands — scroll (x and y) resets to
-          // top instead of clamping the old offset into the new document.
-          key={file.content}
-          content={file.content}
-          language={languageForPreview(file)}
-          fontSizePx={codeFontSizePx}
-          codeThemeId={codeThemeId}
-        />
-      )}
-    </div>
-  )
+        {
+          // isMarkdown is boolean, mode is MarkdownPreviewMode.
+          match([isMarkdown, mode])
+            .with([true, 'reading'], () => (
+              <MarkdownReadingPreview
+                // Content-identity key: remount exactly when the loaded document
+                // changes — so switching Markdown files always starts at the top,
+                // even though the preview mode persists across the switch. This is
+                // deliberately keyed on the loaded content, not the requested file
+                // path: useCodePreview commits the new activeFile synchronously
+                // while its content lags one IPC read, and a path-segmented key
+                // would remount on the OLD document — visibly scrolling it to top
+                // and re-parsing it once before the new file lands. Content as the
+                // key leaves the old document painted (and its scroll position
+                // stable) during that window, then remounts atomically when the new
+                // bytes arrive. Same-file rerenders (font-size tweaks, a reload
+                // with identical content) keep one key, so mid-read scroll is never
+                // wiped; two byte-identical files sharing a key is semantically
+                // indistinguishable from the same document.
+                key={file.content}
+                content={file.content}
+                fontSizePx={markdownFontSizePx}
+              />
+            ))
+            .with([false, P._], [true, 'code'], () => (
+              <SyntaxHighlightedCode
+                // Same content-identity contract as the reading pane: a file switch
+                // remounts once the new content lands — scroll (x and y) resets to
+                // top instead of clamping the old offset into the new document.
+                key={file.content}
+                content={file.content}
+                language={languageForPreview(file)}
+                fontSizePx={codeFontSizePx}
+                codeThemeId={codeThemeId}
+              />
+            ))
+            .exhaustive()
+        }
+      </div>
+    ))
+    .exhaustive()
 }
 
 interface SyntaxHighlightedCodeProps {
@@ -280,9 +292,13 @@ const SyntaxHighlightedCode = function SyntaxHighlightedCode({
       highlightedSourceRef.current === null ||
       highlightedSourceRef.current.content !== content ||
       highlightedSourceRef.current.language !== language
-    if (sourceChanged) {
-      setHighlightedHtml(null)
-    }
+    // sourceChanged is boolean.
+    match(sourceChanged)
+      .with(true, () => {
+        setHighlightedHtml(null)
+      })
+      .with(false, () => undefined)
+      .exhaustive()
     highlightedSourceRef.current = { content, language }
     // Resolve inside the effect so a theme change re-runs highlighting; the
     // light/dark keys feed the --shiki-light / --shiki-dark CSS var bridge.
@@ -313,11 +329,23 @@ const SyntaxHighlightedCode = function SyntaxHighlightedCode({
             },
           ],
         })
-        if (!cancelled) setHighlightedHtml(html)
+        // cancelled is boolean.
+        match(cancelled)
+          .with(false, () => {
+            setHighlightedHtml(html)
+          })
+          .with(true, () => undefined)
+          .exhaustive()
       } catch {
         // Unsupported grammars should never blank the preview; plain text is
         // still useful when Shiki cannot parse a newly-added file type.
-        if (!cancelled) setHighlightedHtml(null)
+        // cancelled is boolean.
+        match(cancelled)
+          .with(false, () => {
+            setHighlightedHtml(null)
+          })
+          .with(true, () => undefined)
+          .exhaustive()
       }
     }
 
@@ -333,19 +361,23 @@ const SyntaxHighlightedCode = function SyntaxHighlightedCode({
       className="opaque-surface flex-1 min-h-0 overflow-auto bg-muted"
       data-file-preview-scroll
     >
-      {highlightedHtml ? (
-        <div
-          // Font size stays on this node because preview tests and slider behavior share this DOM contract.
-          style={{ fontSize: `${fontSizePx}px` }}
-          className="skill-code-preview min-w-max font-mono"
-          // Shiki escapes the source text before returning HTML; this injects
-          // only the highlighter's `<pre><code><span>` structure and styles.
-          // react-doctor-disable-next-line react-doctor/no-danger -- highlightedHtml is Shiki output; Shiki HTML-escapes the source text and emits only its own <pre><code><span> markup, so there is no attacker-controlled HTML path here.
-          dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-        />
-      ) : (
-        renderPlainTextCode(plainTextLines, fontSizePx)
-      )}
+      {
+        // highlightedHtml is string | null.
+        match(highlightedHtml)
+          .with(null, '', () => renderPlainTextCode(plainTextLines, fontSizePx))
+          .with(P.string, (highlightedHtml) => (
+            <div
+              // Font size stays on this node because preview tests and slider behavior share this DOM contract.
+              style={{ fontSize: `${fontSizePx}px` }}
+              className="skill-code-preview min-w-max font-mono"
+              // Shiki escapes the source text before returning HTML; this injects
+              // only the highlighter's `<pre><code><span>` structure and styles.
+              // react-doctor-disable-next-line react-doctor/no-danger -- highlightedHtml is Shiki output; Shiki HTML-escapes the source text and emits only its own <pre><code><span> markup, so there is no attacker-controlled HTML path here.
+              dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+            />
+          ))
+          .exhaustive()
+      }
       <div className="h-8" data-file-preview-bottom-spacer aria-hidden />
     </div>
   )
@@ -519,8 +551,9 @@ const markdownComponents: Components = {
   code({ children, className, ...props }) {
     const domProps = omitMarkdownNode(props)
 
-    if (isMarkdownCodeBlock(children, className)) {
-      return (
+    // isMarkdownCodeBlock(children, className) is boolean.
+    return match(isMarkdownCodeBlock(children, className))
+      .with(true, () => (
         <code
           {...domProps}
           className={cn(
@@ -532,20 +565,19 @@ const markdownComponents: Components = {
         >
           {children}
         </code>
-      )
-    }
-
-    return (
-      <code
-        {...domProps}
-        className={cn(
-          'opaque-surface rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground',
-          className,
-        )}
-      >
-        {children}
-      </code>
-    )
+      ))
+      .with(false, () => (
+        <code
+          {...domProps}
+          className={cn(
+            'opaque-surface rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground',
+            className,
+          )}
+        >
+          {children}
+        </code>
+      ))
+      .exhaustive()
   },
   h1({ children, className, ...props }) {
     const domProps = omitMarkdownNode(props)

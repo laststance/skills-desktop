@@ -1,5 +1,6 @@
 import { GripVertical, X } from 'lucide-react'
 import type React from 'react'
+import { match } from 'ts-pattern'
 
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
@@ -60,17 +61,29 @@ export const WidgetShell = function WidgetShell({
       <div
         className={cn(
           'flex items-center gap-2 px-3 h-9 border-b border-border shrink-0 bg-card/50 @max-[8rem]/widget:px-2',
-          showEditChrome
-            ? `${WIDGET_DRAG_HANDLE_CLASS} cursor-grab active:cursor-grabbing`
-            : '',
+          // showEditChrome is boolean.
+          match(showEditChrome)
+            .with(
+              true,
+              () =>
+                `${WIDGET_DRAG_HANDLE_CLASS} cursor-grab active:cursor-grabbing`,
+            )
+            .with(false, () => '')
+            .exhaustive(),
         )}
       >
-        {showEditChrome && (
-          <GripVertical
-            className="h-3.5 w-3.5 text-muted-foreground shrink-0"
-            aria-hidden="true"
-          />
-        )}
+        {
+          // showEditChrome is boolean.
+          match(showEditChrome)
+            .with(true, () => (
+              <GripVertical
+                className="h-3.5 w-3.5 text-muted-foreground shrink-0"
+                aria-hidden="true"
+              />
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
         {/* In a half-width widget of an 800px window the icon cut the name. */}
         <Icon
           className="h-3.5 w-3.5 text-muted-foreground shrink-0 @max-[8rem]/widget:hidden"
@@ -81,17 +94,23 @@ export const WidgetShell = function WidgetShell({
 
         {/* Remove button: only in edit mode.
              `onMouseDown` stops RGL from starting a drag when the user clicks it. */}
-        {showEditChrome && (
-          <button
-            type="button"
-            onClick={handleRemove}
-            onMouseDown={(event) => event.stopPropagation()}
-            aria-label={`Remove ${definition.label} widget`}
-            className="ml-auto min-h-7 min-w-7 -my-2.5 -mr-3 flex items-center justify-center rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        )}
+        {
+          // showEditChrome is boolean.
+          match(showEditChrome)
+            .with(true, () => (
+              <button
+                type="button"
+                onClick={handleRemove}
+                onMouseDown={(event) => event.stopPropagation()}
+                aria-label={`Remove ${definition.label} widget`}
+                className="ml-auto min-h-7 min-w-7 -my-2.5 -mr-3 flex items-center justify-center rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ))
+            .with(false, () => null)
+            .exhaustive()
+        }
       </div>
 
       {/* Body: fills remaining height. Widget bodies should handle overflow. */}

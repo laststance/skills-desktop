@@ -2,6 +2,8 @@ import type { Dirent } from 'fs'
 import { readdir } from 'fs/promises'
 import { join } from 'path'
 
+import { match } from 'ts-pattern'
+
 import { SOURCE_DIR } from '@/main/constants'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
@@ -57,14 +59,20 @@ export async function listSourceSkillDirs(
   } catch (error) {
     // A source directory that does not exist yet is a real empty state — a
     // fresh install before the first `skills add`. Anything else is a failed look.
-    if (isMissingPathError(error)) return { status: 'listed', entries: [] }
-    // The whole point of this TODO is that the failure stopped being silent,
-    // so it is logged here as well as surfaced through `SourceStats`.
-    console.warn('dirScanner: source skills directory could not be read', {
-      code: errorCode(error),
-      message: extractErrorMessage(error),
-    })
-    return { status: 'unreadable' }
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<SourceSkillDirListing>()
+      .with(true, () => ({ status: 'listed', entries: [] }))
+      .with(false, () => {
+        // The whole point of this TODO is that the failure stopped being silent,
+        // so it is logged here as well as surfaced through `SourceStats`.
+        console.warn('dirScanner: source skills directory could not be read', {
+          code: errorCode(error),
+          message: extractErrorMessage(error),
+        })
+        return { status: 'unreadable' }
+      })
+      .exhaustive()
   }
 
   const dirs = entries.filter(

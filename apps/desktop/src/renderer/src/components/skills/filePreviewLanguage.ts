@@ -1,3 +1,5 @@
+import { match, P } from 'ts-pattern'
+
 import type { SkillFileContent } from '@/shared/types'
 
 /**
@@ -58,10 +60,16 @@ type MarkdownPreviewFileInput = Pick<SkillFileContent, 'name'> & {
  * normalizeFileExtension('MD') // => '.md'
  */
 function normalizeFileExtension(extension?: string | null): string | undefined {
-  if (!extension) return undefined
-
-  const lowerExtension = extension.toLowerCase()
-  return lowerExtension.startsWith('.') ? lowerExtension : `.${lowerExtension}`
+  // extension is string | null | undefined.
+  return match(extension)
+    .with(P.nullish, '', () => undefined)
+    .with(P.string, (extension) => {
+      const lowerExtension = extension.toLowerCase()
+      return lowerExtension.startsWith('.')
+        ? lowerExtension
+        : `.${lowerExtension}`
+    })
+    .exhaustive()
 }
 
 /**
@@ -79,54 +87,58 @@ export function languageFromExtension(
   extension?: string | null,
 ): ShikiPreviewLanguage | undefined {
   const normalized = normalizeFileExtension(extension)
-  if (!normalized) return undefined
+  // normalized is string | undefined.
+  return match(normalized)
+    .with(undefined, '', () => undefined)
+    .with(P.string, (normalized) => {
+      const languageByExtension: Record<string, ShikiPreviewLanguage> = {
+        '.bash': 'bash',
+        '.c': 'c',
+        '.cpp': 'cpp',
+        '.cs': 'csharp',
+        '.css': 'css',
+        '.cjs': 'javascript',
+        '.env.example': 'dotenv',
+        '.fish': 'fish',
+        '.go': 'go',
+        '.h': 'c',
+        '.hpp': 'cpp',
+        '.html': 'html',
+        '.ini': 'ini',
+        '.java': 'java',
+        '.js': 'javascript',
+        '.json': 'json',
+        '.jsonc': 'jsonc',
+        '.jsx': 'jsx',
+        '.kt': 'kotlin',
+        '.lua': 'lua',
+        '.markdown': 'markdown',
+        '.md': 'markdown',
+        '.mdown': 'markdown',
+        '.mdx': 'mdx',
+        '.mjs': 'javascript',
+        '.php': 'php',
+        '.py': 'python',
+        '.rb': 'ruby',
+        '.rs': 'rust',
+        '.scss': 'scss',
+        '.sh': 'bash',
+        '.sql': 'sql',
+        '.svg': 'xml',
+        '.swift': 'swift',
+        '.toml': 'toml',
+        '.ts': 'typescript',
+        '.tsx': 'tsx',
+        '.txt': 'text',
+        '.xml': 'xml',
+        '.yaml': 'yaml',
+        '.yml': 'yaml',
+        '.zsh': 'zsh',
+      }
 
-  const languageByExtension: Record<string, ShikiPreviewLanguage> = {
-    '.bash': 'bash',
-    '.c': 'c',
-    '.cpp': 'cpp',
-    '.cs': 'csharp',
-    '.css': 'css',
-    '.cjs': 'javascript',
-    '.env.example': 'dotenv',
-    '.fish': 'fish',
-    '.go': 'go',
-    '.h': 'c',
-    '.hpp': 'cpp',
-    '.html': 'html',
-    '.ini': 'ini',
-    '.java': 'java',
-    '.js': 'javascript',
-    '.json': 'json',
-    '.jsonc': 'jsonc',
-    '.jsx': 'jsx',
-    '.kt': 'kotlin',
-    '.lua': 'lua',
-    '.markdown': 'markdown',
-    '.md': 'markdown',
-    '.mdown': 'markdown',
-    '.mdx': 'mdx',
-    '.mjs': 'javascript',
-    '.php': 'php',
-    '.py': 'python',
-    '.rb': 'ruby',
-    '.rs': 'rust',
-    '.scss': 'scss',
-    '.sh': 'bash',
-    '.sql': 'sql',
-    '.svg': 'xml',
-    '.swift': 'swift',
-    '.toml': 'toml',
-    '.ts': 'typescript',
-    '.tsx': 'tsx',
-    '.txt': 'text',
-    '.xml': 'xml',
-    '.yaml': 'yaml',
-    '.yml': 'yaml',
-    '.zsh': 'zsh',
-  }
-
-  return languageByExtension[normalized]
+      return languageByExtension[normalized]
+    })
+    .exhaustive()
 }
 
 /**

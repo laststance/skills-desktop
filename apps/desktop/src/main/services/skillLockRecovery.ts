@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 
+import { match, P } from 'ts-pattern'
+
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
 import {
@@ -53,11 +55,22 @@ async function readRecoveryCandidate(
   try {
     raw = await fs.readFile(path)
   } catch (error) {
-    if (isMissingPathError(error)) return { status: 'missing' }
-    return { status: 'unreadable', error }
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .returnType<RecoveryRead>()
+      .with(true, () => ({ status: 'missing' }))
+      .with(false, () => ({ status: 'unreadable', error }))
+      .exhaustive()
   }
-  if (!isSkillLockEnvelopeRawBytes(raw)) return { status: 'invalid' }
-  return { status: 'valid', bytes: toSkillLockText(raw.toString('utf-8')) }
+  // isSkillLockEnvelopeRawBytes(raw) is boolean.
+  return match(isSkillLockEnvelopeRawBytes(raw))
+    .returnType<RecoveryRead>()
+    .with(false, () => ({ status: 'invalid' }))
+    .with(true, () => ({
+      status: 'valid',
+      bytes: toSkillLockText(raw.toString('utf-8')),
+    }))
+    .exhaustive()
 }
 
 /**
@@ -78,17 +91,29 @@ async function readTornLockRecovery(
   try {
     raw = await fs.readFile(tornLockRecoveryPath(lockPath))
   } catch (error) {
-    if (isMissingPathError(error)) return null
-    /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => null)
+      .with(false, () => {
+        /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
+        throw error
+      })
+      .exhaustive()
   }
   const bytes = toSkillLockText(
-    isSkillLockEnvelopeRawBytes(raw) ? raw.toString('utf-8') : '',
+    // isSkillLockEnvelopeRawBytes(raw) is boolean.
+    match(isSkillLockEnvelopeRawBytes(raw))
+      .with(true, () => raw.toString('utf-8'))
+      .with(false, () => '')
+      .exhaustive(),
   )
-  if (!isSkillLockEnvelopeBytes(bytes)) {
-    throw new Error('Skill lock recovery checkpoint is invalid')
-  }
-  return bytes
+  // isSkillLockEnvelopeBytes(bytes) is boolean.
+  return match(isSkillLockEnvelopeBytes(bytes))
+    .with(false, () => {
+      throw new Error('Skill lock recovery checkpoint is invalid')
+    })
+    .with(true, () => bytes)
+    .exhaustive()
 }
 
 /** Resolve the durable list of occupant pathnames moved aside during torn recovery. */
@@ -130,9 +155,14 @@ async function readTornOccupantPaths(
   try {
     content = await fs.readFile(tornOccupantMetadataPath(lockPath), 'utf-8')
   } catch (error) {
-    if (isMissingPathError(error)) return []
-    /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => [])
+      .with(false, () => {
+        /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
+        throw error
+      })
+      .exhaustive()
   }
   const parsed: unknown = JSON.parse(content)
   if (
@@ -315,16 +345,21 @@ export async function readTornLockRecoverySelection(
   lockPath: AbsolutePath,
 ): Promise<TornLockRecoverySelection | null> {
   const checkpoint = await readTornLockRecovery(lockPath)
-  if (checkpoint === null) return null
-  const recorded = await readRecordedTornOccupants(lockPath)
-  // Read-only exposure must select exactly what mutation would recover: the
-  // union of every incident generation, never only the newest. Anything less
-  // shows users a lock missing rows the very next write restores.
-  const merged = mergeSkillLockBytesUnion([checkpoint, ...recorded])
-  return {
-    bytes: merged ?? checkpoint,
-    hasRecordedOccupant: recorded.length > 0,
-  }
+  // checkpoint is SkillLockText | null.
+  return match(checkpoint)
+    .with(null, async () => null)
+    .with(P.nonNullable, async (checkpoint) => {
+      const recorded = await readRecordedTornOccupants(lockPath)
+      // Read-only exposure must select exactly what mutation would recover: the
+      // union of every incident generation, never only the newest. Anything less
+      // shows users a lock missing rows the very next write restores.
+      const merged = mergeSkillLockBytesUnion([checkpoint, ...recorded])
+      return {
+        bytes: merged ?? checkpoint,
+        hasRecordedOccupant: recorded.length > 0,
+      }
+    })
+    .exhaustive()
 }
 
 export async function readTornLockRecoverySnapshot(
@@ -371,10 +406,15 @@ export async function replaceTornLockRecoveryCopy(
   lockPath: AbsolutePath,
   nextBytes: SkillLockText,
 ): Promise<boolean> {
-  if ((await readTornLockRecovery(lockPath)) === null) return false
-  await fs.rm(tornOccupantMetadataPath(lockPath), { force: true })
-  await advanceTornLockRecoveryCheckpoint(lockPath, nextBytes)
-  return true
+  // await readTornLockRecovery(lockPath) is SkillLockText | null.
+  return match(await readTornLockRecovery(lockPath))
+    .with(null, async () => false)
+    .with(P.nonNullable, async () => {
+      await fs.rm(tornOccupantMetadataPath(lockPath), { force: true })
+      await advanceTornLockRecoveryCheckpoint(lockPath, nextBytes)
+      return true
+    })
+    .exhaustive()
 }
 
 /**
@@ -458,9 +498,14 @@ export async function durableLiveFileMatches(
   try {
     handle = await fs.open(lockPath, 'r')
   } catch (error) {
-    if (isMissingPathError(error)) return false
-    /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => false)
+      .with(false, () => {
+        /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
+        throw error
+      })
+      .exhaustive()
   }
   try {
     const opened = await handle.stat()
@@ -633,9 +678,13 @@ async function readBoundOccupantsOnce(
     // writer completing rows in that inode after the rebind must still hold
     // the incident open — the unchanged-own-copy exclusion above only ever
     // applies to VALID bytes, so this costs nothing.
-    if (candidate.status === 'invalid') {
-      inFlight = true
-    }
+    // candidate.status is 'valid' | 'invalid' | 'missing'.
+    match(candidate.status)
+      .with('invalid', () => {
+        inFlight = true
+      })
+      .with('valid', 'missing', () => undefined)
+      .exhaustive()
   }
   return { validBytes, inFlight }
 }
@@ -841,56 +890,63 @@ async function acceptVerifiedTornGeneration(
     )
     /* v8 ignore stop */
   }
-  if (!(await durableLiveFileMatches(lockPath, acceptedBytes))) {
-    /* v8 ignore next -- the accepted inode changing during its own sync-and-revalidate window requires a concurrent external writer */
-    throw new Error('Skill lock recovery accepted occupant changed during sync')
-  }
-  await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
-  await advanceTornLockRecoveryCheckpoint(lockPath, acceptedBytes)
-  // A writer can complete inside a moved-aside inode during this repair: the
-  // entry snapshot read it as torn, so its rows never entered the merge.
-  // Recompute the ordered union from the re-read evidence: retirement is safe
-  // exactly when the whole incident still merges to the accepted document.
-  // Per-occupant containment cannot express that — one accepted row value can
-  // never equal two legitimate historical values for the same key — while the
-  // union comparison converges because a genuinely new completion changes the
-  // merge and the retry then reads that occupant valid at entry.
-  // One pass classifies every bound source: completions read valid here are
-  // the same bytes the union recomputation consumes, so a writer finishing
-  // during the scan can never be seen and then forgotten.
-  const finalPass = await readBoundOccupantsOnce(lockPath)
-  // Chronology matters here: the accepted document merged the evidence as it
-  // was at repair time, so a completion observed now is genuinely NEWER and
-  // must win the union. Placing accepted last would mask exactly the writer
-  // this pass exists to detect — the union would trivially equal accepted and
-  // retirement would delete the checkpoint with the older values.
-  const recomputedUnion = mergeSkillLockBytesUnion([
-    checkpoint,
-    acceptedBytes,
-    ...finalPass.validBytes,
-  ])
-  /* v8 ignore start -- the recomputed union diverging means a writer completed inside a moved-aside inode during this repair; that completion interleaving belongs to a concurrent process */
-  if (
-    recomputedUnion === undefined ||
-    !lockBytesSemanticallyEquivalent(recomputedUnion, acceptedBytes)
-  ) {
-    /* v8 ignore start -- concurrent-writer race window: requires an external process mutating the lock inside a microsecond window; single-process tests cannot interleave there */
-    throw new Error(
-      'Skill lock recovery occupant completed during repair; restart required',
-    )
-    /* v8 ignore stop */
-  }
-  /* v8 ignore stop */
-  // An occupant still reading as torn may be a live writer yet to complete:
-  // retiring now would delete the only metadata able to rediscover its rows.
-  // The accepted bytes are already durable in the live path, so the incident
-  // simply stays pending — every later mutation re-evaluates completion.
-  if (finalPass.inFlight) {
-    tornRecoveryCommitListener?.(acceptedBytes)
-    return
-  }
-  tornRecoveryCommitListener?.(acceptedBytes)
-  await removeTornRecoveryArtifacts(lockPath)
+  // durableLiveFileMatches() is boolean.
+  return match(await durableLiveFileMatches(lockPath, acceptedBytes))
+    .with(false, async () => {
+      /* v8 ignore next -- the accepted inode changing during its own sync-and-revalidate window requires a concurrent external writer */
+      throw new Error(
+        'Skill lock recovery accepted occupant changed during sync',
+      )
+    })
+    .with(true, async () => {
+      await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
+      await advanceTornLockRecoveryCheckpoint(lockPath, acceptedBytes)
+      // A writer can complete inside a moved-aside inode during this repair: the
+      // entry snapshot read it as torn, so its rows never entered the merge.
+      // Recompute the ordered union from the re-read evidence: retirement is safe
+      // exactly when the whole incident still merges to the accepted document.
+      // Per-occupant containment cannot express that — one accepted row value can
+      // never equal two legitimate historical values for the same key — while the
+      // union comparison converges because a genuinely new completion changes the
+      // merge and the retry then reads that occupant valid at entry.
+      // One pass classifies every bound source: completions read valid here are
+      // the same bytes the union recomputation consumes, so a writer finishing
+      // during the scan can never be seen and then forgotten.
+      const finalPass = await readBoundOccupantsOnce(lockPath)
+      // Chronology matters here: the accepted document merged the evidence as it
+      // was at repair time, so a completion observed now is genuinely NEWER and
+      // must win the union. Placing accepted last would mask exactly the writer
+      // this pass exists to detect — the union would trivially equal accepted and
+      // retirement would delete the checkpoint with the older values.
+      const recomputedUnion = mergeSkillLockBytesUnion([
+        checkpoint,
+        acceptedBytes,
+        ...finalPass.validBytes,
+      ])
+      /* v8 ignore start -- the recomputed union diverging means a writer completed inside a moved-aside inode during this repair; that completion interleaving belongs to a concurrent process */
+      if (
+        recomputedUnion === undefined ||
+        !lockBytesSemanticallyEquivalent(recomputedUnion, acceptedBytes)
+      ) {
+        /* v8 ignore start -- concurrent-writer race window: requires an external process mutating the lock inside a microsecond window; single-process tests cannot interleave there */
+        throw new Error(
+          'Skill lock recovery occupant completed during repair; restart required',
+        )
+        /* v8 ignore stop */
+      }
+      /* v8 ignore stop */
+      // An occupant still reading as torn may be a live writer yet to complete:
+      // retiring now would delete the only metadata able to rediscover its rows.
+      // The accepted bytes are already durable in the live path, so the incident
+      // simply stays pending — every later mutation re-evaluates completion.
+      if (finalPass.inFlight) {
+        tornRecoveryCommitListener?.(acceptedBytes)
+        return
+      }
+      tornRecoveryCommitListener?.(acceptedBytes)
+      await removeTornRecoveryArtifacts(lockPath)
+    })
+    .exhaustive()
 }
 
 /**
@@ -927,14 +983,16 @@ async function mergeRepairTornIncident(
   // Both generations can carry the only copy of an unrelated row: the entry
   // observation precedes anything the writer completed during the move, so the
   // post-move document appends after it rather than replacing it.
-  const liveEvidence =
-    movedLive.status === 'valid'
-      ? movedLive.bytes === entryLiveBytes
+  // movedLive.status is 'valid' | 'invalid' | 'missing' | 'unreadable'.
+  const liveEvidence = match(movedLive)
+    .with({ status: 'valid' }, (movedLive) =>
+      movedLive.bytes === entryLiveBytes
         ? [movedLive.bytes]
-        : [entryLiveBytes, movedLive.bytes]
-      : movedLive.status === 'invalid'
-        ? [entryLiveBytes]
-        : []
+        : [entryLiveBytes, movedLive.bytes],
+    )
+    .with({ status: 'invalid' }, () => [entryLiveBytes])
+    .with({ status: 'missing' }, { status: 'unreadable' }, () => [])
+    .exhaustive()
   /* v8 ignore next 3 -- liveEvidence empty means the moved-aside occupant became unreadable or missing mid-repair: the move just succeeded in-process, so only an external actor can produce that */
   if (liveEvidence.length === 0) {
     throw new Error('Skill lock recovery cannot verify the moved live occupant')
@@ -1054,37 +1112,49 @@ async function acceptVacancyWinnerIfAuthoritative(
   // A concurrent occupant won the vacancy. It is authoritative only when it
   // is independently valid; otherwise the checkpoint must remain for retry.
   const winner = await readRecoveryCandidate(lockPath)
-  if (winner.status !== 'valid') throw linkError
-  // Winning the pathname does not prove the recorded writer deleted its rows:
-  // apply the same incident-bound conflict check as a live occupant present at
-  // entry before the checkpoint may retire.
-  const recorded = recordedAtEntry.at(-1)
-  if (recorded !== undefined && recorded !== winner.bytes) {
-    throw new Error(
-      'Skill lock recovery has unresolved recorded occupant evidence',
+  // winner.status is 'valid' | 'invalid' | 'missing' | 'unreadable'.
+  return match(winner)
+    .with(
+      { status: 'invalid' },
+      { status: 'missing' },
+      { status: 'unreadable' },
+      async () => {
+        throw linkError
+      },
     )
-  }
-  const winnerUnion = mergeSkillLockBytesUnion([
-    checkpoint,
-    ...recordedAtEntry,
-    winner.bytes,
-  ])
-  if (
-    winnerUnion === undefined ||
-    !lockBytesSemanticallyEquivalent(winnerUnion, winner.bytes)
-  ) {
-    throw new Error(
-      'Skill lock recovery vacancy winner does not satisfy the incident merge',
-    )
-  }
-  await acceptVerifiedTornGeneration(
-    lockPath,
-    checkpoint,
-    recordedAtEntry,
-    winner.bytes,
-    false,
-  )
-  return winner.bytes
+    .with({ status: 'valid' }, async (winner) => {
+      // Winning the pathname does not prove the recorded writer deleted its rows:
+      // apply the same incident-bound conflict check as a live occupant present at
+      // entry before the checkpoint may retire.
+      const recorded = recordedAtEntry.at(-1)
+      if (recorded !== undefined && recorded !== winner.bytes) {
+        throw new Error(
+          'Skill lock recovery has unresolved recorded occupant evidence',
+        )
+      }
+      const winnerUnion = mergeSkillLockBytesUnion([
+        checkpoint,
+        ...recordedAtEntry,
+        winner.bytes,
+      ])
+      if (
+        winnerUnion === undefined ||
+        !lockBytesSemanticallyEquivalent(winnerUnion, winner.bytes)
+      ) {
+        throw new Error(
+          'Skill lock recovery vacancy winner does not satisfy the incident merge',
+        )
+      }
+      await acceptVerifiedTornGeneration(
+        lockPath,
+        checkpoint,
+        recordedAtEntry,
+        winner.bytes,
+        false,
+      )
+      return winner.bytes
+    })
+    .exhaustive()
 }
 
 export async function reconcileTornLockRecoveryForWrite(
@@ -1093,193 +1163,291 @@ export async function reconcileTornLockRecoveryForWrite(
 ): Promise<SkillLockText | undefined> {
   const checkpoint = await readTornLockRecovery(lockPath)
   const live = await readRecoveryCandidate(lockPath)
-  const recordedAtEntry =
-    checkpoint === null ? [] : await readRecordedTornOccupants(lockPath)
-  if (options?.evidenceOnly === true) {
-    // A publication journal owns every live-path claim while it is active:
-    // publishing merged torn bytes here would expose rows that predate the
-    // proposal against an already-updated canonical tree. Evidence-only mode
-    // preserves what exists — moving a torn occupant into recorded metadata —
-    // and lets the publication merge consume the incident through its own
-    // verified inputs. Retirement then happens after the combined commit.
-    if (checkpoint === null) return undefined
-    if (live.status === 'invalid') {
-      await moveTornLockOccupantAside(lockPath)
-    }
-    return live.status === 'valid' ? live.bytes : undefined
-  }
-  if (live.status === 'valid') {
-    if (checkpoint !== null) {
-      const recorded = recordedAtEntry.at(-1)
-      const evidenceConflict = recorded !== undefined && recorded !== live.bytes
-      // The shortcut may only accept live bytes verbatim when the union of the
-      // whole incident is semantically the same document: otherwise accepting
-      // live would bypass the version floor and drop rows the merge preserves.
-      const unionBytes = mergeSkillLockBytesUnion([
-        checkpoint,
-        ...recordedAtEntry,
-        live.bytes,
-      ])
-      const unionMatchesLive =
-        unionBytes !== undefined &&
-        lockBytesSemanticallyEquivalent(unionBytes, live.bytes)
-      if (
-        !evidenceConflict &&
-        unionMatchesLive &&
-        lockRowsSurviveRetirement(checkpoint, live.bytes, recordedAtEntry)
-      ) {
-        // Advance before unlinking: a failed retirement replays the exact live
-        // generation instead of the stale rows captured before repair. The guard
-        // handoff inside precedes fallible retirement by design.
-        await acceptVerifiedTornGeneration(
-          lockPath,
-          checkpoint,
-          recordedAtEntry,
-          live.bytes,
-          false,
-        )
-        return live.bytes
-      }
-      return await mergeRepairTornIncident(
-        lockPath,
-        checkpoint,
-        recordedAtEntry,
-        live.bytes,
-      )
-    }
-    return live.bytes
-  }
-  if (checkpoint === null) return undefined
-  /* v8 ignore next 3 -- the live occupant becoming unreadable between the directory listing and this read requires external interference or a kernel fault; in-process tests always read what they wrote */
-  if (live.status === 'unreadable') {
-    throw new Error('Skill lock recovery cannot read the live lock occupant')
-  }
+  // checkpoint is SkillLockText | null.
+  const recordedAtEntry = await match(checkpoint)
+    .with(null, async () => [])
+    .with(P.nonNullable, async () => await readRecordedTornOccupants(lockPath))
+    .exhaustive()
+  // options?.evidenceOnly is boolean | undefined.
+  return match(options?.evidenceOnly)
+    .with(true, async () => {
+      // A publication journal owns every live-path claim while it is active:
+      // publishing merged torn bytes here would expose rows that predate the
+      // proposal against an already-updated canonical tree. Evidence-only mode
+      // preserves what exists — moving a torn occupant into recorded metadata —
+      // and lets the publication merge consume the incident through its own
+      // verified inputs. Retirement then happens after the combined commit.
+      // checkpoint is SkillLockText | null.
+      return match(checkpoint)
+        .with(null, async () => undefined)
+        .with(P.nonNullable, async () => {
+          // live.status is 'valid' | 'invalid' | 'missing' | 'unreadable'.
+          await match(live.status)
+            .with('invalid', async () => {
+              await moveTornLockOccupantAside(lockPath)
+            })
+            .with('valid', 'missing', 'unreadable', async () => undefined)
+            .exhaustive()
+          // live.status is 'valid' | 'invalid' | 'missing' | 'unreadable'.
+          return match(live)
+            .with({ status: 'valid' }, (live) => live.bytes)
+            .with(
+              { status: 'invalid' },
+              { status: 'missing' },
+              { status: 'unreadable' },
+              () => undefined,
+            )
+            .exhaustive()
+        })
+        .exhaustive()
+    })
+    .with(undefined, false, async () => {
+      // live.status is 'valid' | 'invalid' | 'missing' | 'unreadable'.
+      return match(live)
+        .with({ status: 'valid' }, async (live) => {
+          // checkpoint is SkillLockText | null.
+          return match(checkpoint)
+            .with(P.nonNullable, async (checkpoint) => {
+              const recorded = recordedAtEntry.at(-1)
+              const evidenceConflict =
+                recorded !== undefined && recorded !== live.bytes
+              // The shortcut may only accept live bytes verbatim when the union of the
+              // whole incident is semantically the same document: otherwise accepting
+              // live would bypass the version floor and drop rows the merge preserves.
+              const unionBytes = mergeSkillLockBytesUnion([
+                checkpoint,
+                ...recordedAtEntry,
+                live.bytes,
+              ])
+              const unionMatchesLive =
+                unionBytes !== undefined &&
+                lockBytesSemanticallyEquivalent(unionBytes, live.bytes)
+              if (
+                !evidenceConflict &&
+                unionMatchesLive &&
+                lockRowsSurviveRetirement(
+                  checkpoint,
+                  live.bytes,
+                  recordedAtEntry,
+                )
+              ) {
+                // Advance before unlinking: a failed retirement replays the exact live
+                // generation instead of the stale rows captured before repair. The guard
+                // handoff inside precedes fallible retirement by design.
+                await acceptVerifiedTornGeneration(
+                  lockPath,
+                  checkpoint,
+                  recordedAtEntry,
+                  live.bytes,
+                  false,
+                )
+                return live.bytes
+              }
+              return await mergeRepairTornIncident(
+                lockPath,
+                checkpoint,
+                recordedAtEntry,
+                live.bytes,
+              )
+            })
+            .with(null, async () => live.bytes)
+            .exhaustive()
+        })
+        .with(
+          { status: 'invalid' },
+          { status: 'missing' },
+          { status: 'unreadable' },
+          async (live) => {
+            // checkpoint is SkillLockText | null.
+            return match(checkpoint)
+              .with(null, async () => undefined)
+              .with(P.nonNullable, async (checkpoint) => {
+                /* v8 ignore next 3 -- the live occupant becoming unreadable between the directory listing and this read requires external interference or a kernel fault; in-process tests always read what they wrote */
+                if (live.status === 'unreadable') {
+                  throw new Error(
+                    'Skill lock recovery cannot read the live lock occupant',
+                  )
+                }
 
-  const occupantPath =
-    live.status === 'invalid'
-      ? await moveTornLockOccupantAside(lockPath)
-      : undefined
-  const occupant = occupantPath
-    ? await readRecoveryCandidate(occupantPath)
-    : { status: 'missing' as const }
-  /* v8 ignore next 3 -- the just-moved occupant becoming unreadable in the same process requires external permission manipulation or a kernel fault */
-  if (occupant.status === 'unreadable') {
-    throw new Error('Skill lock recovery cannot verify the moved lock occupant')
-  }
-  // No single generation is authoritative on its own: the checkpoint and every
-  // recorded occupant can carry rows the newest generation never contained.
-  // Union-merge the whole incident at newest-wins precedence so the restore
-  // cannot drop rows captured before the tear.
-  const restoreOrdered = [
-    checkpoint,
-    ...recordedAtEntry,
-    ...(occupant.status === 'valid' ? [occupant.bytes] : []),
-  ]
-  const restoreBytes = mergeSkillLockBytesUnion(restoreOrdered) ?? checkpoint
-  if (restoreBytes !== checkpoint) {
-    await advanceTornLockRecoveryCheckpoint(lockPath, restoreBytes)
-  }
-  // An empty union carries no information: absent and empty-envelope are the
-  // same state to the CLI, so publishing the envelope would only litter the
-  // pathname a killed first `npx skills add` is supposed to leave clean.
-  // Empty means the exact neutral envelope: an empty skill map can still carry
-  // durable user preferences, and dropping those is deletion, not cleanup.
-  const restoreIsEmpty = (() => {
-    try {
-      const parsed: unknown = JSON.parse(restoreBytes)
-      const doc = parsed as {
-        skills?: unknown
-        dismissed?: unknown
-        lastSelectedAgents?: unknown
-      }
-      const skills = doc.skills
-      const noRows =
-        typeof skills === 'object' &&
-        skills !== null &&
-        Object.keys(skills).length === 0
-      const dismissedEmpty =
-        doc.dismissed === undefined ||
-        (typeof doc.dismissed === 'object' &&
-          doc.dismissed !== null &&
-          Object.keys(doc.dismissed).length === 0)
-      const agentsEmpty =
-        doc.lastSelectedAgents === undefined ||
-        (Array.isArray(doc.lastSelectedAgents) &&
-          doc.lastSelectedAgents.length === 0)
-      // Only the exact empty v3 shape the recovery itself may produce counts as
-      // discardable: an unknown version or an unknown preserved field is user
-      // data a future reader can still interpret, never proof of emptiness.
-      const knownKeysOnly = Object.keys(doc).every((key) =>
-        ['version', 'skills', 'dismissed', 'lastSelectedAgents'].includes(key),
-      )
-      const versioned = (doc as { version?: unknown }).version === 3
-      return (
-        versioned && noRows && dismissedEmpty && agentsEmpty && knownKeysOnly
-      )
-    } catch {
-      /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
-      return false
-    }
-  })()
-  if (restoreIsEmpty) {
-    const emptyPass = await readBoundOccupantsOnce(lockPath)
-    if (emptyPass.validBytes.length > 0) {
-      throw new Error(
-        'Skill lock recovery occupant completed during repair; restart required',
-      )
-    }
-    if (!emptyPass.inFlight) {
-      tornRecoveryCommitListener?.(restoreBytes)
-      await removeTornRecoveryArtifacts(lockPath)
-    }
-    return undefined
-  }
-  try {
-    await linkIndependentCopy(restoreBytes, lockPath)
-  } catch (error) {
-    if (errorCode(error) !== 'EEXIST') throw error
-    return await acceptVacancyWinnerIfAuthoritative(
-      lockPath,
-      checkpoint,
-      recordedAtEntry,
-      error,
-    )
-  }
-  const restored = await readRecoveryCandidate(lockPath)
-  /* v8 ignore next 3 -- the just-linked restore copy reading back invalid means an external actor replaced it in the microseconds since the link */
-  if (restored.status !== 'valid') {
-    throw new Error('Skill lock recovery could not verify restored bytes')
-  }
-  // Bytes differing from the restore copy are an external post-link replacement,
-  // never the incident's own authority: the replacement must satisfy the whole
-  // incident union — schema version floor included — before the checkpoint may
-  // advance to it, or a downgrade rewrite would become restart's authority even
-  // though the retirement check then rejects the candidate.
-  if (restored.bytes !== restoreBytes) {
-    const replacementUnion = mergeSkillLockBytesUnion([
-      checkpoint,
-      ...recordedAtEntry,
-      restored.bytes,
-    ])
-    if (
-      replacementUnion === undefined ||
-      !lockBytesSemanticallyEquivalent(replacementUnion, restored.bytes)
-    ) {
-      throw new Error(
-        'Skill lock recovery post-link replacement does not satisfy the incident merge',
-      )
-    }
-  }
-  // Lineage generations (the restored bytes themselves) are the incident's own
-  // authority; only an external replacement needs the preservation proof.
-  await acceptVerifiedTornGeneration(
-    lockPath,
-    checkpoint,
-    recordedAtEntry,
-    restored.bytes,
-    restored.bytes === restoreBytes,
-  )
-  return restored.bytes
+                // live.status is 'invalid' | 'missing'.
+                const occupantPath = await match(live.status)
+                  .with(
+                    'invalid',
+                    async () => await moveTornLockOccupantAside(lockPath),
+                  )
+                  .with('missing', async () => undefined)
+                  .exhaustive()
+                const occupant = occupantPath
+                  ? await readRecoveryCandidate(occupantPath)
+                  : { status: 'missing' as const }
+                /* v8 ignore next 3 -- the just-moved occupant becoming unreadable in the same process requires external permission manipulation or a kernel fault */
+                if (occupant.status === 'unreadable') {
+                  throw new Error(
+                    'Skill lock recovery cannot verify the moved lock occupant',
+                  )
+                }
+                // No single generation is authoritative on its own: the checkpoint and every
+                // recorded occupant can carry rows the newest generation never contained.
+                // Union-merge the whole incident at newest-wins precedence so the restore
+                // cannot drop rows captured before the tear.
+                const restoreOrdered = [
+                  checkpoint,
+                  ...recordedAtEntry,
+                  // occupant.status is 'valid' | 'invalid' | 'missing'.
+                  ...match(occupant)
+                    .with({ status: 'valid' }, (occupant) => [occupant.bytes])
+                    .with(
+                      { status: 'invalid' },
+                      { status: 'missing' },
+                      () => [],
+                    )
+                    .exhaustive(),
+                ]
+                const restoreBytes =
+                  mergeSkillLockBytesUnion(restoreOrdered) ?? checkpoint
+                if (restoreBytes !== checkpoint) {
+                  await advanceTornLockRecoveryCheckpoint(
+                    lockPath,
+                    restoreBytes,
+                  )
+                }
+                // An empty union carries no information: absent and empty-envelope are the
+                // same state to the CLI, so publishing the envelope would only litter the
+                // pathname a killed first `npx skills add` is supposed to leave clean.
+                // Empty means the exact neutral envelope: an empty skill map can still carry
+                // durable user preferences, and dropping those is deletion, not cleanup.
+                const restoreIsEmpty = (() => {
+                  try {
+                    const parsed: unknown = JSON.parse(restoreBytes)
+                    const doc = parsed as {
+                      skills?: unknown
+                      dismissed?: unknown
+                      lastSelectedAgents?: unknown
+                    }
+                    const skills = doc.skills
+                    const noRows =
+                      typeof skills === 'object' &&
+                      skills !== null &&
+                      Object.keys(skills).length === 0
+                    const dismissedEmpty =
+                      doc.dismissed === undefined ||
+                      (typeof doc.dismissed === 'object' &&
+                        doc.dismissed !== null &&
+                        Object.keys(doc.dismissed).length === 0)
+                    const agentsEmpty =
+                      doc.lastSelectedAgents === undefined ||
+                      (Array.isArray(doc.lastSelectedAgents) &&
+                        doc.lastSelectedAgents.length === 0)
+                    // Only the exact empty v3 shape the recovery itself may produce counts as
+                    // discardable: an unknown version or an unknown preserved field is user
+                    // data a future reader can still interpret, never proof of emptiness.
+                    const knownKeysOnly = Object.keys(doc).every((key) =>
+                      [
+                        'version',
+                        'skills',
+                        'dismissed',
+                        'lastSelectedAgents',
+                      ].includes(key),
+                    )
+                    const versioned =
+                      (doc as { version?: unknown }).version === 3
+                    return (
+                      versioned &&
+                      noRows &&
+                      dismissedEmpty &&
+                      agentsEmpty &&
+                      knownKeysOnly
+                    )
+                  } catch {
+                    /* v8 ignore next -- kernel-fault rethrow guard: only an unusual fs error (EIO/EMFILE/EPERM) reaches this branch; real-fs tests cannot fail the syscall deterministically on demand */
+                    return false
+                  }
+                })()
+                // restoreIsEmpty is boolean.
+                return match(restoreIsEmpty)
+                  .with(true, async () => {
+                    const emptyPass = await readBoundOccupantsOnce(lockPath)
+                    // emptyPass.validBytes is SkillLockText[].
+                    return match(emptyPass.validBytes)
+                      .with([P._, ...P.array()], async () => {
+                        throw new Error(
+                          'Skill lock recovery occupant completed during repair; restart required',
+                        )
+                      })
+                      .with([], async () => {
+                        // emptyPass.inFlight is boolean.
+                        await match(emptyPass.inFlight)
+                          .with(false, async () => {
+                            tornRecoveryCommitListener?.(restoreBytes)
+                            await removeTornRecoveryArtifacts(lockPath)
+                          })
+                          .with(true, async () => undefined)
+                          .exhaustive()
+                        return undefined
+                      })
+                      .exhaustive()
+                  })
+                  .with(false, async () => {
+                    try {
+                      await linkIndependentCopy(restoreBytes, lockPath)
+                    } catch (error) {
+                      if (errorCode(error) !== 'EEXIST') throw error
+                      return await acceptVacancyWinnerIfAuthoritative(
+                        lockPath,
+                        checkpoint,
+                        recordedAtEntry,
+                        error,
+                      )
+                    }
+                    const restored = await readRecoveryCandidate(lockPath)
+                    /* v8 ignore next 3 -- the just-linked restore copy reading back invalid means an external actor replaced it in the microseconds since the link */
+                    if (restored.status !== 'valid') {
+                      throw new Error(
+                        'Skill lock recovery could not verify restored bytes',
+                      )
+                    }
+                    // Bytes differing from the restore copy are an external post-link replacement,
+                    // never the incident's own authority: the replacement must satisfy the whole
+                    // incident union — schema version floor included — before the checkpoint may
+                    // advance to it, or a downgrade rewrite would become restart's authority even
+                    // though the retirement check then rejects the candidate.
+                    if (restored.bytes !== restoreBytes) {
+                      const replacementUnion = mergeSkillLockBytesUnion([
+                        checkpoint,
+                        ...recordedAtEntry,
+                        restored.bytes,
+                      ])
+                      if (
+                        replacementUnion === undefined ||
+                        !lockBytesSemanticallyEquivalent(
+                          replacementUnion,
+                          restored.bytes,
+                        )
+                      ) {
+                        throw new Error(
+                          'Skill lock recovery post-link replacement does not satisfy the incident merge',
+                        )
+                      }
+                    }
+                    // Lineage generations (the restored bytes themselves) are the incident's own
+                    // authority; only an external replacement needs the preservation proof.
+                    await acceptVerifiedTornGeneration(
+                      lockPath,
+                      checkpoint,
+                      recordedAtEntry,
+                      restored.bytes,
+                      restored.bytes === restoreBytes,
+                    )
+                    return restored.bytes
+                  })
+                  .exhaustive()
+              })
+              .exhaustive()
+          },
+        )
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -1315,33 +1483,42 @@ export async function advanceTornLockRecoveryCheckpoint(
     bytes: SkillLockText
     ownBytes?: SkillLockText
   }[] = []
-  if (priorStats !== undefined) {
-    for (const occupant of await readTornOccupantPaths(lockPath)) {
-      if (
-        occupant.checkpointDev !== priorStats.dev ||
-        occupant.checkpointIno !== priorStats.ino ||
-        occupant.checkpointCtimeMs !== priorStats.ctimeMs ||
-        occupant.checkpointBirthtimeMs !== priorStats.birthtimeMs
-      ) {
-        continue
+  // priorStats is Stats | undefined.
+  await match(priorStats)
+    .with(P.nonNullable, async (priorStats) => {
+      for (const occupant of await readTornOccupantPaths(lockPath)) {
+        if (
+          occupant.checkpointDev !== priorStats.dev ||
+          occupant.checkpointIno !== priorStats.ino ||
+          occupant.checkpointCtimeMs !== priorStats.ctimeMs ||
+          occupant.checkpointBirthtimeMs !== priorStats.birthtimeMs
+        ) {
+          continue
+        }
+        const candidate = await readRecoveryCandidate(occupant.path)
+        if (candidate.status === 'unreadable') {
+          throw new Error(
+            'Skill lock recovery cannot verify a recorded occupant',
+          )
+        }
+        // The binding is about identity, never current content: a writer whose
+        // bytes momentarily equal the new checkpoint can still be live in that
+        // inode and complete further rows afterward, so byte equality must not
+        // drop the entry either. Only confirmed absence releases a binding.
+        if (candidate.status === 'missing') continue
+        preserved.push({
+          path: occupant.path,
+          // candidate.status is 'valid' | 'invalid'.
+          bytes: match(candidate)
+            .with({ status: 'valid' }, (candidate) => candidate.bytes)
+            .with({ status: 'invalid' }, () => toSkillLockText(''))
+            .exhaustive(),
+          ownBytes: occupant.ownBytes,
+        })
       }
-      const candidate = await readRecoveryCandidate(occupant.path)
-      if (candidate.status === 'unreadable') {
-        throw new Error('Skill lock recovery cannot verify a recorded occupant')
-      }
-      // The binding is about identity, never current content: a writer whose
-      // bytes momentarily equal the new checkpoint can still be live in that
-      // inode and complete further rows afterward, so byte equality must not
-      // drop the entry either. Only confirmed absence releases a binding.
-      if (candidate.status === 'missing') continue
-      preserved.push({
-        path: occupant.path,
-        bytes:
-          candidate.status === 'valid' ? candidate.bytes : toSkillLockText(''),
-        ownBytes: occupant.ownBytes,
-      })
-    }
-  }
+    })
+    .with(undefined, async () => undefined)
+    .exhaustive()
   const temporaryPath = toAbsolutePath(
     `${tornLockRecoveryPath(lockPath)}.write-${process.pid}-${randomUUID()}`,
   )
@@ -1353,19 +1530,30 @@ export async function advanceTornLockRecoveryCheckpoint(
   } finally {
     await fs.rm(temporaryPath, { force: true }).catch(() => {})
   }
-  if (priorStats === undefined) return
-  const nextStats = await fs.stat(tornLockRecoveryPath(lockPath))
-  // `ownBytes` is provenance about what recovery placed in the inode, never
-  // about its current content, so it must survive the rebind unchanged: dropped
-  // provenance would reclassify the untouched own copy as a final external
-  // generation and fail the repair even though no writer ever progressed.
-  const rebound = preserved.map((occupant) => ({
-    path: occupant.path,
-    checkpointDev: nextStats.dev,
-    checkpointIno: nextStats.ino,
-    checkpointCtimeMs: toUnixTimestampMs(nextStats.ctimeMs),
-    checkpointBirthtimeMs: toUnixTimestampMs(nextStats.birthtimeMs),
-    ...(occupant.ownBytes !== undefined ? { ownBytes: occupant.ownBytes } : {}),
-  }))
-  await writeTornOccupantPaths(lockPath, rebound)
+  // priorStats is Stats | undefined.
+  return match(priorStats)
+    .with(undefined, async () => undefined)
+    .with(P.nonNullable, async () => {
+      const nextStats = await fs.stat(tornLockRecoveryPath(lockPath))
+      // `ownBytes` is provenance about what recovery placed in the inode, never
+      // about its current content, so it must survive the rebind unchanged: dropped
+      // provenance would reclassify the untouched own copy as a final external
+      // generation and fail the repair even though no writer ever progressed.
+      const rebound = preserved.map((occupant) =>
+        // occupant.ownBytes is SkillLockText | undefined.
+        ({
+          path: occupant.path,
+          checkpointDev: nextStats.dev,
+          checkpointIno: nextStats.ino,
+          checkpointCtimeMs: toUnixTimestampMs(nextStats.ctimeMs),
+          checkpointBirthtimeMs: toUnixTimestampMs(nextStats.birthtimeMs),
+          ...match(occupant.ownBytes)
+            .with(P.nonNullable, (ownBytes) => ({ ownBytes: ownBytes }))
+            .with(undefined, () => ({}))
+            .exhaustive(),
+        }),
+      )
+      await writeTornOccupantPaths(lockPath, rebound)
+    })
+    .exhaustive()
 }

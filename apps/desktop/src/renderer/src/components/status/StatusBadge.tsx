@@ -1,5 +1,6 @@
 import { CheckCircle, AlertCircle, Circle } from 'lucide-react'
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Badge } from '@/renderer/src/components/ui/badge'
 import {
@@ -62,8 +63,11 @@ export const StatusBadge = function StatusBadge({
 }: StatusBadgeProps): React.ReactElement {
   const config = STATUS_CONFIG[status]
   const Icon = config.icon
-  const accessibleLabel =
-    count !== undefined ? `${config.label}: ${count}` : config.label
+  // count is SymlinkCount | undefined.
+  const accessibleLabel = match(count)
+    .with(P.nonNullable, (count) => `${config.label}: ${count}`)
+    .with(undefined, () => config.label)
+    .exhaustive()
 
   return (
     <Tooltip>
@@ -74,7 +78,15 @@ export const StatusBadge = function StatusBadge({
           aria-label={accessibleLabel}
         >
           <Icon className="h-3 w-3" aria-hidden="true" />
-          <span>{count !== undefined ? count : config.label}</span>
+          <span>
+            {
+              // count is SymlinkCount | undefined.
+              match(count)
+                .with(P.nonNullable, (count) => count)
+                .with(undefined, () => config.label)
+                .exhaustive()
+            }
+          </span>
         </Badge>
       </TooltipTrigger>
       <TooltipContent>

@@ -12,6 +12,7 @@ import {
   type ListImperativeAPI,
   type RowComponentProps,
 } from 'react-window'
+import { match, P } from 'ts-pattern'
 
 import { BackgroundCredit } from '@/renderer/src/components/background/BackgroundCredit'
 import { Button } from '@/renderer/src/components/ui/button'
@@ -101,10 +102,14 @@ export function BackgroundPhotoGrid(props: GridProps): ReactElement {
           onVisibleRows(visible)
           if (visible.stopIndex >= rowCount - 1 && props.active)
             props.onEndReached()
-          if (pending.current) {
-            if (frame.current !== null) cancelAnimationFrame(frame.current)
-            frame.current = requestAnimationFrame(focusPending)
-          }
+          // pending.current can be null.
+          match(pending.current)
+            .with(P.nonNullable, () => {
+              if (frame.current !== null) cancelAnimationFrame(frame.current)
+              frame.current = requestAnimationFrame(focusPending)
+            })
+            .with(null, () => undefined)
+            .exhaustive()
         }}
       />
     </div>
@@ -156,14 +161,19 @@ function PhotoRow({
               <div key={key} className="min-w-0">
                 <button
                   ref={(node) => {
-                    if (!node) return
-                    buttons.set(key, node)
-                    return (): void => {
-                      // A manually scrolled-away focused row hands focus to a stable owner before unmount.
-                      if (document.activeElement === node)
-                        container.current?.focus({ preventScroll: true })
-                      buttons.delete(key)
-                    }
+                    // node is HTMLButtonElement | null.
+                    return match(node)
+                      .with(null, () => undefined)
+                      .with(P.nonNullable, (node) => {
+                        buttons.set(key, node)
+                        return (): void => {
+                          // A manually scrolled-away focused row hands focus to a stable owner before unmount.
+                          if (document.activeElement === node)
+                            container.current?.focus({ preventScroll: true })
+                          buttons.delete(key)
+                        }
+                      })
+                      .exhaustive()
                   }}
                   type="button"
                   role="radio"
@@ -181,23 +191,29 @@ function PhotoRow({
                       : 'border-border',
                   )}
                 >
-                  {item.thumbnail ? (
-                    <img
-                      className="relative h-full w-full bg-muted object-cover"
-                      src={item.thumbnail.url}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      onError={(event) => {
-                        event.currentTarget.style.visibility = 'hidden'
-                      }}
-                    />
-                  ) : (
-                    <ImageOff
-                      aria-hidden
-                      className="mx-auto h-5 w-5 text-muted-foreground"
-                    />
-                  )}
+                  {
+                    // item.thumbnail is BackgroundImageDescriptor | null.
+                    match(item.thumbnail)
+                      .with(P.nonNullable, (thumbnail) => (
+                        <img
+                          className="relative h-full w-full bg-muted object-cover"
+                          src={thumbnail.url}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          onError={(event) => {
+                            event.currentTarget.style.visibility = 'hidden'
+                          }}
+                        />
+                      ))
+                      .with(null, () => (
+                        <ImageOff
+                          aria-hidden
+                          className="mx-auto h-5 w-5 text-muted-foreground"
+                        />
+                      ))
+                      .exhaustive()
+                  }
                   {selectedKey === key ? (
                     <span className="absolute right-2 top-2 rounded-full bg-primary p-1 text-primary-foreground">
                       <Check className="h-3 w-3" aria-hidden />
@@ -216,16 +232,22 @@ function PhotoRow({
                   >
                     {item.title}
                   </p>
-                  {item.source.kind === 'upload' ? (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Remove ${item.title}`}
-                      onClick={() => onRemove(item)}
-                    >
-                      <Trash2 />
-                    </Button>
-                  ) : null}
+                  {
+                    // item.source.kind is 'builtin' | 'upload' | 'unsplash'.
+                    match(item.source.kind)
+                      .with('upload', () => (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Remove ${item.title}`}
+                          onClick={() => onRemove(item)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      ))
+                      .with('builtin', 'unsplash', () => null)
+                      .exhaustive()
+                  }
                 </div>
                 <BackgroundCredit credit={item.credit} />
               </div>

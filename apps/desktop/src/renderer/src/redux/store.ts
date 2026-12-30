@@ -5,6 +5,7 @@ import {
 import { combineReducers, configureStore } from '@reduxjs/toolkit'
 import { setupListeners } from '@reduxjs/toolkit/query'
 import { toast } from 'sonner'
+import { match } from 'ts-pattern'
 
 import { PERSIST_STATE_VERSION, PERSIST_STORAGE_KEY } from '@/shared/constants'
 
@@ -82,17 +83,32 @@ function warnPersistedStateNotSaved(
   if (!storageApi.hasHydrated()) return false
 
   toast.error(
-    scope === 'renderer'
-      ? 'Preview preferences could not be saved'
-      : 'Settings could not be saved',
+    // scope is 'app' | 'renderer'.
+    match(scope)
+      .with('renderer', () => 'Preview preferences could not be saved')
+      .with('app', () => 'Settings could not be saved')
+      .exhaustive(),
     {
-      description:
-        scope === 'renderer'
-          ? 'Your preview choice still applies now, but may reset after restart. The update notice may appear again because preferences could not be saved.'
-          : 'Your latest changes are unsaved. Keep the app open and switch views to retry.',
+      // scope is 'app' | 'renderer'.
+      description: match(scope)
+        .with(
+          'renderer',
+          () =>
+            'Your preview choice still applies now, but may reset after restart. The update notice may appear again because preferences could not be saved.',
+        )
+        .with(
+          'app',
+          () =>
+            'Your latest changes are unsaved. Keep the app open and switch views to retry.',
+        )
+        .exhaustive(),
       // Non-expiring: this is the one warning the user gets, and a 4-second
       // auto-dismiss can be missed entirely.
-      id: scope === 'app' ? PERSIST_STORAGE_KEY : undefined,
+      // scope is 'app' | 'renderer'.
+      id: match(scope)
+        .with('app', () => PERSIST_STORAGE_KEY)
+        .with('renderer', () => undefined)
+        .exhaustive(),
       duration: Infinity,
     },
   )
@@ -102,7 +118,13 @@ function warnPersistedStateNotSaved(
 const appStateStorage = createReportingLocalStorage(
   () => warnPersistedStateNotSaved(),
   (recovered) => {
-    if (recovered) toast.dismiss(PERSIST_STORAGE_KEY)
+    // recovered is boolean.
+    match(recovered)
+      .with(true, () => {
+        toast.dismiss(PERSIST_STORAGE_KEY)
+      })
+      .with(false, () => undefined)
+      .exhaustive()
   },
 )
 // Settings hydrates the shared theme and receives live broadcasts. Only the primary

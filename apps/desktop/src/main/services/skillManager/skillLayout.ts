@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 
+import { match } from 'ts-pattern'
+
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { restoreQuarantinedPath } from '@/main/utils/restoreQuarantinedPath'
 import type { AbsolutePath, Brand } from '@/shared/types'
@@ -92,13 +94,18 @@ async function unlinkReviewedLink(
     toAbsolutePath(asidePath),
     toAbsolutePath(linkPath),
   )
-  if (!isRestored) {
-    throw new DisplacedEntryError(
-      `${linkPath} could not be moved back. It is kept at ${asidePath}.`,
-    )
-  }
-  if (cleanupError) throw cleanupError
-  return false
+  // isRestored is boolean.
+  return match(isRestored)
+    .with(false, () => {
+      throw new DisplacedEntryError(
+        `${linkPath} could not be moved back. It is kept at ${asidePath}.`,
+      )
+    })
+    .with(true, () => {
+      if (cleanupError) throw cleanupError
+      return false
+    })
+    .exhaustive()
 }
 
 /**
@@ -147,8 +154,13 @@ async function linkNames(
     ])
     return linkedReal === targetReal
   } catch (error) {
-    if (isMissingPathError(error)) return false
-    throw error
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => false)
+      .with(false, () => {
+        throw error
+      })
+      .exhaustive()
   }
 }
 
@@ -168,6 +180,11 @@ export async function unlinkLinkTo(
   target: AbsolutePath,
   linkPath: AbsolutePath,
 ): Promise<boolean> {
-  if (!(await linkNames(linkPath, target))) return false
-  return unlinkReviewedLink(linkPath, async (path) => linkNames(path, target))
+  // await linkNames(linkPath, target) is boolean.
+  return match(await linkNames(linkPath, target))
+    .with(false, () => false)
+    .with(true, async () =>
+      unlinkReviewedLink(linkPath, async (path) => linkNames(path, target)),
+    )
+    .exhaustive()
 }

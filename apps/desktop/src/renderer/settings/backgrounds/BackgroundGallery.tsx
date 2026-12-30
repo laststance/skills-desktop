@@ -3,6 +3,7 @@ import { UNSPLASH_QUERY_MAX_LENGTH } from '@skills-desktop/unsplash-contract'
 import { useQuery } from '@tanstack/react-query'
 import { Crop, Loader2, RefreshCw, Upload, X } from 'lucide-react'
 import { useRef, useState, type ReactElement } from 'react'
+import { match, P } from 'ts-pattern'
 
 import { DestructiveConfirmDialog } from '@/renderer/src/components/shared/DestructiveConfirmDialog'
 import { Button } from '@/renderer/src/components/ui/button'
@@ -65,9 +66,19 @@ export function BackgroundGallery(props: GalleryProps): ReactElement {
     operation &&
     gallery.draft &&
     backgroundSourceKey(
-      operation.status === 'succeeded'
-        ? (snapshot.display?.selection.source ?? operation.source)
-        : operation.source,
+      // operation.status is 'applying' | 'succeeded' | 'failed' | 'superseded'.
+      match(operation)
+        .with(
+          { status: 'succeeded' },
+          (operation) => snapshot.display?.selection.source ?? operation.source,
+        )
+        .with(
+          { status: 'applying' },
+          { status: 'failed' },
+          { status: 'superseded' },
+          (operation) => operation.source,
+        )
+        .exhaustive(),
     ) === backgroundSourceKey(gallery.draft.preview.source) &&
     operation.aspect === gallery.draft.aspect &&
     areBackgroundCropsEqual(operation.crop, gallery.draft.crop),
@@ -77,8 +88,15 @@ export function BackgroundGallery(props: GalleryProps): ReactElement {
   const accepted =
     gallery.starting || (matchesDraft && operation?.status !== 'superseded')
   const closeView = (): void => {
-    if (gallery.view === 'crop' && !accepted) gallery.cancelCrop()
-    else gallery.close()
+    // gallery.view is 'gallery' | 'crop', accepted is boolean.
+    match([gallery.view, accepted])
+      .with(['crop', false], () => {
+        gallery.cancelCrop()
+      })
+      .with(['gallery', P._], ['crop', true], () => {
+        gallery.close()
+      })
+      .exhaustive()
   }
   const failed =
     matchesDraft && operation?.status === 'failed' ? operation : null
@@ -92,12 +110,24 @@ export function BackgroundGallery(props: GalleryProps): ReactElement {
     <Dialog
       open={gallery.open}
       onOpenChange={(open) => {
-        if (!open) closeView()
+        // open is boolean.
+        match(open)
+          .with(false, () => {
+            closeView()
+          })
+          .with(true, () => undefined)
+          .exhaustive()
       }}
     >
       <DialogContent
         hideCloseButton
-        className={`background-gallery-dialog no-drag flex w-[calc(100vw-32px)] max-w-180 flex-col gap-0 overflow-hidden rounded-lg p-0 ${gallery.view === 'crop' ? 'h-[min(540px,calc(100vh-32px))]' : 'h-[min(520px,calc(100vh-32px))]'}`}
+        // gallery.view is 'gallery' | 'crop'.
+        className={`background-gallery-dialog no-drag flex w-[calc(100vw-32px)] max-w-180 flex-col gap-0 overflow-hidden rounded-lg p-0 ${match(
+          gallery.view,
+        )
+          .with('crop', () => 'h-[min(540px,calc(100vh-32px))]')
+          .with('gallery', () => 'h-[min(520px,calc(100vh-32px))]')
+          .exhaustive()}`}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           gallery.opener.current?.focus()
@@ -106,37 +136,62 @@ export function BackgroundGallery(props: GalleryProps): ReactElement {
         <DialogHeader className="flex-row items-center justify-between space-y-0 gap-3 border-b px-4 py-3 text-left">
           <div className="min-w-0">
             <DialogTitle tabIndex={-1} className="text-base">
-              {gallery.view === 'crop'
-                ? 'Crop background'
-                : 'Choose background'}
+              {
+                // gallery.view is 'gallery' | 'crop'.
+                match(gallery.view)
+                  .with('crop', () => 'Crop background')
+                  .with('gallery', () => 'Choose background')
+                  .exhaustive()
+              }
             </DialogTitle>
             <DialogDescription
-              className={
-                gallery.view === 'crop'
-                  ? 'mt-1 truncate text-settings-description'
-                  : 'sr-only'
-              }
+              // gallery.view is 'gallery' | 'crop'.
+              className={match(gallery.view)
+                .with('crop', () => 'mt-1 truncate text-settings-description')
+                .with('gallery', () => 'sr-only')
+                .exhaustive()}
             >
-              {gallery.view === 'crop'
-                ? (gallery.draft?.preview.title ?? 'Loading image…')
-                : 'Select a draft, crop if needed, then apply it to your workspace.'}
+              {
+                // gallery.view is 'gallery' | 'crop'.
+                match(gallery.view)
+                  .with(
+                    'crop',
+                    () => gallery.draft?.preview.title ?? 'Loading image…',
+                  )
+                  .with(
+                    'gallery',
+                    () =>
+                      'Select a draft, crop if needed, then apply it to your workspace.',
+                  )
+                  .exhaustive()
+              }
             </DialogDescription>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {gallery.view === 'gallery' ? (
-              <Button
-                variant="outline"
-                disabled={gallery.checking || gallery.starting}
-                onClick={() => void gallery.importImage()}
-              >
-                <Upload />
-                Upload image
-              </Button>
-            ) : null}
+            {
+              // gallery.view is 'gallery' | 'crop'.
+              match(gallery.view)
+                .with('gallery', () => (
+                  <Button
+                    variant="outline"
+                    disabled={gallery.checking || gallery.starting}
+                    onClick={() => void gallery.importImage()}
+                  >
+                    <Upload />
+                    Upload image
+                  </Button>
+                ))
+                .with('crop', () => null)
+                .exhaustive()
+            }
             <Button
               variant="ghost"
               size="icon"
-              aria-label={accepted ? 'Close' : 'Cancel'}
+              // accepted is boolean.
+              aria-label={match(accepted)
+                .with(true, () => 'Close')
+                .with(false, () => 'Cancel')
+                .exhaustive()}
               onClick={closeView}
             >
               <X />
@@ -146,13 +201,25 @@ export function BackgroundGallery(props: GalleryProps): ReactElement {
         <div role="status" className="shrink-0">
           {status || gallery.checking ? (
             <p className="border-b px-4 py-2 text-settings-description">
-              {gallery.checking ? 'Checking image…' : status}
+              {
+                // gallery.checking is boolean.
+                match(gallery.checking)
+                  .with(true, () => 'Checking image…' as const)
+                  .with(false, () => status)
+                  .exhaustive()
+              }
             </p>
           ) : null}
         </div>
         <div
           className="min-h-0 flex-1 flex-col"
-          style={{ display: gallery.view === 'gallery' ? 'flex' : 'none' }}
+          style={{
+            // gallery.view is 'gallery' | 'crop'.
+            display: match(gallery.view)
+              .with('gallery', () => 'flex')
+              .with('crop', () => 'none')
+              .exhaustive(),
+          }}
         >
           <BackgroundGalleryBrowser {...props} />
           <BackgroundGalleryFooter
@@ -163,17 +230,31 @@ export function BackgroundGallery(props: GalleryProps): ReactElement {
             sourceUnavailable={sourceUnavailable}
           />
         </div>
-        {gallery.view === 'crop' && gallery.draft ? (
-          <BackgroundCropEditor
-            key={gallery.session}
-            draft={gallery.draft}
-            busy={busy}
-            accepted={accepted}
-            sourceUnavailable={sourceUnavailable}
-            onApply={(draft) => void gallery.apply(draft)}
-            onCancel={accepted ? gallery.close : gallery.cancelCrop}
-          />
-        ) : null}
+        {
+          // gallery.view is 'gallery' | 'crop', gallery.draft is BackgroundDraft | null.
+          match(gallery)
+            .with({ view: 'crop', draft: P.nonNullable }, (gallery) => (
+              <BackgroundCropEditor
+                key={gallery.session}
+                draft={gallery.draft}
+                busy={busy}
+                accepted={accepted}
+                sourceUnavailable={sourceUnavailable}
+                onApply={(draft) => void gallery.apply(draft)}
+                // accepted is boolean.
+                onCancel={match(accepted)
+                  .with(true, () => gallery.close)
+                  .with(false, () => gallery.cancelCrop)
+                  .exhaustive()}
+              />
+            ))
+            .with(
+              { view: 'gallery' },
+              { view: 'crop', draft: null },
+              () => null,
+            )
+            .exhaustive()
+        }
       </DialogContent>
     </Dialog>
   )
@@ -201,22 +282,41 @@ function BackgroundGalleryBrowser({
     retry: false,
   })
   const online = useUnsplashGallery(gallery.open && tab === 'unsplash')
-  const items =
-    tab === 'unsplash'
-      ? online.items
-      : tab === 'builtin'
-        ? (catalog.data?.builtins ?? [])
-        : (catalog.data?.uploads ?? [])
+  // tab is 'builtin' | 'unsplash' | 'upload'.
+  const items = match(tab)
+    .with('unsplash', () => online.items)
+    .with('builtin', () => catalog.data?.builtins ?? [])
+    .with('upload', () => catalog.data?.uploads ?? [])
+    .exhaustive()
   const appliedKey = backgroundSourceKey(settings.background.selected?.source)
-  const loading =
-    tab === 'unsplash'
-      ? online.isPending && Boolean(online.query)
-      : catalog.isPending
-  const error = tab === 'unsplash' ? online.error : catalog.error
+  // tab is 'builtin' | 'unsplash' | 'upload'.
+  const loading = match(tab)
+    .with('unsplash', () => online.isPending && Boolean(online.query))
+    .with('builtin', 'upload', () => catalog.isPending)
+    .exhaustive()
+  // tab is 'builtin' | 'unsplash' | 'upload'.
+  const error = match(tab)
+    .with('unsplash', () => online.error)
+    .with('builtin', 'upload', () => catalog.error)
+    .exhaustive()
   const retry = (): void => {
-    if (tab !== 'unsplash') void catalog.refetch()
-    else if (online.hasNextPage) void online.loadMore()
-    else void online.refresh()
+    // tab is 'builtin' | 'unsplash' | 'upload'.
+    match(tab)
+      .with('builtin', 'upload', () => {
+        void catalog.refetch()
+      })
+      .with('unsplash', () => {
+        // online.hasNextPage is boolean.
+        match(online.hasNextPage)
+          .with(true, () => {
+            void online.loadMore()
+          })
+          .with(false, () => {
+            void online.refresh()
+          })
+          .exhaustive()
+      })
+      .exhaustive()
   }
   const remove = (): void => {
     if (!removing || removing.busy || removing.item.source.kind !== 'upload')
@@ -254,7 +354,13 @@ function BackgroundGalleryBrowser({
         onValueChange={(value) => {
           const next = SOURCE_TABS.find((source) => source.value === value)
           if (next) {
-            if (next.value === 'unsplash') online.open()
+            // next.value is 'builtin' | 'unsplash' | 'upload'.
+            match(next.value)
+              .with('unsplash', () => {
+                online.open()
+              })
+              .with('builtin', 'upload', () => undefined)
+              .exhaustive()
             setTab(next.value)
           }
         }}
@@ -267,42 +373,51 @@ function BackgroundGalleryBrowser({
             </TabsTrigger>
           ))}
         </TabsList>
-        {tab === 'unsplash' ? (
-          <div className="mb-3 flex shrink-0 items-center gap-2 px-4">
-            <label className="sr-only" htmlFor="background-search">
-              Search Unsplash
-            </label>
-            <input
-              id="background-search"
-              type="search"
-              value={online.search}
-              maxLength={UNSPLASH_QUERY_MAX_LENGTH}
-              onChange={(event) =>
-                online.changeSearch(event.currentTarget.value)
-              }
-              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline focus-visible:outline-ring"
-              placeholder="Search Unsplash"
-            />
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Refresh Unsplash"
-              disabled={online.isFetching || !online.query}
-              onClick={() => {
-                scrollPositions.current.set(`unsplash:${online.search}`, 0)
-                void online.refresh()
-              }}
-            >
-              <RefreshCw
-                className={
-                  online.isFetching
-                    ? 'animate-spin motion-reduce:animate-none'
-                    : undefined
-                }
-              />
-            </Button>
-          </div>
-        ) : null}
+        {
+          // tab is 'builtin' | 'unsplash' | 'upload'.
+          match(tab)
+            .with('unsplash', () => (
+              <div className="mb-3 flex shrink-0 items-center gap-2 px-4">
+                <label className="sr-only" htmlFor="background-search">
+                  Search Unsplash
+                </label>
+                <input
+                  id="background-search"
+                  type="search"
+                  value={online.search}
+                  maxLength={UNSPLASH_QUERY_MAX_LENGTH}
+                  onChange={(event) =>
+                    online.changeSearch(event.currentTarget.value)
+                  }
+                  className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline focus-visible:outline-ring"
+                  placeholder="Search Unsplash"
+                />
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Refresh Unsplash"
+                  disabled={online.isFetching || !online.query}
+                  onClick={() => {
+                    scrollPositions.current.set(`unsplash:${online.search}`, 0)
+                    void online.refresh()
+                  }}
+                >
+                  <RefreshCw
+                    // online.isFetching is boolean.
+                    className={match(online.isFetching)
+                      .with(
+                        true,
+                        () => 'animate-spin motion-reduce:animate-none',
+                      )
+                      .with(false, () => undefined)
+                      .exhaustive()}
+                  />
+                </Button>
+              </div>
+            ))
+            .with('builtin', 'upload', () => null)
+            .exhaustive()
+        }
         {SOURCE_TABS.map((source) => (
           <TabsContent
             key={source.value}
@@ -321,34 +436,70 @@ function BackgroundGalleryBrowser({
             </div>
             {tab === source.value ? (
               <>
-                {items.length ? (
-                  <BackgroundPhotoGrid
-                    items={items}
-                    selectedKey={backgroundSourceKey(
-                      gallery.draft?.preview.source,
-                    )}
-                    appliedKey={appliedKey}
-                    scope={`${tab}:${online.search}`}
-                    active={gallery.open && gallery.view === 'gallery'}
-                    scrollPositions={scrollPositions.current}
-                    onSelect={(item) => void gallery.loadPreview(item.source)}
-                    onRemove={(item) =>
-                      store.dispatch(
-                        setBackgroundUploadRemoval({ item, busy: false }),
-                      )
-                    }
-                    onEndReached={() => {
-                      if (tab === 'unsplash' && !online.isError)
-                        void online.loadMore()
-                    }}
-                  />
-                ) : !loading && !error ? (
-                  <p className="py-8 text-center text-sm text-muted-foreground">
-                    {tab === 'upload'
-                      ? 'No uploaded images yet. Choose Upload image to add one.'
-                      : 'No photos found. Enter another search.'}
-                  </p>
-                ) : null}
+                {
+                  // items is BackgroundCatalogItem[].
+                  // loading is boolean, error is Error | null.
+                  match(items)
+                    .with([P._, ...P.array()], () => (
+                      <BackgroundPhotoGrid
+                        items={items}
+                        selectedKey={backgroundSourceKey(
+                          gallery.draft?.preview.source,
+                        )}
+                        appliedKey={appliedKey}
+                        scope={`${tab}:${online.search}`}
+                        active={gallery.open && gallery.view === 'gallery'}
+                        scrollPositions={scrollPositions.current}
+                        onSelect={(item) =>
+                          void gallery.loadPreview(item.source)
+                        }
+                        onRemove={(item) =>
+                          store.dispatch(
+                            setBackgroundUploadRemoval({ item, busy: false }),
+                          )
+                        }
+                        onEndReached={() => {
+                          // tab is 'builtin' | 'unsplash' | 'upload', online.isError is boolean.
+                          match([tab, online.isError])
+                            .with(['unsplash', false], () => {
+                              void online.loadMore()
+                            })
+                            .with(
+                              [P.union('builtin', 'upload'), P._],
+                              ['unsplash', true],
+                              () => undefined,
+                            )
+                            .exhaustive()
+                        }}
+                      />
+                    ))
+                    .with([], () =>
+                      match([loading, error])
+                        .with([false, null], () => (
+                          <p className="py-8 text-center text-sm text-muted-foreground">
+                            {
+                              // tab is 'builtin' | 'unsplash' | 'upload'.
+                              match(tab)
+                                .with(
+                                  'upload',
+                                  () =>
+                                    'No uploaded images yet. Choose Upload image to add one.',
+                                )
+                                .with(
+                                  'builtin',
+                                  'unsplash',
+                                  () =>
+                                    'No photos found. Enter another search.',
+                                )
+                                .exhaustive()
+                            }
+                          </p>
+                        ))
+                        .with([true, P._], [false, P.nonNullable], () => null)
+                        .exhaustive(),
+                    )
+                    .exhaustive()
+                }
               </>
             ) : null}
             <BackgroundGalleryResults
@@ -395,41 +546,84 @@ function BackgroundGalleryResults({
   return (
     <>
       <div role="status" className="shrink-0">
-        {error ? (
-          <div className="flex shrink-0 items-center justify-between gap-2 py-2 text-settings-description">
-            <span>
-              {connected
-                ? backgroundErrorMessage(
-                    error,
-                    'Photos unavailable. Try again.',
-                  )
-                : 'You are offline. Loaded photos are still available.'}
-              {quota !== null ? ` Try again in ${quota} seconds.` : ''}
-            </span>
-            <Button variant="outline" size="sm" onClick={retry}>
-              Retry
-            </Button>
-          </div>
-        ) : null}
+        {
+          // error is Error | null.
+          match(error)
+            .with(P.nonNullable, (error) => (
+              <div className="flex shrink-0 items-center justify-between gap-2 py-2 text-settings-description">
+                <span>
+                  {
+                    // connected is boolean.
+                    match(connected)
+                      .with(true, () =>
+                        backgroundErrorMessage(
+                          error,
+                          'Photos unavailable. Try again.',
+                        ),
+                      )
+                      .with(
+                        false,
+                        () =>
+                          'You are offline. Loaded photos are still available.',
+                      )
+                      .exhaustive()
+                  }
+                  {
+                    // quota is number | null.
+                    match(quota)
+                      .with(
+                        P.nonNullable,
+                        (quota) => ` Try again in ${quota} seconds.`,
+                      )
+                      .with(null, () => '')
+                      .exhaustive()
+                  }
+                </span>
+                <Button variant="outline" size="sm" onClick={retry}>
+                  Retry
+                </Button>
+              </div>
+            ))
+            .with(null, () => null)
+            .exhaustive()
+        }
       </div>
-      {remote && online.items.length ? (
-        <div className="flex shrink-0 justify-center pt-2">
-          {online.hasNextPage ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={online.isFetching}
-              onClick={() => void online.loadMore()}
-            >
-              {online.isFetchingNextPage ? 'Loading more…' : 'Load more'}
-            </Button>
-          ) : (
-            <p className="py-1 text-settings-description text-muted-foreground">
-              You have reached the end.
-            </p>
-          )}
-        </div>
-      ) : null}
+      {
+        // remote is boolean, online.items is BackgroundCatalogItem[].
+        match([remote, online.items])
+          .with([true, [P._, ...P.array()]], () => (
+            <div className="flex shrink-0 justify-center pt-2">
+              {
+                // online.hasNextPage is boolean.
+                match(online.hasNextPage)
+                  .with(true, () => (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={online.isFetching}
+                      onClick={() => void online.loadMore()}
+                    >
+                      {
+                        // online.isFetchingNextPage is boolean.
+                        match(online.isFetchingNextPage)
+                          .with(true, () => 'Loading more…')
+                          .with(false, () => 'Load more')
+                          .exhaustive()
+                      }
+                    </Button>
+                  ))
+                  .with(false, () => (
+                    <p className="py-1 text-settings-description text-muted-foreground">
+                      You have reached the end.
+                    </p>
+                  ))
+                  .exhaustive()
+              }
+            </div>
+          ))
+          .with([false, P._], [true, []], () => null)
+          .exhaustive()
+      }
     </>
   )
 }
@@ -450,16 +644,22 @@ function BackgroundGalleryFooter({
   failed: boolean
   sourceUnavailable: boolean
 }): ReactElement {
-  const quality = gallery.draft
-    ? backgroundCropQuality(
-        gallery.draft.preview.width,
-        gallery.draft.preview.height,
-        gallery.draft.crop,
-      )
-    : null
-  const reason = sourceUnavailable
-    ? 'This uploaded image was removed. Select another image.'
-    : quality?.error
+  // gallery.draft is BackgroundDraft | null.
+  const quality = match(gallery.draft)
+    .with(P.nonNullable, (draft) =>
+      backgroundCropQuality(
+        draft.preview.width,
+        draft.preview.height,
+        draft.crop,
+      ),
+    )
+    .with(null, () => null)
+    .exhaustive()
+  // sourceUnavailable is boolean.
+  const reason = match(sourceUnavailable)
+    .with(true, () => 'This uploaded image was removed. Select another image.')
+    .with(false, () => quality?.error)
+    .exhaustive()
   return (
     <>
       <footer className="flex shrink-0 items-center justify-between gap-3 border-t px-4 py-3">
@@ -484,25 +684,47 @@ function BackgroundGalleryFooter({
         </div>
         <div className="flex shrink-0 gap-2">
           <Button variant="outline" onClick={gallery.close}>
-            {accepted ? 'Close' : 'Cancel'}
+            {
+              // accepted is boolean.
+              match(accepted)
+                .with(true, () => 'Close')
+                .with(false, () => 'Cancel')
+                .exhaustive()
+            }
           </Button>
           <Button
             disabled={
               !gallery.draft || gallery.checking || busy || Boolean(reason)
             }
-            aria-describedby={reason ? 'background-draft-error' : undefined}
+            // reason is string | null | undefined.
+            aria-describedby={match(reason)
+              .with(P.nullish, '', () => undefined)
+              .with(P.string, () => 'background-draft-error')
+              .exhaustive()}
             onClick={() => void gallery.apply()}
           >
-            {failed ? 'Retry Apply' : 'Apply background'}
+            {
+              // failed is boolean.
+              match(failed)
+                .with(true, () => 'Retry Apply')
+                .with(false, () => 'Apply background')
+                .exhaustive()
+            }
           </Button>
         </div>
       </footer>
       <div id="background-draft-error" role="status" className="shrink-0">
-        {reason ? (
-          <p className="shrink-0 px-4 pb-2 text-settings-description text-destructive">
-            {reason}
-          </p>
-        ) : null}
+        {
+          // reason is string | null | undefined.
+          match(reason)
+            .with(P.nullish, '', () => null)
+            .with(P.string, (reason) => (
+              <p className="shrink-0 px-4 pb-2 text-settings-description text-destructive">
+                {reason}
+              </p>
+            ))
+            .exhaustive()
+        }
       </div>
     </>
   )
@@ -537,7 +759,13 @@ function BackgroundUploadRemoval({
         </>
       }
       onClose={() => {
-        if (!removing?.busy) onClose()
+        // removing?.busy is boolean | undefined.
+        match(removing?.busy)
+          .with(undefined, false, () => {
+            onClose()
+          })
+          .with(true, () => undefined)
+          .exhaustive()
       }}
       onConfirm={onConfirm}
     />

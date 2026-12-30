@@ -1,6 +1,7 @@
 import { Link2, Loader2 } from 'lucide-react'
 import type React from 'react'
 import { toast } from 'sonner'
+import { match } from 'ts-pattern'
 
 import { DialogIconHeader } from '@/renderer/src/components/shared/dialog-icon-header'
 import { StatRow } from '@/renderer/src/components/shared/stat-row'
@@ -68,13 +69,18 @@ export const CleanupAgentDialog =
       let isCurrent = true
       dispatch(fetchSyncPreview({ agentId: cleanupAgentTarget })).then(
         (action) => {
-          if (!isCurrent) return
-          if (fetchSyncPreview.rejected.match(action)) {
-            toast.error('Failed to load cleanup preview', {
-              description: errorToastDescription(action),
+          // isCurrent is boolean.
+          return match(isCurrent)
+            .with(false, () => undefined)
+            .with(true, () => {
+              if (fetchSyncPreview.rejected.match(action)) {
+                toast.error('Failed to load cleanup preview', {
+                  description: errorToastDescription(action),
+                })
+                dispatch(clearCleanupAgentTarget())
+              }
             })
-            dispatch(clearCleanupAgentTarget())
-          }
+            .exhaustive()
         },
       )
       return (): void => {
@@ -83,9 +89,13 @@ export const CleanupAgentDialog =
     }, [cleanupAgentTarget, dispatch])
 
     const handleClose = (): void => {
-      if (!isExecuting) {
-        dispatch(clearCleanupAgentTarget())
-      }
+      // isExecuting is boolean.
+      match(isExecuting)
+        .with(false, () => {
+          dispatch(clearCleanupAgentTarget())
+        })
+        .with(true, () => undefined)
+        .exhaustive()
     }
 
     const handleCleanup = async (): Promise<void> => {
@@ -145,7 +155,11 @@ export const CleanupAgentDialog =
               <StatRow
                 label="Symlinks to create"
                 value={missingCount}
-                tone={hasWork ? 'primary' : 'default'}
+                // hasWork is boolean.
+                tone={match(hasWork)
+                  .with(true, () => 'primary' as const)
+                  .with(false, () => 'default' as const)
+                  .exhaustive()}
               />
 
               {alreadySyncedCount > 0 && (
@@ -180,21 +194,35 @@ export const CleanupAgentDialog =
               onClick={handleClose}
               disabled={isExecuting}
             >
-              {hasWork ? 'Cancel' : 'Close'}
+              {
+                // hasWork is boolean.
+                match(hasWork)
+                  .with(true, () => 'Cancel')
+                  .with(false, () => 'Close')
+                  .exhaustive()
+              }
             </Button>
             {hasWork && (
               <Button
                 onClick={handleCleanup}
                 disabled={isExecuting || isSyncing}
               >
-                {isExecuting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                    Creating symlinks…
-                  </>
-                ) : (
-                  `Create ${missingCount} ${pluralize(missingCount, 'symlink')}`
-                )}
+                {
+                  // isExecuting is boolean.
+                  match(isExecuting)
+                    .with(true, () => (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                        Creating symlinks…
+                      </>
+                    ))
+                    .with(
+                      false,
+                      () =>
+                        `Create ${missingCount} ${pluralize(missingCount, 'symlink')}`,
+                    )
+                    .exhaustive()
+                }
               </Button>
             )}
           </DialogFooter>

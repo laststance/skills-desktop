@@ -1,6 +1,6 @@
 import type React from 'react'
 import { toast } from 'sonner'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import { DestructiveConfirmDialog } from '@/renderer/src/components/shared/DestructiveConfirmDialog'
 import { useLastValue } from '@/renderer/src/hooks/useLastValue'
@@ -75,28 +75,62 @@ function getUnlinkCopy(
   return match(variant)
     .with('local', () => ({
       title: `Delete ${skillName} from ${agentName}?`,
-      detailText: hasSharedPeers
-        ? `This moves the local skill folder that ${agentName} shares with ${peerList} to Trash.`
-        : 'This moves the local skill folder to Trash.',
+      // hasSharedPeers is boolean.
+      detailText: match(hasSharedPeers)
+        .with(
+          true,
+          () =>
+            `This moves the local skill folder that ${agentName} shares with ${peerList} to Trash.`,
+        )
+        .with(false, () => 'This moves the local skill folder to Trash.')
+        .exhaustive(),
       confirmLabel: 'Delete',
       loadingLabel: 'Deleting…',
       successTitle: `Deleted from ${agentName}`,
-      successDescription: hasSharedPeers
-        ? `${skillName} folder has been moved to Trash from ${agentName} and ${peerList}`
-        : `${skillName} folder has been moved to Trash from ${agentName}`,
+      // hasSharedPeers is boolean.
+      successDescription: match(hasSharedPeers)
+        .with(
+          true,
+          () =>
+            `${skillName} folder has been moved to Trash from ${agentName} and ${peerList}`,
+        )
+        .with(
+          false,
+          () => `${skillName} folder has been moved to Trash from ${agentName}`,
+        )
+        .exhaustive(),
       errorTitle: 'Failed to delete skill',
     }))
     .with('broken', () => ({
       title: `Remove the broken link to ${skillName} from ${agentName}?`,
-      detailText: hasSharedPeers
-        ? `The original skill source no longer exists, so this cannot be undone. Removing it also clears the shared link for ${peerList}.`
-        : 'The original skill source no longer exists, so this cannot be undone.',
+      // hasSharedPeers is boolean.
+      detailText: match(hasSharedPeers)
+        .with(
+          true,
+          () =>
+            `The original skill source no longer exists, so this cannot be undone. Removing it also clears the shared link for ${peerList}.`,
+        )
+        .with(
+          false,
+          () =>
+            'The original skill source no longer exists, so this cannot be undone.',
+        )
+        .exhaustive(),
       confirmLabel: 'Remove',
       loadingLabel: 'Removing…',
       successTitle: `Cleaned up broken link in ${agentName}`,
-      successDescription: hasSharedPeers
-        ? `Broken symlink to ${skillName} removed from ${agentName} and ${peerList}`
-        : `Broken symlink to ${skillName} removed from ${agentName}`,
+      // hasSharedPeers is boolean.
+      successDescription: match(hasSharedPeers)
+        .with(
+          true,
+          () =>
+            `Broken symlink to ${skillName} removed from ${agentName} and ${peerList}`,
+        )
+        .with(
+          false,
+          () => `Broken symlink to ${skillName} removed from ${agentName}`,
+        )
+        .exhaustive(),
       errorTitle: 'Failed to remove broken link',
     }))
     .with('inaccessible', () => ({
@@ -110,15 +144,31 @@ function getUnlinkCopy(
     }))
     .with('valid', () => ({
       title: `Remove ${skillName} from ${agentName}?`,
-      detailText: hasSharedPeers
-        ? `This removes the link that ${agentName} shares with ${peerList}. The skill stays available for other agents.`
-        : 'This only removes the link. The skill stays available for other agents.',
+      // hasSharedPeers is boolean.
+      detailText: match(hasSharedPeers)
+        .with(
+          true,
+          () =>
+            `This removes the link that ${agentName} shares with ${peerList}. The skill stays available for other agents.`,
+        )
+        .with(
+          false,
+          () =>
+            'This only removes the link. The skill stays available for other agents.',
+        )
+        .exhaustive(),
       confirmLabel: 'Remove',
       loadingLabel: 'Removing…',
       successTitle: `Removed from ${agentName}`,
-      successDescription: hasSharedPeers
-        ? `${skillName} is no longer linked to ${agentName} or ${peerList}`
-        : `${skillName} is no longer linked to ${agentName}`,
+      // hasSharedPeers is boolean.
+      successDescription: match(hasSharedPeers)
+        .with(
+          true,
+          () =>
+            `${skillName} is no longer linked to ${agentName} or ${peerList}`,
+        )
+        .with(false, () => `${skillName} is no longer linked to ${agentName}`)
+        .exhaustive(),
       errorTitle: 'Failed to remove skill',
     }))
     .exhaustive()
@@ -134,11 +184,20 @@ function getUnlinkCopy(
  * to `'valid'` and surface the wrong "remove live link" copy.
  */
 function pickVariant(symlink: SymlinkInfo): UnlinkVariant {
-  if (symlink.isLocal) return 'local'
-  if (symlink.status === 'inaccessible') return 'inaccessible'
-  if (symlink.status === 'broken' || symlink.status === 'missing')
-    return 'broken'
-  return 'valid'
+  // symlink.isLocal is boolean.
+  return match(symlink.isLocal)
+    .returnType<UnlinkVariant>()
+    .with(true, () => 'local')
+    .with(false, () => {
+      // symlink.status is SymlinkStatus.
+      return match(symlink.status)
+        .returnType<UnlinkVariant>()
+        .with('inaccessible', () => 'inaccessible')
+        .with('broken', 'missing', () => 'broken')
+        .with('valid', () => 'valid')
+        .exhaustive()
+    })
+    .exhaustive()
 }
 
 /**
@@ -153,9 +212,12 @@ export const UnlinkDialog = function UnlinkDialog(): React.ReactElement {
 
   const shownTarget = useLastValue(skillToUnlink)
 
-  const variant: UnlinkVariant = shownTarget
-    ? pickVariant(shownTarget.symlink)
-    : 'valid'
+  // shownTarget is { skill: Skill; symlink: SymlinkInfo; } | null.
+  const variant: UnlinkVariant = match(shownTarget)
+    .returnType<UnlinkVariant>()
+    .with(P.nonNullable, (shownTarget) => pickVariant(shownTarget.symlink))
+    .with(null, () => 'valid')
+    .exhaustive()
   const sharedPeerNames = getSharedScanDirPeerNames(
     shownTarget?.symlink.agentId,
   )
@@ -167,38 +229,54 @@ export const UnlinkDialog = function UnlinkDialog(): React.ReactElement {
   )
 
   const handleClose = (): void => {
-    if (!unlinking) {
-      dispatch(setSkillToUnlink(null))
-    }
+    // unlinking is boolean.
+    match(unlinking)
+      .with(false, () => {
+        dispatch(setSkillToUnlink(null))
+      })
+      .with(true, () => undefined)
+      .exhaustive()
   }
 
   const handleUnlink = async (): Promise<void> => {
-    if (!skillToUnlink) return
-    if (variant === 'inaccessible') {
-      toast.warning(copy.errorTitle, {
-        description: copy.successDescription,
-      })
-      dispatch(setSkillToUnlink(null))
-      return
-    }
+    // skillToUnlink is { skill: Skill; symlink: SymlinkInfo; } | null.
+    return match(skillToUnlink)
+      .with(null, async () => undefined)
+      .with(P.nonNullable, async (skillToUnlink) => {
+        // variant is UnlinkVariant.
+        return match(variant)
+          .with('inaccessible', async () => {
+            toast.warning(copy.errorTitle, {
+              description: copy.successDescription,
+            })
+            dispatch(setSkillToUnlink(null))
+            return
+          })
+          .with('local', 'broken', 'valid', async () => {
+            const { skill, symlink } = skillToUnlink
+            const result = await dispatch(
+              unlinkSkillFromAgent({ skill, symlink }),
+            )
 
-    const { skill, symlink } = skillToUnlink
-    const result = await dispatch(unlinkSkillFromAgent({ skill, symlink }))
-
-    if (unlinkSkillFromAgent.fulfilled.match(result)) {
-      toast.success(copy.successTitle, {
-        description: copy.successDescription,
+            if (unlinkSkillFromAgent.fulfilled.match(result)) {
+              toast.success(copy.successTitle, {
+                description: copy.successDescription,
+              })
+            } else {
+              toast.error(copy.errorTitle, {
+                description:
+                  result.error?.message || 'An unexpected error occurred',
+              })
+            }
+            // Always refresh after an unlink attempt: success refreshes the list,
+            // failure clears any stale `state.skills.error` (via fetchSkills.pending)
+            // so the SkillsList does not stay stuck on the error view.
+            refreshAllData(dispatch)
+            dispatch(setSkillToUnlink(null))
+          })
+          .exhaustive()
       })
-    } else {
-      toast.error(copy.errorTitle, {
-        description: result.error?.message || 'An unexpected error occurred',
-      })
-    }
-    // Always refresh after an unlink attempt: success refreshes the list,
-    // failure clears any stale `state.skills.error` (via fetchSkills.pending)
-    // so the SkillsList does not stay stuck on the error view.
-    refreshAllData(dispatch)
-    dispatch(setSkillToUnlink(null))
+      .exhaustive()
   }
 
   return (

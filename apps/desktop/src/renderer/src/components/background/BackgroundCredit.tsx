@@ -1,6 +1,7 @@
 import { UNSPLASH_REFERRAL_SOURCE } from '@skills-desktop/unsplash-contract'
 import type React from 'react'
 import { toast } from 'sonner'
+import { match, P } from 'ts-pattern'
 
 import type { BackgroundCredit as Credit } from '@/shared/backgrounds'
 
@@ -13,45 +14,60 @@ export function BackgroundCredit({
 }: {
   credit: Credit | null
 }): React.ReactElement | null {
-  if (!credit) return null
-  const photographerUrl = referralUrl(credit.photographerUrl)
-  const photoUrl = referralUrl(credit.photoUrl)
-  return (
-    <span className="opaque-surface flex min-w-0 items-center gap-1 bg-background text-dense text-muted-foreground">
-      <span>by</span>
-      {photographerUrl ? (
-        <a
-          className="min-h-6 min-w-0 truncate leading-6 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-ring"
-          title={credit.photographerName}
-          href={photographerUrl}
-          onClick={openCredit}
-          onAuxClick={openCredit}
-        >
-          {credit.photographerName}
-        </a>
-      ) : (
-        <span
-          className="min-w-0 truncate leading-6"
-          title={credit.photographerName}
-        >
-          {credit.photographerName}
+  // credit is BackgroundCredit | null.
+  return match(credit)
+    .with(null, () => null)
+    .with(P.nonNullable, (credit) => {
+      const photographerUrl = referralUrl(credit.photographerUrl)
+      const photoUrl = referralUrl(credit.photoUrl)
+      return (
+        <span className="opaque-surface flex min-w-0 items-center gap-1 bg-background text-dense text-muted-foreground">
+          <span>by</span>
+          {
+            // photographerUrl is string | null.
+            match(photographerUrl)
+              .with(null, '', () => (
+                <span
+                  className="min-w-0 truncate leading-6"
+                  title={credit.photographerName}
+                >
+                  {credit.photographerName}
+                </span>
+              ))
+              .with(P.string, (photographerUrl) => (
+                <a
+                  className="min-h-6 min-w-0 truncate leading-6 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-ring"
+                  title={credit.photographerName}
+                  href={photographerUrl}
+                  onClick={openCredit}
+                  onAuxClick={openCredit}
+                >
+                  {credit.photographerName}
+                </a>
+              ))
+              .exhaustive()
+          }
+          <span aria-hidden>·</span>
+          {
+            // photoUrl is string | null.
+            match(photoUrl)
+              .with(null, '', () => <span className="leading-6">Unsplash</span>)
+              .with(P.string, (photoUrl) => (
+                <a
+                  className="min-h-6 shrink-0 leading-6 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-ring"
+                  href={photoUrl}
+                  onClick={openCredit}
+                  onAuxClick={openCredit}
+                >
+                  Unsplash
+                </a>
+              ))
+              .exhaustive()
+          }
         </span>
-      )}
-      <span aria-hidden>·</span>
-      {photoUrl ? (
-        <a
-          className="min-h-6 shrink-0 leading-6 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-ring"
-          href={photoUrl}
-          onClick={openCredit}
-          onAuxClick={openCredit}
-        >
-          Unsplash
-        </a>
-      ) : (
-        <span className="leading-6">Unsplash</span>
-      )}
-    </span>
-  )
+      )
+    })
+    .exhaustive()
 }
 
 /** Adds required provider referral parameters while retaining the verified page URL.

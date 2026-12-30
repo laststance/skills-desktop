@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import type React from 'react'
 import { useRef, useState } from 'react'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import {
   buildSymlinkCleanupPlan,
@@ -228,11 +228,15 @@ function symlinkCleanupDialogReducer(
     .with({ type: 'set-section' }, ({ checked, itemIds }) => {
       const selected = new Set(state.selectedItemIds)
       for (const itemId of itemIds) {
-        if (checked) {
-          selected.add(itemId)
-        } else {
-          selected.delete(itemId)
-        }
+        // checked is boolean.
+        match(checked)
+          .with(true, () => {
+            selected.add(itemId)
+          })
+          .with(false, () => {
+            selected.delete(itemId)
+          })
+          .exhaustive()
       }
       return {
         ...state,
@@ -288,11 +292,16 @@ function getSelectedPlanItems(
   plan: SymlinkCleanupPlan | null,
   selectedItemIds: readonly SymlinkCleanupItemId[],
 ): SymlinkCleanupPlanItem[] {
-  if (!plan) return []
-  const selected = new Set(selectedItemIds)
-  return getSymlinkCleanupPlanItems(plan).filter((item) =>
-    selected.has(item.id),
-  )
+  // plan is SymlinkCleanupPlan | null.
+  return match(plan)
+    .with(null, () => [])
+    .with(P.nonNullable, (plan) => {
+      const selected = new Set(selectedItemIds)
+      return getSymlinkCleanupPlanItems(plan).filter((item) =>
+        selected.has(item.id),
+      )
+    })
+    .exhaustive()
 }
 
 /**
@@ -322,30 +331,36 @@ function doesFreshItemMatchReviewedItem(
 ): boolean {
   if (!freshItem || reviewedItem.kind !== freshItem.kind) return false
 
-  if (reviewedItem.kind === 'broken-slot') {
-    return (
-      freshItem.kind === 'broken-slot' &&
-      reviewedItem.agentId === freshItem.agentId &&
-      reviewedItem.linkName === freshItem.linkName &&
-      reviewedItem.linkPath === freshItem.linkPath &&
-      reviewedItem.targetPath === freshItem.targetPath &&
-      reviewedItem.preservedSkillPath === freshItem.preservedSkillPath
+  // reviewedItem.kind is 'orphan-record' | 'broken-slot'.
+  return match(reviewedItem)
+    .with(
+      { kind: 'broken-slot' },
+      (reviewedItem) =>
+        freshItem.kind === 'broken-slot' &&
+        reviewedItem.agentId === freshItem.agentId &&
+        reviewedItem.linkName === freshItem.linkName &&
+        reviewedItem.linkPath === freshItem.linkPath &&
+        reviewedItem.targetPath === freshItem.targetPath &&
+        reviewedItem.preservedSkillPath === freshItem.preservedSkillPath,
     )
-  }
-
-  if (freshItem.kind !== 'orphan-record') return false
-  const reviewedAgents = reviewedItem.agents.map(
-    (agent) => `${agent.agentId}:${agent.linkPath}:${agent.targetPath}`,
-  )
-  const freshAgents = freshItem.agents.map(
-    (agent) => `${agent.agentId}:${agent.linkPath}:${agent.targetPath}`,
-  )
-  return (
-    reviewedItem.skillName === freshItem.skillName &&
-    reviewedItem.symlinkCount === freshItem.symlinkCount &&
-    reviewedAgents.length === freshAgents.length &&
-    reviewedAgents.every((agentKey, index) => agentKey === freshAgents[index])
-  )
+    .with({ kind: 'orphan-record' }, (reviewedItem) => {
+      if (freshItem.kind !== 'orphan-record') return false
+      const reviewedAgents = reviewedItem.agents.map(
+        (agent) => `${agent.agentId}:${agent.linkPath}:${agent.targetPath}`,
+      )
+      const freshAgents = freshItem.agents.map(
+        (agent) => `${agent.agentId}:${agent.linkPath}:${agent.targetPath}`,
+      )
+      return (
+        reviewedItem.skillName === freshItem.skillName &&
+        reviewedItem.symlinkCount === freshItem.symlinkCount &&
+        reviewedAgents.length === freshAgents.length &&
+        reviewedAgents.every(
+          (agentKey, index) => agentKey === freshAgents[index],
+        )
+      )
+    })
+    .exhaustive()
 }
 
 /**
@@ -445,8 +460,15 @@ function getRefreshFailureMessage(
   const failedRefresh = results.find(
     (result): result is PromiseRejectedResult => result.status === 'rejected',
   )
-  if (!failedRefresh) return null
-  return `Refresh failed after cleanup: ${getErrorMessage(failedRefresh.reason)}. Rescan to update dashboard.`
+  // failedRefresh is PromiseRejectedResult | undefined.
+  return match(failedRefresh)
+    .with(undefined, () => null)
+    .with(
+      P.nonNullable,
+      (failedRefresh) =>
+        `Refresh failed after cleanup: ${getErrorMessage(failedRefresh.reason)}. Rescan to update dashboard.`,
+    )
+    .exhaustive()
 }
 
 /**
@@ -477,9 +499,13 @@ function buildCleanupSummary(params: {
   unlinkResults: Array<{ agentName: string; result: BulkUnlinkResult }>
   refreshMessage?: string | null
 }): CleanupSummary {
-  const deletePhrases = params.deleteResult
-    ? [formatCascadeSummary(params.deleteResult)].filter(Boolean)
-    : []
+  // params.deleteResult is BulkDeleteResult | null.
+  const deletePhrases = match(params.deleteResult)
+    .with(P.nonNullable, (deleteResult) =>
+      [formatCascadeSummary(deleteResult)].filter(Boolean),
+    )
+    .with(null, () => [])
+    .exhaustive()
   const unlinkPhrases = params.unlinkResults
     .map(({ agentName, result }) => formatUnlinkSummary(result, agentName))
     .filter(Boolean)
@@ -487,9 +513,13 @@ function buildCleanupSummary(params: {
   const deleteItems = params.deleteResult?.items ?? []
   // Shared with the result toast (formatCascadeSummary) via one pure helper so
   // the dialog and toast can never report divergent orphan counts.
-  const orphanSymlinksRemoved = params.deleteResult
-    ? countOrphanSymlinksRemoved(params.deleteResult)
-    : 0
+  // params.deleteResult is BulkDeleteResult | null.
+  const orphanSymlinksRemoved = match(params.deleteResult)
+    .with(P.nonNullable, (deleteResult) =>
+      countOrphanSymlinksRemoved(deleteResult),
+    )
+    .with(null, () => 0)
+    .exhaustive()
   const brokenLinksUnlinked = params.unlinkResults.reduce((total, group) => {
     return (
       total +
@@ -515,7 +545,11 @@ function buildCleanupSummary(params: {
     phrases: [
       ...deletePhrases,
       ...unlinkPhrases,
-      ...(params.refreshMessage ? [params.refreshMessage] : []),
+      // params.refreshMessage is string | null | undefined.
+      ...match(params.refreshMessage)
+        .with(P.nullish, '', () => [])
+        .with(P.string, (refreshMessage) => [refreshMessage])
+        .exhaustive(),
     ],
 
     cleanedIssues: params.attemptedCount - failedCount,
@@ -544,7 +578,11 @@ export const SymlinkCleanupDialog =
 
     const selectedItemIdSet = new Set(state.selectedItemIds)
 
-    const planItems = state.plan ? getSymlinkCleanupPlanItems(state.plan) : []
+    // state.plan is SymlinkCleanupPlan | null.
+    const planItems = match(state.plan)
+      .with(P.nonNullable, (plan) => getSymlinkCleanupPlanItems(plan))
+      .with(null, () => [])
+      .exhaustive()
 
     const selectedItems = getSelectedPlanItems(
       state.plan,
@@ -572,23 +610,35 @@ export const SymlinkCleanupDialog =
       try {
         let auxiliaryRefreshMessage: string | null = null
         // react-doctor-disable-next-line react-doctor/async-defer-await -- the awaited skills fetch is immediately followed by the post-await race guard `if (scanRequestIdRef.current !== requestId) return`, so the await cannot be deferred past that guard.
-        const skills = refreshDashboard
-          ? await (async () => {
-              const [skillsResult, ...refreshResults] =
-                await Promise.allSettled([
-                  dispatch(fetchSkills()).unwrap(),
-                  dispatch(fetchAgents()).unwrap(),
-                  dispatch(fetchSourceStats()).unwrap(),
-                ] as const)
-              if (skillsResult.status === 'rejected') {
-                throw skillsResult.reason
-              }
-              auxiliaryRefreshMessage = getRefreshFailureMessage(refreshResults)
-              // Dashboard side panels can stay stale; the dialog only needs
-              // fresh skills to decide whether cleanup remains available.
-              return skillsResult.value
-            })()
-          : await dispatch(fetchSkills()).unwrap()
+        // refreshDashboard is boolean.
+        const skills = await match(refreshDashboard)
+          .with(
+            true,
+            async () =>
+              await (async () => {
+                const [skillsResult, ...refreshResults] =
+                  await Promise.allSettled([
+                    dispatch(fetchSkills()).unwrap(),
+                    dispatch(fetchAgents()).unwrap(),
+                    dispatch(fetchSourceStats()).unwrap(),
+                  ] as const)
+                // skillsResult.status is 'rejected' | 'fulfilled'.
+                return match(skillsResult)
+                  .with({ status: 'rejected' }, (skillsResult) => {
+                    throw skillsResult.reason
+                  })
+                  .with({ status: 'fulfilled' }, (skillsResult) => {
+                    auxiliaryRefreshMessage =
+                      getRefreshFailureMessage(refreshResults)
+                    // Dashboard side panels can stay stale; the dialog only needs
+                    // fresh skills to decide whether cleanup remains available.
+                    return skillsResult.value
+                  })
+                  .exhaustive()
+              })(),
+          )
+          .with(false, async () => await dispatch(fetchSkills()).unwrap())
+          .exhaustive()
         if (scanRequestIdRef.current !== requestId) return
         const plan = buildSymlinkCleanupPlan(skills)
         if (getSymlinkCleanupPlanItems(plan).length === 0) {
@@ -630,10 +680,29 @@ export const SymlinkCleanupDialog =
     }
 
     const handleClose = (nextOpen: boolean): void => {
-      if (nextOpen || state.phase === 'cleaning') return
-      scanRequestIdRef.current += 1
-      dispatch(closeSymlinkCleanupDialog())
-      dispatchLocal({ type: 'reset' })
+      // nextOpen is boolean, state.phase is CleanupPhase.
+      return match([nextOpen, state.phase])
+        .with([true, P._], [false, 'cleaning'], () => undefined)
+        .with(
+          [
+            false,
+            P.union(
+              'idle',
+              'scanning',
+              'ready',
+              'no-safe-cleanup',
+              'stale',
+              'error',
+              'complete',
+            ),
+          ],
+          () => {
+            scanRequestIdRef.current += 1
+            dispatch(closeSymlinkCleanupDialog())
+            dispatchLocal({ type: 'reset' })
+          },
+        )
+        .exhaustive()
     }
 
     const handleDismissClick = (): void => {
@@ -714,12 +783,17 @@ export const SymlinkCleanupDialog =
               targetPath: agent.targetPath,
             })),
           }))
-        const deleteResult =
-          orphanRecords.length > 0
-            ? await dispatch(
+        // orphanRecords is an array, empty or not.
+        const deleteResult = await match(orphanRecords)
+          .with(
+            [P._, ...P.array()],
+            async () =>
+              await dispatch(
                 clearSelectedOrphanSymlinks(orphanRecords),
-              ).unwrap()
-            : null
+              ).unwrap(),
+          )
+          .with([], async () => null)
+          .exhaustive()
 
         const unlinkResults: Array<{
           agentId: AgentId
@@ -727,37 +801,41 @@ export const SymlinkCleanupDialog =
           result: BulkUnlinkResult
         }> = []
         const brokenItems = freshItemsToClean.filter(isBrokenSlotItem)
-        if (brokenItems.length > 0) {
-          const result = await dispatch(
-            clearSelectedBrokenSymlinkSlots({
-              items: brokenItems.map((item) => ({
-                agentId: item.agentId,
-                linkName: item.linkName,
-                displaySkillName: item.displaySkillName,
-                linkPath: item.linkPath,
-                targetPath: item.targetPath,
-              })),
-            }),
-          ).unwrap()
-          const agentNamesById = new Map(
-            brokenItems.map((item) => [item.agentId, item.agentName]),
-          )
-          for (const item of result.items) {
-            const agentId = item.agentId
-            const existingResult = unlinkResults.find(
-              (entry) => entry.agentId === agentId,
+        // brokenItems is BrokenSlotCleanupPlanItem[].
+        await match(brokenItems)
+          .with([P._, ...P.array()], async () => {
+            const result = await dispatch(
+              clearSelectedBrokenSymlinkSlots({
+                items: brokenItems.map((item) => ({
+                  agentId: item.agentId,
+                  linkName: item.linkName,
+                  displaySkillName: item.displaySkillName,
+                  linkPath: item.linkPath,
+                  targetPath: item.targetPath,
+                })),
+              }),
+            ).unwrap()
+            const agentNamesById = new Map(
+              brokenItems.map((item) => [item.agentId, item.agentName]),
             )
-            if (existingResult) {
-              existingResult.result.items.push(item)
-              continue
+            for (const item of result.items) {
+              const agentId = item.agentId
+              const existingResult = unlinkResults.find(
+                (entry) => entry.agentId === agentId,
+              )
+              if (existingResult) {
+                existingResult.result.items.push(item)
+                continue
+              }
+              unlinkResults.push({
+                agentId,
+                agentName: agentNamesById.get(agentId) ?? 'agent',
+                result: { items: [item] },
+              })
             }
-            unlinkResults.push({
-              agentId,
-              agentName: agentNamesById.get(agentId) ?? 'agent',
-              result: { items: [item] },
-            })
-          }
-        }
+          })
+          .with([], async () => undefined)
+          .exhaustive()
 
         // Refresh failures after mutation are secondary: the cleanup already
         // happened, so keep the mutation result and ask for an explicit rescan.
@@ -771,10 +849,13 @@ export const SymlinkCleanupDialog =
           postCleanupSkillsResult,
           ...refreshResults,
         ])
-        const postCleanupPlan =
-          postCleanupSkillsResult.status === 'fulfilled'
-            ? buildSymlinkCleanupPlan(postCleanupSkillsResult.value)
-            : null
+        // postCleanupSkillsResult.status is 'rejected' | 'fulfilled'.
+        const postCleanupPlan = match(postCleanupSkillsResult)
+          .with({ status: 'fulfilled' }, (postCleanupSkillsResult) =>
+            buildSymlinkCleanupPlan(postCleanupSkillsResult.value),
+          )
+          .with({ status: 'rejected' }, () => null)
+          .exhaustive()
 
         const summary = buildCleanupSummary({
           attemptedCount: freshItemsToClean.length,
@@ -793,65 +874,71 @@ export const SymlinkCleanupDialog =
           // recompute it — falling back to the pre-cleanup plan would compare
           // failed rows against stale state and mis-report them — so require an
           // explicit rescan instead.
-          if (!postCleanupPlan) {
-            dispatchLocal({
-              type: 'stale',
-              message:
-                'Cleanup finished with failures, but the refresh failed. Rescan required.',
-              staleAfterMutation: true,
+          // postCleanupPlan is SymlinkCleanupPlan | null.
+          return match(postCleanupPlan)
+            .with(null, () => {
+              dispatchLocal({
+                type: 'stale',
+                message:
+                  'Cleanup finished with failures, but the refresh failed. Rescan required.',
+                staleAfterMutation: true,
+              })
+              return
             })
-            return
-          }
-          const postCleanupItemsById = new Map(
-            getSymlinkCleanupPlanItems(postCleanupPlan).map((item) => [
-              item.id,
-              item,
-            ]),
-          )
-          const failedAttemptedItems = freshItemsToClean.filter((item) =>
-            failedItemIds.includes(item.id),
-          )
-          const visibleFailedItemIds = failedAttemptedItems
-            .filter((item) =>
-              doesFreshItemMatchReviewedItem(
-                item,
-                postCleanupItemsById.get(item.id),
-              ),
-            )
-            .map((item) => item.id)
-          if (visibleFailedItemIds.length !== failedAttemptedItems.length) {
-            dispatchLocal({
-              type: 'stale',
-              message: 'Cleanup result changed. Rescan required.',
-              staleAfterMutation: true,
+            .with(P.nonNullable, (postCleanupPlan) => {
+              const postCleanupItemsById = new Map(
+                getSymlinkCleanupPlanItems(postCleanupPlan).map((item) => [
+                  item.id,
+                  item,
+                ]),
+              )
+              const failedAttemptedItems = freshItemsToClean.filter((item) =>
+                failedItemIds.includes(item.id),
+              )
+              const visibleFailedItemIds = failedAttemptedItems
+                .filter((item) =>
+                  doesFreshItemMatchReviewedItem(
+                    item,
+                    postCleanupItemsById.get(item.id),
+                  ),
+                )
+                .map((item) => item.id)
+              if (visibleFailedItemIds.length !== failedAttemptedItems.length) {
+                dispatchLocal({
+                  type: 'stale',
+                  message: 'Cleanup result changed. Rescan required.',
+                  staleAfterMutation: true,
+                })
+                return
+              }
+              const visibleRowErrors = pickVisibleRowErrors(
+                rowErrors,
+                visibleFailedItemIds,
+              )
+              if (
+                Object.keys(visibleRowErrors).length !==
+                visibleFailedItemIds.length
+              ) {
+                /* v8 ignore start -- unreachable: collectFailedRows writes failedItemIds and rowErrors in lockstep, and visibleFailedItemIds is a subset of failedItemIds, so pickVisibleRowErrors always keeps an entry per id; only a future refactor breaking that invariant would trip this guard */
+                dispatchLocal({
+                  type: 'stale',
+                  message: 'Cleanup result changed. Rescan required.',
+                  staleAfterMutation: true,
+                })
+                return
+                /* v8 ignore stop */
+              }
+              dispatchLocal({
+                type: 'error',
+                message: 'Cleanup finished with failures.',
+                rowErrors: visibleRowErrors,
+                selectedItemIds: visibleFailedItemIds,
+                summary,
+                plan: postCleanupPlan,
+              })
+              return
             })
-            return
-          }
-          const visibleRowErrors = pickVisibleRowErrors(
-            rowErrors,
-            visibleFailedItemIds,
-          )
-          if (
-            Object.keys(visibleRowErrors).length !== visibleFailedItemIds.length
-          ) {
-            /* v8 ignore start -- unreachable: collectFailedRows writes failedItemIds and rowErrors in lockstep, and visibleFailedItemIds is a subset of failedItemIds, so pickVisibleRowErrors always keeps an entry per id; only a future refactor breaking that invariant would trip this guard */
-            dispatchLocal({
-              type: 'stale',
-              message: 'Cleanup result changed. Rescan required.',
-              staleAfterMutation: true,
-            })
-            return
-            /* v8 ignore stop */
-          }
-          dispatchLocal({
-            type: 'error',
-            message: 'Cleanup finished with failures.',
-            rowErrors: visibleRowErrors,
-            selectedItemIds: visibleFailedItemIds,
-            summary,
-            plan: postCleanupPlan,
-          })
-          return
+            .exhaustive()
         }
 
         dispatchLocal({ type: 'complete', summary })
@@ -875,155 +962,304 @@ export const SymlinkCleanupDialog =
       void handleCleanSelected()
     }
 
-    if (!isOpen) return null
+    // isOpen is boolean.
+    return match(isOpen)
+      .with(false, () => null)
+      .with(true, () => {
+        const orphanItemIds =
+          state.plan?.orphanRecords.map((item) => item.id) ?? []
+        const brokenItemIds = Object.values(
+          state.plan?.brokenSlotsByAgent ?? {},
+        ).flatMap((items) => items?.map((item) => item.id) ?? [])
 
-    const orphanItemIds = state.plan?.orphanRecords.map((item) => item.id) ?? []
-    const brokenItemIds = Object.values(
-      state.plan?.brokenSlotsByAgent ?? {},
-    ).flatMap((items) => items?.map((item) => item.id) ?? [])
+        const body = match(state.phase)
+          .with('idle', 'scanning', 'cleaning', () => (
+            <StatusBlock
+              // state.phase is CleanupPhase.
+              icon={match(state.phase)
+                .with('cleaning', () => ShieldCheck)
+                .with(
+                  'idle',
+                  'scanning',
+                  'ready',
+                  'no-safe-cleanup',
+                  'stale',
+                  'error',
+                  'complete',
+                  () => Loader2,
+                )
+                .exhaustive()}
+              isSpinning={state.phase !== 'cleaning'}
+              // state.phase is CleanupPhase.
+              title={match(state.phase)
+                .with('cleaning', () => 'Cleaning selected issues')
+                .with(
+                  'idle',
+                  'scanning',
+                  'ready',
+                  'no-safe-cleanup',
+                  'stale',
+                  'error',
+                  'complete',
+                  () => 'Scanning agent symlinks',
+                )
+                .exhaustive()}
+              // state.phase is CleanupPhase.
+              description={match(state.phase)
+                .with(
+                  'cleaning',
+                  () =>
+                    'Removing selected dangling links while preserving skill files.',
+                )
+                .with(
+                  'idle',
+                  'scanning',
+                  'ready',
+                  'no-safe-cleanup',
+                  'stale',
+                  'error',
+                  'complete',
+                  () =>
+                    'Checking broken links across agents and preparing a safe plan.',
+                )
+                .exhaustive()}
+            />
+          ))
+          .with('no-safe-cleanup', () => (
+            <StatusBlock
+              icon={ShieldCheck}
+              title="No safe cleanup items"
+              description={
+                state.message ??
+                'Missing coverage and local folders are not changed here.'
+              }
+            />
+          ))
+          .with('stale', () => (
+            <StatusBlock
+              icon={RefreshCcw}
+              title="Plan changed"
+              description={state.message ?? 'Rescan required before cleanup.'}
+            />
+          ))
+          .with('complete', () => <CompleteSummary summary={state.summary} />)
+          .with('ready', 'error', () => (
+            <ReviewContent
+              plan={state.plan}
+              selectedItemIdSet={selectedItemIdSet}
+              rowErrors={state.rowErrors}
+              message={state.message}
+              summary={state.summary}
+              onToggleItem={handleToggleItem}
+              onSetSection={handleSetSection}
+              orphanItemIds={orphanItemIds}
+              brokenItemIds={brokenItemIds}
+            />
+          ))
+          .exhaustive()
+        const completeNeedsRescan =
+          state.phase === 'complete' && didCleanupRefreshFail(state.summary)
+        const noSafeNeedsRescan =
+          state.phase === 'no-safe-cleanup' && state.message !== null
+        const readyNeedsRescan =
+          state.phase === 'ready' && state.message !== null
 
-    const body = match(state.phase)
-      .with('idle', 'scanning', 'cleaning', () => (
-        <StatusBlock
-          icon={state.phase === 'cleaning' ? ShieldCheck : Loader2}
-          isSpinning={state.phase !== 'cleaning'}
-          title={
-            state.phase === 'cleaning'
-              ? 'Cleaning selected issues'
-              : 'Scanning agent symlinks'
-          }
-          description={
-            state.phase === 'cleaning'
-              ? 'Removing selected dangling links while preserving skill files.'
-              : 'Checking broken links across agents and preparing a safe plan.'
-          }
-        />
-      ))
-      .with('no-safe-cleanup', () => (
-        <StatusBlock
-          icon={ShieldCheck}
-          title="No safe cleanup items"
-          description={
-            state.message ??
-            'Missing coverage and local folders are not changed here.'
-          }
-        />
-      ))
-      .with('stale', () => (
-        <StatusBlock
-          icon={RefreshCcw}
-          title="Plan changed"
-          description={state.message ?? 'Rescan required before cleanup.'}
-        />
-      ))
-      .with('complete', () => <CompleteSummary summary={state.summary} />)
-      .with('ready', 'error', () => (
-        <ReviewContent
-          plan={state.plan}
-          selectedItemIdSet={selectedItemIdSet}
-          rowErrors={state.rowErrors}
-          message={state.message}
-          summary={state.summary}
-          onToggleItem={handleToggleItem}
-          onSetSection={handleSetSection}
-          orphanItemIds={orphanItemIds}
-          brokenItemIds={brokenItemIds}
-        />
-      ))
+        return (
+          <Dialog open={isOpen} onOpenChange={handleClose}>
+            <DialogContent
+              className="max-w-2xl max-h-[85vh] overflow-hidden"
+              onOpenAutoFocus={handleOpenAutoFocus}
+              onCloseAutoFocus={handleCloseAutoFocus}
+              onEscapeKeyDown={handlePreventDismissDuringCleaning}
+              onPointerDownOutside={handlePreventDismissDuringCleaning}
+              hideCloseButton={state.phase === 'cleaning'}
+            >
+              <DialogHeader>
+                <DialogTitle ref={titleRef} tabIndex={-1}>
+                  Symlink cleanup
+                </DialogTitle>
+                <DialogDescription>
+                  Review dangling skill links before removing them.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="min-h-0">{body}</div>
+
+              <DialogFooter className="gap-2">
+                {
+                  // state.phase is CleanupPhase, completeNeedsRescan is boolean, noSafeNeedsRescan is boolean, readyNeedsRescan is boolean.
+                  match([
+                    state.phase,
+                    completeNeedsRescan,
+                    noSafeNeedsRescan,
+                    readyNeedsRescan,
+                  ])
+                    .with(
+                      [P.union('stale', 'error'), P._, P._, P._],
+                      [
+                        P.union(
+                          'idle',
+                          'scanning',
+                          'ready',
+                          'no-safe-cleanup',
+                          'cleaning',
+                          'complete',
+                        ),
+                        true,
+                        P._,
+                        P._,
+                      ],
+                      [
+                        P.union(
+                          'idle',
+                          'scanning',
+                          'ready',
+                          'no-safe-cleanup',
+                          'cleaning',
+                          'complete',
+                        ),
+                        false,
+                        true,
+                        P._,
+                      ],
+                      [
+                        P.union(
+                          'idle',
+                          'scanning',
+                          'ready',
+                          'no-safe-cleanup',
+                          'cleaning',
+                          'complete',
+                        ),
+                        false,
+                        false,
+                        true,
+                      ],
+                      () => (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleRescanClick}
+                        >
+                          <RefreshCcw className="h-4 w-4" aria-hidden="true" />
+                          Rescan
+                        </Button>
+                      ),
+                    )
+                    .with(
+                      [
+                        P.union(
+                          'idle',
+                          'scanning',
+                          'ready',
+                          'no-safe-cleanup',
+                          'cleaning',
+                          'complete',
+                        ),
+                        false,
+                        false,
+                        false,
+                      ],
+                      () => null,
+                    )
+                    .exhaustive()
+                }
+                {
+                  // state.phase is CleanupPhase.
+                  match(state.phase)
+                    .with('no-safe-cleanup', 'complete', () => (
+                      <Button
+                        type="button"
+                        onClick={handleDismissClick}
+                        variant="default"
+                      >
+                        Done
+                      </Button>
+                    ))
+                    .with(
+                      'idle',
+                      'scanning',
+                      'ready',
+                      'stale',
+                      'cleaning',
+                      'error',
+                      () => (
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={handleDismissClick}
+                            disabled={state.phase === 'cleaning'}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            // hasSelectedOrphan is boolean.
+                            variant={match(hasSelectedOrphan)
+                              .returnType<
+                                | 'default'
+                                | 'link'
+                                | 'destructive'
+                                | 'outline'
+                                | 'secondary'
+                                | 'ghost'
+                                | null
+                                | undefined
+                              >()
+                              .with(true, () => 'destructive')
+                              .with(false, () => 'default')
+                              .exhaustive()}
+                            disabled={
+                              selectedCount === 0 ||
+                              state.phase === 'scanning' ||
+                              state.phase === 'cleaning' ||
+                              state.phase === 'stale' ||
+                              isBulkOpBusy
+                            }
+                            onClick={handleCleanSelectedClick}
+                          >
+                            {state.phase === 'cleaning' ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Cleaning…
+                              </>
+                            ) : (
+                              `Clean ${selectedCount} selected`
+                            )}
+                          </Button>
+                        </>
+                      ),
+                    )
+                    .exhaustive()
+                }
+              </DialogFooter>
+
+              {
+                // state.phase is CleanupPhase.
+                match(state.phase)
+                  .with('ready', () => (
+                    <p className="sr-only" role="status" aria-atomic="true">
+                      Scan complete. {planItems.length} cleanup items available.
+                    </p>
+                  ))
+                  .with(
+                    'idle',
+                    'scanning',
+                    'no-safe-cleanup',
+                    'stale',
+                    'cleaning',
+                    'error',
+                    'complete',
+                    () => null,
+                  )
+                  .exhaustive()
+              }
+            </DialogContent>
+          </Dialog>
+        )
+      })
       .exhaustive()
-    const completeNeedsRescan =
-      state.phase === 'complete' && didCleanupRefreshFail(state.summary)
-    const noSafeNeedsRescan =
-      state.phase === 'no-safe-cleanup' && state.message !== null
-    const readyNeedsRescan = state.phase === 'ready' && state.message !== null
-
-    return (
-      <Dialog open={isOpen} onOpenChange={handleClose}>
-        <DialogContent
-          className="max-w-2xl max-h-[85vh] overflow-hidden"
-          onOpenAutoFocus={handleOpenAutoFocus}
-          onCloseAutoFocus={handleCloseAutoFocus}
-          onEscapeKeyDown={handlePreventDismissDuringCleaning}
-          onPointerDownOutside={handlePreventDismissDuringCleaning}
-          hideCloseButton={state.phase === 'cleaning'}
-        >
-          <DialogHeader>
-            <DialogTitle ref={titleRef} tabIndex={-1}>
-              Symlink cleanup
-            </DialogTitle>
-            <DialogDescription>
-              Review dangling skill links before removing them.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="min-h-0">{body}</div>
-
-          <DialogFooter className="gap-2">
-            {state.phase === 'stale' ||
-            state.phase === 'error' ||
-            completeNeedsRescan ||
-            noSafeNeedsRescan ||
-            readyNeedsRescan ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleRescanClick}
-              >
-                <RefreshCcw className="h-4 w-4" aria-hidden="true" />
-                Rescan
-              </Button>
-            ) : null}
-            {state.phase === 'complete' || state.phase === 'no-safe-cleanup' ? (
-              <Button
-                type="button"
-                onClick={handleDismissClick}
-                variant="default"
-              >
-                Done
-              </Button>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleDismissClick}
-                  disabled={state.phase === 'cleaning'}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  variant={hasSelectedOrphan ? 'destructive' : 'default'}
-                  disabled={
-                    selectedCount === 0 ||
-                    state.phase === 'scanning' ||
-                    state.phase === 'cleaning' ||
-                    state.phase === 'stale' ||
-                    isBulkOpBusy
-                  }
-                  onClick={handleCleanSelectedClick}
-                >
-                  {state.phase === 'cleaning' ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Cleaning…
-                    </>
-                  ) : (
-                    `Clean ${selectedCount} selected`
-                  )}
-                </Button>
-              </>
-            )}
-          </DialogFooter>
-
-          {state.phase === 'ready' && (
-            <p className="sr-only" role="status" aria-atomic="true">
-              Scan complete. {planItems.length} cleanup items available.
-            </p>
-          )}
-        </DialogContent>
-      </Dialog>
-    )
   }
 
 interface StatusBlockProps {
@@ -1056,7 +1292,11 @@ const StatusBlock = function StatusBlock({
       <Icon
         className={cn(
           'mt-0.5 h-4 w-4 shrink-0 text-primary',
-          isSpinning ? 'animate-spin' : '',
+          // isSpinning is boolean.
+          match(isSpinning)
+            .with(true, () => 'animate-spin')
+            .with(false, () => '')
+            .exhaustive(),
         )}
         aria-hidden="true"
       />
@@ -1099,9 +1339,21 @@ const CompleteSummary = function CompleteSummary({
             {pluralize(summary?.cleanedIssues ?? 0, 'symlink issue')}
           </p>
           <p className="text-muted-foreground">
-            {didRefreshFail
-              ? 'Cleanup succeeded. Rescan to refresh the dashboard state.'
-              : 'The dashboard will reflect the refreshed scanner state.'}
+            {
+              // didRefreshFail is boolean.
+              match(didRefreshFail)
+                .with(
+                  true,
+                  () =>
+                    'Cleanup succeeded. Rescan to refresh the dashboard state.',
+                )
+                .with(
+                  false,
+                  () =>
+                    'The dashboard will reflect the refreshed scanner state.',
+                )
+                .exhaustive()
+            }
           </p>
         </div>
       </div>
@@ -1142,16 +1394,28 @@ const ReviewContent = function ReviewContent({
 }: ReviewContentProps): React.ReactElement {
   return (
     <div className="max-h-[60vh] overflow-auto pr-1 space-y-4 text-sm">
-      {message ? (
-        <div
-          className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive"
-          role="alert"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          <span>{message}</span>
-        </div>
-      ) : null}
-      {summary ? <SummaryLines summary={summary} /> : null}
+      {
+        // message is string | null.
+        match(message)
+          .with(null, '', () => null)
+          .with(P.string, (message) => (
+            <div
+              className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive"
+              role="alert"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <span>{message}</span>
+            </div>
+          ))
+          .exhaustive()
+      }
+      {
+        // summary is CleanupSummary | null.
+        match(summary)
+          .with(P.nonNullable, (summary) => <SummaryLines summary={summary} />)
+          .with(null, () => null)
+          .exhaustive()
+      }
       <CleanupSection
         title="Orphan records"
         description="Source is gone. Cleanup removes dangling symlinks only."
@@ -1223,27 +1487,33 @@ const CleanupSection = function CleanupSection({
     onSetSection(itemIds, value === true)
   }
 
-  if (itemIds.length === 0) return null
-
-  return (
-    <section className="space-y-2">
-      <div className="flex items-start justify-between gap-3 border-b border-border pb-2">
-        <div>
-          <h3 className="text-sm font-medium">{title}</h3>
-          <p className="text-xs text-muted-foreground">{description}</p>
+  // itemIds is SymlinkCleanupItemId[].
+  return match(itemIds)
+    .with([], () => null)
+    .with([P._, ...P.array()], () => (
+      <section className="space-y-2">
+        <div className="flex items-start justify-between gap-3 border-b border-border pb-2">
+          <div>
+            <h3 className="text-sm font-medium">{title}</h3>
+            <p className="text-xs text-muted-foreground">{description}</p>
+          </div>
+          <label className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              // isIndeterminate is boolean.
+              checked={match(isIndeterminate)
+                .with(true, () => 'indeterminate' as const)
+                .with(false, () => checked)
+                .exhaustive()}
+              onCheckedChange={handleCheckedChange}
+              aria-label={`Select all ${title}`}
+            />
+            {checkedCount}/{itemIds.length}
+          </label>
         </div>
-        <label className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
-          <Checkbox
-            checked={isIndeterminate ? 'indeterminate' : checked}
-            onCheckedChange={handleCheckedChange}
-            aria-label={`Select all ${title}`}
-          />
-          {checkedCount}/{itemIds.length}
-        </label>
-      </div>
-      <div className="divide-y divide-border">{children}</div>
-    </section>
-  )
+        <div className="divide-y divide-border">{children}</div>
+      </section>
+    ))
+    .exhaustive()
 }
 
 interface CleanupRowProps {
@@ -1275,7 +1545,11 @@ const CleanupRow = function CleanupRow({
   const agentLabel = isOrphan
     ? `${item.agents.length} ${pluralize(item.agents.length, 'agent')}`
     : item.agentName
-  const Icon = isOrphan ? Trash2 : Link2Off
+  // isOrphan is boolean.
+  const Icon = match(isOrphan)
+    .with(true, () => Trash2)
+    .with(false, () => Link2Off)
+    .exhaustive()
   const pathDetailsId = `${item.id}-path-details`
   const pathDetails = isOrphan
     ? item.agents
@@ -1296,18 +1570,25 @@ const CleanupRow = function CleanupRow({
         <Checkbox
           checked={checked}
           onCheckedChange={handleCheckedChange}
-          aria-label={
-            isOrphan
-              ? `Clean orphan symlinks for ${label}`
-              : `Clean broken link for ${label} from ${agentLabel}`
-          }
+          // isOrphan is boolean.
+          aria-label={match(isOrphan)
+            .with(true, () => `Clean orphan symlinks for ${label}`)
+            .with(
+              false,
+              () => `Clean broken link for ${label} from ${agentLabel}`,
+            )
+            .exhaustive()}
           aria-describedby={pathDetailsId}
         />
 
         <Icon
           className={cn(
             'h-4 w-4',
-            isOrphan ? 'text-destructive' : 'text-needs-review',
+            // isOrphan is boolean.
+            match(isOrphan)
+              .with(true, () => 'text-destructive')
+              .with(false, () => 'text-needs-review')
+              .exhaustive(),
           )}
           aria-hidden="true"
         />
@@ -1327,16 +1608,28 @@ const CleanupRow = function CleanupRow({
         {pathDetails.map(({ agentName, linkPath, targetPath }) => (
           <p key={linkPath} className="leading-5">
             {/* The row of a broken link already names its one agent. */}
-            {isOrphan ? `${agentName}: ` : null}
+            {
+              // isOrphan is boolean.
+              match(isOrphan)
+                .with(true, () => `${agentName}: `)
+                .with(false, () => null)
+                .exhaustive()
+            }
             <PathText path={linkPath} /> → <PathText path={targetPath} />
           </p>
         ))}
       </div>
-      {error ? (
-        <p className="ml-14 mt-1 text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
+      {
+        // error is string | undefined.
+        match(error)
+          .with(undefined, '', () => null)
+          .with(P.string, (error) => (
+            <p className="ml-14 mt-1 text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          ))
+          .exhaustive()
+      }
     </div>
   )
 }

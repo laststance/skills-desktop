@@ -1,5 +1,6 @@
 import { createStorageMiddleware } from '@laststance/redux-storage-middleware'
 import type { Middleware, Reducer } from '@reduxjs/toolkit'
+import { match, P } from 'ts-pattern'
 
 import {
   MARKDOWN_PREVIEW_MODE_KEY,
@@ -159,35 +160,40 @@ function parsePreferences(
   raw: string | null,
   strictFields = false,
 ): Preferences | null {
-  if (raw === null) return null
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    // Unknown envelopes stay untouched so future formats are never mistaken for legacy data.
-    if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      !('version' in parsed) ||
-      parsed.version !== 1 ||
-      !('state' in parsed) ||
-      typeof parsed.state !== 'object' ||
-      parsed.state === null ||
-      !('rendererPreferences' in parsed.state)
-    ) {
-      return null
-    }
-    const preferences = parsed.state.rendererPreferences
-    if (
-      typeof preferences !== 'object' ||
-      preferences === null ||
-      Array.isArray(preferences)
-    )
-      return null
-    // Hydration rescues valid sibling fields; malformed notifications cannot reset a live choice.
-    if (strictFields && !isCompletePreferences(preferences)) return null
-    return normalizePreferences(preferences)
-  } catch {
-    return null
-  }
+  // raw is string | null.
+  return match(raw)
+    .with(null, () => null)
+    .with(P.nonNullable, (raw) => {
+      try {
+        const parsed: unknown = JSON.parse(raw)
+        // Unknown envelopes stay untouched so future formats are never mistaken for legacy data.
+        if (
+          typeof parsed !== 'object' ||
+          parsed === null ||
+          !('version' in parsed) ||
+          parsed.version !== 1 ||
+          !('state' in parsed) ||
+          typeof parsed.state !== 'object' ||
+          parsed.state === null ||
+          !('rendererPreferences' in parsed.state)
+        ) {
+          return null
+        }
+        const preferences = parsed.state.rendererPreferences
+        if (
+          typeof preferences !== 'object' ||
+          preferences === null ||
+          Array.isArray(preferences)
+        )
+          return null
+        // Hydration rescues valid sibling fields; malformed notifications cannot reset a live choice.
+        if (strictFields && !isCompletePreferences(preferences)) return null
+        return normalizePreferences(preferences)
+      } catch {
+        return null
+      }
+    })
+    .exhaustive()
 }
 
 /** Serializes only durable fields, excluding the runtime hydration flag.
@@ -223,7 +229,13 @@ export function createRendererPreferencesPersistence<
   let startupReadFailed = false
   let failureReported = false
   const reportFailure = (error: unknown): boolean => {
-    if (!failureReported) failureReported = reportWriteFailure(error)
+    // failureReported is boolean.
+    match(failureReported)
+      .with(false, () => {
+        failureReported = reportWriteFailure(error)
+      })
+      .with(true, () => undefined)
+      .exhaustive()
     return failureReported
   }
   const storage = createReportingLocalStorage(
@@ -241,7 +253,13 @@ export function createRendererPreferencesPersistence<
     },
     () => {
       readFailed = true
-      if (!hydrationComplete) startupReadFailed = true
+      // hydrationComplete is boolean.
+      match(hydrationComplete)
+        .with(false, () => {
+          startupReadFailed = true
+        })
+        .with(true, () => undefined)
+        .exhaustive()
     },
   )
 
@@ -261,8 +279,18 @@ export function createRendererPreferencesPersistence<
    */
   function readBaseline(raw: string | null): Preferences | null {
     const persisted = parsePreferences(raw)
-    if (persisted || raw !== null || !startupReadFailed) return persisted
-    return normalizePreferences(readLegacyPreferences())
+    // persisted is Preferences | null, raw is string | null, startupReadFailed is boolean.
+    return match([persisted, raw, startupReadFailed])
+      .with(
+        [P.nonNullable, P._, P._],
+        [null, P.nonNullable, P._],
+        [null, null, false],
+        () => persisted,
+      )
+      .with([null, null, true], () =>
+        normalizePreferences(readLegacyPreferences()),
+      )
+      .exhaustive()
   }
 
   /** Discards pre-clear intent when a previously present key disappears before its event arrives.
@@ -292,25 +320,36 @@ export function createRendererPreferencesPersistence<
           observed = normalizePreferences(null)
           return serializePreferences(observed)
         }
-        if (raw !== null) {
-          startupReadFailed = false
-          canonicalPresent = true
-          const preferences = parsePreferences(raw)
-          observed = normalizePreferences(preferences)
-          // Invalid dedicated storage uses defaults without deleting the original bytes.
-          return serializePreferences(observed)
-        }
-        const legacy = readLegacyPreferences()
-        const legacyMode = legacy.markdownPreviewMode
-        const legacyVersion = legacy.lastSeenVersion
-        if (legacyMode === 'code' || legacyMode === 'reading')
-          dirty.add('markdownPreviewMode')
-        if (legacyVersion) dirty.add('lastSeenVersion')
-        observed = normalizePreferences({
-          markdownPreviewMode: legacyMode,
-          lastSeenVersion: legacyVersion,
-        })
-        return serializePreferences(observed)
+        // raw is string | null.
+        return match(raw)
+          .with(P.nonNullable, (raw) => {
+            startupReadFailed = false
+            canonicalPresent = true
+            const preferences = parsePreferences(raw)
+            observed = normalizePreferences(preferences)
+            // Invalid dedicated storage uses defaults without deleting the original bytes.
+            return serializePreferences(observed)
+          })
+          .with(null, () => {
+            const legacy = readLegacyPreferences()
+            const legacyMode = legacy.markdownPreviewMode
+            const legacyVersion = legacy.lastSeenVersion
+            if (legacyMode === 'code' || legacyMode === 'reading')
+              dirty.add('markdownPreviewMode')
+            // legacyVersion is string | null.
+            match(legacyVersion)
+              .with(null, '', () => undefined)
+              .with(P.string, () => {
+                dirty.add('lastSeenVersion')
+              })
+              .exhaustive()
+            observed = normalizePreferences({
+              markdownPreviewMode: legacyMode,
+              lastSeenVersion: legacyVersion,
+            })
+            return serializePreferences(observed)
+          })
+          .exhaustive()
       },
       setItem: async (key) => {
         // The library also saves after remote syncs and failed-write retries; unchanged windows must never write stale choices.
@@ -381,25 +420,49 @@ export function createRendererPreferencesPersistence<
         const field = PREFERENCE_NAMES.find((name) =>
           PREFERENCE_FIELDS[name].isEdit(action),
         )
-        if (field) {
-          const unknownReleaseHistory =
-            field === 'lastSeenVersion' &&
-            startupReadFailed &&
-            api.getState().rendererPreferences.lastSeenVersion === null
-          // Remember the durable value at edit time so only later remote writes supersede this intent.
-          readFailed = false
-          const raw = storage.getItem(RENDERER_PREFERENCES_STORAGE_KEY)
-          if (!readFailed) {
-            if (raw === null && canonicalPresent) adoptRemoteClear()
-            canonicalPresent = raw !== null
-            const persisted = readBaseline(raw)
-            if (!readFailed && persisted)
-              observed = { ...observed, [field]: persisted[field] }
-          }
-          // A silent first-install claim cannot replace history that was never successfully read.
-          if (!unknownReleaseHistory) dirty.add(field)
-          edited.add(field)
-        }
+        // field is PreferenceName | undefined.
+        match(field)
+          .with(
+            'skillsViewMode',
+            'markdownPreviewMode',
+            'lastSeenVersion',
+            'inspectorOpen',
+            'inspectorWidthPx',
+            'sidebarWidthPx',
+            (field) => {
+              const unknownReleaseHistory =
+                field === 'lastSeenVersion' &&
+                startupReadFailed &&
+                api.getState().rendererPreferences.lastSeenVersion === null
+              // Remember the durable value at edit time so only later remote writes supersede this intent.
+              readFailed = false
+              const raw = storage.getItem(RENDERER_PREFERENCES_STORAGE_KEY)
+              if (!readFailed) {
+                // raw is string | null, canonicalPresent is boolean.
+                match([raw, canonicalPresent])
+                  .with([null, true], () => {
+                    adoptRemoteClear()
+                  })
+                  .with([P.nonNullable, P._], [null, false], () => undefined)
+                  .exhaustive()
+                canonicalPresent = raw !== null
+                const persisted = readBaseline(raw)
+                if (!readFailed && persisted)
+                  observed = { ...observed, [field]: persisted[field] }
+              }
+              // A silent first-install claim cannot replace history that was never successfully read.
+              // unknownReleaseHistory is boolean.
+              match(unknownReleaseHistory)
+                .with(false, () => {
+                  dirty.add(field)
+                })
+                .with(true, () => undefined)
+                .exhaustive()
+              edited.add(field)
+            },
+          )
+          .with(undefined, () => undefined)
+          .exhaustive()
         return handle(action)
       }
     }
@@ -421,34 +484,40 @@ export function createRendererPreferencesPersistence<
       readFailed = false
       const current = storage.getItem(RENDERER_PREFERENCES_STORAGE_KEY)
       if (readFailed || current !== event.newValue) return
-      const preferences =
-        event.newValue === null
-          ? normalizePreferences(null)
-          : parsePreferences(event.newValue, true)
-      if (!preferences) return
-      startupReadFailed = false
-      const canonicalWasPresent = canonicalPresent
-      canonicalPresent = event.newValue !== null
-      // Remote changes win for that field; unrelated unsaved local edits must survive.
-      for (const field of PREFERENCE_NAMES) {
-        // A clear already observed by a new local action cannot cancel that newer intent.
-        if (
-          !edited.has(field) ||
-          (event.newValue === null && canonicalWasPresent) ||
-          preferences[field] !== observed[field]
-        )
-          dirty.delete(field)
-        edited.add(field)
-      }
-      observed = preferences
-      const local = storeApi?.getState().rendererPreferences
-      storeApi?.dispatch(
-        syncRendererPreferences(
-          mapPreferences((name) =>
-            dirty.has(name) && local ? local[name] : preferences[name],
-          ),
-        ),
-      )
+      // event.newValue is string | null.
+      const preferences = match(event.newValue)
+        .with(null, () => normalizePreferences(null))
+        .with(P.nonNullable, (newValue) => parsePreferences(newValue, true))
+        .exhaustive()
+      // preferences is Preferences | null.
+      return match(preferences)
+        .with(null, () => undefined)
+        .with(P.nonNullable, (preferences) => {
+          startupReadFailed = false
+          const canonicalWasPresent = canonicalPresent
+          canonicalPresent = event.newValue !== null
+          // Remote changes win for that field; unrelated unsaved local edits must survive.
+          for (const field of PREFERENCE_NAMES) {
+            // A clear already observed by a new local action cannot cancel that newer intent.
+            if (
+              !edited.has(field) ||
+              (event.newValue === null && canonicalWasPresent) ||
+              preferences[field] !== observed[field]
+            )
+              dirty.delete(field)
+            edited.add(field)
+          }
+          observed = preferences
+          const local = storeApi?.getState().rendererPreferences
+          storeApi?.dispatch(
+            syncRendererPreferences(
+              mapPreferences((name) =>
+                dirty.has(name) && local ? local[name] : preferences[name],
+              ),
+            ),
+          )
+        })
+        .exhaustive()
     }
     target.addEventListener('storage', onStorage)
     return (): void => target.removeEventListener('storage', onStorage)

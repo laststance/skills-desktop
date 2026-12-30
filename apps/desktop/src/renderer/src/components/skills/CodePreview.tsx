@@ -116,11 +116,28 @@ export const CodePreview = function CodePreview({
             </div>
           ) : content.kind === 'error' ? (
             <div role="alert" className="p-4 text-sm text-muted-foreground">
-              {content.code === 'missing'
-                ? 'This file is no longer available. Rescan skills to refresh the list.'
-                : content.code === 'limit'
-                  ? 'This file exceeds the preview size limit.'
-                  : 'This file could not be read.'}
+              {
+                // content.code is SkillFilesCode.
+                match(content.code)
+                  .with(
+                    'missing',
+                    () =>
+                      'This file is no longer available. Rescan skills to refresh the list.',
+                  )
+                  .with(
+                    'limit',
+                    () => 'This file exceeds the preview size limit.',
+                  )
+                  .with(
+                    'denied',
+                    'unavailable',
+                    'cancelled',
+                    'timeout',
+                    'busy',
+                    () => 'This file could not be read.',
+                  )
+                  .exhaustive()
+              }
               <FileRecoveryAction retry={retry} code={content.code} />
             </div>
           ) : (
@@ -176,14 +193,25 @@ function FileRecoveryAction({
   code?: SkillFilesCode
   retry: () => void
 }): React.ReactElement | null {
-  if (code === 'denied' || code === 'limit') return null
-  return (
-    <button
-      type="button"
-      onClick={retry}
-      className="ml-2 min-h-6 text-sm text-primary"
-    >
-      {code === 'missing' ? 'Rescan skills' : 'Retry'}
-    </button>
-  )
+  // code is SkillFilesCode | undefined.
+  return match(code)
+    .with('denied', 'limit', () => null)
+    .with(
+      undefined,
+      'missing',
+      'unavailable',
+      'cancelled',
+      'timeout',
+      'busy',
+      () => (
+        <button
+          type="button"
+          onClick={retry}
+          className="ml-2 min-h-6 text-sm text-primary"
+        >
+          {code === 'missing' ? 'Rescan skills' : 'Retry'}
+        </button>
+      ),
+    )
+    .exhaustive()
 }

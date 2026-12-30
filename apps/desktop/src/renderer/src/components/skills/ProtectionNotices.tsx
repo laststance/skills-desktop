@@ -1,5 +1,6 @@
 import { ShieldAlert, ShieldCheck, X, type LucideIcon } from 'lucide-react'
 import type React from 'react'
+import { match, P } from 'ts-pattern'
 
 import { Button } from '@/renderer/src/components/ui/button'
 import { useOpenFolder } from '@/renderer/src/hooks/useOpenFolder'
@@ -42,12 +43,18 @@ export const ProtectionNotices =
         aria-label="Protect notices"
         className="max-h-[40vh] shrink-0 overflow-y-auto"
       >
-        {upgradeItems.length > 0 ? (
-          <UpgradeNotice
-            items={upgradeItems}
-            onDismiss={() => dispatch(dismissUpgradeNotice())}
-          />
-        ) : null}
+        {
+          // upgradeItems is AdoptSavedProtectionItem[].
+          match(upgradeItems)
+            .with([P._, ...P.array()], () => (
+              <UpgradeNotice
+                items={upgradeItems}
+                onDismiss={() => dispatch(dismissUpgradeNotice())}
+              />
+            ))
+            .with([], () => null)
+            .exhaustive()
+        }
         {records.map((record) => (
           <NoticeStrip
             key={record.id}
@@ -67,26 +74,32 @@ export const ProtectionNotices =
                 >
                   Restore…
                 </Button>
-                {record.state === 'missing' ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    // The dialog behind `Restore…` has it too, so a narrow
-                    // pane can keep each strip to two lines.
-                    className="@max-sm:hidden"
-                    aria-label={`Unprotect ${record.skillName}`}
-                    onClick={() =>
-                      dispatch(
-                        openProtectDialog({
-                          kind: 'delete-backups',
-                          id: record.id,
-                        }),
-                      )
-                    }
-                  >
-                    Unprotect
-                  </Button>
-                ) : null}
+                {
+                  // record.state is ProtectionState.
+                  match(record.state)
+                    .with('missing', () => (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        // The dialog behind `Restore…` has it too, so a narrow
+                        // pane can keep each strip to two lines.
+                        className="@max-sm:hidden"
+                        aria-label={`Unprotect ${record.skillName}`}
+                        onClick={() =>
+                          dispatch(
+                            openProtectDialog({
+                              kind: 'delete-backups',
+                              id: record.id,
+                            }),
+                          )
+                        }
+                      >
+                        Unprotect
+                      </Button>
+                    ))
+                    .with('protected', 'needs-repair', () => null)
+                    .exhaustive()
+                }
               </>
             }
           />
@@ -136,14 +149,16 @@ function describeRecord({
   state,
 }: ProtectionStatus): React.ReactNode {
   const name = <strong className="font-medium">{skillName}</strong>
-  return state === 'missing' ? (
-    <span title={path}>{name} is missing.</span>
-  ) : (
-    <span title={path}>
-      {name} has no card: its SKILL.md is gone or cannot be read, or its folder
-      is no longer in a skills folder.
-    </span>
-  )
+  // state is ProtectionState.
+  return match(state)
+    .with('missing', () => <span title={path}>{name} is missing.</span>)
+    .with('protected', 'needs-repair', () => (
+      <span title={path}>
+        {name} has no card: its SKILL.md is gone or cannot be read, or its
+        folder is no longer in a skills folder.
+      </span>
+    ))
+    .exhaustive()
 }
 
 interface NoticeStripProps {
@@ -215,14 +230,18 @@ function UpgradeNotice({
           const names = items
             .filter((item) => item.outcome === outcome)
             .map(describeUpgradeItem)
-          return names.length === 0 ? null : (
-            <p key={outcome} className="text-muted-foreground">
-              {text}{' '}
-              <span className="font-medium text-foreground">
-                {names.join(', ')}
-              </span>
-            </p>
-          )
+          // names is string[].
+          return match(names)
+            .with([], () => null)
+            .with([P._, ...P.array()], () => (
+              <p key={outcome} className="text-muted-foreground">
+                {text}{' '}
+                <span className="font-medium text-foreground">
+                  {names.join(', ')}
+                </span>
+              </p>
+            ))
+            .exhaustive()
         })}
       </div>
       <Button
@@ -243,5 +262,15 @@ function describeUpgradeItem(item: AdoptSavedProtectionItem): string {
   const name = item.currentName
     ? `${item.currentName} (was ${item.name})`
     : item.name
-  return item.outcome === 'not-protectable' ? `${name} (${item.reason})` : name
+  // item.outcome is one of 5 values.
+  return match(item)
+    .with({ outcome: 'not-protectable' }, (item) => `${name} (${item.reason})`)
+    .with(
+      { outcome: 'protected' },
+      { outcome: 'downloaded' },
+      { outcome: 'not-found' },
+      { outcome: 'waiting' },
+      () => name,
+    )
+    .exhaustive()
 }
