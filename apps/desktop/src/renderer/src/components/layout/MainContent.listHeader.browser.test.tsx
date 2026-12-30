@@ -557,6 +557,63 @@ describe('MainContent list header integration', () => {
     await expect.poll(measureOverhang).toBeCloseTo(0, 0)
   })
 
+  test('shows Collapse all in Tree view only', async () => {
+    // Arrange
+    const { screen } = await renderMainContentWithListHeader()
+    const collapseAll = screen.getByRole('button', {
+      name: 'Collapse all skills',
+    })
+    await expect
+      .element(screen.getByRole('radio', { name: 'List' }))
+      .toBeChecked()
+    expect(collapseAll.query()).toBeNull()
+
+    // Act
+    await screen.getByRole('radio', { name: 'Tree' }).click()
+
+    // Assert: 24px at the leading edge of the 36px strip.
+    await expect.element(collapseAll).toBeVisible()
+    const button = collapseAll.element().getBoundingClientRect()
+    const strip = collapseAll.element().parentElement!.getBoundingClientRect()
+    expect([button.width, button.height]).toEqual([24, 24])
+    expect(button.left).toBe(strip.left)
+    expect(strip.height).toBe(36)
+
+    // Act
+    await screen.getByRole('radio', { name: 'List' }).click()
+
+    // Assert
+    await expect.poll(() => collapseAll.query()).toBeNull()
+  })
+
+  test('names Collapse all in a tooltip while no skill is open', async () => {
+    // Arrange
+    const { screen } = await renderMainContentWithListHeader()
+    await screen.getByRole('radio', { name: 'Tree' }).click()
+    const collapseAll = screen.getByRole('button', {
+      name: 'Collapse all skills',
+    })
+    await expect.element(collapseAll).toHaveAttribute('aria-disabled', 'true')
+
+    // Act: with the pointer
+    await collapseAll.hover()
+
+    // Assert
+    const tooltip = screen.getByRole('tooltip', { name: 'Collapse all' })
+    await expect.element(tooltip).toBeInTheDocument()
+
+    // Act: with the keyboard, from the control after it
+    await userEvent.keyboard('{Escape}')
+    await screen.getByRole('radio', { name: 'Tree' }).hover()
+    await expect.poll(() => tooltip.query()).toBeNull()
+    await screen.getByRole('radio', { name: 'Tree' }).click()
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+
+    // Assert
+    await expect.element(collapseAll).toHaveFocus()
+    await expect.element(tooltip).toBeInTheDocument()
+  })
+
   test('keeps the photographer credit in the window corner while the Inspector is hidden, and only then', async () => {
     // Arrange
     const { screen, store } = await renderMainContentWithListHeader()

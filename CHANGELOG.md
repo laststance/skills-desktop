@@ -55,6 +55,7 @@
 
 - Undo for a bulk delete now brings back every skill, also in the last second. Before, a skill late in a large delete could be removed for good while an earlier one was being restored, and a cleanup of lock records could delete a skill that had just come back. When something does not come back, the app says what and why.
 - Status text is readable in the light theme: the `orphan`, `inaccessible` and `unreadable` badges, link counts, `Manual review` and the G-Stack label. Before, their contrast was between 1.2:1 and 4.2:1; now it is at least 4.5:1.
+- The button that closes all open skills shows only in Tree, where it works, and has the tooltip `Collapse all`. Before, List showed it as a faint icon that did nothing.
 - In a narrow dashboard, the buttons, counts and percentage of Symlink Health stay inside the widget. Before, `Scan issues` ran past its left edge in the smallest window.
 - In the smallest window, the strip above the list keeps the name of the agent or repository readable.
 - Text and icons stay readable when you point at them: agents in the copy dialogs, dashboard tabs, filter buttons, bookmarks in the sidebar, small row buttons and Delete in a menu. Before, the contrast fell to between 1.2:1 and 3.3:1 in the default theme.
