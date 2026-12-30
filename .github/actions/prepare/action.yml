@@ -1,24 +1,13 @@
 name: Prepare
-description: Install the pinned pnpm release and all workspace dependencies.
+description: Install the pinned pnpm and Node.js releases and all workspace dependencies.
 
 runs:
   using: composite
   steps:
-    - name: Install pnpm
+    # Installs pnpm from `packageManager` and Node.js from `.node-version`, then runs
+    # `pnpm install --frozen-lockfile` for apps/desktop, apps/website and packages/*.
+    # No store cache: on Linux, restoring it took as long as downloading the packages.
+    - name: Install pnpm, Node.js and dependencies
       uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
       with:
-        install: false
-
-    - name: Use Node.js
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-      with:
-        node-version-file: .node-version
-        cache: pnpm
-        cache-dependency-path: |
-          pnpm-lock.yaml
-          pnpm-workspace.yaml
-
-    # One frozen install covers apps/desktop, apps/website and packages/*.
-    - name: Install dependencies
-      run: pnpm install --frozen-lockfile
-      shell: bash
+        require-lockfile: true
