@@ -1,7 +1,6 @@
 import {
   List as ListIcon,
   ListTree,
-  ChevronsDownUp,
   AlertTriangle,
   ChevronDown,
   GitBranch,
@@ -158,6 +157,7 @@ import type {
 
 import { BookmarkCategoryFilter } from '../bookmarks/BookmarkCategoryFilter'
 
+import { CollapseAllButton } from './CollapseAllButton'
 import { InspectorToggle } from './InspectorToggle'
 import { OPEN_OVERLAY_SELECTOR } from './openOverlay'
 
@@ -1232,17 +1232,15 @@ export const MainContent = function MainContent(): React.ReactElement {
         {/* 11px = the list's 6px scrollbar gutter + each row's pr-[5px], so the
                 toggle's right edge lines up with the cards below. Padding, not
                 a clipped gutter: clipping would cut the buttons' focus rings. */}
-        <div className="flex h-9 shrink-0 items-center justify-between pr-[11px]">
-          <button
-            type="button"
-            aria-label="Collapse all skills"
-            disabled={mode !== 'tree' || !treeExpanded}
-            className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => setCollapseToken((value) => value + 1)}
-          >
-            <ChevronsDownUp className="size-3.5" />
-          </button>
-          <div className="flex items-center gap-1">
+        <div className="flex h-9 shrink-0 items-center pr-[11px]">
+          {mode === 'tree' && (
+            <CollapseAllButton
+              hasOpenSkill={treeExpanded}
+              onCollapse={() => setCollapseToken((value) => value + 1)}
+            />
+          )}
+          {/* ml-auto: in List this group is alone in the strip. */}
+          <div className="ml-auto flex items-center gap-1">
             <SegmentedControl
               aria-label="Skills view"
               size="sm"
