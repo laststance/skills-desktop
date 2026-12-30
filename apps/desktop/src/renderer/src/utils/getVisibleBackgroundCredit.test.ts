@@ -9,7 +9,7 @@ import {
   DEFAULT_BACKGROUND_CROP,
   type BackgroundDisplay,
 } from '@/shared/backgrounds'
-import { toPixelWidth, toPixelHeight, toHttpUrl } from '@/shared/types'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import { getVisibleBackgroundCredit } from './getVisibleBackgroundCredit'
 
@@ -29,8 +29,8 @@ const unsplashDisplay: BackgroundDisplay = {
   title: 'Alpine lake',
   credit: {
     photographerName: 'Kellen Riggin',
-    photographerUrl: toHttpUrl('https://unsplash.com/@kellenriggin'),
-    photoUrl: toHttpUrl('https://unsplash.com/photos/alpine-lake'),
+    photographerUrl: 'https://unsplash.com/@kellenriggin',
+    photoUrl: 'https://unsplash.com/photos/alpine-lake',
   },
 }
 

@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises'
 
 import { errorCode } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
+import type { AbsolutePath } from '@/shared/types'
 
 /**
  * Flush one file or directory to stable storage so a power cut cannot lose it.
@@ -20,7 +21,7 @@ import { extractErrorMessage } from '@/main/utils/errors'
  * @throws The underlying filesystem open/sync error when durability cannot be proven.
  * @example await fsyncPathOrThrow(join(lockDir, '.skill-lock.json.publication-journal'))
  */
-export async function fsyncPathOrThrow(path: string): Promise<void> {
+export async function fsyncPathOrThrow(path: AbsolutePath): Promise<void> {
   let handle: fs.FileHandle | undefined
   try {
     handle = await fs.open(path, 'r')
@@ -41,7 +42,7 @@ export async function fsyncPathOrThrow(path: string): Promise<void> {
  * @returns Promise that resolves after the flush, or after logging its failure.
  * @example await fsyncPath(join(entryDir, 'manifest.json'))
  */
-export async function fsyncPath(path: string): Promise<void> {
+export async function fsyncPath(path: AbsolutePath): Promise<void> {
   try {
     await fsyncPathOrThrow(path)
   } catch (error) {

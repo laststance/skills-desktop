@@ -24,6 +24,7 @@ import {
 import { refreshAllData } from '@/renderer/src/redux/thunks'
 import { pluralize } from '@/renderer/src/utils/pluralize'
 import { summarizeBulkCopyResult } from '@/renderer/src/utils/summarizeBulkCopyResult'
+import { toAgentCount } from '@/shared/types'
 import type { AgentId } from '@/shared/types'
 
 import { getTargetAgentsForSelection } from './agentSelectionHelpers'
@@ -98,7 +99,7 @@ export const BulkCopyToAgentsModal =
       if (bulkCopyToAgents.fulfilled.match(result)) {
         const content = summarizeBulkCopyResult(
           result.payload.perSkill,
-          checkedAgentIds.length,
+          toAgentCount(checkedAgentIds.length),
         )
         toast[content.tone](content.title, { description: content.description })
       } else {

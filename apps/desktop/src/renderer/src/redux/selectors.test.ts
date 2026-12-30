@@ -8,6 +8,7 @@ import type {
 } from '@/renderer/src/redux/slices/uiSlice'
 import { createProtectionStatus } from '@/renderer/src/test-utils/protection'
 import {
+  toBookmarkCategoryId,
   repositoryId,
   toAbsolutePath,
   toHttpUrl,
@@ -1345,14 +1346,17 @@ describe('bookmark category scopes', () => {
         makeSkill('audit-local', 'claude-code', false, 'acme/tools'),
       ],
       bookmarks: [
-        { ...makeBookmark('audit-code', 'acme/tools'), categoryId: 'security' },
+        {
+          ...makeBookmark('audit-code', 'acme/tools'),
+          categoryId: toBookmarkCategoryId('security'),
+        },
         {
           ...makeBookmark('package-check', 'acme/tools'),
-          categoryId: 'security',
+          categoryId: toBookmarkCategoryId('security'),
         },
         {
           ...makeBookmark('audit-local', 'acme/tools'),
-          categoryId: 'retired-category',
+          categoryId: toBookmarkCategoryId('retired-category'),
         },
         makeBookmark('uninstalled', 'acme/tools'),
       ],
@@ -2114,7 +2118,7 @@ describe('repository filter with Exclude and Local', () => {
         repo: IMPECCABLE,
         url: toHttpUrl('https://github.com/pbakaus/impeccable'),
         bookmarkedAt: toIsoTimestamp('2026-01-01T00:00:00.000Z'),
-        categoryId: 'frontend-design',
+        categoryId: toBookmarkCategoryId('frontend-design'),
       },
     ]
     const exclusion = {
@@ -2594,7 +2598,7 @@ describe('selectRepoSearchSuggestions', () => {
           repo: repositoryId('pbakaus/impeccable'),
           url: toHttpUrl('https://github.com/pbakaus/impeccable'),
           bookmarkedAt: toIsoTimestamp('2026-01-01T00:00:00.000Z'),
-          categoryId: 'frontend-design',
+          categoryId: toBookmarkCategoryId('frontend-design'),
         },
       ],
       installedCategoryFilter: 'frontend-design',

@@ -417,7 +417,7 @@ async function markManualRecoveryEntry(
   entryDir: AbsolutePath,
   reason: string,
 ): Promise<boolean> {
-  const markerPath = join(entryDir, MANUAL_RECOVERY_MARKER)
+  const markerPath = toAbsolutePath(join(entryDir, MANUAL_RECOVERY_MARKER))
   const body = `manual recovery required\nreason: ${reason}\nmarkedAt: ${new Date().toISOString()}\n`
   try {
     await fs.writeFile(markerPath, body, 'utf-8')
@@ -499,7 +499,7 @@ async function writeManifestThenPublish(
   // Derived, never passed in: the manifest has to land inside the very dir the
   // next line renames away, and a caller free to pass its own path is a caller
   // free to write it where the publish leaves it behind.
-  const manifestPath = join(stagingDir, 'manifest.json')
+  const manifestPath = toAbsolutePath(join(stagingDir, 'manifest.json'))
   await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
   // Three flushes, none of them redundant: the file's bytes, the directory
   // entry that names it, and the parent that names the published entry. Skip

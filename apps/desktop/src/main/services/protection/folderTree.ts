@@ -208,7 +208,8 @@ export async function flushTree(root: AbsolutePath): Promise<void> {
   for (const { relativePath, kind } of await readTree(root)) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one open file at a time; it runs only for a new version.
     // A link has no content of its own: the folder around it holds it.
-    if (kind !== 'link') await fsyncPathOrThrow(join(root, relativePath))
+    if (kind !== 'link')
+      await fsyncPathOrThrow(toAbsolutePath(join(root, relativePath)))
   }
 }
 
@@ -359,7 +360,7 @@ export function collectFolderModes(
 export async function findChangeableFolder(
   root: AbsolutePath,
   entries: readonly TreeEntry[],
-): Promise<string | null> {
+): Promise<PosixRelativePath | null> {
   for (const { relativePath, kind } of entries) {
     if (kind !== 'folder') continue
     try {

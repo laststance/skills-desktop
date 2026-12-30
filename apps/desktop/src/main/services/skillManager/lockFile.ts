@@ -355,12 +355,14 @@ async function writePublicationJournal(
   journal: PublicationJournal,
 ): Promise<void> {
   const journalPath = publicationJournalPath(lockPath)
-  const tmpJournalPath = `${journalPath}.tmp-${process.pid}-${randomUUID()}`
+  const tmpJournalPath = toAbsolutePath(
+    `${journalPath}.tmp-${process.pid}-${randomUUID()}`,
+  )
   try {
     await fs.writeFile(tmpJournalPath, JSON.stringify(journal), 'utf-8')
     await fsyncPathOrThrow(tmpJournalPath)
     await fs.rename(tmpJournalPath, journalPath)
-    await fsyncPathOrThrow(dirname(lockPath))
+    await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
   } catch (error) {
     /* v8 ignore start -- journal write/fsync/rename failures are kernel-level I/O faults no in-process test can raise deterministically; the cleanup is best-effort before the original error propagates */
     await fs.rm(tmpJournalPath, { force: true }).catch(() => {})
@@ -667,10 +669,10 @@ async function retireResolvedPublicationJournal(
   } catch (error) {
     if (!isMissingPathError(error)) throw error
   }
-  await fsyncPathOrThrow(dirname(lockPath))
+  await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
   await fs.rm(journal.temporaryPath, { force: true }).catch(() => {})
   await fs.rm(journal.proposalPath, { force: true }).catch(() => {})
-  await fsyncPathOrThrow(dirname(lockPath))
+  await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
 }
 
 /**
@@ -939,7 +941,7 @@ async function finalizeAcceptedPublication(
   if (!(await durableLiveFileMatches(lockPath, finalEvaluation.bytes))) {
     return undefined
   }
-  await fsyncPathOrThrow(dirname(lockPath))
+  await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
   // Even if retirement cleanup now fails, the accepted bytes are the committed
   // generation the outer batch checkpoint must preserve.
   publicationRecoveryCommitListener?.(finalEvaluation.bytes)
@@ -1759,7 +1761,7 @@ async function fsyncCommittedLockDirectory(
   lockPath: AbsolutePath,
 ): Promise<void> {
   try {
-    await fsyncPath(dirname(lockPath))
+    await fsyncPath(toAbsolutePath(dirname(lockPath)))
   } catch (error) {
     /* v8 ignore next 5 -- a directory fsync failure is a kernel-level I/O fault no in-process test can raise deterministically; the warning is observability-only and the commit itself is already durable */
     console.warn('skillManager: lock committed but directory fsync failed', {
@@ -1835,7 +1837,9 @@ async function writeSkillLock(
 ): Promise<SkillLockText | undefined> {
   const lockPath = getSkillLockPath()
   await fs.mkdir(dirname(lockPath), { recursive: true })
-  const tmpPath = `${lockPath}.tmp-${process.pid}-${randomUUID()}`
+  const tmpPath = toAbsolutePath(
+    `${lockPath}.tmp-${process.pid}-${randomUUID()}`,
+  )
   const content = toSkillLockText(JSON.stringify(lock, null, 2))
   try {
     await fs.writeFile(tmpPath, content, 'utf-8')

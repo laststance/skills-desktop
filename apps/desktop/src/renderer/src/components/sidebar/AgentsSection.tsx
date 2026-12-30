@@ -6,6 +6,7 @@ import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { fetchAgents } from '@/renderer/src/redux/slices/agentsSlice'
 import { selectHiddenAgentIds } from '@/renderer/src/redux/slices/settingsSlice'
 import { getHiddenAgentsLabel } from '@/renderer/src/utils/getHiddenAgentsLabel'
+import { toAgentCount } from '@/shared/types'
 
 import { AgentFoldersMenu } from './AgentFoldersMenu'
 import { AgentItem } from './AgentItem'
@@ -43,7 +44,9 @@ export const AgentsSection = function AgentsSection(): React.ReactElement {
   )
   const missingAgents = agents.filter((a) => !a.exists)
   const totalInstalled = visibleInstalled.length + hiddenInstalled.length
-  const hiddenAgentsLabel = getHiddenAgentsLabel(hiddenInstalled.length)
+  const hiddenAgentsLabel = getHiddenAgentsLabel(
+    toAgentCount(hiddenInstalled.length),
+  )
 
   if (loading && agents.length === 0) {
     return (

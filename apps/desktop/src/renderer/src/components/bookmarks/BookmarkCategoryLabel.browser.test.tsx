@@ -2,11 +2,12 @@ import { describe, expect, test } from 'vitest'
 import { render } from 'vitest-browser-react'
 
 import type { BookmarkCategory } from '@/renderer/src/redux/bookmarkCategories'
+import { toBookmarkCategoryId } from '@/shared/types'
 
 import { BookmarkCategoryLabel } from './BookmarkCategoryLabel'
 
 const category: BookmarkCategory = {
-  id: 'cat-1',
+  id: toBookmarkCategoryId('cat-1'),
   name: 'Research',
   color: 'blue',
 }

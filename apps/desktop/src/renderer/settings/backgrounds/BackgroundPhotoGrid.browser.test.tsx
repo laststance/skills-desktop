@@ -1,16 +1,14 @@
-import { toPixelWidth, toPixelHeight } from '@/shared/types'
-
 import { afterEach, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
+import '@/renderer/src/styles/globals.css'
 import {
   toBackgroundUploadId,
   toBackgroundImageUrl,
 } from '@/shared/backgrounds'
-
-import '@/renderer/src/styles/globals.css'
 import type { BackgroundCatalogItem } from '@/shared/backgrounds'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import { BackgroundPhotoGrid } from './BackgroundPhotoGrid'
 

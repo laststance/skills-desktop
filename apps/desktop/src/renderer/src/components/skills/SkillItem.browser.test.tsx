@@ -24,6 +24,7 @@ import {
 import { GSTACK_REPOSITORY_URL } from '@/shared/constants'
 import type { FilesystemEntryIdentity, Skill } from '@/shared/types'
 import {
+  toUnixTimestampMs,
   repositoryId,
   toAbsolutePath,
   toFileSizeBytes,
@@ -55,8 +56,8 @@ const directoryIdentity: FilesystemEntryIdentity = {
   dev: 1,
   ino: 2,
   size: toFileSizeBytes(96),
-  ctimeMs: 3,
-  mtimeMs: 4,
+  ctimeMs: toUnixTimestampMs(3),
+  mtimeMs: toUnixTimestampMs(4),
 }
 
 /**

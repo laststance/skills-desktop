@@ -1,5 +1,5 @@
 import { pluralize } from '@/renderer/src/utils/pluralize'
-import type { BulkCopyToAgentsResult } from '@/shared/types'
+import type { AgentCount, BulkCopyToAgentsResult } from '@/shared/types'
 
 /** Sonner toast severity for a bulk copy outcome. */
 export type BulkCopyToastTone = 'success' | 'warning' | 'error'
@@ -36,7 +36,7 @@ export interface BulkCopyToastContent {
  */
 export function summarizeBulkCopyResult(
   perSkill: BulkCopyToAgentsResult['perSkill'],
-  targetAgentCount: number,
+  targetAgentCount: AgentCount,
 ): BulkCopyToastContent {
   // Defensive: callers guard against this, but never fabricate a "success".
   if (perSkill.length === 0) {

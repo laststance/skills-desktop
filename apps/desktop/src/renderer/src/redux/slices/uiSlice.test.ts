@@ -20,6 +20,8 @@ import type {
   TombstoneId,
 } from '@/shared/types'
 import {
+  toUnixTimestampMs,
+  toBookmarkCategoryId,
   repositoryId,
   toAbsolutePath,
   toAgentCount,
@@ -48,8 +50,8 @@ const directoryIdentity: FilesystemEntryIdentity = {
   dev: 1,
   ino: 2,
   size: toFileSizeBytes(96),
-  ctimeMs: 3,
-  mtimeMs: 4,
+  ctimeMs: toUnixTimestampMs(3),
+  mtimeMs: toUnixTimestampMs(4),
 }
 
 // Stub window.electron before importing the slice (thunks reference it at call time)
@@ -577,13 +579,13 @@ describe('uiSlice bookmark detail modal', () => {
     store.dispatch(
       openBookmarkCategoryEditor({
         pickerId: 'installed',
-        categoryId: 'planning',
+        categoryId: toBookmarkCategoryId('planning'),
       }),
     )
     store.dispatch(
       openBookmarkCategoryEditor({
         pickerId: 'detail',
-        categoryId: 'security',
+        categoryId: toBookmarkCategoryId('security'),
       }),
     )
     store.dispatch(setBookmarkCategoryDeleteConfirmation(true))

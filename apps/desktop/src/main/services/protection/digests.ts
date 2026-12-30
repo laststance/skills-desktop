@@ -1,7 +1,7 @@
 import type { Brand } from '@/shared/types'
 
 /**
- * SHA-256 of one file's bytes, or of the text a link leads to. A part of the two
+ * SHA-256 of one file's bytes, the text of a link, or '' for a folder. A part of the two
  * types below, never compared alone.
  * @example '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
  */

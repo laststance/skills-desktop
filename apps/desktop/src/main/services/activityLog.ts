@@ -12,6 +12,8 @@ import {
   type ActivityLog,
 } from '@/shared/activityLog'
 import { MAX_ACTIVITY_EVENTS } from '@/shared/constants'
+import { toAbsolutePath } from '@/shared/types'
+import type { AbsolutePath } from '@/shared/types'
 
 /**
  * In-memory newest-first cache of the activity log. Populated by
@@ -41,8 +43,8 @@ let tempWriteCounter = 0
  * @example
  * activityLogFilePath() // => '/Users/me/Library/Application Support/skills-desktop/activity-log.json'
  */
-function activityLogFilePath(): string {
-  return join(app.getPath('userData'), 'activity-log.json')
+function activityLogFilePath(): AbsolutePath {
+  return toAbsolutePath(join(app.getPath('userData'), 'activity-log.json'))
 }
 
 /**

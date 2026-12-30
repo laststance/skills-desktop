@@ -1,5 +1,3 @@
-import { toPixelWidth, toPixelHeight, toHttpUrl } from '@/shared/types'
-
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { toast } from 'sonner'
@@ -27,6 +25,7 @@ import {
   type BackgroundSnapshot,
 } from '@/shared/backgrounds'
 import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import { BackgroundAttribution } from './BackgroundAttribution'
 import { BackgroundCanvas } from './BackgroundCanvas'
@@ -50,8 +49,8 @@ const display: BackgroundDisplay = {
   title: 'Alpine lake',
   credit: {
     photographerName: 'Mike Petrucci',
-    photographerUrl: toHttpUrl('https://unsplash.com/@mikepetrucci'),
-    photoUrl: toHttpUrl('https://unsplash.com/photos/5oRIcisKaxU'),
+    photographerUrl: 'https://unsplash.com/@mikepetrucci',
+    photoUrl: 'https://unsplash.com/photos/5oRIcisKaxU',
   },
 }
 let currentSnapshot: BackgroundSnapshot

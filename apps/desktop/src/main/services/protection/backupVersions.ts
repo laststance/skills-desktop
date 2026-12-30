@@ -75,13 +75,13 @@ export async function writeJsonFile(
   path: AbsolutePath,
   value: unknown,
 ): Promise<void> {
-  const temporaryPath = `${path}.${randomUUID()}.tmp`
+  const temporaryPath = toAbsolutePath(`${path}.${randomUUID()}.tmp`)
   await fs.writeFile(temporaryPath, JSON.stringify(value, null, 2), {
     mode: 0o600,
   })
   await fsyncPathOrThrow(temporaryPath)
   await fs.rename(temporaryPath, path)
-  await fsyncPathOrThrow(dirname(path))
+  await fsyncPathOrThrow(toAbsolutePath(dirname(path)))
 }
 
 /**
@@ -291,7 +291,7 @@ async function copyVersion(
   version: VersionFile,
 ): Promise<BackupVersionId | null> {
   const id = toBackupVersionId(`${Date.now()}-${randomUUID().slice(0, 8)}`)
-  const versionsFolder = join(recordFolder, VERSIONS_FOLDER)
+  const versionsFolder = toAbsolutePath(join(recordFolder, VERSIONS_FOLDER))
   const unfinished = join(versionsFolder, UNFINISHED_PREFIX + id)
   const filesFolder = toAbsolutePath(join(unfinished, FILES_FOLDER))
   await fs.mkdir(unfinished, { recursive: true, mode: PRIVATE_FOLDER_MODE })

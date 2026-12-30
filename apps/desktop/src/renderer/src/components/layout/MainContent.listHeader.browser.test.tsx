@@ -19,6 +19,7 @@ import type {
   SymlinkInfo,
 } from '@/shared/types'
 import {
+  toUnixTimestampMs,
   toAbsolutePath,
   toFileSizeBytes,
   toSkillCount,
@@ -389,8 +390,8 @@ describe('MainContent list header integration', () => {
       dev: 1,
       ino: 2,
       size: toFileSizeBytes(96),
-      ctimeMs: 3,
-      mtimeMs: 4,
+      ctimeMs: toUnixTimestampMs(3),
+      mtimeMs: toUnixTimestampMs(4),
     }
     store.dispatch(fetchAgents.fulfilled([CURSOR_AGENT], 'agents-req'))
     store.dispatch(
@@ -454,8 +455,8 @@ describe('MainContent list header integration', () => {
       dev: 1,
       ino: 2,
       size: toFileSizeBytes(96),
-      ctimeMs: 3,
-      mtimeMs: 4,
+      ctimeMs: toUnixTimestampMs(3),
+      mtimeMs: toUnixTimestampMs(4),
     }
     store.dispatch(fetchAgents.fulfilled([CURSOR_AGENT], 'agents-req'))
     store.dispatch(
@@ -791,8 +792,8 @@ describe('MainContent list header integration', () => {
             dev: 1,
             ino: 1,
             size: toFileSizeBytes(1),
-            ctimeMs: 1,
-            mtimeMs: 1,
+            ctimeMs: toUnixTimestampMs(1),
+            mtimeMs: toUnixTimestampMs(1),
           },
         },
       ]),

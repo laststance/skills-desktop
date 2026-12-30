@@ -1,5 +1,3 @@
-import { toPixelWidth, toPixelHeight, toHttpUrl } from '@/shared/types'
-
 import { configureStore } from '@reduxjs/toolkit'
 import {
   UnsplashSearchInputSchema,
@@ -36,6 +34,7 @@ import {
   type BackgroundSnapshot,
 } from '@/shared/backgrounds'
 import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import { Appearance } from '../sections/Appearance'
 
@@ -56,8 +55,8 @@ const lake: BackgroundCatalogItem = {
   },
   credit: {
     photographerName: 'Mike Petrucci',
-    photographerUrl: toHttpUrl('https://unsplash.com/@mikepetrucci'),
-    photoUrl: toHttpUrl('https://unsplash.com/photos/5oRIcisKaxU'),
+    photographerUrl: 'https://unsplash.com/@mikepetrucci',
+    photoUrl: 'https://unsplash.com/photos/5oRIcisKaxU',
   },
 }
 const forest: BackgroundCatalogItem = {

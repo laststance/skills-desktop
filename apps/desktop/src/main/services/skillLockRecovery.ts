@@ -172,7 +172,9 @@ async function writeTornOccupantPaths(
   occupants: readonly TornOccupantMetadataEntry[],
 ): Promise<void> {
   const metadataPath = tornOccupantMetadataPath(lockPath)
-  const temporaryPath = `${metadataPath}.write-${process.pid}-${randomUUID()}`
+  const temporaryPath = toAbsolutePath(
+    `${metadataPath}.write-${process.pid}-${randomUUID()}`,
+  )
   try {
     await fs.writeFile(
       temporaryPath,
@@ -181,7 +183,7 @@ async function writeTornOccupantPaths(
     )
     await fsyncPathOrThrow(temporaryPath)
     await fs.rename(temporaryPath, metadataPath)
-    await fsyncPathOrThrow(dirname(lockPath))
+    await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
   } finally {
     await fs.rm(temporaryPath, { force: true }).catch(() => {})
   }
@@ -349,7 +351,7 @@ export async function removeTornRecoveryArtifacts(
   // The unlinks are not durable until the parent directory is flushed: a crash
   // that retained the last flushed directory state could replay a checkpoint
   // whose rows a later save already superseded.
-  await fsyncPathOrThrow(dirname(lockPath))
+  await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
 }
 
 /**
@@ -432,7 +434,7 @@ export async function linkPreparedRecoveryCopy(
 ): Promise<void> {
   try {
     await fs.link(copyPath, lockPath)
-    await fsyncPathOrThrow(dirname(lockPath))
+    await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
   } finally {
     await fs.rm(copyPath, { force: true }).catch(() => {})
   }
@@ -843,7 +845,7 @@ async function acceptVerifiedTornGeneration(
     /* v8 ignore next -- the accepted inode changing during its own sync-and-revalidate window requires a concurrent external writer */
     throw new Error('Skill lock recovery accepted occupant changed during sync')
   }
-  await fsyncPathOrThrow(dirname(lockPath))
+  await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
   await advanceTornLockRecoveryCheckpoint(lockPath, acceptedBytes)
   // A writer can complete inside a moved-aside inode during this repair: the
   // entry snapshot read it as torn, so its rows never entered the merge.
@@ -1340,12 +1342,14 @@ export async function advanceTornLockRecoveryCheckpoint(
       })
     }
   }
-  const temporaryPath = `${tornLockRecoveryPath(lockPath)}.write-${process.pid}-${randomUUID()}`
+  const temporaryPath = toAbsolutePath(
+    `${tornLockRecoveryPath(lockPath)}.write-${process.pid}-${randomUUID()}`,
+  )
   try {
     await fs.writeFile(temporaryPath, bytes, 'utf-8')
     await fsyncPathOrThrow(temporaryPath)
     await fs.rename(temporaryPath, tornLockRecoveryPath(lockPath))
-    await fsyncPathOrThrow(dirname(lockPath))
+    await fsyncPathOrThrow(toAbsolutePath(dirname(lockPath)))
   } finally {
     await fs.rm(temporaryPath, { force: true }).catch(() => {})
   }

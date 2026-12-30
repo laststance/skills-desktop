@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
+import { toSkillCount } from '@/shared/types'
+
 import {
   getEmptyListMessage,
   shouldShowOrphanToggle,
@@ -237,9 +239,9 @@ describe('shouldShowOrphanToggle', () => {
     (selectedAgentId, orphanCount, expected) => {
       // Act + Assert — source view + at least one orphan → visible; agent
       // view or zero orphans → hidden (the pill owns the exit at 0 anyway).
-      expect(shouldShowOrphanToggle(selectedAgentId, orphanCount)).toBe(
-        expected,
-      )
+      expect(
+        shouldShowOrphanToggle(selectedAgentId, toSkillCount(orphanCount)),
+      ).toBe(expected)
     },
   )
 })

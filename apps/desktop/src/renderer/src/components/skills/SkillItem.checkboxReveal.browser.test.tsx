@@ -18,6 +18,7 @@ import '@/renderer/src/styles/globals.css'
 import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import type { FilesystemEntryIdentity, Skill } from '@/shared/types'
 import {
+  toUnixTimestampMs,
   toAbsolutePath,
   toFileSizeBytes,
   toSkillName,
@@ -43,8 +44,8 @@ const directoryIdentity: FilesystemEntryIdentity = {
   dev: 1,
   ino: 2,
   size: toFileSizeBytes(96),
-  ctimeMs: 3,
-  mtimeMs: 4,
+  ctimeMs: toUnixTimestampMs(3),
+  mtimeMs: toUnixTimestampMs(4),
 }
 
 /**

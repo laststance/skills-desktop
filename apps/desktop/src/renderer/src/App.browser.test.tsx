@@ -1,23 +1,21 @@
-import { toPixelWidth, toPixelHeight } from '@/shared/types'
-
 import { configureStore } from '@reduxjs/toolkit'
 import type React from 'react'
 import { Provider } from 'react-redux'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
+import '@/renderer/src/styles/globals.css'
 import {
   toBackgroundDisplayId,
   toBackgroundImageUrl,
 } from '@/shared/backgrounds'
-
-import '@/renderer/src/styles/globals.css'
 import {
   DEFAULT_BACKGROUND_CROP,
   type BackgroundSelection,
   type BackgroundSnapshot,
 } from '@/shared/backgrounds'
 import { DEFAULT_SETTINGS, type Settings } from '@/shared/settings'
+import { toPixelWidth, toPixelHeight } from '@/shared/types'
 
 import protectionReducer from './redux/slices/protectionSlice'
 import protectReducer from './redux/slices/protectSlice'

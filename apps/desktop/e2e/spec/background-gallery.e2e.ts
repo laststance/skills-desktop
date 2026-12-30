@@ -26,6 +26,7 @@ import {
 } from '@skills-desktop/unsplash-contract'
 import sharp from 'sharp'
 
+import { toBackgroundRequestId } from '../../src/shared/backgrounds'
 import type {
   BackgroundApplyInput,
   BackgroundApplySource,
@@ -155,7 +156,7 @@ async function applyFixture(
   const accepted = await rendererPage.evaluate(
     async (input) => window.electron.backgrounds.apply(input),
     {
-      requestId: randomUUID(),
+      requestId: toBackgroundRequestId(randomUUID()),
       source,
       crop,
       aspect: 'original',
@@ -449,7 +450,7 @@ galleryTest(
             crop: { x: 0, y: 0, width: 100, height: 100 },
             aspect: 'original',
           }),
-        randomUUID(),
+        toBackgroundRequestId(randomUUID()),
       )
       await expect
         .poll(async () => commit.evaluate((held) => held.isHeld()))
@@ -528,7 +529,7 @@ galleryTest(
       'directory',
     )
     const reply = await holdBackgroundApplyReply(electronApp)
-    const requestId = randomUUID()
+    const requestId = toBackgroundRequestId(randomUUID())
     const pendingReply = settingsWindow
       .evaluate(async (input) => window.electron.backgrounds.apply(input), {
         requestId,
@@ -636,7 +637,7 @@ galleryTest(
       const accepted = await settingsWindow.evaluate(
         async (input) => window.electron.backgrounds.apply(input),
         {
-          requestId: randomUUID(),
+          requestId: toBackgroundRequestId(randomUUID()),
           source: selected.source,
           crop: { x: 25, y: 25, width: 50, height: 50 },
           aspect: 'original',
@@ -730,7 +731,7 @@ galleryTest(
       const accepted = await settingsWindow.evaluate(
         async (input) => window.electron.backgrounds.apply(input),
         {
-          requestId: randomUUID(),
+          requestId: toBackgroundRequestId(randomUUID()),
           source: second.source,
           crop: { x: 25, y: 25, width: 50, height: 50 },
           aspect: 'original',
@@ -805,7 +806,7 @@ galleryTest(
             crop: { x: 0, y: 0, width: 100, height: 100 },
             aspect: 'original',
           }),
-        randomUUID(),
+        toBackgroundRequestId(randomUUID()),
       )
       await expect
         .poll(async () => publication.evaluate((held) => held.isHeld()))
@@ -864,7 +865,7 @@ galleryTest(
             crop: { x: 0, y: 0, width: 100, height: 100 },
             aspect: 'original',
           }),
-        randomUUID(),
+        toBackgroundRequestId(randomUUID()),
       )
       await expect
         .poll(async () => commit.evaluate((held) => held.isHeld()))

@@ -1,17 +1,3 @@
-import {
-  toPixelWidth,
-  toPixelHeight,
-  repositoryId,
-  toAbsolutePath,
-  toHttpUrl,
-  toSkillName,
-  toSymlinkCount,
-} from '@/shared/types'
-import {
-  toBackgroundDisplayId,
-  toBackgroundImageUrl,
-} from '@/shared/backgrounds'
-
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -24,8 +10,21 @@ import {
   DEFAULT_BACKGROUND_CROP,
   type BackgroundSnapshot,
 } from '@/shared/backgrounds'
+import {
+  toBackgroundDisplayId,
+  toBackgroundImageUrl,
+} from '@/shared/backgrounds'
 import { DEFAULT_SETTINGS } from '@/shared/settings'
 import type { Skill } from '@/shared/types'
+import {
+  toPixelWidth,
+  toPixelHeight,
+  repositoryId,
+  toAbsolutePath,
+  toHttpUrl,
+  toSkillName,
+  toSymlinkCount,
+} from '@/shared/types'
 
 // Replace the two routed panels with marker stubs so DetailPanel renders in
 // isolation — the real children fetch via IPC on mount, which is irrelevant to
@@ -206,8 +205,8 @@ describe('DetailPanel background credit', () => {
         title: 'Alpine lake',
         credit: {
           photographerName: 'Kellen Riggin',
-          photographerUrl: toHttpUrl('https://unsplash.com/@kellenriggin'),
-          photoUrl: toHttpUrl('https://unsplash.com/photos/alpine-lake'),
+          photographerUrl: 'https://unsplash.com/@kellenriggin',
+          photoUrl: 'https://unsplash.com/photos/alpine-lake',
         },
       },
     }

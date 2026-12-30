@@ -25,6 +25,7 @@ import {
 } from '@/renderer/src/redux/slices/bookmarkSlice'
 import { setBookmarkCategoryDeleteConfirmation } from '@/renderer/src/redux/slices/uiSlice'
 import { COLOR_PRESET_NAMES, THEME_PRESETS } from '@/shared/constants'
+import { toBookmarkCategoryId } from '@/shared/types'
 import type { SkillName } from '@/shared/types'
 
 interface EditorProps {
@@ -71,7 +72,11 @@ export function BookmarkCategoryEditor({
     apply(() =>
       dispatch(
         saveBookmarkCategory({
-          category: { id: category?.id ?? crypto.randomUUID(), name, color },
+          category: {
+            id: category?.id ?? toBookmarkCategoryId(crypto.randomUUID()),
+            name,
+            color,
+          },
           createFor: category ? undefined : skillName,
         }),
       ),

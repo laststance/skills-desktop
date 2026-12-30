@@ -8,6 +8,7 @@ import { TooltipProvider } from '@/renderer/src/components/ui/tooltip'
 import type { BookmarkForDetail } from '@/renderer/src/redux/slices/uiSlice'
 import type { RepositoryId, Skill } from '@/shared/types'
 import {
+  toBookmarkCategoryId,
   repositoryId,
   toAbsolutePath,
   toHttpUrl,
@@ -228,13 +229,17 @@ describe('BookmarkDetailModal categories', () => {
       await import('../../redux/slices/uiSlice')
     store.dispatch(
       saveBookmarkCategory({
-        category: { id: 'security', name: 'Security', color: 'retired-violet' },
+        category: {
+          id: toBookmarkCategoryId('security'),
+          name: 'Security',
+          color: 'retired-violet',
+        },
       }),
     )
     store.dispatch(
       assignBookmarkCategory({
         name: toSkillName('task'),
-        categoryId: 'security',
+        categoryId: toBookmarkCategoryId('security'),
       }),
     )
     store.dispatch(setSelectedBookmarkForDetail(toSkillName('task')))

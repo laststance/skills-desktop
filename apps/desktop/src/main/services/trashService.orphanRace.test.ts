@@ -20,7 +20,12 @@ import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest'
 
 import type { FilesystemEntryIdentity } from '@/shared/types'
-import { toAbsolutePath, toFileSizeBytes, toSkillName } from '@/shared/types'
+import {
+  toUnixTimestampMs,
+  toAbsolutePath,
+  toFileSizeBytes,
+  toSkillName,
+} from '@/shared/types'
 
 import { filesystemIdentityFromStats } from './filesystemIdentity'
 
@@ -45,8 +50,8 @@ const missingDirectoryIdentityForOrphanTests: FilesystemEntryIdentity = {
   dev: 1,
   ino: 1,
   size: toFileSizeBytes(96),
-  ctimeMs: 1,
-  mtimeMs: 1,
+  ctimeMs: toUnixTimestampMs(1),
+  mtimeMs: toUnixTimestampMs(1),
 }
 
 /**

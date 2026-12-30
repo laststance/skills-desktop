@@ -25,7 +25,7 @@ import type {
   FilesystemEntryIdentity,
   RemoveAllFromAgentResult,
 } from '@/shared/types'
-import { toAbsolutePath, toSkillName } from '@/shared/types'
+import { toUnixTimestampMs, toAbsolutePath, toSkillName } from '@/shared/types'
 
 const handleMock = vi.fn()
 const trashItemMock = vi.fn()
@@ -416,7 +416,7 @@ describe('skills:removeAllFromAgent handler', () => {
     const replacementIdentity = await reviewedIdentity(cursorDir)
     const staleIdentity: FilesystemEntryIdentity = {
       ...replacementIdentity,
-      ctimeMs: replacementIdentity.ctimeMs - 60_000,
+      ctimeMs: toUnixTimestampMs(replacementIdentity.ctimeMs - 60_000),
     }
 
     const { registerSkillsHandlers } = await import('./skills')

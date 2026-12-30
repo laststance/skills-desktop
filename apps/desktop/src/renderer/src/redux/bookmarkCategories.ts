@@ -1,18 +1,28 @@
 import { COLOR_PRESET_NAMES } from '@/shared/constants'
 import type { ThemePresetName } from '@/shared/constants'
+import { toBookmarkCategoryId } from '@/shared/types'
+import type { BookmarkCategoryId } from '@/shared/types'
 
 /** User-owned category. The raw color key survives removal of its swatch from the palette. */
 export interface BookmarkCategory {
-  id: string
+  id: BookmarkCategoryId
   name: string
   color: string
 }
 
 export const STARTER_CATEGORIES: BookmarkCategory[] = [
-  { id: 'code-review', name: 'Code Review', color: 'blue' },
-  { id: 'frontend-design', name: 'Frontend Design', color: 'rose' },
-  { id: 'planning', name: 'Planning', color: 'teal' },
-  { id: 'security', name: 'Security', color: 'violet' },
+  {
+    id: toBookmarkCategoryId('code-review'),
+    name: 'Code Review',
+    color: 'blue',
+  },
+  {
+    id: toBookmarkCategoryId('frontend-design'),
+    name: 'Frontend Design',
+    color: 'rose',
+  },
+  { id: toBookmarkCategoryId('planning'), name: 'Planning', color: 'teal' },
+  { id: toBookmarkCategoryId('security'), name: 'Security', color: 'violet' },
 ]
 
 /** All and Uncategorized occupy filter-only IDs, separate from the UUID of a custom category. */
@@ -32,7 +42,7 @@ export function bookmarkSwatch(key: string): ThemePresetName {
 export function categoryNameError(
   draft: string,
   categories: readonly BookmarkCategory[],
-  editingId?: string,
+  editingId?: BookmarkCategoryId,
 ): string | undefined {
   const name = draft.trim().toLowerCase()
   if (!name) return 'Enter a category name.'

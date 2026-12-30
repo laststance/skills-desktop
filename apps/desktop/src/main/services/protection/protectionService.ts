@@ -228,8 +228,9 @@ function leadsNowhere(error: unknown): boolean {
  * Compare two paths as macOS does, where `Rex` and `rex` are one place. Where they are
  * not, a guard too many is the smaller mistake.
  */
-function isSamePlace(one: string, other: string): boolean {
-  const fold = (path: string): string => path.normalize('NFC').toLowerCase()
+function isSamePlace(one: AbsolutePath, other: AbsolutePath): boolean {
+  const fold = (path: AbsolutePath): string =>
+    path.normalize('NFC').toLowerCase()
   return fold(one) === fold(other)
 }
 
@@ -254,7 +255,7 @@ async function findByPlace(
       )
     }
     const isPlace = parents.some((parent) =>
-      isSamePlace(place, join(parent, folderName)),
+      isSamePlace(place, toAbsolutePath(join(parent, folderName))),
     )
     if (isPlace) return record
   }
