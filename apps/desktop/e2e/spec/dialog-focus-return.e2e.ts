@@ -52,15 +52,19 @@ test('a dialog opened and closed with the keys alone puts the keyboard back on t
     // Act
     await actions.focus()
     await appWindow.keyboard.press('Enter')
-    const item = appWindow.getByRole('menuitem', { name: menuItem })
-    await expect(item).toBeVisible()
-    // The menu has fewer than ten items, so this always reaches the one we want.
-    for (let step = 0; step < 10; step += 1) {
-      if (await item.evaluate((element) => element === document.activeElement))
-        break
+    // Wait for the focus on every item: the menu moves it a moment after the key,
+    // and a second key before that would run past the item.
+    for (const name of [
+      'Reveal in Finder',
+      'Open in Terminal',
+      'Hide from sidebar',
+      'Cleanup missing skills...',
+      'Delete skills folder',
+    ]) {
+      await expect(appWindow.getByRole('menuitem', { name })).toBeFocused()
+      if (name === menuItem) break
       await appWindow.keyboard.press('ArrowDown')
     }
-    await expect(item).toBeFocused()
     await appWindow.keyboard.press(key)
     await expect(appWindow.getByRole('dialog')).toBeVisible()
     await appWindow.keyboard.press('Escape')
