@@ -1428,8 +1428,7 @@ describe('SkillItem card modifier clicks', () => {
   })
 
   test('takes keyboard focus out of the search box on an agent-view ⌘-click, so Esc and ⌘A reach the list', async () => {
-    // Arrange — agent view arms the "Copy to…" menu trigger, whose pointerdown
-    // keeps focus where it was; the user was typing in the search box
+    // Arrange — agent view; the user was typing in the search box
     const linkedSkill = makeSkill({
       name: toSkillName('task'),
       description: 'Task management skill',
@@ -1516,8 +1515,7 @@ describe('SkillItem card modifier clicks', () => {
   })
 
   test('moves the text caret out of the Inspector on an agent-view ⌘-click, so ⌘A ticks rows instead of selecting the file text', async () => {
-    // Arrange — agent view, and the caret was left in the Inspector's file
-    // text; the "Copy to…" menu trigger keeps a card press from moving it
+    // Arrange — agent view, and the caret was left in the Inspector's file text
     const linkedSkill = makeSkill({
       name: toSkillName('task'),
       description: 'Task management skill',
@@ -1556,7 +1554,8 @@ describe('SkillItem card modifier clicks', () => {
 
       // Assert
       expect(store.getState().skills.selectedSkillNames).toEqual(['task'])
-      expect(document.getSelection()?.anchorNode ?? null).toBeNull()
+      const caret = document.getSelection()?.anchorNode ?? null
+      expect(inspectorPane.contains(caret)).toBe(false)
     } finally {
       document.body.removeChild(inspectorPane)
     }
@@ -1875,6 +1874,148 @@ describe('SkillItem G-Stack badge click', () => {
   })
 })
 
+describe('SkillItem buttons with the keyboard in an agent view', () => {
+  // protects=keyboard users can act on a card after they pick an agent;
+  // fails_when=the card cancels the key, or the key opens the card's own menu;
+  // no_claim=no screen reader, and the dialogs themselves are not rendered here.
+  const linkedSkill = makeSkill({
+    symlinks: [
+      {
+        agentId: 'cursor',
+        agentName: 'Cursor',
+        status: 'valid',
+        targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
+        linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
+        isLocal: false,
+      },
+    ],
+  })
+  const localSkill = makeSkill({
+    path: toAbsolutePath('/home/user/.cursor/skills/task'),
+    isSource: false,
+    protectableFolders: [toAbsolutePath('/home/user/.cursor/skills/task')],
+    symlinks: [
+      {
+        agentId: 'cursor',
+        agentName: 'Cursor',
+        status: 'valid',
+        targetPath: toAbsolutePath('/home/user/.cursor/skills/task'),
+        linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
+        isLocal: true,
+        filesystemIdentity: directoryIdentity,
+      },
+    ],
+  })
+
+  async function renderAgentCard(skill: Skill) {
+    const { screen, store } = await renderSkillItem(skill)
+    const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
+    store.dispatch(fetchSkills.fulfilled([skill], 'req-id'))
+    store.dispatch(selectAgent('cursor'))
+    return { screen, store }
+  }
+
+  test.each([
+    { key: 'Enter', press: '{Enter}' },
+    { key: 'Space', press: ' ' },
+  ])('$key on Add opens Copy to…', async ({ press }) => {
+    // Arrange
+    const { screen, store } = await renderAgentCard(linkedSkill)
+    const add = screen.getByRole('button', { name: 'Add task to an agent' })
+    await expect.element(add).toBeVisible()
+    add.element().focus()
+
+    // Act
+    await userEvent.keyboard(press)
+
+    // Assert
+    expect(store.getState().skills.skillToCopy?.name).toBe('task')
+    expect(screen.getByRole('menu').query()).toBeNull()
+  })
+
+  test.each([
+    { key: 'Enter', press: '{Enter}' },
+    { key: 'Space', press: ' ' },
+  ])('$key on Unlink asks to unlink the skill', async ({ press }) => {
+    // Arrange
+    const { screen, store } = await renderAgentCard(linkedSkill)
+    const unlink = screen.getByRole('button', {
+      name: 'Unlink task from agent',
+    })
+    await expect.element(unlink).toBeInTheDocument()
+    unlink.element().focus()
+
+    // Act
+    await userEvent.keyboard(press)
+
+    // Assert
+    expect(store.getState().skills.skillToUnlink?.skill.name).toBe('task')
+    expect(screen.getByRole('menu').query()).toBeNull()
+  })
+
+  test.each([
+    { key: 'Enter', press: '{Enter}' },
+    { key: 'Space', press: ' ' },
+  ])('$key on Delete asks to delete the Local skill', async ({ press }) => {
+    // Arrange
+    const { screen, store } = await renderAgentCard(localSkill)
+    const deleteButton = screen.getByRole('button', {
+      name: 'Delete task from agent',
+    })
+    await expect.element(deleteButton).toBeInTheDocument()
+    deleteButton.element().focus()
+
+    // Act
+    await userEvent.keyboard(press)
+
+    // Assert
+    expect(store.getState().skills.skillToUnlink?.symlink.isLocal).toBe(true)
+    expect(screen.getByRole('menu').query()).toBeNull()
+  })
+
+  test('Space on the checkbox ticks the row, and a second Space unticks it', async () => {
+    // Arrange
+    const { screen, store } = await renderAgentCard(linkedSkill)
+    const checkbox = screen.getByRole('checkbox', { name: 'Select task' })
+    await expect.element(checkbox).toBeEnabled()
+    checkbox.element().focus()
+
+    // Act
+    await userEvent.keyboard(' ')
+
+    // Assert
+    expect(store.getState().skills.selectedSkillNames).toEqual(['task'])
+
+    // Act
+    await userEvent.keyboard(' ')
+
+    // Assert
+    expect(store.getState().skills.selectedSkillNames).toEqual([])
+    expect(screen.getByRole('menu').query()).toBeNull()
+  })
+
+  test.each([
+    { key: 'Enter', press: '{Enter}' },
+    { key: 'Space', press: ' ' },
+  ])('$key on Protect opens its dialog', async ({ press }) => {
+    // Arrange
+    const { screen, store } = await renderAgentCard(localSkill)
+    const shield = screen.getByRole('button', { name: 'Protect task' })
+    await expect.element(shield).toBeInTheDocument()
+    shield.element().focus()
+
+    // Act
+    await userEvent.keyboard(press)
+
+    // Assert
+    expect(store.getState().protection.dialogTarget).toEqual({
+      kind: 'skill',
+      name: 'task',
+    })
+    expect(screen.getByRole('menu').query()).toBeNull()
+  })
+})
+
 describe('SkillItem copy context menu', () => {
   test('stages the skill for copy when "Copy to…" is chosen from the right-click menu', async () => {
     // Arrange
@@ -2015,7 +2156,7 @@ describe('SkillItem protection', () => {
   test.each(['{Enter}', ' '])(
     'opens the Protect dialog and not the skill details on the key "%s"',
     async (key) => {
-      // Arrange — an agent view, where the card itself opens details on Enter
+      // Arrange
       const { screen, store } = await renderSkillItem(localSkill)
       store.dispatch(fetchSkills.fulfilled([localSkill], 'skills-request'))
       const shield = screen.getByRole('button', { name: 'Protect task' })

@@ -97,7 +97,7 @@ export function BookmarkCategoryEditor({
       <DialogContent
         className="max-w-sm"
         onCloseAutoFocus={restoreFocus}
-        // React also bubbles portaled editor keys through the agent card's menu trigger.
+        // Keep keys pressed in the editor away from the list's shortcuts.
         onKeyDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}

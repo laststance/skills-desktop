@@ -26,15 +26,6 @@ interface SourceLinkProps {
 }
 
 /**
- * Keep Return and Space on a control inside a card. In an agent view the card
- * is a menu trigger that cancels both keys, so neither control would activate.
- * Other keys still bubble to the list's shortcuts.
- */
-function keepActivationKeys(event: React.KeyboardEvent): void {
-  if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
-}
-
-/**
  * Display skill source. Three render modes from `getSourceLinkModel`:
  * - `local` — "Local" label, no interactive affordance.
  * - `text`  — source identifier, plain text (no URL to link to).
@@ -138,7 +129,6 @@ export const SourceLink = function SourceLink({
             <button
               type="button"
               onClick={handleFilterClick}
-              onKeyDown={keepActivationKeys}
               data-source-filter
               aria-label={`Filter skills by repository ${source}`}
               title={`${source}\nOption-click to exclude`}
@@ -152,7 +142,6 @@ export const SourceLink = function SourceLink({
             target="_blank"
             rel="noreferrer"
             onClick={handleExternalClick}
-            onKeyDown={keepActivationKeys}
             aria-label={`Open ${source} on GitHub`}
             className="shrink-0 text-muted-foreground hover:text-foreground transition-colors inline-flex items-center rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
