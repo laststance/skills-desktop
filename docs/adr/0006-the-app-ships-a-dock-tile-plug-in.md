@@ -39,7 +39,8 @@ app quits.
   goes back to the default icon on quit. Opening the new version, a new login,
   `lsregister -f` and Options > Keep in Dock do not change that. Removing the app from
   the Dock and dragging it in again from Applications does, at once. The app must not
-  edit the settings of the Dock or restart it, so the release notes have to say this.
+  edit the settings of the Dock or restart it, so the release notes and a line below the
+  picker say this. The owner decided on 2026-12-30 to ship it that way.
 - **What macOS tells the user.** `Dock Tile Extension Added` appears after the
   update. The plug-in can be turned off in System Settings > General > Login Items &
   Extensions.

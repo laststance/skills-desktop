@@ -504,6 +504,8 @@ verification status and any remaining native/provider gates belong in
 - Tiles fill the row (`minmax(96px, 1fr)`, 12px gap). The checked tile has the primary
   border and ring, like a photo in the background gallery; the focused tile has the
   focus outline.
+- The help line below the tiles says how to keep the icon after quit when an older
+  version put the app in the Dock.
 - A Dock image has a transparent margin: 412px of picture in 512px. Without it the
   icon is larger than its neighbours while the app runs. Thumbnails have no margin.
 

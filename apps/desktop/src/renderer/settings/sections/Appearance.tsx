@@ -384,6 +384,12 @@ export const Appearance = function Appearance(): React.ReactElement {
         description="Shown in the Dock and the app switcher. Finder keeps the default icon."
       >
         <AppIconPicker />
+        {/* The Dock never looks for the plug-in of an app that an older version
+            put there: docs/adr/0006. */}
+        <p className="mt-3 text-settings-description text-muted-foreground">
+          If the default icon comes back when you quit, remove Skills Desktop
+          from the Dock once and drag it in again from Applications.
+        </p>
       </SectionRow>
     </SectionFrame>
   )
