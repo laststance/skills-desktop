@@ -43,6 +43,9 @@ import {
   writeSettingsFile,
 } from '../helpers/settings-file'
 
+// One test applies up to four backgrounds, and each may take 15s (see `applyFixture`).
+test.describe.configure({ timeout: 90_000 })
+
 const galleryTest = test.extend<{
   settingsWindow: Page
   imagePath: string
@@ -192,9 +195,6 @@ function persistedSettings(isolatedHome: string) {
 galleryTest(
   'applies all four offline built-ins across windows and adjusts default opacity only once',
   async ({ electronApp, appWindow, settingsWindow, isolatedHome }) => {
-    // Prepares four full-size images in turn.
-    test.setTimeout(60_000)
-
     // Arrange
     const catalog = await settingsWindow.evaluate(async () =>
       window.electron.backgrounds.list(),
