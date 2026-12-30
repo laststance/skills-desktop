@@ -33,7 +33,7 @@ import { filesystemIdentityFromStats } from './filesystemIdentity'
 import { parseSkillMetadata } from './metadataParser'
 import { collectSkillFolders } from './protection/protectableFolders'
 import { findProtectedPaths } from './protection/protectionService'
-import { buildUniqueDirNameIndex } from './skillLockService'
+import { buildUniqueDirNameIndex, findSkillLockPath } from './skillLockService'
 import { readRecordedSkills } from './skillManager/lockFile'
 import { sanitizeName } from './skillManager/skillLayout'
 import { isValidSkillDir } from './skillValidation'
@@ -771,10 +771,11 @@ export async function getSourceStats(): Promise<SourceStats> {
   // and a shared catch would have thrown away the `unreadable` fact and
   // rendered the folder as an honest-looking "0 skills" — the exact lie this
   // function exists to stop telling.
-  const [listing, stats, totalBytes] = await Promise.all([
+  const [listing, stats, totalBytes, skillLockPath] = await Promise.all([
     listSourceSkillDirs({ includeLinkedSkills: true }),
     stat(SOURCE_DIR).catch(() => null),
     calculateDirectorySize(SOURCE_DIR),
+    findSkillLockPath(),
   ])
 
   return {
@@ -790,6 +791,7 @@ export async function getSourceStats(): Promise<SourceStats> {
     lastModified: toIsoTimestamp((stats?.mtime ?? new Date()).toISOString()),
     // The one place a "0 skills" reading is a lie gets to say so.
     isUnreadable: listing.status === 'unreadable',
+    skillLockPath,
   }
 }
 

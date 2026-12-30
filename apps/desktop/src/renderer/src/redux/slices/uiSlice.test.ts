@@ -1710,6 +1710,7 @@ describe('uiSlice source stats refresh', () => {
     skillCount: toSkillCount(15),
     totalSize: toHumanFileSize('2.4 MB'),
     lastModified: toIsoTimestamp('2026-04-10T08:00:00.000Z'),
+    skillLockPath: null,
   } satisfies SourceStats
 
   test('spins the Refresh button while the source-stats request is in flight', async () => {

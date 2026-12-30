@@ -113,6 +113,8 @@ declare global {
         pruneLockEntries: (
           options: PruneLockEntriesOptions,
         ) => Promise<PruneLockEntriesResult>
+        // The skill lock as text, for the dialog of the source folder card.
+        readSkillLock: () => Promise<SkillFileRead>
       }
       protection: ProtectionApi
       agents: {

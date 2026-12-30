@@ -28,6 +28,7 @@ describe('IPC contract alignment', () => {
       [IPC_CHANNELS.FILES_READ]: true,
       [IPC_CHANNELS.FILES_READ_BINARY]: true,
       [IPC_CHANNELS.SKILLS_LOCK_SCAN_STALE]: true,
+      [IPC_CHANNELS.SKILLS_LOCK_READ]: true,
       [IPC_CHANNELS.SKILLS_LOCK_PRUNE]: true,
       [IPC_CHANNELS.PROTECTION_CHECK]: true,
       [IPC_CHANNELS.PROTECTION_PROTECT]: true,
@@ -76,7 +77,8 @@ describe('IPC contract alignment', () => {
     // Assert
     // Detailed listing/read are allowlist-validated; cancellation is sender/frame and generation scoped.
     // Protect takes no path except the ones a fresh scan lists as protectable; every other call names a record by id.
-    expect(invokeChannelKeys).toHaveLength(55)
+    // The skill lock read takes no argument and never writes.
+    expect(invokeChannelKeys).toHaveLength(56)
   })
 
   test('forces a review by tripping when a push-event channel is added or removed', () => {

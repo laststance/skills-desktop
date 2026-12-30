@@ -45,7 +45,9 @@ import {
   toAbsolutePath,
   toAgentCount,
   toDataUrl,
+  toFileExtension,
   toFileName,
+  toLineCount,
   toFileSizeBytes,
   toIsoTimestamp,
   toMimeType,
@@ -572,6 +574,16 @@ export function installStorybookElectronMock(): void {
         unprunable: [],
       }),
       pruneLockEntries: async () => ({ pruned: [], skipped: [], failed: [] }),
+      readSkillLock: async () => ({
+        status: 'ready' as const,
+        kind: 'text' as const,
+        data: {
+          name: toFileName('.skill-lock.json'),
+          content: '{\n  "version": 3,\n  "skills": {}\n}\n',
+          extension: toFileExtension('.json'),
+          lineCount: toLineCount(5),
+        },
+      }),
     },
     agents: {
       getAll: async () => storyAgents,
