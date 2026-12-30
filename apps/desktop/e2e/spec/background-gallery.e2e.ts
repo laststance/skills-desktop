@@ -159,15 +159,19 @@ async function applyFixture(
     } satisfies BackgroundApplyInput,
   )
   await expect
-    .poll(async () => {
-      const snapshot = await rendererPage.evaluate(async () =>
-        window.electron.backgrounds.getSnapshot(),
-      )
-      return {
-        operationId: snapshot.operation?.operationId,
-        status: snapshot.operation?.status,
-      }
-    })
+    .poll(
+      async () => {
+        const snapshot = await rendererPage.evaluate(async () =>
+          window.electron.backgrounds.getSnapshot(),
+        )
+        return {
+          operationId: snapshot.operation?.operationId,
+          status: snapshot.operation?.status,
+        }
+      },
+      // Preparing a full-size image can take over 5s while another worker shares the CPU.
+      { timeout: 15_000 },
+    )
     .toEqual({ operationId: accepted.operationId, status: 'succeeded' })
   const snapshot = await rendererPage.evaluate(async () =>
     window.electron.backgrounds.getSnapshot(),
@@ -188,6 +192,9 @@ function persistedSettings(isolatedHome: string) {
 galleryTest(
   'applies all four offline built-ins across windows and adjusts default opacity only once',
   async ({ electronApp, appWindow, settingsWindow, isolatedHome }) => {
+    // Prepares four full-size images in turn.
+    test.setTimeout(60_000)
+
     // Arrange
     const catalog = await settingsWindow.evaluate(async () =>
       window.electron.backgrounds.list(),

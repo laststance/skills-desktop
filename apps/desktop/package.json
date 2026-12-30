@@ -16,9 +16,10 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "build:e2e": "E2E_BUILD=1 electron-vite build",
-    "test:e2e": "pnpm build:e2e && playwright test --config=e2e/playwright.config.ts",
-    "test:e2e:real-fs": "pnpm build:e2e && playwright test --config=e2e/playwright.real-fs.config.ts",
-    "test:e2e:headed": "pnpm build:e2e && playwright test --config=e2e/playwright.config.ts --headed",
+    "test:e2e": "pnpm build:e2e && bunx --bun playwright test --config=e2e/playwright.config.ts",
+    "test:e2e:warm": "bunx --bun playwright test --config=e2e/playwright.config.ts",
+    "test:e2e:real-fs": "pnpm build:e2e && bunx --bun playwright test --config=e2e/playwright.real-fs.config.ts",
+    "test:e2e:headed": "pnpm build:e2e && bunx --bun playwright test --config=e2e/playwright.config.ts --headed",
     "test:release:macos-window": "node scripts/verify-macos-window-rendering.mjs",
     "test:packaged:backgrounds": "node scripts/verify-packaged-backgrounds.mjs",
     "storybook": "storybook dev -p 6006",
@@ -31,8 +32,8 @@
     "release:prepare-assets": "node scripts/prepare-release-assets.mjs",
     "release:bump-website": "node scripts/bump-website-downloads.mjs",
     "release:verify": "node scripts/verify-release.mjs",
-    "test:e2e:matrix": "pnpm build:e2e && playwright test --config=e2e/playwright.matrix.config.ts",
-    "test:e2e:matrix:warm": "playwright test --config=e2e/playwright.matrix.config.ts"
+    "test:e2e:matrix": "pnpm build:e2e && bunx --bun playwright test --config=e2e/playwright.matrix.config.ts",
+    "test:e2e:matrix:warm": "bunx --bun playwright test --config=e2e/playwright.matrix.config.ts"
   },
   "dependencies": {
     "@laststance/redux-storage-middleware": "catalog:",
