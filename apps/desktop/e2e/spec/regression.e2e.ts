@@ -723,8 +723,8 @@ test('broken symlinks show up as orphan skill rows in the list (regression #127)
 /**
  * v0.16.0 — Sidebar truncate invariant (regression a541de9).
  *
- * The Sidebar `<aside aria-label="Agent sidebar" class="w-68">` measures 272px
- * (Tailwind v4 auto-generates `w-68` as `width: 17rem`). Inside it, Radix's
+ * The Sidebar `<aside aria-label="Agent sidebar">` measures 272px until the user
+ * drags its edge. Inside it, Radix's
  * `<ScrollArea>` injects a wrapper `<div style="min-width: 100%; display:
  * table">` between `ScrollAreaPrimitive.Viewport` and our content. `display:
  * table` makes the wrapper grow to its `min-content` width when any descendant

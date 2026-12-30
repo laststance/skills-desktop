@@ -244,6 +244,7 @@ export interface IpcEventContract {
   'backgrounds:changed': BackgroundSnapshot
   'theme:changed': ThemeState
   'view:toggleInspector': void
+  'view:resetSidebarWidth': void
   'activity:changed': ActivityEvent[]
 }
 

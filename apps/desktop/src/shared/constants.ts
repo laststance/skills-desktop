@@ -1340,8 +1340,8 @@ export const KEYBINDINGS = [
 }[]
 
 /**
- * Pixel floor for both resizable panels — equals the default 50/50 split at
- * the 800px minimum window: (800 content − 272px sidebar) / 2 = 264. A pixel
+ * Pixel floor for the list pane and the Inspector — equals the default 50/50
+ * split at the 800px minimum window: (800 content − 272px sidebar) / 2 = 264. A pixel
  * floor (not a percent) so the list header's compact tier and the detail
  * panel's metrics are never squeezed below their designed width; percent
  * floors shrink with the window.
@@ -1350,12 +1350,24 @@ export const KEYBINDINGS = [
  * Separator can't move — that's intended; there is no spare room to give. If
  * a future change pushes the sum past the group width, the library degrades
  * silently to proportional below-floor sizing (no error is thrown), so keep
- * `2 × PANEL_MIN_WIDTH_PX ≤ minWidth − sidebar`. The math assumes a 16px root
- * rem at 100% zoom (the sidebar is `w-68`); the floor is in CSS pixels, so
- * the app's zoomIn/zoomOut menu roles shrink the CSS viewport and panels
- * degrade proportionally under zoom — accepted for a desktop utility.
+ * `2 × PANEL_MIN_WIDTH_PX ≤ minWidth − SIDEBAR_DEFAULT_WIDTH_PX`. A wider
+ * sidebar gives way first, see {@link SIDEBAR_MAX_WIDTH_PX}. The floor is in CSS
+ * pixels, so the app's zoomIn/zoomOut menu roles shrink the CSS viewport and
+ * panels degrade proportionally under zoom — accepted for a desktop utility.
  */
 export const PANEL_MIN_WIDTH_PX = 264
+
+/** Smallest sidebar: an agent name keeps about 40px next to its counts. */
+export const SIDEBAR_MIN_WIDTH_PX = 240
+
+/** Sidebar width until the user drags its edge, and after a reset. */
+export const SIDEBAR_DEFAULT_WIDTH_PX = 272
+
+/**
+ * Largest sidebar. The longest agent name fits at about 330px. A narrow window
+ * allows less, because the other panes keep {@link PANEL_MIN_WIDTH_PX} each.
+ */
+export const SIDEBAR_MAX_WIDTH_PX = 480
 
 /**
  * Width every skill card keeps before List and Tree add one more column. It

@@ -26,6 +26,7 @@ Skills Desktop provides a GUI to manage and monitor the skills already on your M
 - **73 AI Agents Supported** - Auto-detects Claude Code, Cursor, Codex, Gemini CLI, and more
 - **Symlink Status Visualization** - Valid (✓), Broken (◐), Inaccessible (!), Missing (○) indicators
 - **Skills in Columns** - List and Tree fill the window with up to four columns. Hide the Inspector on the right (⌃⌘I) to give its space to the skills
+- **Resizable Sidebar** - Drag its edge to read long agent names. Double-click the edge, or use View > Reset Sidebar Width, to go back
 - **Protect** - Block deletion of the skills you wrote yourself, also from Terminal and AI agents, and keep backups of them. See [Protect your own skills](#protect-your-own-skills)
 - **Customizable Dashboard** - Widget-based home view with skill stats, symlink health, agent coverage, and bookmarks — drag, resize, and arrange across multiple pages
 - **54 Themes** - 34 OKLCH color themes (17 hues × light/dark) + 2 pure neutral + 18 tinted neutral

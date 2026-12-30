@@ -166,6 +166,7 @@ declare global {
       }
       view: {
         onToggleInspector: (callback: () => void) => () => void
+        onResetSidebarWidth: (callback: () => void) => () => void
       }
       activity: {
         list: (options?: ActivityListOptions) => Promise<ActivityEvent[]>

@@ -184,6 +184,7 @@ describe('FileContent Markdown modes', () => {
         lastSeenVersion: null,
         inspectorOpen: true,
         inspectorWidthPx: null,
+        sidebarWidthPx: null,
       }),
     )
 

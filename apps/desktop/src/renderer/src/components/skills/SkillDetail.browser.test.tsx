@@ -216,6 +216,7 @@ async function renderSkillDetail(
         lastSeenVersion: null,
         inspectorOpen: true,
         inspectorWidthPx: null,
+        sidebarWidthPx: null,
         hydrated: true,
       },
       agents: {

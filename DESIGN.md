@@ -261,7 +261,7 @@ The base grid is 4px. Keep spacing small but breathable.
 
 Layout structure:
 
-- Sidebar: fixed `w-68` (272px) in the main app.
+- Sidebar: 272px in the main app until the user drags its edge, 240 to 480px.
 - Settings sidebar: compact `w-50` (200px).
 - Main content: the flexible, scan-first skill list. It has no tab bar.
 - Detail Inspector: right panel for selected skill detail or dashboard widgets.
@@ -271,18 +271,33 @@ Layout structure:
 
 Panel resizing:
 
-- The two resizable panes (list column, Detail Inspector) share a **pixel
-  floor of 264px** each — the width the default 50/50 split gives them at the
+- Two edges can be dragged: between the sidebar and the list, and between the list
+  and the Inspector. The sidebar is in an outer group, and the list and the
+  Inspector are in a group inside it, so each edge moves only its own two panes.
+- The list and the Inspector share a **pixel floor of 264px** each — the width the default 50/50 split gives them at the
   800px minimum window. A percentage floor would shrink with the window and
   let the list header's compact tier and detail metrics get crushed; at
   exactly-minimum windows the floors consume the whole group, so the split is
   immovable there by design (there is no room to give). Never lower the floor;
   if either pane's floor is raised, keep `2 × floor ≤ window minWidth − 272px
-sidebar` or the library silently proportion-shrinks both below floor.
+default sidebar` or the library silently proportion-shrinks both below floor.
 - The Inspector keeps the pixel width the user gave it, and a wider window gives
   the new space to the skills. Until the user drags the separator, the split is
   half and half at every window size. A double-click on the separator goes back
   to half.
+
+- The sidebar gives way first. Its largest width is what the other open panes
+  leave, at most 480px. A narrow window or an opened Inspector shows less of it,
+  and the width the user chose comes back with the space. Only the user changes
+  the saved width, never a window resize.
+- An edge between panes is `ResizeSeparator`: 8px wide over the pane on its right,
+  without taking space, so it leaves the scrollbar on its left alone. It draws a 2px
+  line on the border: `primary/50` on hover, `primary` while dragging, `ring` with
+  the keyboard focus, nothing otherwise.
+- Its tooltip says `Drag to resize, double-click to reset`. People do not find a
+  double-click on their own, so `View > Reset Sidebar Width` does the same.
+- An edge moves with `←` and `→` by 5% of its group, and with `Home` and `End` to its
+  limits. `Enter` does nothing on the sidebar edge.
 
 Hiding the Inspector:
 

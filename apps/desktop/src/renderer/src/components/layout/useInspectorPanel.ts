@@ -26,6 +26,9 @@ import { OPEN_OVERLAY_SELECTOR } from './openOverlay'
 /** Names the Inspector in the layouts that `react-resizable-panels` reports. */
 export const INSPECTOR_PANEL_ID = 'inspector'
 
+/** Tells its separator from the one of the sidebar, which stays when the Inspector goes. */
+export const INSPECTOR_SEPARATOR_ID = 'inspector-separator'
+
 /** Props that {@link App} spreads on the panel group, the separator and the Inspector panel. */
 interface InspectorPanel {
   isOpen: boolean
@@ -45,7 +48,7 @@ interface InspectorPanel {
 function isFocusLostWithInspector(): boolean {
   const { activeElement } = document
   return (
-    activeElement?.getAttribute('role') === 'separator' ||
+    activeElement?.id === INSPECTOR_SEPARATOR_ID ||
     isInspectorFocused(activeElement, null)
   )
 }

@@ -12,7 +12,8 @@ import { useAppSelector } from '@/renderer/src/redux/hooks'
 import { selectBookmarkItems } from '@/renderer/src/redux/slices/bookmarkSlice'
 
 /**
- * Left sidebar component (272px / w-68)
+ * Left sidebar component. It fills its panel in {@link App}, which is 272px wide
+ * until the user drags its edge.
  * Contains app header, source card, and agents list
  */
 export const Sidebar = function Sidebar(): React.ReactElement {
@@ -21,7 +22,7 @@ export const Sidebar = function Sidebar(): React.ReactElement {
   return (
     <aside
       aria-label="Agent sidebar"
-      className="w-68 shrink-0 border-r border-border bg-card flex flex-col"
+      className="w-full border-r border-border bg-card flex flex-col"
     >
       <SidebarHeader />
       <Separator />

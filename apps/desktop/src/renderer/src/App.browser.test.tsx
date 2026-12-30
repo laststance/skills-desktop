@@ -31,7 +31,10 @@ const backgroundState = vi.hoisted(() => {
 })
 beforeEach(() => {
   vi.stubGlobal('electron', {
-    view: { onToggleInspector: () => () => undefined },
+    view: {
+      onToggleInspector: () => () => undefined,
+      onResetSidebarWidth: () => () => undefined,
+    },
   })
   panelCalls.minSizes = []
   panelCalls.defaultSizes = []
@@ -87,9 +90,7 @@ vi.mock('./components/layout/MainContent', () => ({
 }))
 
 vi.mock('./components/layout/Sidebar', () => ({
-  // Keep the real width class so the floor-invariant test measures the
-  // sidebar's rendered CSS width instead of hard-coding 272.
-  Sidebar: () => <aside aria-label="Agent sidebar" className="w-68" />,
+  Sidebar: () => <aside aria-label="Agent sidebar" className="w-full" />,
 }))
 
 vi.mock('./components/layout/SkillDetailDialog', () => ({
@@ -104,6 +105,9 @@ vi.mock('./components/ui/tooltip', () => ({
   TooltipProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
+  Tooltip: () => null,
+  TooltipContent: () => null,
+  TooltipTrigger: () => null,
 }))
 
 // Layout tests isolate file IO; real cache and navigation are exercised by Tree/preview specs.
@@ -165,31 +169,19 @@ async function renderAppWithSettings(settings: Partial<Settings>) {
 }
 
 describe('App window surface', () => {
-  test('gives both resizable panels the 264px pixel floor so a drag can never crush the list header or detail metrics', async () => {
+  test('gives the list and the Inspector the 264px pixel floor so a drag can never crush the list header or detail metrics', async () => {
     // Arrange + Act
     await renderAppWithSettings({})
-    // Assert — hard-coded 264: the regression this guards is `minSize="20%"`
+    // Assert — hard-coded: the regression this guards is `minSize="20%"`
     // allowing ~106px panels at the 800px minimum window. Re-renders must not
     // pass extra panels, and the 50/50 default split is pinned alongside.
-    expect(panelCalls.minSizes).toEqual([264, 264])
-    expect(panelCalls.defaultSizes).toEqual(['50%', '50%'])
-    // The floors must stay satisfiable at the minimum window. Measure the
-    // sidebar's rendered CSS width instead of hard-coding 272 so a root rem
-    // or utility change makes this fail (poll: globals.css lands a tick late).
-    await expect
-      .poll(
-        () =>
-          document
-            .querySelector('[aria-label="Agent sidebar"]')
-            ?.getBoundingClientRect().width,
-      )
-      .toBeGreaterThan(0)
-    const sidebar = document.querySelector('[aria-label="Agent sidebar"]')
-    if (!sidebar) throw new Error('Agent sidebar not rendered')
-    const sidebarWidth = sidebar.getBoundingClientRect().width
-    // 2 floors + measured sidebar must fit the 800px content minimum
-    // (the Separator is 0px: flexBasis auto + flexGrow 0).
-    expect(2 * 264 + sidebarWidth).toBeLessThanOrEqual(800)
+    // In order: the sidebar, the panel beside it, the list, the Inspector.
+    expect(panelCalls.minSizes).toEqual([240, 528, 264, 264])
+    expect(panelCalls.defaultSizes).toEqual([272, undefined, '50%', '50%'])
+    // The floors must stay satisfiable at the minimum window: 2 floors + the
+    // default sidebar must fit the 800px content minimum (no separator takes space).
+    const [sidebarWidth] = panelCalls.defaultSizes
+    expect(2 * 264 + Number(sidebarWidth)).toBeLessThanOrEqual(800)
   })
 
   test('adds a single image behind all panes without replacing their mounted content when layout or opacity changes', async () => {

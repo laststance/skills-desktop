@@ -46,7 +46,7 @@ vi.mock('./components/layout/SkillDetailDialog', () => ({
   SkillDetailDialog: () => null,
 }))
 vi.mock('./components/layout/Sidebar', () => ({
-  Sidebar: () => <aside aria-label="Agent sidebar" className="w-68" />,
+  Sidebar: () => <aside aria-label="Agent sidebar" className="w-full" />,
 }))
 vi.mock('./components/background/BackgroundCanvas', () => ({
   BackgroundCanvas: () => null,
@@ -78,6 +78,7 @@ beforeEach(async () => {
         pressMenuShortcut = callback
         return () => undefined
       },
+      onResetSidebarWidth: () => () => undefined,
     },
   })
 })
@@ -119,6 +120,7 @@ async function renderApp(
         lastSeenVersion: null,
         inspectorOpen: true,
         inspectorWidthPx: null,
+        sidebarWidthPx: null,
         hydrated: true,
         ...saved,
       },
@@ -139,16 +141,18 @@ async function renderApp(
   return { store, screen, resizeWindow }
 }
 
-/** Widths of the list pane and the Inspector, in whole pixels. */
+/** Widths of the list pane and the Inspector, in whole pixels: the panels of the inner group. */
 function readPanes(): number[] {
   return Array.from(
-    document.querySelectorAll('[data-group] [data-panel]'),
+    document.querySelectorAll('[data-group] [data-group] [data-panel]'),
     (pane) => Math.round(pane.getBoundingClientRect().width),
   )
 }
 
 function getSeparator(): HTMLElement {
-  const separator = document.querySelector('[role="separator"]')
+  const separator = document.querySelector(
+    '[role="separator"][aria-label="Resize Inspector"]',
+  )
   if (!(separator instanceof HTMLElement))
     throw new Error('separator is not rendered')
   return separator
@@ -223,9 +227,10 @@ describe('hiding and showing the Inspector', () => {
   })
 
   test.each([
-    // 422px and 394px beside the sidebar: too little for two panes of 264px
-    { windowWidthPx: 694, halfPx: 211, wholePx: 422 },
-    { windowWidthPx: 666, halfPx: 197, wholePx: 394 },
+    // Too little for two panes of 264px, so the sidebar shrinks from 272px to its
+    // smallest 240px. Alone, the list has room beside the whole sidebar.
+    { windowWidthPx: 694, halfPx: 227, wholePx: 422 },
+    { windowWidthPx: 666, halfPx: 213, wholePx: 394 },
   ])(
     'gives the whole space to the list in a $windowWidthPx px window, where both panes are below 264px',
     async ({ windowWidthPx, halfPx, wholePx }) => {
@@ -472,7 +477,7 @@ describe('the saved width in other window sizes', () => {
     resizeWindow(666)
 
     // Assert
-    await expect.poll(readPanes).toEqual([197, 197])
+    await expect.poll(readPanes).toEqual([213, 213])
     expect(store.getState().rendererPreferences.inspectorOpen).toBe(true)
     expect(store.getState().rendererPreferences.inspectorWidthPx).toBe(400)
 
