@@ -10,7 +10,7 @@ const PALETTE_CLASS =
   /\b(?:text|bg|border(?:-[trblxyse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|divide|shadow|placeholder|caret|accent|decoration)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|[1-9]00|950)\b/g
 
 /** A text size that ignores the scale. The preview scales its sizes in `em`. */
-const FIXED_TEXT_SIZE = /\btext-\[[\d.]+(?:px|rem)\]/g
+const FIXED_TEXT_SIZE = /\btext-\[(?:length:)?[\d.]+(?:px|rem)\]/g
 
 /**
  * Colors with one use each: a token would only rename them. A second use of the
@@ -79,6 +79,7 @@ test('names the file and the line of a palette color or a fixed size', () => {
     '<p className="text-sm">',
     '<p className="hover:text-amber-400/70 text-[11px]">',
     '<p className="border-l-emerald-400 text-[0.85em] text-needs-review">',
+    '<p className="text-[length:0.7rem] text-[length:inherit]">',
   ].join('\n')
 
   // Act
@@ -89,6 +90,7 @@ test('names the file and the line of a palette color or a fixed size', () => {
     'src/components/Example.tsx:2 text-amber-400',
     'src/components/Example.tsx:2 text-[11px]',
     'src/components/Example.tsx:3 border-l-emerald-400',
+    'src/components/Example.tsx:4 text-[length:0.7rem]',
   ])
 })
 
