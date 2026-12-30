@@ -290,6 +290,13 @@ The scan drops the record when every one of those symlinks waits for a [protecte
 
 Missing-link recovery is separate from orphan cleanup. The agent menu's "Cleanup missing skills..." uses `sync:preview` / `sync:execute` with a required `agentId` to recreate only that agent's missing source-skill links. Existing symlinks and real folders are preserved. Global Sync and conflict replacement are unavailable; malformed or legacy requests are rejected before execution.
 
+### Skill Lock
+
+`View .skill-lock.json` on the source folder card opens the skill lock of the skills CLI in a read-only dialog: its path, the text with line numbers in the code theme from Settings, and `Copy`. The button is there only while the file is; launch and Refresh look for it.
+
+- `SourceStats.skillLockPath` holds the path, or `null`. The path is `$XDG_STATE_HOME/skills/.skill-lock.json` when that variable is set, else `~/.agents/.skill-lock.json`, as in the skills CLI.
+- `skills:lock:read` takes no argument, so the renderer cannot choose the file. It follows a symlink, reads text up to 512 KB, and never parses, repairs or writes.
+
 ### Skill Metadata
 
 Each skill displays:
@@ -699,7 +706,7 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │   │   │   ├── sync.ts           # Sync handlers (agent-scoped via `agentId`)
 │   │   │   │   │   ├── settings.ts       # settings:get / set / open IPC
 │   │   │   │   │   ├── protection.ts     # Protect: check, protect, repair, restore, unprotect
-│   │   │   │   │   └── skillLock.ts      # Stale lock entry scan / prune
+│   │   │   │   │   └── skillLock.ts      # Stale lock entry scan / prune, and the lock as text
 │   │   │   │   ├── updater.ts
 │   │   │   │   ├── constants.ts
 │   │   │   │   └── services/
@@ -1033,6 +1040,6 @@ Internal IDs map to CLI identifiers via `AGENT_DEFINITIONS`:
 - Tree hierarchy is skill → relative directory → previewable file. Search remains skill-metadata search: children never bypass a hidden root. Filename/content search and repository grouping are deferred.
 - Root label/Enter inspects the skill. Disclosure/Right expands; Left collapses or moves to the parent. Up/Down/Home/End move keyboard focus only. Directories toggle with Enter/Space; files open in the temporary Files tab of the Inspector or, while it is hidden, of the details modal.
 - Root Space, checkbox and Command-click toggle eligible bulk selection; Shift extends the range across filtered eligible roots. Command-A/Escape retain the existing Installed shortcuts. Descendants are never bulk mutation targets. Shift-F10 opens the root actions menu; Tab leaves the tree.
-- List/Tree switching preserves search, filters, inspected file and bulk selection. First Tree entry reveals the current visible file without moving keyboard focus. Collapse all cancels a pending reveal and performs no filesystem work.
+- List/Tree switching preserves search, filters, inspected file and bulk selection. First Tree entry reveals the current visible file without moving keyboard focus. Collapse all appears in Tree only, cancels a pending reveal and performs no filesystem work.
 - Loading, empty, partial, missing, denied, size/depth limits and transient failure states are distinct. Retry is manual and keeps a readable subset. Missing roots require Rescan; fixed limits do not invite ineffective retries.
 - The view choice persists in renderer preferences with per-field cross-window merge and failed-write retry. Tree rendering failures offer Try again or Use List while leaving the Inspector usable.

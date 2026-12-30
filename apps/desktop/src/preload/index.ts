@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('electron', {
     scanStaleLockEntries: async () => typedInvoke('skills:lock:scanStale'),
     pruneLockEntries: async (options: PruneLockEntriesOptions) =>
       typedInvoke('skills:lock:prune', options),
+    readSkillLock: async () => typedInvoke('skills:lock:read'),
   },
   // Protect API. Main owns the permissions, the records and the backups; the
   // renderer asks for the state again after every change.

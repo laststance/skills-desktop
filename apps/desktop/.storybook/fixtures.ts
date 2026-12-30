@@ -280,6 +280,7 @@ export const storySourceStats: SourceStats = {
   skillCount: toSkillCount(storySkills.length),
   totalSize: toHumanFileSize('4.8 MB'),
   lastModified: toIsoTimestamp(now),
+  skillLockPath: toAbsolutePath('/Users/raphtalia/.agents/.skill-lock.json'),
 }
 
 export const storySkillFiles: SkillFile[] = [

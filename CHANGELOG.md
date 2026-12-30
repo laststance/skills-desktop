@@ -19,6 +19,7 @@
 - The edge of the panel on the right shows a line under the pointer and says what it does: drag to resize, double-click to reset. Before, only the pointer changed its shape.
 - See exactly what a delete removed. The message after a delete or a bulk unlink has a `View` button that opens a list with the full path of every item, what was kept, and what could not be deleted. You can filter and copy the paths, and undo a skill delete from the list.
 - Exclude repositories from the Installed list and search. The repository menu now has Include and Exclude modes and a `Local` row for skills with no recorded repository, and Option-click on a repository name excludes it. When the filter hides what you search for, the empty list says so and offers "Show it".
+- See what the skills CLI recorded about your skills, such as their source and dates, without Terminal. The document button on the source folder card opens `.skill-lock.json` with its path and a `Copy` button. The app only shows the file.
 - Hover an agent in the sidebar to see how many skills are left in a folder that agent used before.
 - Optional Installed Tree view with lazy skill folders, nested file previews, keyboard navigation, shared file discovery and persistent List/Tree preference.
 
@@ -58,6 +59,7 @@
 - Undo for a bulk delete now brings back every skill, also in the last second. Before, a skill late in a large delete could be removed for good while an earlier one was being restored, and a cleanup of lock records could delete a skill that had just come back. When something does not come back, the app says what and why.
 - A skill description that spans several lines in SKILL.md is shown whole, and the search finds all of its words. Before, the card showed only the first line, or just `>-`.
 - Status text is readable in the light theme: the `orphan`, `inaccessible` and `unreadable` badges, link counts, `Manual review` and the G-Stack label. Before, their contrast was between 1.2:1 and 4.2:1; now it is at least 4.5:1.
+- The button that closes all open skills shows only in Tree, where it works, and has the tooltip `Collapse all`. Before, List showed it as a faint icon that did nothing.
 - In a narrow dashboard, the buttons, counts and percentage of Symlink Health stay inside the widget. Before, `Scan issues` ran past its left edge in the smallest window.
 - In the smallest window, all four buttons of the dashboard's Edit mode are visible. Before, `Widget` was cut off. Closing Add Widget returns the keyboard focus to `Widget`, and the focus ring in its list is complete.
 - In the smallest window, the strip above the list keeps the name of the agent or repository readable.

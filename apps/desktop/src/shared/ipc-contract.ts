@@ -90,6 +90,8 @@ export interface IpcInvokeContract {
     args: [PruneLockEntriesOptions]
     result: PruneLockEntriesResult
   }
+  /** Takes no path: only the main process decides which file is the skill lock. */
+  'skills:lock:read': { args: []; result: SkillFileRead }
   'skills:unlinkFromAgent': {
     args: [UnlinkFromAgentOptions]
     result: UnlinkResult

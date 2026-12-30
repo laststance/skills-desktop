@@ -1,7 +1,6 @@
 import {
   Check,
   CheckCircle,
-  Copy,
   Loader2,
   Lock,
   Minus,
@@ -10,8 +9,10 @@ import {
   Undo2,
 } from 'lucide-react'
 import type React from 'react'
-import { Fragment, useRef, useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 
+import { CopyButton } from '@/renderer/src/components/shared/CopyButton'
+import { PathText } from '@/renderer/src/components/shared/PathText'
 import { Button } from '@/renderer/src/components/ui/button'
 import {
   Dialog,
@@ -21,7 +22,6 @@ import {
   DialogTitle,
 } from '@/renderer/src/components/ui/dialog'
 import { Input } from '@/renderer/src/components/ui/input'
-import { useCycleEffect } from '@/renderer/src/hooks/useCycleEffect'
 import { useRemainingMs } from '@/renderer/src/hooks/useRemainingMs'
 import { cn } from '@/renderer/src/lib/utils'
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
@@ -33,7 +33,6 @@ import {
   type DeletedItemsGroup,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { pluralize } from '@/renderer/src/utils/pluralize'
-import { COPIED_FEEDBACK_DURATION_MS } from '@/shared/constants'
 import type { RemovedEntry } from '@/shared/types'
 
 import {
@@ -256,10 +255,13 @@ function OpenDialog({
         </p>
 
         <div className="flex shrink-0 items-center gap-2">
-          <CopyPathsButton
-            paths={paths}
+          <CopyButton
+            text={paths.length === 0 ? null : paths.join('\n')}
+            failureMessage="Could not copy the paths"
             onSettled={(copyError) => setErrorMessage(copyError)}
-          />
+          >
+            Copy {paths.length} {pluralize(paths.length, 'path')}
+          </CopyButton>
           <div className="flex-1" />
           {isUndoOffered && (canUndo || isRestoring) && (
             <>
@@ -404,30 +406,6 @@ function DeletedRow({
 }
 
 /**
- * A full path whose last part stands out. It wraps after a slash and is never
- * cut, because the exact path is what the user opened the list for.
- * @param props - Absolute path, or a skill name when no path is known.
- * @returns Monospaced text.
- * @example <PathText path="/Users/me/.cursor/skills/task" />
- */
-function PathText({ path }: { path: string }): React.ReactElement {
-  const folders = path.split('/')
-  const name = folders.pop()
-  return (
-    <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-      {folders.map((folder, depth) => (
-        // Two folders of a path can share a name, but never a depth.
-        // react-doctor-disable-next-line react-doctor/no-array-index-as-key -- a path never reorders its folders.
-        <Fragment key={depth}>
-          {folder}/<wbr />
-        </Fragment>
-      ))}
-      <span className="text-foreground">{name}</span>
-    </span>
-  )
-}
-
-/**
  * Box for paths that are still on disk, below the red rows.
  * @param props - Heading, optional icon and list items.
  * @returns A titled section.
@@ -452,55 +430,5 @@ function OtherPaths({
       </h3>
       <ul className="space-y-1">{children}</ul>
     </section>
-  )
-}
-
-/**
- * Copies the listed paths, one per line. Reports a failure to the dialog,
- * because a toast would be behind it.
- * @param props - Paths the filter leaves, and where the dialog shows an error.
- * @returns The button, with a short "Copied" confirmation.
- */
-function CopyPathsButton({
-  paths,
-  onSettled,
-}: {
-  paths: string[]
-  /** Gets an empty string after a successful copy, which clears an old error. */
-  onSettled: (errorMessage: string) => void
-}): React.ReactElement {
-  const [isCopied, setIsCopied] = useState(false)
-
-  useCycleEffect(() => {
-    if (!isCopied) return
-    const timer = setTimeout(
-      () => setIsCopied(false),
-      COPIED_FEEDBACK_DURATION_MS,
-    )
-    return (): void => clearTimeout(timer)
-  }, [isCopied])
-
-  const handleCopy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(paths.join('\n'))
-      onSettled('')
-      setIsCopied(true)
-    } catch {
-      onSettled('Could not copy the paths')
-    }
-  }
-
-  return (
-    <Button
-      variant="outline"
-      onClick={handleCopy}
-      disabled={paths.length === 0}
-      className="tabular-nums"
-    >
-      {isCopied ? <Check /> : <Copy />}
-      {isCopied
-        ? 'Copied'
-        : `Copy ${paths.length} ${pluralize(paths.length, 'path')}`}
-    </Button>
   )
 }
