@@ -86,7 +86,8 @@ async function readTopEdge(locator: Locator): Promise<number> {
 /**
  * Assert the header spans exactly the cards' columns, so it reads as the
  * list's own top row: the same left edge, and a right edge that clears the
- * list's scrollbar gutter just as the cards do.
+ * list's scrollbar gutter just as the cards do. Both are read in one call, so
+ * the numbers always come from the same frame.
  * @param listHeader - The `List header` group.
  * @param card - Any rendered skill card.
  * @example await expectHeaderSharesCardEdges(listHeader, firstCard)
@@ -95,14 +96,21 @@ async function expectHeaderSharesCardEdges(
   listHeader: Locator,
   card: Locator,
 ): Promise<void> {
-  const headerBox = await listHeader.boundingBox()
-  const cardBox = await card.boundingBox()
-  if (headerBox === null || cardBox === null) {
-    throw new Error('Expected the list header and a card to render')
-  }
-  expect(headerBox.x, 'header left edge').toBeCloseTo(cardBox.x, 0)
-  expect(headerBox.x + headerBox.width, 'header right edge').toBeCloseTo(
-    cardBox.x + cardBox.width,
+  const edges = await listHeader.evaluate(
+    (headerElement, cardElement) => {
+      if (cardElement === null) throw new Error('Expected a card to render')
+      const header = headerElement.getBoundingClientRect()
+      const cardRect = cardElement.getBoundingClientRect()
+      return {
+        header: { left: header.left, right: header.right },
+        card: { left: cardRect.left, right: cardRect.right },
+      }
+    },
+    await card.elementHandle(),
+  )
+  expect(edges.header.left, 'header left edge').toBeCloseTo(edges.card.left, 0)
+  expect(edges.header.right, 'header right edge').toBeCloseTo(
+    edges.card.right,
     0,
   )
 }
