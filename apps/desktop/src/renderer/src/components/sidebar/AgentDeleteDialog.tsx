@@ -82,19 +82,10 @@ export const AgentDeleteDialog =
         onClose={handleClose}
         onConfirm={handleDelete}
         loading={deleting}
-        title="Delete Skills Folder"
-        description={
-          <>
-            Delete the skills folder for <strong>{agentToDelete?.name}</strong>?
-            <br />
-            <span className="text-destructive/80 mt-2 block">
-              This will delete all symlinks and local skills in this agent's
-              directory. You can restore it from Trash.
-            </span>
-          </>
-        }
+        title={`Delete skills folder for ${agentToDelete?.name ?? 'agent'}?`}
+        description="This deletes all symlinks and local skills in the folder. You can restore it from Trash."
         confirmLabel="Delete"
-        loadingLabel="Deleting..."
+        loadingLabel="Deleting…"
       />
     )
   }

@@ -142,7 +142,7 @@ describe('SyncResultDialog', () => {
     const { screen } = await renderWithResult(null)
 
     // Assert
-    expect(screen.getByText('Cleanup Results').query()).toBeNull()
+    expect(screen.getByText('Cleanup results').query()).toBeNull()
   })
 
   test('opens with a header summary once a sync result is available', async () => {
@@ -150,7 +150,7 @@ describe('SyncResultDialog', () => {
     const { screen } = await renderWithResult(RESULT_WITH_CHANGES)
 
     // Assert — header plus the derived "partial" summary line.
-    await expect.element(screen.getByText('Cleanup Results')).toBeVisible()
+    await expect.element(screen.getByText('Cleanup results')).toBeVisible()
     await expect
       .element(screen.getByText('Created 2 symlinks, 1 failed'))
       .toBeVisible()
@@ -162,7 +162,7 @@ describe('SyncResultDialog', () => {
 
     // Assert — each nonzero bucket surfaces its own chip.
     await expect.element(screen.getByText('2 created')).toBeVisible()
-    await expect.element(screen.getByText('1 errors')).toBeVisible()
+    await expect.element(screen.getByText('1 error')).toBeVisible()
     await expect.element(screen.getByText('1 skipped')).toBeVisible()
   })
 
@@ -207,7 +207,7 @@ describe('SyncResultDialog', () => {
   test('refreshes app data after closing a result that changed the filesystem', async () => {
     // Arrange — a result with created/errors counts as "had changes".
     const { screen, store } = await renderWithResult(RESULT_WITH_CHANGES)
-    await expect.element(screen.getByText('Cleanup Results')).toBeVisible()
+    await expect.element(screen.getByText('Cleanup results')).toBeVisible()
 
     // Act — the footer Close button dismisses the dialog and triggers
     // refreshAllData. (Radix also renders an X with the name "Close"; the footer
@@ -224,7 +224,7 @@ describe('SyncResultDialog', () => {
   test('skips the data refresh when closing a result that changed nothing', async () => {
     // Arrange — an all-skipped result has no changes, so no refresh should run.
     const { screen, store } = await renderWithResult(RESULT_NO_CHANGES)
-    await expect.element(screen.getByText('Cleanup Results')).toBeVisible()
+    await expect.element(screen.getByText('Cleanup results')).toBeVisible()
 
     // Act — click the footer Close button (first in DOM order).
     await screen.getByRole('button', { name: 'Close' }).first().click()

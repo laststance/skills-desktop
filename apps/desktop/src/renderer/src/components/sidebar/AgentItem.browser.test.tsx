@@ -240,7 +240,7 @@ describe('Sidebar → AgentItem context menu', () => {
     triggerElement.dispatchEvent(
       new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
     )
-    const deleteItem = screen.getByText(/^Delete skills folder$/)
+    const deleteItem = screen.getByText('Delete skills folder…')
 
     // Act
     await deleteItem.click()
@@ -249,7 +249,7 @@ describe('Sidebar → AgentItem context menu', () => {
     expect(store.getState().agents.agentToDelete).toEqual(FIXTURE_AGENT)
   })
 
-  test('opens the per-agent cleanup dialog when "Cleanup missing skills..." is clicked', async () => {
+  test('opens the per-agent cleanup dialog when "Cleanup missing skills…" is clicked', async () => {
     // The cleanup item must target the agent by id so CleanupAgentDialog
     // mounts scoped to this agent — a wrong/empty target would clean nothing.
     // Arrange
@@ -447,7 +447,50 @@ describe('Sidebar → AgentItem navigation', () => {
     await expect
       .element(screen.getByRole('tooltip'))
       .toHaveTextContent(
-        '/Users/test/.gemini/config/skills/1 skill left in older folder /Users/test/.gemini/antigravity/skills/',
+        '/Users/test/.gemini/config/skills/3 linked1 skill left in older folder /Users/test/.gemini/antigravity/skills/',
       )
+  })
+})
+
+describe('Sidebar → AgentItem in a narrow sidebar', () => {
+  const busyAgent: Agent = {
+    ...FIXTURE_AGENT,
+    skillCount: toSkillCount(102),
+    localSkillCount: toSkillCount(24),
+  }
+
+  /** Renders the row at the width it gets in a sidebar. */
+  async function renderAtWidth(widthPx: number) {
+    const { screen } = await renderItem([], busyAgent)
+    const row = screen
+      .getByRole('button', { name: /Filter skills by Claude Code/ })
+      .element().parentElement
+    if (!row) throw new Error('row did not render')
+    row.style.width = `${widthPx}px`
+    return screen
+  }
+
+  test('shows the whole name and the whole counts at the 272px default', async () => {
+    // Arrange / Act — 272px minus the 32px padding and the 1px edge
+    const screen = await renderAtWidth(239)
+
+    // Assert
+    for (const text of ['Claude Code', '102 linked, 24 local']) {
+      const element = screen.getByText(text, { exact: true }).element()
+      await expect.poll(() => element.scrollWidth - element.clientWidth).toBe(0)
+    }
+  })
+
+  test('cuts the counts and never the name when the sidebar is 240px', async () => {
+    // Arrange / Act
+    const screen = await renderAtWidth(207)
+
+    // Assert
+    const name = screen.getByText('Claude Code', { exact: true }).element()
+    const counts = screen
+      .getByText('102 linked, 24 local', { exact: true })
+      .element()
+    await expect.poll(() => counts.scrollWidth > counts.clientWidth).toBe(true)
+    expect(name.scrollWidth).toBe(name.clientWidth)
   })
 })

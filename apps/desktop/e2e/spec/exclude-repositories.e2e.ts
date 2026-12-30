@@ -116,7 +116,7 @@ excludeTest(
     await expect(search).toHaveValue('tdd-e2e')
     await expect(
       appWindow.getByRole('button', { name: 'Filter by source repository' }),
-    ).toHaveText('All repos')
+    ).toContainText('All repos')
   },
 )
 

@@ -180,7 +180,7 @@ async function renderModal(options: {
   store.dispatch(setBulkCopyModalOpen(true))
 
   await expect
-    .element(screen.getByRole('dialog', { name: /Copy to Agents/i }))
+    .element(screen.getByRole('dialog', { name: /Copy to agents/i }))
     .toBeInTheDocument()
 
   return { screen, store }
@@ -285,7 +285,7 @@ describe('BulkCopyToAgentsModal dismissal', () => {
 
     // Assert — modal stays open because the copy is unfinished
     await expect
-      .element(screen.getByRole('dialog', { name: /Copy to Agents/i }))
+      .element(screen.getByRole('dialog', { name: /Copy to agents/i }))
       .toBeInTheDocument()
     expect(store.getState().skills.bulkCopyModalOpen).toBe(true)
   })

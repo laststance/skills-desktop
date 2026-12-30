@@ -25,6 +25,7 @@ import type {
   SymlinkCleanupPlan,
   SymlinkCleanupPlanItem,
 } from '@/renderer/src/components/dashboard/utils/buildSymlinkCleanupPlan'
+import { PathText } from '@/renderer/src/components/shared/PathText'
 import {
   countOrphanSymlinksRemoved,
   formatCascadeSummary,
@@ -1005,7 +1006,7 @@ export const SymlinkCleanupDialog =
                   {state.phase === 'cleaning' ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Cleaning...
+                      Cleaning…
                     </>
                   ) : (
                     `Clean ${selectedCount} selected`
@@ -1274,22 +1275,24 @@ const CleanupRow = function CleanupRow({
   const agentLabel = isOrphan
     ? `${item.agents.length} ${pluralize(item.agents.length, 'agent')}`
     : item.agentName
-  const issueCount = isOrphan ? item.symlinkCount : 1
   const Icon = isOrphan ? Trash2 : Link2Off
   const pathDetailsId = `${item.id}-path-details`
   const pathDetails = isOrphan
-    ? item.agents.map(
-        (agent) =>
-          `${agent.agentName}: ${agent.linkPath} -> ${agent.targetPath}`,
-      )
-    : [`${item.linkPath} -> ${item.targetPath}`]
+    ? item.agents
+    : [
+        {
+          agentName: item.agentName,
+          linkPath: item.linkPath,
+          targetPath: item.targetPath,
+        },
+      ]
   const handleCheckedChange = (): void => {
     onToggleItem(item.id)
   }
 
   return (
     <div className="py-2">
-      <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] items-center gap-2">
+      <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-2">
         <Checkbox
           checked={checked}
           onCheckedChange={handleCheckedChange}
@@ -1311,24 +1314,21 @@ const CleanupRow = function CleanupRow({
 
         <span className="min-w-0 truncate font-medium">{label}</span>
         <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">
-          {agentLabel}
-        </span>
-        <span className="w-4 text-right tabular-nums text-xs text-muted-foreground">
-          {issueCount}
+          {isOrphan
+            ? `${item.symlinkCount} ${pluralize(item.symlinkCount, 'symlink')} in ${agentLabel}`
+            : agentLabel}
         </span>
       </div>
       <div
         id={pathDetailsId}
         data-testid="cleanup-path-evidence"
-        className="ml-14 mt-2 space-y-1 rounded-md border border-border/70 bg-muted/30 px-2 py-1.5 font-mono text-xs text-foreground/75"
+        className="ml-14 mt-2 space-y-1 rounded-md border border-border/70 bg-muted/30 px-2 py-1.5 text-xs text-muted-foreground"
       >
-        {pathDetails.map((pathDetail) => (
-          <p
-            key={pathDetail}
-            className="break-all leading-5"
-            title={pathDetail}
-          >
-            {pathDetail}
+        {pathDetails.map(({ agentName, linkPath, targetPath }) => (
+          <p key={linkPath} className="leading-5">
+            {/* The row of a broken link already names its one agent. */}
+            {isOrphan ? `${agentName}: ` : null}
+            <PathText path={linkPath} /> → <PathText path={targetPath} />
           </p>
         ))}
       </div>

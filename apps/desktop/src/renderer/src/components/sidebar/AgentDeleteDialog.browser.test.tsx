@@ -148,7 +148,9 @@ describe('AgentDeleteDialog confirm action', () => {
     const agent = makeAgent({ name: 'Claude Code' as Agent['name'] })
     const { screen, store } = await renderDeleteDialog({ agent })
     await expect
-      .element(screen.getByRole('dialog', { name: /Delete Skills Folder/i }))
+      .element(
+        screen.getByRole('dialog', { name: /^Delete skills folder for .+\?$/ }),
+      )
       .toBeInTheDocument()
 
     // Act
@@ -246,7 +248,9 @@ describe('AgentDeleteDialog confirm action', () => {
     const agent = makeAgent()
     const { screen } = await renderDeleteDialog({ agent })
     await expect
-      .element(screen.getByRole('dialog', { name: /Delete Skills Folder/i }))
+      .element(
+        screen.getByRole('dialog', { name: /^Delete skills folder for .+\?$/ }),
+      )
       .toBeInTheDocument()
 
     // Act
@@ -315,7 +319,9 @@ describe('AgentDeleteDialog confirm action', () => {
     const agent = makeAgent({ filesystemIdentity: undefined })
     const { screen } = await renderDeleteDialog({ agent })
     await expect
-      .element(screen.getByRole('dialog', { name: /Delete Skills Folder/i }))
+      .element(
+        screen.getByRole('dialog', { name: /^Delete skills folder for .+\?$/ }),
+      )
       .toBeInTheDocument()
 
     // Act
@@ -340,7 +346,9 @@ describe('AgentDeleteDialog cancel behavior', () => {
     const agent = makeAgent()
     const { screen, store } = await renderDeleteDialog({ agent })
     await expect
-      .element(screen.getByRole('dialog', { name: /Delete Skills Folder/i }))
+      .element(
+        screen.getByRole('dialog', { name: /^Delete skills folder for .+\?$/ }),
+      )
       .toBeInTheDocument()
 
     // Act
@@ -363,7 +371,9 @@ describe('AgentDeleteDialog cancel behavior', () => {
     // dialog renders in its loading guard.
     store.dispatch(removeAllSymlinksFromAgent.pending('req-id', agent))
     expect(store.getState().agents.deleting).toBe(true)
-    const dialog = screen.getByRole('dialog', { name: /Delete Skills Folder/i })
+    const dialog = screen.getByRole('dialog', {
+      name: /^Delete skills folder for .+\?$/,
+    })
     await expect.element(dialog).toBeInTheDocument()
 
     // Act

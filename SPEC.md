@@ -288,7 +288,7 @@ The scan drops the record when every one of those symlinks waits for a [protecte
 | Global cleanup           | Sidebar footer "Clean up orphan symlinks"  | Removes all orphan symlinks across every agent               |
 | Symlink Health cleanup   | Dashboard widget → "Scan issues"           | Reviews and removes orphan records plus broken agent links   |
 
-Missing-link recovery is separate from orphan cleanup. The agent menu's "Cleanup missing skills..." uses `sync:preview` / `sync:execute` with a required `agentId` to recreate only that agent's missing source-skill links. Existing symlinks and real folders are preserved. Global Sync and conflict replacement are unavailable; malformed or legacy requests are rejected before execution.
+Missing-link recovery is separate from orphan cleanup. The agent menu's "Cleanup missing skills…", also offered in the empty list of an agent, uses `sync:preview` / `sync:execute` with a required `agentId` to recreate only that agent's missing source-skill links. Existing symlinks and real folders are preserved. Global Sync and conflict replacement are unavailable; malformed or legacy requests are rejected before execution.
 
 ### Skill Lock
 
@@ -926,7 +926,7 @@ The message must recede (never `font-medium` or `text-foreground`) so it doesn't
 The legacy `autoDownloadUpdates` boolean remains readable and writable for settings
 compatibility, but its value does not enable automatic downloads. Startup checks,
 repeated checks and live changes to that setting still wait for Download. A downloaded
-update is not installed on ordinary app quit; Restart Now initiates installation.
+update is not installed on ordinary app quit; Restart now initiates installation.
 
 ### Update Toast States
 
@@ -934,7 +934,7 @@ update is not installed on ordinary app quit; Restart Now initiates installation
 | ----------- | ----------- | --------------------- |
 | Available   | Download    | Later, Download       |
 | Downloading | Download    | Progress bar (0-100%) |
-| Ready       | RefreshCw   | Later, Restart Now    |
+| Ready       | RefreshCw   | Later, Restart now    |
 | Error       | AlertCircle | Dismiss               |
 
 ### IPC Events (Main → Renderer)

@@ -197,7 +197,7 @@ test('the bulk Copy-to-Agents modal copies every selected skill into every ticke
 
   const dialog = appWindow.getByRole('dialog')
   await dialog
-    .getByRole('heading', { name: 'Copy to Agents' })
+    .getByRole('heading', { name: 'Copy to agents' })
     .waitFor({ state: 'visible', timeout: 5_000 })
 
   // Tick both target agents (checkbox aria-label is the agent display name).
@@ -206,9 +206,9 @@ test('the bulk Copy-to-Agents modal copies every selected skill into every ticke
     await dialog.getByRole('checkbox', { name: agent.name }).check()
   }
 
-  // Primary button label is "Copy 2 skills to 2 agent(s)".
+  // Primary button label is "Copy 2 skills to 2 agents".
   await dialog
-    .getByRole('button', { name: /^Copy 2 skills to 2 agent\(s\)$/ })
+    .getByRole('button', { name: 'Copy 2 skills to 2 agents' })
     .click()
 
   // Assert — the thunk awaits each skill's copyToAgents serially, fanning to the
@@ -272,7 +272,7 @@ test('a bulk copy keeps copying the rest when one skill already exists in one ag
 
   const dialog = appWindow.getByRole('dialog')
   await dialog
-    .getByRole('heading', { name: 'Copy to Agents' })
+    .getByRole('heading', { name: 'Copy to agents' })
     .waitFor({ state: 'visible', timeout: 5_000 })
 
   for (const agent of targetAgents) {
@@ -280,7 +280,7 @@ test('a bulk copy keeps copying the rest when one skill already exists in one ag
   }
 
   await dialog
-    .getByRole('button', { name: /^Copy 2 skills to 2 agent\(s\)$/ })
+    .getByRole('button', { name: 'Copy 2 skills to 2 agents' })
     .click()
 
   // Assert — last serial write is beta→free; poll it, then read the matrix.

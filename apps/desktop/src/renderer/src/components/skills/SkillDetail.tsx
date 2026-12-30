@@ -2,6 +2,7 @@ import { Check, Copy, Unlink2 } from 'lucide-react'
 import React, { Activity } from 'react'
 import { toast } from 'sonner'
 
+import { PathText } from '@/renderer/src/components/shared/PathText'
 import { SymlinkStatus } from '@/renderer/src/components/status/SymlinkStatus'
 import { Button } from '@/renderer/src/components/ui/button'
 import { DialogTitle } from '@/renderer/src/components/ui/dialog'
@@ -248,9 +249,11 @@ const InfoView = function InfoView({
 
   return (
     <div data-skill-info-scroll className="h-full overflow-auto px-4 pt-4 pb-6">
-      <SourceLink source={skill.source} sourceUrl={skill.sourceUrl} />
+      <div className="mb-2 flex">
+        <SourceLink source={skill.source} sourceUrl={skill.sourceUrl} />
+      </div>
 
-      <div className="flex gap-4 text-sm mb-4">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm mb-4">
         <div>
           <span className="text-muted-foreground">Valid:</span>
           <span
@@ -368,9 +371,9 @@ const LocationPathRow = function LocationPathRow({
     <div>
       <div className="text-xs text-muted-foreground mb-1">{label}</div>
       <div className="flex items-start gap-2 min-w-0">
-        <code className="flex-1 min-w-0 text-xs bg-muted px-2 py-1 rounded break-all">
-          {path}
-        </code>
+        <div className="flex-1 min-w-0 rounded bg-muted px-2 py-1 text-xs">
+          <PathText path={path} />
+        </div>
         <Button
           type="button"
           variant="ghost"

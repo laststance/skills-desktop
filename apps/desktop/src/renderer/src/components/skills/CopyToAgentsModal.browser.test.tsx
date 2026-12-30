@@ -138,7 +138,7 @@ async function renderModal(options: {
   store.dispatch(setSkillToCopy(skill))
 
   await expect
-    .element(screen.getByRole('dialog', { name: /Copy to Agents/i }))
+    .element(screen.getByRole('dialog', { name: /Copy to agents/i }))
     .toBeInTheDocument()
 
   return { screen, store }
@@ -176,7 +176,7 @@ describe('CopyToAgentsModal source guards', () => {
       .element(screen.getByRole('checkbox', { name: /Cursor/i }))
       .toBeDisabled()
     await expect
-      .element(screen.getByRole('button', { name: /Copy to 0 agent\(s\)/i }))
+      .element(screen.getByRole('button', { name: 'Copy to 0 agents' }))
       .toBeDisabled()
 
     expect(mockCopyToAgents).not.toHaveBeenCalled()
@@ -277,7 +277,7 @@ describe('CopyToAgentsModal copy outcome', () => {
     await screen.getByRole('checkbox', { name: /Cursor/i }).click()
 
     // Act
-    await screen.getByRole('button', { name: /Copy to 1 agent\(s\)/i }).click()
+    await screen.getByRole('button', { name: 'Copy to 1 agent' }).click()
 
     // Assert — the copy IPC receives the resolved source path and ticked target
     await vi.waitFor(() => {

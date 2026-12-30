@@ -278,7 +278,7 @@ function OpenDialog({
                 ) : (
                   <Undo2 />
                 )}
-                {isRestoring ? 'Restoring...' : 'Undo'}
+                {isRestoring ? 'Restoring…' : 'Undo'}
               </Button>
             </>
           )}

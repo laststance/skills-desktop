@@ -29,6 +29,13 @@
 
 ### Changed
 
+- Skill cards are a little shorter and easier to scan: the repository no longer touches the description, and the room above and below is the same. In a narrow list the name gets the whole line, because `Add` moved to the last line of the card.
+- Questions name what they are about. Deleting one skill asks `Delete release-notes?` instead of `Delete 1 skill?`, and for several skills the question lists their names. The message afterwards names a single skill too.
+- `Cleanup missing skills` says what it does: its button is now `Create 27 symlinks`, not `Cleanup 27 skills`, and it has a link icon instead of an eraser. An agent without skills offers it in the empty list.
+- Counts say what they count. Skill Stats says `skills in all folders`, which is why it is larger than the count in the sidebar, and Symlink Health says how many lock records you can prune and how many need attention first.
+- Agent Coverage shows the agents you have and puts the others behind one line, `70 not installed`. The dialog for the skill lock gives each reason once instead of once per record.
+- The filters above the list look alike and always share one line. The skill type filter says `All types` instead of `All`.
+- Settings, dialogs and messages use shorter and plainer words, the same capitals everywhere, and `1 agent` instead of `1 agent(s)`.
 - Every message in the corner has a close button at its top right. Before, most had none, and moving the pointer over one to look for it kept it there longer.
 - `Lock` and `Unlock` on skill cards are now called `Protect` and `Unprotect`. Protect is offered only for skills with no recorded repository, because the others can be downloaded again. At the first launch the app takes over the skills you had protected and tells you what became of each one.
 - Refresh in the sidebar now also looks for lock records of deleted skills, so Symlink Health shows them without a restart.
@@ -58,6 +65,10 @@
 
 ### Fixed
 
+- In the smallest window, the notice about the skill lock no longer breaks after every word, `Claude Code` is no longer cut in the sidebar, the search hint is whole, and both buttons of Symlink Health are visible. A long path in the Inspector breaks after a slash, not in the middle of a word.
+- Text that was too faint is readable in both themes: agents that are not installed, `Local` on a card, and the `linked` note in the dialog that adds a skill to agents.
+- The clear button of the search fields has the color of the theme instead of blue.
+- The source folder card keeps its left border while an agent is selected.
 - After you pick an agent in the sidebar, Enter and Space work on every button of a skill card, and Space ticks its checkbox. Before, `Unlink`, `Delete` and `Add` ignored the keyboard there.
 - Closing a dialog puts the keyboard back where you were: on the button, menu or Tree that opened it. Before, the next Tab started at the top of the window.
 - Undo for a bulk delete now brings back every skill, also in the last second. Before, a skill late in a large delete could be removed for good while an earlier one was being restored, and a cleanup of lock records could delete a skill that had just come back. When something does not come back, the app says what and why.

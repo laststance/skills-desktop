@@ -77,36 +77,26 @@ const CoverageRowView = function CoverageRowView({
     <button
       type="button"
       onClick={() => onSelect(agent.id)}
-      disabled={!agent.exists}
       className="
         group w-full grid grid-cols-[1fr_auto] items-center gap-2 px-3 py-1.5
         rounded-md text-left text-xs
-        hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed
+        hover:bg-muted
         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
       "
 
       aria-label={`${agent.name}: ${linked} linked, ${local} local`}
     >
       <div className="min-w-0 flex flex-col gap-1">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="truncate font-medium text-foreground">
-            {agent.name}
-          </span>
-          {!agent.exists && (
-            <span className="text-[10px] text-muted-foreground uppercase tracking-wide shrink-0">
-              not installed
-            </span>
-          )}
+        <span className="truncate font-medium text-foreground">
+          {agent.name}
+        </span>
+        <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
+          <div
+            className="h-full bg-success/70 transition-[width] duration-300"
+            style={{ width: `${ratioPct}%` }}
+            aria-hidden="true"
+          />
         </div>
-        {agent.exists && (
-          <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
-            <div
-              className="h-full bg-success/70 transition-[width] duration-300"
-              style={{ width: `${ratioPct}%` }}
-              aria-hidden="true"
-            />
-          </div>
-        )}
       </div>
       <div className="flex items-center gap-2 text-[11px] shrink-0 tabular-nums">
         {linked > 0 && (
@@ -121,9 +111,7 @@ const CoverageRowView = function CoverageRowView({
             {local}
           </span>
         )}
-        {total === 0 && agent.exists && (
-          <span className="text-muted-foreground">0</span>
-        )}
+        {total === 0 && <span className="text-muted-foreground">0</span>}
       </div>
     </button>
   )
@@ -132,8 +120,8 @@ const CoverageRowView = function CoverageRowView({
 /**
  * Agent Coverage widget body.
  *
- * Shows a compact row per agent with a fill bar proportional to how many
- * source skills they've linked. Clicking a row filters the main skill list
+ * Shows a compact row per installed agent with a fill bar proportional to how many
+ * source skills they've linked, and the agents that are not installed behind one line. Clicking a row filters the main skill list
  * to that agent (reuses the same selection state as the sidebar).
  */
 export const CoverageWidget = function CoverageWidget(): React.ReactElement {
@@ -141,7 +129,11 @@ export const CoverageWidget = function CoverageWidget(): React.ReactElement {
   const agents = useAppSelector(selectAgentItems)
   const skills = useAppSelector(selectSkillsItems)
 
-  const rows = buildCoverageRows(agents, toSkillCount(skills.length))
+  const rows = buildCoverageRows(
+    agents.filter((agent) => agent.exists),
+    toSkillCount(skills.length),
+  )
+  const missingAgents = agents.filter((agent) => !agent.exists)
 
   const handleSelect = (agentId: AgentId): void => {
     dispatch(selectAgent(agentId))
@@ -166,6 +158,22 @@ export const CoverageWidget = function CoverageWidget(): React.ReactElement {
           />
         ))}
       </div>
+      {/* One line for all of them, like the sidebar: 70 rows that say the same
+          thing hid the few agents this widget is about. */}
+      {missingAgents.length > 0 && (
+        <details className="mt-1 px-3 pb-1 text-xs text-muted-foreground">
+          <summary className="min-h-6 content-center rounded-md cursor-pointer hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+            {missingAgents.length} not installed
+          </summary>
+          <ul className="mt-1 columns-[8rem] gap-3">
+            {missingAgents.map((agent) => (
+              <li key={agent.id} className="truncate py-0.5" title={agent.name}>
+                {agent.name}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   )
 }

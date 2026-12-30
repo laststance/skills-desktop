@@ -21,7 +21,14 @@ import {
   viewDeletedItems,
 } from '@/renderer/src/components/deletedItems/useUndoDelete'
 import { FilterPill } from '@/renderer/src/components/shared/FilterPill'
+import {
+  FILTER_TRIGGER_ACTIVE_CLASS,
+  FILTER_TRIGGER_CLASS,
+  FILTER_TRIGGER_ICON_CLASS,
+  FilterTriggerLabel,
+} from '@/renderer/src/components/shared/FilterTriggerLabel'
 import { SegmentedControl } from '@/renderer/src/components/shared/segmented-control'
+import { SkillNameList } from '@/renderer/src/components/shared/SkillNameList'
 import { CleanupAgentDialog } from '@/renderer/src/components/sidebar/CleanupAgentDialog'
 import { SyncResultDialog } from '@/renderer/src/components/sidebar/SyncResultDialog'
 import { AddSymlinkModal } from '@/renderer/src/components/skills/AddSymlinkModal'
@@ -176,7 +183,7 @@ interface SkillTypeFilterOption {
 }
 
 const SKILL_TYPE_FILTER_OPTIONS: SkillTypeFilterOption[] = [
-  { value: 'all', label: 'All' },
+  { value: 'all', label: 'All types' },
   { value: 'symlinked', label: 'Symlinked', dotClass: 'bg-success' },
   { value: 'local', label: 'Local', dotClass: 'bg-emerald-400' },
   { value: 'gstack', label: 'G-Stack', dotClass: 'bg-gstack' },
@@ -1144,7 +1151,7 @@ export const MainContent = function MainContent(): React.ReactElement {
   )
   const selectedSkillTypeLabel =
     SKILL_TYPE_FILTER_OPTIONS.find((option) => option.value === skillTypeFilter)
-      ?.label ?? 'All'
+      ?.label ?? 'All types'
   const availableExcludeTypes = getAvailableExcludeTypes(skillTypeFilter)
   const skillTypeTriggerLabel =
     excludedSkillTypeFilters.length === 0
@@ -1366,49 +1373,54 @@ const InstalledToolbar = function InstalledToolbar({
   onSelectClearExcludedSkillTypeFilters,
 }: InstalledToolbarProps): React.ReactElement {
   return (
-    <div className="p-4 border-b border-border shrink-0 flex flex-wrap items-center gap-2">
-      <div className="min-w-[min(16rem,100%)] flex-[1_1_20rem]">
-        <SearchBox />
-      </div>
+    <div className="@container/toolbar p-4 border-b border-border shrink-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-[min(16rem,100%)] flex-[1_1_16rem]">
+          <SearchBox />
+        </div>
 
-      <BookmarkCategoryFilter surface="installed" />
-      <SourceRepositoryFilterMenu
-        sourceFilter={sourceFilter}
-        disabled={orphanMode}
-        onSelectShowAllRepos={onSelectShowAllRepos}
-        onSelectAllRepos={onSelectAllRepos}
-        onToggleSource={onToggleSource}
-        onSourceFilterModeChange={onSourceFilterModeChange}
-        onKeepDropdownOpen={onKeepDropdownOpen}
-      />
+        {/* One box, so the filters go to the next line together, never one alone. */}
+        <div className="flex min-w-0 max-w-full items-center gap-2 @max-[24rem]/toolbar:gap-1">
+          <BookmarkCategoryFilter surface="installed" />
+          <SourceRepositoryFilterMenu
+            sourceFilter={sourceFilter}
+            disabled={orphanMode}
+            onSelectShowAllRepos={onSelectShowAllRepos}
+            onSelectAllRepos={onSelectAllRepos}
+            onToggleSource={onToggleSource}
+            onSourceFilterModeChange={onSourceFilterModeChange}
+            onKeepDropdownOpen={onKeepDropdownOpen}
+          />
 
-      {/* Source-view orphan toggle — rendered only while orphans exist so the
+          {/* Source-view orphan toggle — rendered only while orphans exist so the
           toolbar carries no permanent chrome for a normally-empty state. While
           active, the "marked as orphaned" FilterPill below keeps a labeled
           exit even if cleanup drops the count to zero. */}
-      {shouldShowOrphanToggle(selectedAgentId, orphanCount) ? (
-        <OrphanModeToggle
-          orphanCount={orphanCount}
-          active={orphanMode}
-          onToggle={onSkillTypeFilterChange}
-        />
-      ) : null}
+          {shouldShowOrphanToggle(selectedAgentId, orphanCount) ? (
+            <OrphanModeToggle
+              orphanCount={orphanCount}
+              active={orphanMode}
+              onToggle={onSkillTypeFilterChange}
+            />
+          ) : null}
 
-      {selectedAgentId ? (
-        <SkillTypeFilterMenu
-          selectedSkillTypeLabel={selectedSkillTypeLabel}
-          skillTypeFilter={skillTypeFilter}
-          excludedSkillTypeFilters={excludedSkillTypeFilters}
-          availableExcludeTypes={availableExcludeTypes}
-          skillTypeTriggerLabel={skillTypeTriggerLabel}
-          excludedSkillTypeToggleHandlers={excludedSkillTypeToggleHandlers}
-          onSkillTypeFilterChange={onSkillTypeFilterChange}
-          onKeepDropdownOpen={onKeepDropdownOpen}
-          onSelectClearExcludedSkillTypeFilters={
-            onSelectClearExcludedSkillTypeFilters
-          }
-        />
-      ) : null}
+          {selectedAgentId ? (
+            <SkillTypeFilterMenu
+              selectedSkillTypeLabel={selectedSkillTypeLabel}
+              skillTypeFilter={skillTypeFilter}
+              excludedSkillTypeFilters={excludedSkillTypeFilters}
+              availableExcludeTypes={availableExcludeTypes}
+              skillTypeTriggerLabel={skillTypeTriggerLabel}
+              excludedSkillTypeToggleHandlers={excludedSkillTypeToggleHandlers}
+              onSkillTypeFilterChange={onSkillTypeFilterChange}
+              onKeepDropdownOpen={onKeepDropdownOpen}
+              onSelectClearExcludedSkillTypeFilters={
+                onSelectClearExcludedSkillTypeFilters
+              }
+            />
+          ) : null}
+        </div>
+      </div>
     </div>
   )
 }
@@ -1448,7 +1460,7 @@ const OrphanModeToggle = function OrphanModeToggle({
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           aria-pressed={active}
           // WCAG 2.5.3 (Label in Name): the accessible name must start with
@@ -1460,14 +1472,23 @@ const OrphanModeToggle = function OrphanModeToggle({
           }
           onClick={() => onToggle(active ? 'all' : 'orphan')}
           className={cn(
-            'shrink-0 gap-1.5',
-            active ? 'text-primary' : 'text-muted-foreground',
+            FILTER_TRIGGER_CLASS,
+            'shrink-0',
+            active && FILTER_TRIGGER_ACTIVE_CLASS,
           )}
         >
           {/* Same destructive dot as the Orphan entry in
               SKILL_TYPE_FILTER_OPTIONS (DESIGN.md: Orphan → --destructive). */}
-          <span className="h-2 w-2 rounded-full bg-destructive" />
-          <span className="max-w-36 truncate">Orphan ({orphanCount})</span>
+          <span
+            className={cn(
+              'h-2 w-2 rounded-full bg-destructive',
+              FILTER_TRIGGER_ICON_CLASS,
+            )}
+          />
+          <FilterTriggerLabel
+            label={`Orphan (${orphanCount})`}
+            shortLabel={`Orphan ${orphanCount}`}
+          />
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom">
@@ -1520,7 +1541,7 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           disabled={disabled}
           // While disabled (orphan mode), the narrowing is paused — announce
@@ -1532,15 +1553,22 @@ const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
               : sourceFilter.triggerAriaLabel
           }
           className={cn(
-            'shrink-0 gap-1.5 max-w-44',
-            sourceFilter.selectedSources.length > 0 && !disabled
-              ? 'text-primary'
-              : 'text-muted-foreground',
+            FILTER_TRIGGER_CLASS,
+            'max-w-44',
+            sourceFilter.selectedSources.length === 0 && 'shrink-0',
+            sourceFilter.selectedSources.length > 0 &&
+              !disabled &&
+              FILTER_TRIGGER_ACTIVE_CLASS,
           )}
         >
-          <GitBranch className="h-4 w-4" />
-          <span className="max-w-32 truncate">{sourceFilter.triggerLabel}</span>
-          <ChevronDown className="h-3 w-3" />
+          <GitBranch aria-hidden className={FILTER_TRIGGER_ICON_CLASS} />
+          <FilterTriggerLabel
+            label={sourceFilter.triggerLabel}
+            shortLabel={
+              sourceFilter.selectedSources.length === 0 ? 'Repo' : undefined
+            }
+          />
+          <ChevronDown aria-hidden className="size-3!" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -1650,11 +1678,13 @@ const SkillTypeFilterMenu = function SkillTypeFilterMenu({
   onKeepDropdownOpen,
   onSelectClearExcludedSkillTypeFilters,
 }: SkillTypeFilterMenuProps): React.ReactElement {
+  const isFiltering =
+    skillTypeFilter !== 'all' || excludedSkillTypeFilters.length > 0
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           aria-label={
             excludedSkillTypeFilters.length === 0
@@ -1662,14 +1692,16 @@ const SkillTypeFilterMenu = function SkillTypeFilterMenu({
               : `Skill type filter: ${selectedSkillTypeLabel}, excluding ${excludedSkillTypeFilters.length} types`
           }
           className={cn(
-            'shrink-0 gap-1.5 max-w-48',
-            skillTypeFilter !== 'all' || excludedSkillTypeFilters.length > 0
-              ? 'text-primary'
-              : 'text-muted-foreground',
+            FILTER_TRIGGER_CLASS,
+            'max-w-48',
+            isFiltering ? FILTER_TRIGGER_ACTIVE_CLASS : 'shrink-0',
           )}
         >
-          <span className="max-w-36 truncate">{skillTypeTriggerLabel}</span>
-          <ChevronDown className="h-3 w-3" />
+          <FilterTriggerLabel
+            label={skillTypeTriggerLabel}
+            shortLabel={isFiltering ? undefined : 'Type'}
+          />
+          <ChevronDown aria-hidden className="size-3!" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
@@ -1920,6 +1952,51 @@ function handleBulkConfirmCloseAutoFocus(event: Event): void {
   target?.focus()
 }
 
+/** The words of {@link BulkConfirmDialog} that depend on what will happen. */
+interface BulkConfirmCopy {
+  title: string
+  /** Skills the action really touches; empty when the title names the only one. */
+  listedNames: SkillName[]
+  listLabel: string
+  confirmLabel: 'Delete' | 'Unlink'
+}
+
+/**
+ * Words the question of {@link BulkConfirmDialog}: by name for one skill, by
+ * count and with a list for more. The list leaves out the skills the action
+ * skips (protected, or changed since the last scan); the description counts them.
+ * @param bulkConfirm - Pending confirm, or null while the dialog fades out.
+ * @returns Title, list and button label.
+ * @example getBulkConfirmCopy(confirmState).title // => 'Delete release-notes?'
+ */
+function getBulkConfirmCopy(
+  bulkConfirm: BulkConfirmState | null,
+): BulkConfirmCopy {
+  const skillNames = bulkConfirm?.skillNames ?? []
+  const subject =
+    skillNames.length === 1 ? skillNames[0] : `${skillNames.length} skills`
+  const listNames = (targets: { skillName: SkillName }[]): SkillName[] =>
+    skillNames.length === 1 ? [] : targets.map((target) => target.skillName)
+
+  if (bulkConfirm?.kind === 'delete') {
+    return {
+      title: `Delete ${subject}?`,
+      listedNames: listNames([
+        ...bulkConfirm.deleteTargets,
+        ...bulkConfirm.orphanRecords,
+      ]),
+      listLabel: 'Skills to delete',
+      confirmLabel: 'Delete',
+    }
+  }
+  return {
+    title: `Unlink ${subject} from ${bulkConfirm?.agentName ?? 'agent'}?`,
+    listedNames: listNames(bulkConfirm?.unlinkTargets ?? []),
+    listLabel: 'Skills to unlink',
+    confirmLabel: 'Unlink',
+  }
+}
+
 /**
  * Presents reviewed bulk delete/unlink confirmation after MainContent stages it.
  * @param props - Confirm snapshot, derived delete summary, and dialog callbacks.
@@ -1935,6 +2012,7 @@ const BulkConfirmDialog = function BulkConfirmDialog({
   onConfirm,
 }: BulkConfirmDialogProps): React.ReactElement {
   const skillCount = bulkConfirm?.skillNames.length ?? 0
+  const copy = getBulkConfirmCopy(bulkConfirm)
 
   return (
     <Dialog open={bulkConfirm !== null} onOpenChange={onCancel}>
@@ -1948,15 +2026,13 @@ const BulkConfirmDialog = function BulkConfirmDialog({
         onCloseAutoFocus={handleBulkConfirmCloseAutoFocus}
       >
         <DialogHeader>
-          <div className="flex items-center gap-2">
+          <div className="flex items-start gap-2">
             <AlertTriangle
-              className={`h-5 w-5 ${bulkConfirmIconColorClass(bulkConfirm)}`}
+              className={`mt-0.5 h-5 w-5 shrink-0 ${bulkConfirmIconColorClass(bulkConfirm)}`}
             />
 
-            <DialogTitle>
-              {bulkConfirm?.kind === 'delete'
-                ? `Delete ${skillCount} ${pluralize(skillCount, 'skill')}?`
-                : `Unlink ${skillCount} ${pluralize(skillCount, 'skill')} from ${bulkConfirm?.agentName ?? 'agent'}?`}
+            <DialogTitle className="min-w-0 pr-6 leading-6 [overflow-wrap:anywhere]">
+              {copy.title}
             </DialogTitle>
           </div>
           <DialogDescription>
@@ -1976,9 +2052,12 @@ const BulkConfirmDialog = function BulkConfirmDialog({
                   ),
                   sourceSummary: bulkConfirm.sourceSummary,
                 })
-              : `This removes the symlinks in ${bulkConfirm?.agentName ?? 'this agent'}. The underlying skill files stay in your source directory.`}
+              : `This removes only the ${pluralize(skillCount, 'symlink')} in ${bulkConfirm?.agentName ?? 'this agent'}. The skill files stay where they are.`}
           </DialogDescription>
         </DialogHeader>
+        {copy.listedNames.length > 0 ? (
+          <SkillNameList names={copy.listedNames} label={copy.listLabel} />
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>
             Cancel
@@ -1988,7 +2067,7 @@ const BulkConfirmDialog = function BulkConfirmDialog({
             disabled={isPrimaryDisabled}
             onClick={onConfirm}
           >
-            {bulkConfirm?.kind === 'delete' ? 'Delete' : 'Unlink'}
+            {copy.confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

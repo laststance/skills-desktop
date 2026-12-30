@@ -457,7 +457,7 @@ describe('syncExecute', () => {
 
 /**
  * Scoped (per-agent) sync — drives the per-agent Cleanup flow surfaced
- * from AgentItem's right-click "Cleanup missing skills..." menu item.
+ * from AgentItem's right-click "Cleanup missing skills…" menu item.
  * Both `syncPreview` and `syncExecute` require an `agentId` so no request expands to all agents.
  */
 describe('scoped sync (per-agent)', () => {

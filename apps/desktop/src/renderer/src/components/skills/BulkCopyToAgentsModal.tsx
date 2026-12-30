@@ -22,6 +22,7 @@ import {
   setBulkCopyModalOpen,
 } from '@/renderer/src/redux/slices/skillsSlice'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import { summarizeBulkCopyResult } from '@/renderer/src/utils/summarizeBulkCopyResult'
 import type { AgentId } from '@/shared/types'
 
@@ -114,7 +115,7 @@ export const BulkCopyToAgentsModal =
     }
 
     const skillCount = selectedSkills.length
-    const skillWord = skillCount === 1 ? 'skill' : 'skills'
+    const skillWord = pluralize(skillCount, 'skill')
     const canCopy = skillCount > 0 && checkedAgentIds.length > 0 && !bulkCopying
 
     return (
@@ -123,7 +124,7 @@ export const BulkCopyToAgentsModal =
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Copy className="h-4 w-4" />
-              Copy to Agents
+              Copy to agents
             </DialogTitle>
             <DialogDescription>
               Copy{' '}
@@ -159,8 +160,8 @@ export const BulkCopyToAgentsModal =
             <Button onClick={handleCopy} disabled={!canCopy}>
               {bulkCopying && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               {bulkCopying
-                ? 'Copying...'
-                : `Copy ${skillCount} ${skillWord} to ${checkedAgentIds.length} agent(s)`}
+                ? 'Copying…'
+                : `Copy ${skillCount} ${skillWord} to ${checkedAgentIds.length} ${pluralize(checkedAgentIds.length, 'agent')}`}
             </Button>
           </DialogFooter>
         </DialogContent>

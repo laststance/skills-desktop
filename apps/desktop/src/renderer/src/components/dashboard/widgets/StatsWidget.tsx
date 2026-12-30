@@ -43,7 +43,8 @@ function countActiveAgents(
 //
 // Two forms, switched by the container query in {@link StatsWidget}:
 //   - wide  (>= 12rem): icon over number over label, three tiles side by side
-//   - narrow (< 12rem): icon + number + label on one line, three tiles stacked
+//   - narrow (< 12rem): number + label on one line, three tiles stacked. The icon
+//     goes, so the label has room to say which skills the number counts.
 //
 // The narrow form exists because the widget lives in a resizable
 // `react-grid-layout` cell inside a resizable panel: at an 800px window with
@@ -56,6 +57,7 @@ function countActiveAgents(
 
 interface StatTileProps {
   icon: React.ComponentType<{ className?: string }>
+  /** Says what the number counts; two lines in every form, so the numbers line up. */
   label: string
   value: number
   /** Tailwind color class for the number + icon (e.g., `text-success`). */
@@ -74,15 +76,15 @@ const StatTile = function StatTile({
     // instead of spilling onto the neighbouring stat.
     <div className="flex-1 min-w-0 overflow-hidden flex items-center gap-1.5 @min-[12rem]:flex-col @min-[12rem]:justify-center @min-[12rem]:gap-1 @min-[12rem]:px-2">
       <Icon
-        className={`h-3.5 w-3.5 shrink-0 @min-[12rem]:h-4 @min-[12rem]:w-4 ${accentClass}`}
+        className={`hidden h-4 w-4 shrink-0 @min-[12rem]:block ${accentClass}`}
         aria-hidden="true"
       />
       <span
-        className={`text-base font-semibold tabular-nums @min-[12rem]:text-2xl ${accentClass}`}
+        className={`min-w-[3ch] shrink-0 text-base font-semibold tabular-nums @min-[12rem]:min-w-0 @min-[12rem]:text-2xl ${accentClass}`}
       >
         {value}
       </span>
-      <span className="text-[11px] text-muted-foreground uppercase tracking-wide truncate">
+      <span className="max-w-16 text-[11px] leading-[13px] text-muted-foreground @min-[12rem]:text-center">
         {label}
       </span>
     </div>
@@ -93,7 +95,9 @@ const StatTile = function StatTile({
  * Skill Stats widget body.
  *
  * Shows three counters at a glance: total skills, linked skills, and
- * active agents. Reads from Redux directly — the dashboard canvas re-renders
+ * active agents. The total also counts skills that only an agent folder holds, so
+ * it is larger than the count of `~/.agents/skills` in the sidebar; the label says
+ * so. Reads from Redux directly — the dashboard canvas re-renders
  * only when these derived numbers change because `useAppSelector` uses ===
  * equality on primitive returns.
  */
@@ -115,10 +119,10 @@ export const StatsWidget = function StatsWidget(): React.ReactElement {
     // tiles need 46px for the number plus 16px of `px-2`, so 3 x 62px plus the
     // two 1px dividers = 188px.
     <div className="@container h-full w-full">
-      <div className="h-full w-full flex flex-col justify-center gap-1 px-1 @min-[12rem]:flex-row @min-[12rem]:gap-0 @min-[12rem]:px-0">
+      <div className="h-full w-full flex flex-col justify-center gap-1 pr-1 pl-2 @min-[12rem]:flex-row @min-[12rem]:gap-0 @min-[12rem]:px-0">
         <StatTile
           icon={BarChart3}
-          label="Skills"
+          label="skills in all folders"
           value={totalSkills}
           accentClass="text-foreground"
         />
@@ -131,7 +135,7 @@ export const StatsWidget = function StatsWidget(): React.ReactElement {
         />
         <StatTile
           icon={Link2}
-          label="Linked"
+          label="linked to agents"
           value={linkedSkills}
           accentClass="text-success"
         />
@@ -142,7 +146,7 @@ export const StatsWidget = function StatsWidget(): React.ReactElement {
         />
         <StatTile
           icon={Users}
-          label="Agents"
+          label="agents installed"
           value={activeAgents}
           accentClass="text-emerald-400"
         />

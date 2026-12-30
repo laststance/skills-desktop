@@ -555,31 +555,38 @@ const SelectedHeaderContent = function SelectedHeaderContent({
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button
-              variant={
-                primaryActionState.isDestructive ? 'destructive' : 'default'
-              }
-              size="xs"
-              onClick={onPrimaryAction}
-              disabled={primaryActionState.isPrimaryDisabled || isBulkOpBusy}
-              aria-label={primaryActionState.primaryAriaLabel}
-              className="min-w-0"
+            {/* span wrapper as above: disabled, the label is only the verb, so
+                the tooltip has to say why. */}
+            <span
+              className="flex min-w-0"
+              tabIndex={primaryActionState.isPrimaryDisabled ? 0 : undefined}
             >
-              {isBulkOpBusy ? (
-                <Loader2 className="animate-spin motion-reduce:animate-none" />
-              ) : primaryActionState.isDestructive ? (
-                <Trash2 />
-              ) : (
-                <Unlink />
-              )}
-              {/* A long agent name truncates instead of wrapping the row. */}
-              <span className="min-w-0 max-w-48 truncate @max-[24rem]:hidden">
-                {primaryActionState.primaryLabel}
-              </span>
-              <span className="hidden @max-[24rem]:inline">
-                {primaryActionState.compactPrimaryLabel}
-              </span>
-            </Button>
+              <Button
+                variant={
+                  primaryActionState.isDestructive ? 'destructive' : 'default'
+                }
+                size="xs"
+                onClick={onPrimaryAction}
+                disabled={primaryActionState.isPrimaryDisabled || isBulkOpBusy}
+                aria-label={primaryActionState.primaryAriaLabel}
+                className="min-w-0"
+              >
+                {isBulkOpBusy ? (
+                  <Loader2 className="animate-spin motion-reduce:animate-none" />
+                ) : primaryActionState.isDestructive ? (
+                  <Trash2 />
+                ) : (
+                  <Unlink />
+                )}
+                {/* A long agent name truncates instead of wrapping the row. */}
+                <span className="min-w-0 max-w-48 truncate @max-[24rem]:hidden">
+                  {primaryActionState.primaryLabel}
+                </span>
+                <span className="hidden @max-[24rem]:inline">
+                  {primaryActionState.compactPrimaryLabel}
+                </span>
+              </Button>
+            </span>
           </TooltipTrigger>
           <TooltipContent side="bottom">
             {primaryActionState.primaryAriaLabel}
@@ -659,7 +666,9 @@ const SelectionIndicator = function SelectionIndicator({
       className="contents text-xs tabular-nums text-muted-foreground"
       title={title}
     >
-      <span className="ml-2 shrink-0">
+      {/* nowrap: a line break after the glyph would leave it out of the summary's
+          minimum width, and the number would run into the first button. */}
+      <span className="ml-2 shrink-0 whitespace-nowrap">
         {/* 24–30rem band only: below 24rem the whole summary <p> goes
             sr-only; above 30rem the words already disambiguate so the `+`
             convention reads `+2 hidden by filter`. In between, the glyph

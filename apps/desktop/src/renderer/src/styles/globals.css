@@ -460,6 +460,22 @@
     height: 6px;
   }
 
+  /* Chromium paints the clear button of a search field in the blue system accent.
+   * The mask keeps the native button and its one-click clear, in the muted color. */
+  input[type='search']::-webkit-search-cancel-button {
+    appearance: none;
+    width: 0.875rem;
+    height: 0.875rem;
+    margin-inline-start: 0.375rem;
+    background-color: var(--muted-foreground);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+  }
+
+  input[type='search']::-webkit-search-cancel-button:hover {
+    background-color: var(--foreground);
+  }
+
   /* Shiki emits semantic CSS variables for light/dark token colors. Scoping
    * them to the skill preview keeps Markdown/code panes aligned with the app
    * theme without leaking highlighter styles into other UI. */
@@ -635,64 +651,102 @@
 .bookmark-card-title {
   padding-inline-end: var(--card-corner-space, 0rem);
 }
-/* With a category the title's own box is gone (`display: contents`), so the room is a column. */
-.bookmark-card-layout:has(.bookmark-card-category) {
-  grid-template-columns:
-    minmax(0, 1fr) auto auto
-    var(--card-corner-space, 0rem);
-}
-.bookmark-card-layout:has(.bookmark-card-category) > .bookmark-card-title {
-  display: contents;
-}
-.bookmark-card-layout:has(.bookmark-card-category) .bookmark-card-title > h3 {
-  grid-column: 1;
-  grid-row: 1;
-}
-.bookmark-card-layout:has(.bookmark-card-category) .bookmark-card-title > div {
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: end;
-}
-
 .bookmark-card-category {
   grid-column: 2;
-  grid-row: 1;
-  align-self: start;
   justify-self: end;
-  max-width: min(9rem, 10cqi + 3.5rem);
 }
 .bookmark-card-description {
   grid-row: 2;
   grid-column: 1 / -1;
 }
-.bookmark-card-source {
-  grid-row: 3;
+/* Both lines are as high as the 24px controls that can sit in them. The heights
+ * are part of the row slot in SkillCardGrid.tsx; change them together. */
+.bookmark-card-source,
+.bookmark-card-status {
   grid-column: 1 / -1;
   display: flex;
   min-width: 0;
-  height: 1.75rem;
-  align-items: start;
+  height: 1.5rem;
+  margin-top: 0.25rem;
+  align-items: center;
+}
+.bookmark-card-source {
+  grid-row: 3;
 }
 .bookmark-card-status {
   grid-row: 4;
-  grid-column: 1 / -1;
+}
+@container (width >= 30rem) {
+  .bookmark-card-category {
+    grid-row: 1;
+    align-self: start;
+    max-width: min(9rem, 10cqi + 3.5rem);
+  }
+  /* With a category the title's own box is gone (`display: contents`), so the room is a column. */
+  .bookmark-card-layout:has(.bookmark-card-category) {
+    grid-template-columns:
+      minmax(0, 1fr) auto auto
+      var(--card-corner-space, 0rem);
+  }
+  .bookmark-card-layout:has(.bookmark-card-category) > .bookmark-card-title {
+    display: contents;
+  }
+  .bookmark-card-layout:has(.bookmark-card-category) .bookmark-card-title > h3 {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .bookmark-card-layout:has(.bookmark-card-category) .bookmark-card-actions {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
 }
 /* The title line has no room for a name, a full category and `Add` until 30rem. */
 @container (width < 30rem) {
-  .bookmark-card-layout:has(.bookmark-card-category) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .bookmark-card-layout:has(.bookmark-card-category) > .bookmark-card-title {
-    display: flex;
-    grid-column: 1 / -1;
-  }
-
   .bookmark-card-category {
     grid-row: 3;
+    align-self: end;
     max-width: min(7rem, 38cqi);
   }
   .bookmark-card-layout:has(.bookmark-card-category) .bookmark-card-source {
     grid-column: 1;
+  }
+}
+/* Icon tier: the title line keeps only the name and the corner buttons. `Add` and
+ * `G-Stack` go to the end of the last line: the status line or, without one, the
+ * source line. */
+@container (width < 24rem) {
+  .bookmark-card-layout {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .bookmark-card-title {
+    display: contents;
+  }
+  .bookmark-card-title > h3 {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    padding-inline-end: var(--card-corner-space, 0rem);
+  }
+  .bookmark-card-actions {
+    grid-row: 3;
+    grid-column: 3;
+    align-self: end;
+    margin-inline-start: 0.25rem;
+  }
+  .bookmark-card-layout:has(.bookmark-card-status) .bookmark-card-actions {
+    grid-row: 4;
+  }
+  .bookmark-card-layout:has(.bookmark-card-status) .bookmark-card-category {
+    grid-column: 2 / -1;
+  }
+  .bookmark-card-status {
+    grid-column: 1 / span 2;
+  }
+  .bookmark-card-layout:not(
+      :has(.bookmark-card-status, .bookmark-card-category)
+    )
+    .bookmark-card-source {
+    grid-column: 1 / span 2;
   }
 }
 

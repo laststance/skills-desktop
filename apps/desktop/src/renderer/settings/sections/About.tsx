@@ -113,7 +113,7 @@ export const About = function About(): React.ReactElement {
           onClick={handleCheckForUpdates}
           disabled={!isUpdaterAvailable || checkStatus.kind === 'checking'}
         >
-          Check for Updates
+          Check for updates
         </Button>
         {!isUpdaterAvailable && (
           <p className="text-settings-description text-muted-foreground">

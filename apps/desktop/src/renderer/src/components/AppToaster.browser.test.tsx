@@ -153,8 +153,8 @@ test('the close button removes only its own toast', async () => {
 test.each([
   {
     layout: 'one line',
-    text: 'Added to 3 agent(s)',
-    raise: () => toast.success('Added to 3 agent(s)', { duration: Infinity }),
+    text: 'Added to 3 agents',
+    raise: () => toast.success('Added to 3 agents', { duration: Infinity }),
   },
   {
     layout: 'one line with View',
@@ -235,7 +235,7 @@ test('the countdown stays on one line while 12 skills are restored', async () =>
   await page.getByRole('button', { name: 'Undo delete of 12 skills' }).click()
 
   // Assert
-  await expect.element(page.getByText('Restoring 12 skills...')).toBeVisible()
+  await expect.element(page.getByText('Restoring 12 skills…')).toBeVisible()
   const countdown = page.getByText(/^\d+s$/).element()
   expect(countdown.getClientRects()).toHaveLength(1)
   expect(toastElement.scrollWidth).toBeLessThanOrEqual(312)

@@ -166,7 +166,7 @@ test('Tree root deletion reviews and removes only that skill while a nested file
       .click()
     await page.getByRole('menuitem', { name: 'Delete…', exact: true }).click()
     await expect(
-      page.getByRole('heading', { name: 'Delete 1 skill?', exact: true }),
+      page.getByRole('heading', { name: 'Delete tree-qa-alpha?', exact: true }),
     ).toBeVisible()
     await page
       .getByRole('dialog')

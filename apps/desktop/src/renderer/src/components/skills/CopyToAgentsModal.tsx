@@ -19,6 +19,7 @@ import {
   setSkillToCopy,
   toggleCopyAgentSelection,
 } from '@/renderer/src/redux/slices/skillsSlice'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { AgentId } from '@/shared/types'
 
 import {
@@ -119,7 +120,7 @@ export const CopyToAgentsModal =
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Copy className="h-4 w-4" />
-              Copy to Agents
+              Copy to agents
             </DialogTitle>
             <DialogDescription>
               Select agents to copy <strong>{skillToCopy?.name}</strong> to.
@@ -158,8 +159,8 @@ export const CopyToAgentsModal =
             >
               {copying && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               {copying
-                ? 'Copying...'
-                : `Copy to ${selectedAgents.length} agent(s)`}
+                ? 'Copying…'
+                : `Copy to ${selectedAgents.length} ${pluralize(selectedAgents.length, 'agent')}`}
             </Button>
           </DialogFooter>
         </DialogContent>

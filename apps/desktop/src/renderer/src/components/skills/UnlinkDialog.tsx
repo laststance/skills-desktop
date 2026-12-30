@@ -73,12 +73,12 @@ function getUnlinkCopy(
 
   return match(variant)
     .with('local', () => ({
-      title: 'Delete from Agent',
+      title: `Delete ${skillName} from ${agentName}?`,
       detailText: hasSharedPeers
-        ? `This will move the shared local skill folder used by ${agentName} and ${peerList} to the operating system Trash.`
-        : 'This will move the local skill folder to the operating system Trash.',
+        ? `This moves the local skill folder that ${agentName} shares with ${peerList} to Trash.`
+        : 'This moves the local skill folder to Trash.',
       confirmLabel: 'Delete',
-      loadingLabel: 'Deleting...',
+      loadingLabel: 'Deleting…',
       successTitle: `Deleted from ${agentName}`,
       successDescription: hasSharedPeers
         ? `${skillName} folder has been moved to Trash from ${agentName} and ${peerList}`
@@ -86,12 +86,12 @@ function getUnlinkCopy(
       errorTitle: 'Failed to delete skill',
     }))
     .with('broken', () => ({
-      title: 'Remove Broken Link',
+      title: `Remove the broken link to ${skillName} from ${agentName}?`,
       detailText: hasSharedPeers
         ? `The original skill source no longer exists, so this cannot be undone. Removing it also clears the shared link for ${peerList}.`
         : 'The original skill source no longer exists, so this cannot be undone.',
       confirmLabel: 'Remove',
-      loadingLabel: 'Removing...',
+      loadingLabel: 'Removing…',
       successTitle: `Cleaned up broken link in ${agentName}`,
       successDescription: hasSharedPeers
         ? `Broken symlink to ${skillName} removed from ${agentName} and ${peerList}`
@@ -99,22 +99,21 @@ function getUnlinkCopy(
       errorTitle: 'Failed to remove broken link',
     }))
     .with('inaccessible', () => ({
-      title: 'Manual Review Required',
-      detailText:
-        'The target could not be verified. Review the link in the filesystem before removing it.',
+      title: 'Manual review required',
+      detailText: `The target of ${skillName} in ${agentName} could not be verified. Check the link on disk before you remove it.`,
       confirmLabel: 'Close',
-      loadingLabel: 'Closing...',
+      loadingLabel: 'Closing…',
       successTitle: `Manual review needed for ${agentName}`,
       successDescription: `${skillName} was not removed because its target could not be verified.`,
       errorTitle: 'Manual review required',
     }))
     .with('valid', () => ({
-      title: 'Remove from Agent',
+      title: `Remove ${skillName} from ${agentName}?`,
       detailText: hasSharedPeers
-        ? `This removes the shared link used by ${agentName} and ${peerList}. The skill will remain available for other unrelated agents.`
-        : 'This only removes the link. The skill will remain available for other agents.',
+        ? `This removes the link that ${agentName} shares with ${peerList}. The skill stays available for other agents.`
+        : 'This only removes the link. The skill stays available for other agents.',
       confirmLabel: 'Remove',
-      loadingLabel: 'Removing...',
+      loadingLabel: 'Removing…',
       successTitle: `Removed from ${agentName}`,
       successDescription: hasSharedPeers
         ? `${skillName} is no longer linked to ${agentName} or ${peerList}`
@@ -206,17 +205,7 @@ export const UnlinkDialog = function UnlinkDialog(): React.ReactElement {
       onConfirm={handleUnlink}
       loading={unlinking}
       title={copy.title}
-      description={
-        <>
-          Are you sure you want to {copy.confirmLabel.toLowerCase()}{' '}
-          <strong>{skillToUnlink?.skill.name}</strong> from{' '}
-          <strong>{skillToUnlink?.symlink.agentName}</strong>?
-          <br />
-          <span className="text-muted-foreground mt-2 block">
-            {copy.detailText}
-          </span>
-        </>
-      }
+      description={copy.detailText}
       confirmLabel={copy.confirmLabel}
       loadingLabel={copy.loadingLabel}
       iconVariant="warning"

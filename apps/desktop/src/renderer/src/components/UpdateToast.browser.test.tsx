@@ -93,7 +93,7 @@ describe('UpdateToast', () => {
 
     // Assert — header title, body copy, and both CTAs are present.
     await expect
-      .element(screen.getByText('Update Available'))
+      .element(screen.getByText('Update available'))
       .toBeInTheDocument()
     await expect
       .element(screen.getByText('Version 0.30.0 is available. Download now?'))
@@ -145,19 +145,19 @@ describe('UpdateToast', () => {
 
     // Assert — title, body, and the rounded progress readout; no CTA pair.
     await expect
-      .element(screen.getByText('Downloading Update'))
+      .element(screen.getByText('Downloading update'))
       .toBeInTheDocument()
     await expect
-      .element(screen.getByText('Downloading version 0.30.0...'))
+      .element(screen.getByText('Downloading version 0.30.0…'))
       .toBeInTheDocument()
     await expect.element(screen.getByText('42%')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Download' }).query()).toBeNull()
     expect(
-      screen.getByRole('button', { name: 'Restart Now' }).query(),
+      screen.getByRole('button', { name: 'Restart now' }).query(),
     ).toBeNull()
   })
 
-  test('shows the ready-to-install prompt with a Restart Now CTA', async () => {
+  test('shows the ready-to-install prompt with a Restart now CTA', async () => {
     // Arrange + Act
     const { screen } = await renderToast({
       status: 'ready',
@@ -165,20 +165,20 @@ describe('UpdateToast', () => {
     })
 
     // Assert
-    await expect.element(screen.getByText('Update Ready')).toBeInTheDocument()
+    await expect.element(screen.getByText('Update ready')).toBeInTheDocument()
     await expect
       .element(
         screen.getByText(
-          'Version 0.30.0 is ready to install. Restart to apply update.',
+          'Version 0.30.0 is ready to install. Restart to update.',
         ),
       )
       .toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: 'Restart Now' }))
+      .element(screen.getByRole('button', { name: 'Restart now' }))
       .toBeInTheDocument()
   })
 
-  test('installs the update when Restart Now is clicked in the ready phase', async () => {
+  test('installs the update when Restart now is clicked in the ready phase', async () => {
     // Arrange
     const { screen } = await renderToast({
       status: 'ready',
@@ -186,7 +186,7 @@ describe('UpdateToast', () => {
     })
 
     // Act
-    await screen.getByRole('button', { name: 'Restart Now' }).click()
+    await screen.getByRole('button', { name: 'Restart now' }).click()
 
     // Assert
     await expect.poll(() => installMock.mock.calls.length).toBe(1)
@@ -216,7 +216,7 @@ describe('UpdateToast', () => {
     // Assert — the footer action button reads "Dismiss" (the header X also
     // carries an aria-label "Dismiss", so we target the text-bearing footer
     // button to assert the error phase's single CTA).
-    await expect.element(screen.getByText('Update Error')).toBeInTheDocument()
+    await expect.element(screen.getByText('Update failed')).toBeInTheDocument()
     await expect
       .element(screen.getByText('Network timeout while downloading'))
       .toBeInTheDocument()
@@ -258,8 +258,8 @@ describe('UpdateToast', () => {
     const { screen } = await renderToast({ status: 'idle' })
 
     // Assert — no toast title from any visible phase is in the document.
-    expect(screen.getByText('Update Available').query()).toBeNull()
-    expect(screen.getByText('Update Ready').query()).toBeNull()
+    expect(screen.getByText('Update available').query()).toBeNull()
+    expect(screen.getByText('Update ready').query()).toBeNull()
   })
 
   test('renders nothing while checking so the toast stays hidden during the version check', async () => {
@@ -267,8 +267,8 @@ describe('UpdateToast', () => {
     const { screen } = await renderToast({ status: 'checking' })
 
     // Assert
-    expect(screen.getByText('Downloading Update').query()).toBeNull()
-    expect(screen.getByText('Update Error').query()).toBeNull()
+    expect(screen.getByText('Downloading update').query()).toBeNull()
+    expect(screen.getByText('Update failed').query()).toBeNull()
   })
 
   test('renders nothing once dismissed even when an update is available', async () => {
@@ -280,6 +280,6 @@ describe('UpdateToast', () => {
     })
 
     // Assert
-    expect(screen.getByText('Update Available').query()).toBeNull()
+    expect(screen.getByText('Update available').query()).toBeNull()
   })
 })

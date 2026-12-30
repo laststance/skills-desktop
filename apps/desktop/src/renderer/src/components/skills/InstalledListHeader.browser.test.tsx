@@ -749,7 +749,9 @@ describe('InstalledListHeader selected state', () => {
         }),
       )
       .toBeDisabled()
-    await expect.element(screen.getByText('No visible skills')).toBeVisible()
+    await expect
+      .element(screen.getByText('Delete', { exact: true }))
+      .toBeVisible()
     await expect.element(screen.getByText('+1 hidden by filter')).toBeVisible()
   })
 
@@ -1447,5 +1449,43 @@ describe('InstalledListHeader layout tiers', () => {
     await expect
       .element(screen.getByText('Unlink 2 from Cursor'))
       .not.toBeVisible()
+  })
+})
+
+describe('InstalledListHeader with every selected row hidden', () => {
+  test('keeps the hidden count clear of the first button in a 1200px window', async () => {
+    // Arrange — 432px header, narrow tier; the count ran 3px into the button
+    const names = Array.from({ length: 137 }, (_, index) =>
+      toSkillName(`skill-${index}`),
+    )
+    const { screen, store } = await renderHeader({
+      skills: names.map((name) => makeCursorSkill(name, 'valid')),
+      selectedNames: names,
+      agentId: null,
+      headerWidthPx: 432,
+      onCopyAction: vi.fn(),
+    })
+    const { setSearchQuery } =
+      await import('@/renderer/src/redux/slices/uiSlice')
+
+    // Act
+    store.dispatch(setSearchQuery(toSearchQuery('nothing-matches')))
+
+    // Assert
+    const note = screen.getByTitle(
+      '137 selected rows are hidden by the current filter and will not be affected',
+    )
+    await expect.element(note).toBeInTheDocument()
+    const count = note.element().firstElementChild
+    const copy = screen
+      .getByRole('button', { name: 'Copy selected skills to agents' })
+      .element()
+    await expect
+      .poll(
+        () =>
+          copy.getBoundingClientRect().left -
+          (count?.getBoundingClientRect().right ?? Infinity),
+      )
+      .toBeGreaterThanOrEqual(4)
   })
 })

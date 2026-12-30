@@ -69,21 +69,55 @@ export function selectRemovableNames(
   return consentedNames.filter((name) => !blockedNames.has(name))
 }
 
+/** The blocked records that share one reason, in scan order. */
+interface UnprunableGroup {
+  reason: UnprunableReason
+  names: SkillName[]
+}
+
 /**
- * One sentence explaining why a stale record cannot be pruned, shown beside its
- * name in {@link LockPruneDialog}. Exhaustive over {@link UnprunableReason} with
+ * Puts blocked records with the same reason together, so {@link LockPruneDialog}
+ * says each reason once above its names and not once per record.
+ * @param entries - Blocked records of the newest scan.
+ * @returns One group per reason, in the order the reasons first appear.
+ * @example groupByReason([{ name: 'a', reason: 'agent-copy' }, { name: 'b', reason: 'agent-copy' }])
+ * // => [{ reason: 'agent-copy', names: ['a', 'b'] }]
+ */
+export function groupByReason(
+  entries: readonly UnprunableLockEntry[],
+): UnprunableGroup[] {
+  const groups: UnprunableGroup[] = []
+  for (const { name, reason } of entries) {
+    const group = groups.find((candidate) => candidate.reason === reason)
+    if (group) group.names.push(name)
+    else groups.push({ reason, names: [name] })
+  }
+  return groups
+}
+
+/**
+ * Why a group of stale records cannot be pruned, shown once above their names in
+ * {@link LockPruneDialog}. Exhaustive over {@link UnprunableReason} with
  * no default arm on purpose: a new reason should fail the build here rather than
  * render a blocked record with nothing said about it.
  * @param reason - What the scan found blocking the prune.
+ * @param count - How many records share it.
  * @returns Plain-language explanation ending in a period.
- * @example describeUnprunableReason('agent-copy') // => 'An agent holds a real folder…'
+ * @example describeUnprunableReason('agent-copy', 2) // => 'Agents hold real folders…'
  */
-export function describeUnprunableReason(reason: UnprunableReason): string {
+export function describeUnprunableReason(
+  reason: UnprunableReason,
+  count: number,
+): string {
   switch (reason) {
     case 'name-collision':
-      return 'Another lock record maps to the same folder, so removing either one could remove the wrong record.'
+      return count === 1
+        ? 'Another lock record maps to the same folder, so removing either one could remove the wrong record.'
+        : 'Other lock records map to the same folders, so removing one could remove the wrong record.'
     case 'agent-copy':
-      return 'An agent holds a real folder under this name, not a link — removing the record would delete that folder with it.'
+      return count === 1
+        ? 'An agent has a real folder with this name, not a link. Removing the record would delete that folder too.'
+        : 'Agents have real folders with these names, not links. Removing the records would delete those folders too.'
   }
 }
 

@@ -331,7 +331,7 @@ const PageTab = function PageTab({
           </>
         }
         confirmLabel="Delete"
-        loadingLabel="Deleting..."
+        loadingLabel="Deleting…"
       />
     </div>
   )

@@ -1,5 +1,11 @@
 import { ChevronDown, Tags } from 'lucide-react'
 
+import {
+  FILTER_TRIGGER_ACTIVE_CLASS,
+  FILTER_TRIGGER_CLASS,
+  FILTER_TRIGGER_ICON_CLASS,
+  FilterTriggerLabel,
+} from '@/renderer/src/components/shared/FilterTriggerLabel'
 import { Button } from '@/renderer/src/components/ui/button'
 import {
   DropdownMenu,
@@ -49,14 +55,19 @@ export function BookmarkCategoryFilter({
           aria-label={`${surface === 'installed' ? 'Installed' : 'Bookmarks'} category filter: ${name}`}
           title={name}
           className={cn(
-            'min-w-0 max-w-full',
+            FILTER_TRIGGER_CLASS,
+            'max-w-full',
             // Match the sidebar's own `card` fill; the outline default matches the Installed pane.
             surface === 'sidebar' && 'bg-card',
+            id === ALL_CATEGORIES ? 'shrink-0' : FILTER_TRIGGER_ACTIVE_CLASS,
           )}
         >
-          <Tags aria-hidden="true" />
-          <span className="truncate">{name}</span>
-          <ChevronDown aria-hidden="true" />
+          <Tags aria-hidden="true" className={FILTER_TRIGGER_ICON_CLASS} />
+          <FilterTriggerLabel
+            label={name}
+            shortLabel={id === ALL_CATEGORIES ? 'Category' : undefined}
+          />
+          <ChevronDown aria-hidden="true" className="size-3!" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

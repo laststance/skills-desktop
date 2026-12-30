@@ -68,6 +68,27 @@ function healthPercentLabel(totals: HealthTotals): string | null {
   return percent >= 99.5 ? `${percent.toFixed(1)}%` : `${Math.round(percent)}%`
 }
 
+/**
+ * Says what the lock records of the widget are and what each part needs, because
+ * the banner and the dialog count only the records that Prune can remove.
+ * @param prunableCount - Records that Prune removes.
+ * @param lockCount - All records without their skill, blocked ones included.
+ * @returns One phrase that names the records once.
+ * @example describeLockRecords(2, 15) // => '2 lock records to prune, 13 need attention'
+ * @example describeLockRecords(0, 1) // => '1 lock record needs attention'
+ */
+function describeLockRecords(prunableCount: number, lockCount: number): string {
+  const blockedCount = lockCount - prunableCount
+  const attention = pluralize(blockedCount, 'needs', 'need')
+  if (prunableCount === 0) {
+    return `${blockedCount} lock ${pluralize(blockedCount, 'record')} ${attention} attention`
+  }
+  const prunable = `${prunableCount} lock ${pluralize(prunableCount, 'record')} to prune`
+  return blockedCount === 0
+    ? prunable
+    : `${prunable}, ${blockedCount} ${attention} attention`
+}
+
 // ----------------------------------------------------------------------------
 // HealthBar — a 3-segment horizontal bar showing valid|cleanup|manual ratio.
 // Pure presentational; accepts already-computed numbers to stay testable.
@@ -94,7 +115,7 @@ const HealthBar = function HealthBar({
       className="h-1 w-full shrink-0 rounded-full bg-muted overflow-hidden flex"
       // react-doctor-disable-next-line react-doctor/prefer-tag-over-role -- composed bar-chart graphic built from colored child divs; role="img"+aria-label collapses it to one labeled graphic. <img> needs a src and cannot contain children.
       role="img"
-      aria-label={`${valid} valid, ${cleanupIssues} ${pluralize(cleanupIssues, 'cleanup issue')}, ${manualReview} manual review`}
+      aria-label={`${valid} valid, ${cleanupIssues} broken, ${manualReview} manual review`}
     >
       <div
         className="bg-success transition-[width] duration-300"
@@ -145,6 +166,11 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
   // hid the label exactly when the widget was busiest, so a user with a broken
   // link AND an unreadable one was never told about the second.
   const hasManualReview = totals.inaccessible > 0
+  const lockSummary = describeLockRecords(prunableLockCount, lockCount)
+  const actionIconClass =
+    hasBrokenLinks && hasStaleLockEntries
+      ? 'size-3.5! @max-[16rem]:hidden'
+      : 'size-3.5! @max-[9rem]:hidden'
   const isHealthy =
     !hasBrokenLinks && !hasStaleLockEntries && totals.inaccessible === 0
 
@@ -158,14 +184,15 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
 
   return (
     // The user can make this widget 72px wide, so the actions give way in steps:
-    // icon first (9rem), then the second word (6rem). A bare icon would hide
-    // what "Prune lock" deletes. The widest action needs 101px with its icon,
-    // 79px without it and 54px as one word, plus the padding of its step and the
-    // 8px scrollbar of the widget body. Below 6rem the percentage gets smaller
-    // too: "99.5%" is 73px wide at its full size.
+    // icon first (9rem, or 16rem for two actions, which then share one line),
+    // then the second word (6rem). A bare icon would hide what "Prune lock"
+    // deletes. The widest action needs 101px with its icon, 79px without it and
+    // 54px as one word, plus the padding of its step and the 8px scrollbar of the
+    // widget body. Below 6rem the percentage gets smaller too: "99.5%" is 73px
+    // wide at its full size. Below 9rem everything stacks, so the gaps shrink.
     <div className="@container h-full w-full">
-      <div className="h-full w-full flex flex-col gap-2 px-1 py-3 @min-[6rem]:px-2 @min-[9rem]:px-4">
-        <span className="text-base font-semibold tabular-nums text-foreground @min-[6rem]:text-2xl">
+      <div className="h-full w-full flex flex-col gap-1 px-1 py-1.5 @min-[6rem]:px-2 @min-[9rem]:gap-2 @min-[9rem]:px-4 @min-[9rem]:py-3">
+        <span className="text-base font-semibold tabular-nums text-foreground @min-[6rem]:text-xl @min-[6rem]:leading-5 @min-[9rem]:text-2xl">
           {percentLabel === null ? '—' : percentLabel}
         </span>
         <HealthBar
@@ -179,18 +206,18 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
             "cleanup" and "manual" outside the shell's `overflow-hidden`, hiding
             two of the three counts with no scrollbar or affordance to find them.
             Each count wraps too: at 72px its word goes below the number. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3 text-xs @min-[9rem]:gap-y-1">
           <span className="inline-flex flex-wrap items-center gap-x-1 text-success">
             <CheckCircle className="h-3 w-3" aria-hidden="true" />
             <span className="tabular-nums">{totals.valid}</span>
             <span className="text-muted-foreground">valid</span>
           </span>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 @min-[9rem]:gap-y-1">
             {totals.broken > 0 ? (
               <span className="inline-flex flex-wrap items-center gap-x-1 text-amber-400">
                 <AlertCircle className="h-3 w-3" aria-hidden="true" />
                 <span className="tabular-nums">{totals.broken}</span>
-                <span className="text-muted-foreground">cleanup</span>
+                <span className="text-muted-foreground">broken</span>
               </span>
             ) : null}
             {totals.inaccessible > 0 ? (
@@ -198,13 +225,6 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
                 <AlertCircle className="h-3 w-3" aria-hidden="true" />
                 <span className="tabular-nums">{totals.inaccessible}</span>
                 <span className="text-muted-foreground">manual</span>
-              </span>
-            ) : null}
-            {lockCount > 0 ? (
-              <span className="inline-flex flex-wrap items-center gap-x-1 text-foreground">
-                <FileWarning className="h-3 w-3" aria-hidden="true" />
-                <span className="tabular-nums">{lockCount}</span>
-                <span className="text-muted-foreground">lock</span>
               </span>
             ) : null}
             {totals.broken === 0 &&
@@ -218,20 +238,37 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
             ) : null}
           </div>
         </div>
-        <div className="min-h-8 mt-auto flex flex-wrap items-center justify-end gap-1.5">
+        {/* On its own line: these are lock records, not symlinks, so the
+            percentage above does not count them. */}
+        {lockCount > 0 ? (
+          <p
+            className="flex items-start gap-1 text-xs text-muted-foreground"
+            title={lockSummary}
+          >
+            <FileWarning
+              className="mt-0.5 h-3 w-3 shrink-0 text-foreground @max-[9rem]:hidden"
+              aria-hidden="true"
+            />
+            <span className="@max-[9rem]:hidden">{lockSummary}</span>
+            <span className="hidden @max-[9rem]:inline">
+              {/* Broken links add a line and a button, and then only the total fits. */}
+              {hasBrokenLinks || prunableLockCount === 0
+                ? `${lockCount} lock ${pluralize(lockCount, 'record')}`
+                : `${prunableLockCount} of ${lockCount} lock records to prune`}
+            </span>
+          </p>
+        ) : null}
+        <div className="mt-auto flex flex-wrap items-center justify-end gap-1 @min-[9rem]:gap-1.5">
           {hasBrokenLinks ? (
             <Button
               type="button"
               size="sm"
               variant="secondary"
               onClick={handleScanIssues}
-              className="h-8 min-h-8 px-2 text-[11px]"
+              className="px-2 text-[11px]"
               data-symlink-cleanup-trigger="true"
             >
-              <Search
-                className="h-3.5 w-3.5 @max-[9rem]:hidden"
-                aria-hidden="true"
-              />
+              <Search className={actionIconClass} aria-hidden="true" />
               <span>
                 Scan<span className="@max-[6rem]:sr-only"> issues</span>
               </span>
@@ -243,12 +280,9 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
               size="sm"
               variant="secondary"
               onClick={handlePruneLock}
-              className="h-8 min-h-8 px-2 text-[11px]"
+              className="px-2 text-[11px]"
             >
-              <FileWarning
-                className="h-3.5 w-3.5 @max-[9rem]:hidden"
-                aria-hidden="true"
-              />
+              <FileWarning className={actionIconClass} aria-hidden="true" />
               {/* Nothing to prune means the dialog is pure explanation, and a
                   button promising a delete would be lying about what it opens. */}
               <span>

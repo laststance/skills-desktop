@@ -7,6 +7,7 @@ import {
   describeLockPruneTarget,
   describeUnprunableReason,
   describeUnprunableSection,
+  groupByReason,
   selectRemovableNames,
 } from './lockPruneCopy'
 
@@ -71,7 +72,7 @@ describe('describeUnprunableReason', () => {
     const reason = 'name-collision' as const
 
     // Act
-    const explanation = describeUnprunableReason(reason)
+    const explanation = describeUnprunableReason(reason, 1)
 
     // Assert
     expect(explanation).toBe(
@@ -86,12 +87,49 @@ describe('describeUnprunableReason', () => {
     const reason = 'agent-copy' as const
 
     // Act
-    const explanation = describeUnprunableReason(reason)
+    const explanation = describeUnprunableReason(reason, 1)
 
     // Assert
     expect(explanation).toBe(
-      'An agent holds a real folder under this name, not a link — removing the record would delete that folder with it.',
+      'An agent has a real folder with this name, not a link. Removing the record would delete that folder too.',
     )
+  })
+
+  test('speaks of several folders when the reason covers several records', () => {
+    // Arrange
+    const blockedCount = 13
+
+    // Act
+    const explanations = [
+      describeUnprunableReason('agent-copy', blockedCount),
+      describeUnprunableReason('name-collision', blockedCount),
+    ]
+
+    // Assert
+    expect(explanations).toEqual([
+      'Agents have real folders with these names, not links. Removing the records would delete those folders too.',
+      'Other lock records map to the same folders, so removing one could remove the wrong record.',
+    ])
+  })
+})
+
+describe('groupByReason', () => {
+  test('puts blocked records with the same reason together, so the dialog says it once', () => {
+    // Arrange
+    const entries = [
+      { name: toSkillName('crawl'), reason: 'agent-copy' as const },
+      { name: toSkillName('Notes'), reason: 'name-collision' as const },
+      { name: toSkillName('scrape'), reason: 'agent-copy' as const },
+    ]
+
+    // Act
+    const groups = groupByReason(entries)
+
+    // Assert
+    expect(groups).toEqual([
+      { reason: 'agent-copy', names: ['crawl', 'scrape'] },
+      { reason: 'name-collision', names: ['Notes'] },
+    ])
   })
 })
 

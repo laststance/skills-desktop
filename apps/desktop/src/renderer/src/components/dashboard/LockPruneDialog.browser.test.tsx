@@ -283,6 +283,24 @@ describe('LockPruneDialog', () => {
     })
     expect(mockToastInfo).not.toHaveBeenCalled()
   })
+  test('gives a reason once, however many blocked records share it', async () => {
+    // Arrange — the same two lines stood below each of 13 names
+    const { screen } = await renderDialog(
+      ['removable'],
+      [
+        { name: 'firecrawl-crawl', reason: 'agent-copy' },
+        { name: 'firecrawl-map', reason: 'agent-copy' },
+        { name: 'firecrawl-scrape', reason: 'agent-copy' },
+      ],
+    )
+
+    // Assert
+    await expect.element(screen.getByText('firecrawl-map')).toBeVisible()
+    expect(
+      screen.getByText(/Agents have real folders with these names/).elements(),
+    ).toHaveLength(1)
+  })
+
   test('explains why a blocked record cannot be removed instead of listing it as deletable', async () => {
     // Arrange
     // The scan refused this one because an agent holds a real folder under the
@@ -301,7 +319,7 @@ describe('LockPruneDialog', () => {
     await expect
       .element(
         screen.getByText(
-          'An agent holds a real folder under this name, not a link — removing the record would delete that folder with it.',
+          'An agent has a real folder with this name, not a link. Removing the record would delete that folder too.',
         ),
       )
       .toBeVisible()
@@ -390,7 +408,7 @@ describe('LockPruneDialog', () => {
 
     // Assert
     await expect
-      .element(screen.getByRole('button', { name: 'Pruning...' }))
+      .element(screen.getByRole('button', { name: 'Pruning…' }))
       .toBeVisible()
     expect(
       screen.getByRole('button', { name: 'Close' }).elements(),

@@ -342,7 +342,7 @@ describe('Settings → General startup window size', () => {
     await expect
       .element(
         screen.getByText(
-          /Main window is closed — open it again, then reopen Settings/i,
+          /main window is closed\. Open it, then reopen Settings/,
         ),
       )
       .toBeVisible()
@@ -368,7 +368,7 @@ describe('Settings → General startup window size', () => {
     await expect
       .element(
         screen.getByText(
-          /Main window is closed — open it again, then reopen Settings/i,
+          /main window is closed\. Open it, then reopen Settings/,
         ),
       )
       .toBeVisible()
@@ -387,7 +387,7 @@ describe('Settings → General startup window size', () => {
     await expect
       .element(
         screen.getByText(
-          /Main window is closed — open it again, then reopen Settings/i,
+          /main window is closed\. Open it, then reopen Settings/,
         ),
       )
       .toBeVisible()

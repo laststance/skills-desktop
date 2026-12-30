@@ -147,7 +147,7 @@ describe('Sidebar → AgentsSection', () => {
     const { screen } = await renderSection([], [], true)
 
     // Assert
-    await expect.element(screen.getByText(/Loading\.\.\./i)).toBeInTheDocument()
+    await expect.element(screen.getByText('Loading…')).toBeInTheDocument()
   })
 
   test('shows "No agents detected" on a fresh machine with nothing installed', async () => {

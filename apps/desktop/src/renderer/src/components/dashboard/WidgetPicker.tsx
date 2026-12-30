@@ -134,7 +134,7 @@ export const WidgetPicker = function WidgetPicker({
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
-          <DialogTitle>Add Widget</DialogTitle>
+          <DialogTitle>Add widget</DialogTitle>
           <DialogDescription>
             Hover a widget to preview it live, then click to add it to the
             current page. If the page is full, a new one will be created

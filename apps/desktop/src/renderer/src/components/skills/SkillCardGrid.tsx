@@ -17,12 +17,12 @@ import {
 import { type FilteredEditHandler, SkillItem } from './SkillItem'
 import { useColumnAnchor } from './useColumnAnchor'
 
-/** Base height: padding (32) + title (24) + source link (20) + source-link mb-2 (8) + row gap pb-3 (12) + border (2) + font metrics (3) */
-const ROW_HEIGHT_BASE_PX = 101
-/** Extra height for description (line-clamp-2, text-sm: ~40px + mt-1: 4px) */
+/** Base height: border (2) + padding (32) + title (24) + source line (4 + 24) + row gap pb-3 (12). The lines are in `globals.css`. */
+const ROW_HEIGHT_BASE_PX = 98
+/** Extra height for the description: mt-1 (4) + two lines (40) */
 const ROW_HEIGHT_DESCRIPTION_PX = 44
-/** Extra height for status badges row (pt-3: 12px + badge: 22px) */
-const ROW_HEIGHT_BADGES_PX = 34
+/** Extra height for the status line (4 + 24) */
+const ROW_HEIGHT_BADGES_PX = 28
 
 /** Rows rendered past each edge of the view, for 1 to 4 columns: about the same number of cards each time. */
 const OVERSCAN_ROWS = [5, 3, 2, 2]
@@ -50,7 +50,7 @@ interface SkillCardGridProps {
  * Compute a card's height from its data, so scrolling needs no measurement.
  * @returns Height in px with the gap below the card.
  * @example
- * getCardHeight(skillWithDescription, true) // => 179
+ * getCardHeight(skillWithDescription, true) // => 170
  */
 function getCardHeight(skill: Skill, hasStatusBadges: boolean): number {
   return (
@@ -64,7 +64,7 @@ function getCardHeight(skill: Skill, hasStatusBadges: boolean): number {
  * Compute the height of every row; a row is as tall as its tallest card.
  * @returns One height per row, top to bottom.
  * @example
- * getRowHeights([withDescription, without, without], 2, false) // => [145, 101]
+ * getRowHeights([withDescription, without, without], 2, false) // => [142, 98]
  */
 function getRowHeights(
   skills: readonly Skill[],

@@ -18,7 +18,7 @@ export const Keybindings = function Keybindings(): React.ReactElement {
   return (
     <SectionFrame
       title="Keybindings"
-      description="Keyboard shortcuts wired into the app menu. Read-only for now."
+      description="Shortcuts of the app menu. You cannot change them here."
     >
       <div className="rounded-md border border-border bg-card/40">
         <ul className="divide-y divide-border">

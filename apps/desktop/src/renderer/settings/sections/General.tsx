@@ -2,12 +2,12 @@ import { Files, Info, Terminal, Trash2 } from 'lucide-react'
 import type React from 'react'
 import { useState } from 'react'
 
+import {
+  SegmentedControl,
+  type SegmentedControlOption,
+} from '@/renderer/src/components/shared/segmented-control'
 import { Button } from '@/renderer/src/components/ui/button'
 import { Input } from '@/renderer/src/components/ui/input'
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from '@/renderer/src/components/ui/toggle-group'
 import { useInitialEffect } from '@/renderer/src/hooks/useInitialEffect'
 import { useUpdateSettings } from '@/renderer/src/hooks/useUpdateSettings'
 import { useAppSelector } from '@/renderer/src/redux/hooks'
@@ -16,6 +16,7 @@ import type { Settings } from '@/shared/settings'
 import type { CliCommandStatus } from '@/shared/types'
 
 import { SectionFrame, SectionRow } from './SectionFrame'
+import { SettingsSelect } from './SettingsSelect'
 
 /**
  * Default tab values mirror the `Settings['defaultSkillTab']` union.
@@ -23,11 +24,9 @@ import { SectionFrame, SectionRow } from './SectionFrame'
  * settings field — the most recently chosen tab is the default on next
  * app open.
  */
-const DEFAULT_TAB_OPTIONS: ReadonlyArray<{
-  value: Settings['defaultSkillTab']
-  label: string
-  icon: React.ComponentType<{ className?: string }>
-}> = [
+const DEFAULT_TAB_OPTIONS: ReadonlyArray<
+  SegmentedControlOption<Settings['defaultSkillTab']>
+> = [
   { value: 'files', label: 'Files', icon: Files },
   { value: 'info', label: 'Info', icon: Info },
 ]
@@ -155,9 +154,10 @@ export const General = function General(): React.ReactElement {
     settings.customTerminalAppName ?? '',
   )
 
-  const handleDefaultTabChange = (nextValue: string): void => {
-    if (nextValue !== 'files' && nextValue !== 'info') return
-    updateSettings({ defaultSkillTab: nextValue })
+  const handleDefaultTabChange = (
+    nextTab: Settings['defaultSkillTab'],
+  ): void => {
+    updateSettings({ defaultSkillTab: nextTab })
   }
 
   const handlePreferredTerminalChange = (
@@ -271,9 +271,7 @@ export const General = function General(): React.ReactElement {
     ? 'Remove command'
     : 'Install command'
   const cliCommandStatusMessage =
-    cliCommandMessage ??
-    cliCommandStatus?.message ??
-    'Checking command status...'
+    cliCommandMessage ?? cliCommandStatus?.message ?? 'Checking command status…'
 
   const handleCliCommandClick = (): void => {
     // Installed state maps the same row to removal; every other actionable
@@ -286,37 +284,18 @@ export const General = function General(): React.ReactElement {
   }
 
   return (
-    <SectionFrame
-      title="General"
-      description="Behavior knobs that apply across the app."
-    >
+    <SectionFrame title="General" description="Settings for the whole app.">
       <SectionRow
         label="Default tab when opening a skill"
-        description="Which tab the right pane lands on when you select a skill."
+        description="The tab that opens first when you select a skill."
       >
-        <ToggleGroup
-          type="single"
-          variant="outline"
+        <SegmentedControl
+          aria-label="Default tab when opening a skill"
           size="sm"
-          className="justify-start"
           value={settings.defaultSkillTab}
           onValueChange={handleDefaultTabChange}
-          aria-label="Default tab when opening a skill"
-        >
-          {DEFAULT_TAB_OPTIONS.map((option) => {
-            const Icon = option.icon
-            return (
-              <ToggleGroupItem
-                key={option.value}
-                value={option.value}
-                aria-label={option.label}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{option.label}</span>
-              </ToggleGroupItem>
-            )
-          })}
-        </ToggleGroup>
+          options={DEFAULT_TAB_OPTIONS}
+        />
       </SectionRow>
 
       <SectionRow
@@ -325,10 +304,8 @@ export const General = function General(): React.ReactElement {
       >
         <div className="flex flex-col gap-2">
           {/* Native <select> instead of shadcn — fewer deps, native macOS */}
-          {/* popover menu, free type-to-search and arrow-key nav. Sized to */}
-          {/* fit longest label ("Terminal (Apple)") at the chosen text size. */}
-          <select
-            className="h-9 min-w-56 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          {/* popover menu, free type-to-search and arrow-key nav. */}
+          <SettingsSelect
             value={settings.preferredTerminal}
             onChange={handlePreferredTerminalChange}
             aria-label="Preferred terminal"
@@ -338,7 +315,7 @@ export const General = function General(): React.ReactElement {
                 {TERMINAL_APP_UI_LABELS[id]}
               </option>
             ))}
-          </select>
+          </SettingsSelect>
 
           {isCustom && (
             <div className="flex flex-col gap-1">
@@ -371,15 +348,15 @@ export const General = function General(): React.ReactElement {
           {/* launch at $HOME instead of the requested folder. We can't */}
           {/* fix that from our side — surface it so the user isn't surprised. */}
           <p className="text-settings-description text-muted-foreground">
-            Note: some terminals (Warp, Ghostty) may open at your home directory
-            instead of the skill folder.
+            Some terminals (Warp, Ghostty) may open your home folder instead of
+            the skill folder.
           </p>
         </div>
       </SectionRow>
 
       <SectionRow
         label="Startup window size"
-        description="The size the main window opens at on launch. Saved sizes are clamped to the current display so a window saved on a wide monitor never opens off-screen."
+        description="The size of the main window when the app starts. A saved size that does not fit the display gets smaller."
       >
         <div className="flex flex-col gap-2">
           <p
@@ -387,8 +364,8 @@ export const General = function General(): React.ReactElement {
             aria-label="Current saved startup window size"
           >
             {hasCustomWindowSize
-              ? `${persistedWindowSize.width} × ${persistedWindowSize.height} px`
-              : 'Default (maximized on launch)'}
+              ? `Now: ${persistedWindowSize.width} × ${persistedWindowSize.height} px`
+              : 'Now: maximized (default)'}
           </p>
           <div className="flex items-center gap-2">
             <Button
@@ -412,23 +389,23 @@ export const General = function General(): React.ReactElement {
           </div>
           {!isMainWindowAvailable && (
             <p className="text-settings-description text-muted-foreground">
-              Main window is closed — open it again, then reopen Settings to
-              capture its size.
+              The main window is closed. Open it, then reopen Settings to use
+              its size.
             </p>
           )}
           <p className="text-settings-description text-muted-foreground">
-            Takes effect the next time you launch the app.
+            Applies the next time the app starts.
           </p>
         </div>
       </SectionRow>
 
       <SectionRow
         label="Command line command"
-        description="Install a local command so Terminal can open Skills Desktop."
+        description="Adds a command that opens Skills Desktop from a terminal."
       >
         <div className="flex flex-col gap-2">
           <p className="text-sm">
-            Run <code>skills-desktop</code> from your shell.
+            Run <code>skills-desktop</code> in a terminal.
           </p>
           <div className="flex items-center gap-2">
             <Button
@@ -445,7 +422,7 @@ export const General = function General(): React.ReactElement {
             </Button>
             {isCliCommandBusy && (
               <span className="text-settings-description text-muted-foreground">
-                Working...
+                Working…
               </span>
             )}
           </div>

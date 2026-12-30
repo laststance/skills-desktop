@@ -5,7 +5,7 @@ import { waitForInitialScan } from '../helpers/redux'
 
 /**
  * Click a menu item that opens a dialog, and close the dialog with Escape.
- * @example await openAndEscape(page, 'Cleanup missing skills...')
+ * @example await openAndEscape(page, 'Cleanup missing skills…')
  */
 async function openAndEscape(page: Page, menuItem: string): Promise<void> {
   await page.getByRole('menuitem', { name: menuItem }).click()
@@ -23,10 +23,7 @@ test('closing a dialog from the agent menu puts the keyboard back on the menu bu
     name: 'Actions for Claude Code',
   })
 
-  for (const menuItem of [
-    'Cleanup missing skills...',
-    'Delete skills folder',
-  ]) {
+  for (const menuItem of ['Cleanup missing skills…', 'Delete skills folder']) {
     // Act
     await actions.click()
     await openAndEscape(appWindow, menuItem)
@@ -46,7 +43,7 @@ test('a dialog opened and closed with the keys alone puts the keyboard back on t
   })
 
   for (const { menuItem, key } of [
-    { menuItem: 'Cleanup missing skills...', key: 'Enter' },
+    { menuItem: 'Cleanup missing skills…', key: 'Enter' },
     { menuItem: 'Delete skills folder', key: 'Space' },
   ]) {
     // Act
@@ -58,7 +55,7 @@ test('a dialog opened and closed with the keys alone puts the keyboard back on t
       'Reveal in Finder',
       'Open in Terminal',
       'Hide from sidebar',
-      'Cleanup missing skills...',
+      'Cleanup missing skills…',
       'Delete skills folder',
     ]) {
       await expect(appWindow.getByRole('menuitem', { name })).toBeFocused()

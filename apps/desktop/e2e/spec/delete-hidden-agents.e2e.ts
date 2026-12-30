@@ -111,7 +111,7 @@ test('hidden agent actions open beside the collapsed disclosure and cancel keeps
   // Act
   await appWindow.getByRole('button', { name: 'Hidden agent actions' }).click()
   await appWindow
-    .getByRole('menuitem', { name: 'Delete skills folders...' })
+    .getByRole('menuitem', { name: 'Delete skills folders…' })
     .click()
   const dialog = appWindow.getByRole('dialog', {
     name: 'Delete hidden agents’ skills folders?',
@@ -155,7 +155,7 @@ test('hidden folder deletion keeps protected slots, visible agents, and shared s
   await protectSkills(appWindow, [folders.protectedSourcePath])
   await appWindow.getByRole('button', { name: 'Hidden agent actions' }).click()
   await appWindow
-    .getByRole('menuitem', { name: 'Delete skills folders...' })
+    .getByRole('menuitem', { name: 'Delete skills folders…' })
     .click()
   const dialog = appWindow.getByRole('dialog', {
     name: 'Delete hidden agents’ skills folders?',
@@ -239,7 +239,7 @@ test('keyboard cancellation restores the hidden menu trigger without collapsing 
   // Act
   await menuTrigger.press('Enter')
   await expect(
-    appWindow.getByRole('menuitem', { name: 'Delete skills folders...' }),
+    appWindow.getByRole('menuitem', { name: 'Delete skills folders…' }),
   ).toBeFocused()
   await appWindow.keyboard.press('Enter')
   const dialog = appWindow.getByRole('dialog', {
@@ -283,7 +283,7 @@ test('deleting every hidden agent folder removes the hidden controls and restore
   await expect(sidebar.getByText('2 hidden', { exact: true })).toBeVisible()
   await sidebar.getByRole('button', { name: 'Hidden agent actions' }).click()
   await appWindow
-    .getByRole('menuitem', { name: 'Delete skills folders...' })
+    .getByRole('menuitem', { name: 'Delete skills folders…' })
     .click()
   const dialog = appWindow.getByRole('dialog', {
     name: 'Delete hidden agents’ skills folders?',
@@ -336,7 +336,7 @@ test('a replaced hidden folder stays intact while deletion continues for the rem
   const folders = await stageHiddenFolders(isolatedHome, appWindow)
   await appWindow.getByRole('button', { name: 'Hidden agent actions' }).click()
   await appWindow
-    .getByRole('menuitem', { name: 'Delete skills folders...' })
+    .getByRole('menuitem', { name: 'Delete skills folders…' })
     .click()
   const dialog = appWindow.getByRole('dialog', {
     name: 'Delete hidden agents’ skills folders?',

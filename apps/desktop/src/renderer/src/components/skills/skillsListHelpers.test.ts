@@ -31,7 +31,7 @@ describe('getEmptyListMessage', () => {
 
     // Assert
     expect(message).toBe(
-      'No skills installed for this agent while excluding local, G-Stack, and orphan',
+      'No skills for this agent while excluding local, G-Stack, and orphan',
     )
   })
 
@@ -48,9 +48,7 @@ describe('getEmptyListMessage', () => {
     })
 
     // Assert
-    expect(message).toBe(
-      'No skills installed for this agent while excluding G-Stack',
-    )
+    expect(message).toBe('No skills for this agent while excluding G-Stack')
   })
 
   test('shows the symlinked-only empty state when the type filter is symlinked', () => {
@@ -103,12 +101,10 @@ describe('getEmptyListMessage', () => {
     })
 
     // Assert
-    expect(message).toBe(
-      'No skills installed for this agent while excluding unique',
-    )
+    expect(message).toBe('No skills for this agent while excluding unique')
   })
 
-  test('shows the generic agent empty state when an agent is selected and no type filter narrows it', () => {
+  test('tells how to fill an agent that has no skills yet', () => {
     // Arrange: a selected agent with the all type filter (no narrowing).
     // Act
     const message = getEmptyListMessage({
@@ -118,7 +114,9 @@ describe('getEmptyListMessage', () => {
     })
 
     // Assert
-    expect(message).toBe('No skills installed for this agent')
+    expect(message).toBe(
+      'This agent has no skills yet. Link the ones in ~/.agents/skills to it.',
+    )
   })
 
   test('shows the generic fallback message when nothing is narrowing the list', () => {

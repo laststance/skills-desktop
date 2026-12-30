@@ -156,14 +156,14 @@ async function renderModal(options: { skill: Skill; agents: Agent[] }) {
   store.dispatch(setSkillToAddSymlinks(skill))
 
   await expect
-    .element(screen.getByRole('dialog', { name: /Add Skill to Agents/i }))
+    .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
     .toBeInTheDocument()
 
   return { screen, store }
 }
 
 describe('AddSymlinkModal actions', () => {
-  test('offers both Add Symlink and Copy Skill files as ways to attach a skill', async () => {
+  test('offers both Add Symlink and Copy skill files as ways to attach a skill', async () => {
     // Arrange / Act
     const { screen } = await renderModal({
       skill: makeSkill(),
@@ -175,7 +175,7 @@ describe('AddSymlinkModal actions', () => {
       .element(screen.getByRole('button', { name: /^Add Symlink$/i }))
       .toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: /Copy Skill files/i }))
+      .element(screen.getByRole('button', { name: /Copy skill files/i }))
       .toBeInTheDocument()
   })
 
@@ -204,7 +204,7 @@ describe('AddSymlinkModal actions', () => {
     })
   })
 
-  test('copies the skill files into the chosen agent from the source dir when Copy Skill files is clicked', async () => {
+  test('copies the skill files into the chosen agent from the source dir when Copy skill files is clicked', async () => {
     // Arrange
     mockCopyToAgents.mockResolvedValue({
       success: true,
@@ -218,7 +218,7 @@ describe('AddSymlinkModal actions', () => {
 
     // Act
     await screen.getByRole('checkbox', { name: /Codex/i }).click()
-    await screen.getByRole('button', { name: /Copy Skill files/i }).click()
+    await screen.getByRole('button', { name: /Copy skill files/i }).click()
 
     // Assert
     await expect.poll(() => mockCopyToAgents.mock.calls.length).toBe(1)
@@ -243,7 +243,7 @@ describe('AddSymlinkModal actions', () => {
 
     // Act
     await screen.getByRole('checkbox', { name: /Codex/i }).click()
-    await screen.getByRole('button', { name: /Copy Skill files/i }).click()
+    await screen.getByRole('button', { name: /Copy skill files/i }).click()
 
     // Assert
     await expect.poll(() => toastWarning.mock.calls.length).toBe(1)
@@ -265,7 +265,7 @@ describe('AddSymlinkModal actions', () => {
       .poll(() => store.getState().skills.skillToAddSymlinks)
       .toBe(null)
     await expect
-      .element(screen.getByRole('dialog', { name: /Add Skill to Agents/i }))
+      .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
       .not.toBeInTheDocument()
   })
 
@@ -315,7 +315,7 @@ describe('AddSymlinkModal actions', () => {
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: /Add Skill to Agents/i }))
+      .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
       .toBeInTheDocument()
     await expect
       .element(screen.getByRole('checkbox', { name: /Codex/i }))
@@ -414,7 +414,7 @@ describe('AddSymlinkModal busy state', () => {
       .element(screen.getByRole('button', { name: /Adding/i }))
       .toBeDisabled()
     await expect
-      .element(screen.getByRole('button', { name: /Copy Skill files/i }))
+      .element(screen.getByRole('button', { name: /Copy skill files/i }))
       .toBeDisabled()
 
     // Act: attempt to close the busy modal.
@@ -422,7 +422,7 @@ describe('AddSymlinkModal busy state', () => {
 
     // Assert: the modal stays open with the skill still selected.
     await expect
-      .element(screen.getByRole('dialog', { name: /Add Skill to Agents/i }))
+      .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
       .toBeInTheDocument()
     expect(store.getState().skills.skillToAddSymlinks?.name).toBe('task')
   })
@@ -459,7 +459,7 @@ describe('AddSymlinkModal busy state', () => {
 
     // Assert: the modal stays open with the skill still selected.
     await expect
-      .element(screen.getByRole('dialog', { name: /Add Skill to Agents/i }))
+      .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
       .toBeInTheDocument()
     expect(store.getState().skills.skillToAddSymlinks?.name).toBe('task')
   })

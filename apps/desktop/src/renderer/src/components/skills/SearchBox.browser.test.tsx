@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
+import '@/renderer/src/styles/globals.css'
 import {
   repositoryId,
   toAbsolutePath,
@@ -259,5 +260,19 @@ describe('SearchBox repository suggestions', () => {
     // Assert
     await expect.element(input).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByRole('listbox').query()).toBeNull()
+  })
+})
+
+describe('Installed search placeholder', () => {
+  test('says in a tooltip what the short placeholder leaves out', async () => {
+    // Arrange / Act — narrow-window.e2e.ts measures that the placeholder fits
+    const { screen } = await renderSearchBox()
+
+    // Assert
+    const input = screen.getByPlaceholder('Search skills or repos')
+    await expect.element(input).toBeVisible()
+    await expect
+      .element(input)
+      .toHaveAttribute('title', 'Searches name, repository, and description')
   })
 })

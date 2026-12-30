@@ -19,6 +19,7 @@ import {
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { clearSyncResult } from '@/renderer/src/redux/slices/uiSlice'
 import { refreshAllData } from '@/renderer/src/redux/thunks'
+import { pluralize } from '@/renderer/src/utils/pluralize'
 import type { SyncResultAction } from '@/shared/types'
 
 /** Maps sync result action to Badge variant for consistent status colors */
@@ -72,7 +73,7 @@ export const SyncResultDialog =
           <DialogHeader>
             <div className="flex items-center gap-2">
               <HeaderIcon className={`h-5 w-5 ${iconColor}`} />
-              <DialogTitle>Cleanup Results</DialogTitle>
+              <DialogTitle>Cleanup results</DialogTitle>
             </div>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
@@ -86,7 +87,8 @@ export const SyncResultDialog =
               )}
               {syncResult.errors.length > 0 && (
                 <span className="text-destructive">
-                  {syncResult.errors.length} errors
+                  {syncResult.errors.length}{' '}
+                  {pluralize(syncResult.errors.length, 'error')}
                 </span>
               )}
               {syncResult.skipped > 0 && (

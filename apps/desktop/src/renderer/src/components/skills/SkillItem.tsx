@@ -308,9 +308,7 @@ const GlobalStatusBadges = function GlobalStatusBadges({
     buckets.inaccessibleCount === 0
 
   return (
-    // pt-3, not mt-3: a margin would collapse into the "Local" source
-    // label's mb-2, leaving that card 8px shorter than its row slot.
-    <div className="flex items-center gap-2 pt-3">
+    <div className="flex min-w-0 items-center gap-2">
       {buckets.validCount > 0 && (
         <StatusBadge
           status="valid"
@@ -333,10 +331,12 @@ const GlobalStatusBadges = function GlobalStatusBadges({
         />
       )}
       {hasNoLinks && (
-        // nowrap: a second line would outgrow the row slot {@link SkillsList}
-        // reserves; in a narrow column the note runs into the right gutter.
-        <span className="whitespace-nowrap text-xs text-muted-foreground">
-          Not linked to any agent
+        // Short, because `Add` shares this line in a narrow card.
+        <span
+          className="truncate text-xs text-muted-foreground"
+          title="Not linked to any agent"
+        >
+          Not linked
         </span>
       )}
     </div>
@@ -481,6 +481,8 @@ interface SkillTitleRowProps {
  * of two, three and four columns in the usual windows, where the words would
  * cut the skill name: 336px is the narrowest card that shares a row, and a
  * single column goes down to ~232px at the {@link PANEL_MIN_WIDTH_PX} floor.
+ * There the actions also leave this line for the last line of the card
+ * (`globals.css`), because beside the corner buttons they left a name 31px.
  * Above the breakpoint the full words render because the budget fits them.
  * @param props - Skill state flags and Add click handler for one list row.
  * @returns Header row with a clean skill heading plus adjacent actions.
@@ -551,7 +553,7 @@ const SkillTitleRow = function SkillTitleRow({
         )}
       </h3>
       {(showAddButton || showGStackBadge) && (
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="bookmark-card-actions flex shrink-0 items-center gap-1">
           {showAddButton && (
             <Button
               variant="ghost"

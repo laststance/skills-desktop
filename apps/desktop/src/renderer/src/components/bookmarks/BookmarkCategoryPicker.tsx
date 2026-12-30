@@ -136,7 +136,11 @@ export function BookmarkCategoryPicker({
                 ) : (
                   <Tag aria-hidden="true" className="size-3 shrink-0" />
                 )}
-                <span ref={label} className="truncate">
+                {/* "Set cate…" said less than the icon and cut the repository. */}
+                <span
+                  ref={label}
+                  className={cn('truncate', !current && '@max-[24rem]:sr-only')}
+                >
                   {title}
                 </span>
               </button>

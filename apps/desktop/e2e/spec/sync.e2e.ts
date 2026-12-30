@@ -83,7 +83,7 @@ test('agent Cleanup creates missing links only for the chosen agent and preserve
     .getByRole('button', { name: /Filter skills by Cursor/ })
     .click({ button: 'right' })
   await appWindow
-    .getByRole('menuitem', { name: 'Cleanup missing skills...' })
+    .getByRole('menuitem', { name: 'Cleanup missing skills…' })
     .click()
   await waitForSyncSettled(appWindow, 'preview')
   const dialog = appWindow.getByRole('dialog', {
@@ -91,14 +91,14 @@ test('agent Cleanup creates missing links only for the chosen agent and preserve
   })
   await expect(
     dialog.getByText(
-      "Conflicts (real folders blocking a symlink) are not touched by cleanup. Inspect this agent's folder to resolve them manually.",
+      "A conflict is a real folder where the symlink would go. It stays as it is; check this agent's folder yourself.",
     ),
   ).toBeVisible()
-  await dialog.getByRole('button', { name: /^Cleanup \d+ skills?$/ }).click()
+  await dialog.getByRole('button', { name: /^Create \d+ symlinks?$/ }).click()
   await waitForSyncSettled(appWindow, 'result')
   // Assert
   await expect(
-    appWindow.getByRole('dialog', { name: 'Cleanup Results' }),
+    appWindow.getByRole('dialog', { name: 'Cleanup results' }),
   ).toBeVisible()
   expect(
     lstatSync(
@@ -120,12 +120,12 @@ test('agent Cleanup creates missing links only for the chosen agent and preserve
     '# Existing agent-local work\nKeep these exact bytes.\n',
   )
   await appWindow
-    .getByRole('dialog', { name: 'Cleanup Results' })
+    .getByRole('dialog', { name: 'Cleanup results' })
     .getByRole('button', { name: 'Close' })
     .first()
     .click()
   await expect(
-    appWindow.getByRole('dialog', { name: 'Cleanup Results' }),
+    appWindow.getByRole('dialog', { name: 'Cleanup results' }),
   ).toHaveCount(0)
   await expect(
     appWindow.getByRole('button', { name: /Filter skills by Cursor/ }),
@@ -147,7 +147,7 @@ test('cancelling agent Cleanup leaves missing links and local content untouched'
     .getByRole('button', { name: /Filter skills by Cursor/ })
     .click({ button: 'right' })
   await appWindow
-    .getByRole('menuitem', { name: 'Cleanup missing skills...' })
+    .getByRole('menuitem', { name: 'Cleanup missing skills…' })
     .click()
   await waitForSyncSettled(appWindow, 'preview')
   await appWindow

@@ -448,7 +448,7 @@ test('copying to one occupied and one free agent skips the occupied one and stil
  * and the primary button must fire the `copyToAgents` thunk. Filesystem
  * existence is the simplest proxy that the whole click chain reached `fs.cp`.
  */
-test('the Copy to Agents modal copies a skill to the agent whose checkbox is ticked', async ({
+test('the Copy to agents modal copies a skill to the agent whose checkbox is ticked', async ({
   appWindow,
 }) => {
   // Arrange — wait for the scan, then locate a valid source agent plus an
@@ -531,7 +531,7 @@ test('the Copy to Agents modal copies a skill to the agent whose checkbox is tic
   // Modal mount — the DialogTitle text is the most stable signal that the
   // dialog is open and rendered. Roles also work but the title is unique
   // and more readable in failure output.
-  await appWindow.getByRole('heading', { name: 'Copy to Agents' }).waitFor({
+  await appWindow.getByRole('heading', { name: 'Copy to agents' }).waitFor({
     state: 'visible',
     timeout: 5_000,
   })
@@ -541,11 +541,9 @@ test('the Copy to Agents modal copies a skill to the agent whose checkbox is tic
     .getByRole('checkbox', { name: modalSelection.targetAgentName })
     .check()
 
-  // Primary button label is dynamic ("Copy to 1 agent(s)"). Match the prefix
+  // Primary button label is dynamic ("Copy to 1 agent"). Match the prefix
   // so the test stays robust to copy-tweaks of the count parenthetical.
-  await appWindow
-    .getByRole('button', { name: /^Copy to \d+ agent\(s\)$/ })
-    .click()
+  await appWindow.getByRole('button', { name: /^Copy to \d+ agents?$/ }).click()
 
   // Assert — the copied entry appears at the target link path.
   // Poll the FS directly. `state.skills.copying` flips false on both initial

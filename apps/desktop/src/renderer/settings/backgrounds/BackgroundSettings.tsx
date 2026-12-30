@@ -106,7 +106,8 @@ function BackgroundSettingsContent(): ReactElement {
                 : 'No background image')}
           </p>
           <BackgroundCredit credit={display?.credit ?? null} />
-          <div className="mt-2 flex gap-2">
+          {/* -ml: the icon of the first ghost button lines up with the title. */}
+          <div className="mt-2 -ml-2.5 flex gap-2">
             <Button
               variant="ghost"
               size="sm"

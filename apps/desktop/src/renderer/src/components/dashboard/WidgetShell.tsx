@@ -54,12 +54,12 @@ export const WidgetShell = function WidgetShell({
   }
 
   return (
-    <div className="h-full w-full flex flex-col rounded-lg border border-border bg-card overflow-hidden">
+    <div className="@container/widget h-full w-full flex flex-col rounded-lg border border-border bg-card overflow-hidden">
       {/* Header: also serves as drag handle when in edit mode.
            The WIDGET_DRAG_HANDLE_CLASS is what react-grid-layout listens on. */}
       <div
         className={cn(
-          'flex items-center gap-2 px-3 h-9 border-b border-border shrink-0 bg-card/50',
+          'flex items-center gap-2 px-3 h-9 border-b border-border shrink-0 bg-card/50 @max-[8rem]/widget:px-2',
           showEditChrome
             ? `${WIDGET_DRAG_HANDLE_CLASS} cursor-grab active:cursor-grabbing`
             : '',
@@ -71,8 +71,9 @@ export const WidgetShell = function WidgetShell({
             aria-hidden="true"
           />
         )}
+        {/* In a half-width widget of an 800px window the icon cut the name. */}
         <Icon
-          className="h-3.5 w-3.5 text-muted-foreground shrink-0"
+          className="h-3.5 w-3.5 text-muted-foreground shrink-0 @max-[8rem]/widget:hidden"
           aria-hidden="true"
         />
 

@@ -405,7 +405,7 @@ describe('selectFilteredSkills', () => {
   test('surfaces broken (orphan) symlinks for agent filter so user can clean them up', () => {
     // An orphan: source dir vanished, but cursor still has a dangling symlink
     // pointing at where the source used to live. The per-agent view must
-    // surface this row so the right-click "Cleanup missing skills..." flow
+    // surface this row so the right-click "Cleanup missing skills…" flow
     // has something to act on. Hiding it would silently strand the orphan
     // symlink in the agent dir.
     // Arrange

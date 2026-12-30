@@ -171,11 +171,11 @@ test('UI: clicking Undo on the bulk-delete toast restores staged source files an
     .click()
 
   // Confirm dialog mounts via Radix `<Dialog>`. The title is dynamic
-  // ("Delete 1 skill?"); the destructive Delete button has the unambiguous
+  // ("Delete undo-toast-fixture?"); the destructive Delete button has the unambiguous
   // exact name "Delete" — the list header's button uses an aria-label so it
   // does NOT collide here.
   await appWindow
-    .getByRole('heading', { name: 'Delete 1 skill?' })
+    .getByRole('heading', { name: 'Delete undo-toast-fixture?' })
     .waitFor({ state: 'visible', timeout: 5_000 })
   await appWindow.getByRole('button', { name: 'Delete', exact: true }).click()
 

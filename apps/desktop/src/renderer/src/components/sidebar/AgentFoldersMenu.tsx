@@ -3,6 +3,7 @@ import type React from 'react'
 import { useRef } from 'react'
 
 import { DestructiveConfirmDialog } from '@/renderer/src/components/shared/DestructiveConfirmDialog'
+import { PathText } from '@/renderer/src/components/shared/PathText'
 import { Button } from '@/renderer/src/components/ui/button'
 import {
   DropdownMenu,
@@ -86,8 +87,8 @@ export function AgentFoldersMenu({
             >
               <Trash2 aria-hidden="true" />
               {isUnused
-                ? 'Delete empty agent folders...'
-                : 'Delete skills folders...'}
+                ? 'Delete empty agent folders…'
+                : 'Delete skills folders…'}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -130,9 +131,12 @@ export function AgentFoldersMenu({
               {deletion.review?.agents.map((agent) => (
                 <li key={agent.id}>
                   <span className="block text-foreground">{agent.name}</span>
-                  <span className="block break-all font-mono text-xs">
-                    {isUnused ? agent.emptyParentFolder?.path : agent.path}
-                  </span>
+                  <PathText
+                    path={
+                      (isUnused ? agent.emptyParentFolder?.path : agent.path) ??
+                      ''
+                    }
+                  />
                 </li>
               ))}
             </ul>
@@ -144,7 +148,7 @@ export function AgentFoldersMenu({
           </div>
         }
         confirmLabel="Delete folders"
-        loadingLabel="Deleting folders..."
+        loadingLabel="Deleting folders…"
       />
     </>
   )

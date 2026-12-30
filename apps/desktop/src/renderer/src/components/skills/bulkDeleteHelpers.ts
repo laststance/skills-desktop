@@ -109,7 +109,7 @@ export const getPrimaryActionState = ({
 
   return match({ view, countKind })
     .with({ view: 'global', countKind: 'zero' }, () => ({
-      primaryLabel: 'No visible skills',
+      primaryLabel: 'Delete',
       compactPrimaryLabel: compactDeleteLabel,
       primaryAriaLabel: 'No visible selected skills to delete',
       isPrimaryDisabled,
@@ -133,7 +133,7 @@ export const getPrimaryActionState = ({
       variantKey: 'global-multi' as const,
     }))
     .with({ view: 'agent', countKind: 'zero' }, () => ({
-      primaryLabel: 'No visible skills',
+      primaryLabel: 'Unlink',
       compactPrimaryLabel: compactUnlinkLabel,
       primaryAriaLabel: `No visible selected skills to unlink from ${agentLabel}`,
       isPrimaryDisabled,
@@ -193,7 +193,7 @@ export const countOrphanSymlinksRemoved = (
  * The phrases are deliberately independent so the Undo-facing text only
  * counts truly restorable rows (`outcome === 'deleted'`):
  *
- *  1. **"Deleted N skill(s)"** — tombstoned only. Drives the Undo wording in
+ *  1. **"Deleted N skills"**, or the name of the only one — tombstoned only. Drives the Undo wording in
  *     `MainContent`'s undo toast; orphan-cleared rows MUST NOT be folded in
  *     here, otherwise Undo lies about how many things will come back.
  *  2. **"Cleaned up M orphan symlinks"** — orphan-cleared rows. Communicated
@@ -222,7 +222,7 @@ export const countOrphanSymlinksRemoved = (
  *   { skillName: 'task', outcome: 'deleted', tombstoneId: '...', removed: […] },
  *   { skillName: 'abandoned', outcome: 'orphan-cleared', removed: […] },
  * ] })
- * // => 'Deleted 1 skill. Cleaned up 2 orphan symlinks. 1 symlink removed.'
+ * // => 'Deleted task. Cleaned up 2 orphan symlinks. 1 symlink removed.'
  * @example
  * // With errors:
  * formatCascadeSummary({ items: [
@@ -262,7 +262,7 @@ export const formatCascadeSummary = (
     phrases.push(
       errorCount > 0
         ? `Deleted ${deletedCount} of ${tombstonedAttempted} ${pluralize(tombstonedAttempted, 'skill')}.`
-        : `Deleted ${deletedCount} ${pluralize(deletedCount, 'skill')}.`,
+        : `Deleted ${deletedCount === 1 ? deletedItems[0].skillName : `${deletedCount} skills`}.`,
     )
   }
 
@@ -304,7 +304,7 @@ export const formatCascadeSummary = (
  * @returns Summary text
  * @example
  * formatUnlinkSummary({ items: [{ skillName: 'task', outcome: 'unlinked' }] }, 'Cursor')
- * // => 'Unlinked 1 skill from Cursor.'
+ * // => 'Unlinked task from Cursor.'
  */
 export const formatUnlinkSummary = (
   result: BulkUnlinkResult,
@@ -312,7 +312,10 @@ export const formatUnlinkSummary = (
 ): string => {
   const countOutcome = (outcome: BulkUnlinkItemResult['outcome']): number =>
     result.items.filter((item) => item.outcome === outcome).length
-  const unlinkedCount = countOutcome('unlinked')
+  const unlinkedItems = result.items.filter(
+    (item) => item.outcome === 'unlinked',
+  )
+  const unlinkedCount = unlinkedItems.length
   const missingCount = countOutcome('already-missing')
   const failedCount = countOutcome('error')
 
@@ -322,7 +325,7 @@ export const formatUnlinkSummary = (
   }
 
   const phrases = [
-    `Unlinked ${unlinkedCount} ${pluralize(unlinkedCount, 'skill')} from ${agentDisplayName}.`,
+    `Unlinked ${unlinkedCount === 1 ? unlinkedItems[0].skillName : `${unlinkedCount} skills`} from ${agentDisplayName}.`,
   ]
   if (missingCount > 0) {
     phrases.push(
