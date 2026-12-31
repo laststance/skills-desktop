@@ -44,6 +44,7 @@ const staticChecks = [
   'typecheck:e2e',
   'typecheck:contract',
   'test:contract',
+  'test:scripts',
   'validate:website',
   'fallow:dead-code',
   'fallow:dupes',

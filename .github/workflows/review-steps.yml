@@ -1,0 +1,43 @@
+name: Review steps
+
+# A required check: it fails while a row of the table `Review steps` in the
+# description of a pull request is empty. `edited` runs it again when somebody fills
+# the table.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+# No `concurrency`: apps edit the description too, and a cancelled run would leave a
+# red mark on the commit. The newest run counts.
+
+permissions:
+  contents: read
+
+jobs:
+  review-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Bots and contributors with a fork do not run these steps. A job that is skipped
+    # here counts as passed, a workflow that never starts would block the merge.
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            scripts
+
+      # Both need no dependencies, so this job installs nothing.
+      - name: Test the check
+        run: node --test scripts/check-review-steps.test.mjs # pnpm test:scripts
+
+      # The description is text from outside, so it stays in the file of the event and
+      # never becomes a part of the command.
+      - name: Look for steps without a result
+        run: node scripts/check-review-steps.mjs "$GITHUB_EVENT_PATH"

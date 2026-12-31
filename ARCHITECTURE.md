@@ -148,7 +148,7 @@ Main process      ──image bytes (fetch)──▶ Unsplash image CDN (validat
 
 `pnpm coverage:patch` measures the changed lines of `apps/desktop` the way `codecov/patch` does.
 
-`pnpm test:e2e` then drives the built Electron app with Playwright under an isolated `HOME`. CI runs the same gates as separate required checks, plus `codecov/patch`, CodeQL, Dependency Review, a production dependency audit and Socket. When a file changes that can affect the packaged app, `package.yml` also builds it without a signature on macOS, opens it and checks its contents.
+`pnpm test:e2e` then drives the built Electron app with Playwright under an isolated `HOME`. CI runs the same gates as separate required checks, plus `codecov/patch`, CodeQL, Dependency Review, a production dependency audit and Socket. `review-steps.yml` fails while the description of a pull request from this repository leaves a row of the table `Review steps` empty. When a file changes that can affect the packaged app, `package.yml` also builds it without a signature on macOS, opens it and checks its contents.
 
 Run the isolated migration, retry and cross-window regression suite from the root:
 
