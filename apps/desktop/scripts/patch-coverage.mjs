@@ -81,7 +81,8 @@ function changedLines() {
     ...[base, '--', 'src'],
   )
   for (const line of diff.split('\n')) {
-    file = /^\+\+\+ b\/(.*)/.exec(line)?.[1] ?? file
+    // git ends a name that has a space with a tab
+    file = /^\+\+\+ b\/([^\t]*)/.exec(line)?.[1] ?? file
     // @@ -old,count +start,count @@   a missing count means 1
     const hunk = /^@@ \S+ \+(\d+)(?:,(\d+))? @@/.exec(line)
     if (!hunk || !isSource(file)) continue
@@ -100,44 +101,41 @@ function changedLines() {
 }
 
 /**
- * State of every line in the report. A line can have branches and no count of its
- * own, for example the second line of a call. Codecov counts such a line too.
+ * State of every line in the report, by the rules of Codecov (`lcov.py` in
+ * codecov/umbrella): the branches of a line decide, and its own count only when it
+ * has none. So a line can count that has branches and no count of its own, for
+ * example the second line of a call.
  * @returns {Map<string, Map<number, 'covered' | 'partly' | 'missed'>>}
  */
 function readLcov(path) {
   const files = new Map()
-  let counts = new Map()
+  let file = ''
   let branches = new Map()
+  const finishFile = () => {
+    for (const [number, taken] of branches) {
+      const some = taken.includes(true) ? 'partly' : 'missed'
+      files.get(file).set(number, taken.includes(false) ? some : 'covered')
+    }
+    branches = new Map()
+  }
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     const [kind, value = ''] = line.split(/:(.*)/)
+    const [number, second, , taken] = value.split(',')
     if (kind === 'SF') {
-      ;[counts, branches] = [new Map(), new Map()]
-      files.set(value, { counts, branches })
+      file = value
+      files.set(file, new Map())
     } else if (kind === 'DA') {
-      const [number, hits] = value.split(',').map(Number)
-      counts.set(number, hits)
+      files
+        .get(file)
+        .set(Number(number), Number(second) > 0 ? 'covered' : 'missed')
     } else if (kind === 'BRDA') {
-      const [number, , , taken] = value.split(',')
+      // Codecov leaves out the branches of line 1 in a .ts file.
+      if (number === '1' && file.endsWith('.ts')) continue
       const known = branches.get(Number(number)) ?? []
       branches.set(Number(number), [...known, Number(taken) > 0])
-    }
+    } else if (kind === 'end_of_record') finishFile()
   }
-  const state = (count, taken = []) => {
-    if (count === 0 || (count === undefined && !taken.includes(true)))
-      return 'missed'
-    return taken.includes(false) ? 'partly' : 'covered'
-  }
-  return new Map(
-    [...files].map(([file, { counts, branches }]) => [
-      file,
-      new Map(
-        [...new Set([...counts.keys(), ...branches.keys()])].map((number) => [
-          number,
-          state(counts.get(number), branches.get(number)),
-        ]),
-      ),
-    ]),
-  )
+  return files
 }
 
 /** Lists the changed lines without full coverage, and compares with the target. */

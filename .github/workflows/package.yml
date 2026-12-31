@@ -15,6 +15,11 @@ on:
       - 'apps/desktop/resources/**'
       - 'apps/desktop/scripts/**'
       - 'apps/desktop/src/main/**'
+      - 'apps/desktop/src/preload/**'
+      # The pages hold the CSP. The rest of the renderer would start this job on most
+      # pull requests, and nothing here looks at it.
+      - 'apps/desktop/src/renderer/**/*.html'
+      - 'packages/unsplash-contract/**'
       - 'pnpm-lock.yaml'
   pull_request:
     branches: [main]
