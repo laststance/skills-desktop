@@ -133,7 +133,8 @@ export const CoverageWidget = function CoverageWidget(): React.ReactElement {
 
   const rows = buildCoverageRows(
     agents.filter((agent) => agent.exists),
-    toSkillCount(skills.length),
+    // An orphan is only what is left of a skill, so no agent lacks it.
+    toSkillCount(skills.filter((skill) => !skill.isOrphan).length),
   )
   const missingAgents = agents.filter((agent) => !agent.exists)
 

@@ -19,8 +19,7 @@ export interface CleanupLink {
  * One list for both, so they always offer the same links.
  * @param skill - Scanned row.
  * @returns
- * - The link in the source folder first. It can block Restore of a protected skill
- *   whose agent links are refused, and a refused link stops the ones after it.
+ * - The link in the source folder first, as in the texts.
  * - Then the agent links whose target is known. Without a target the main process
  *   could not tell whether the link is still the reviewed one.
  * @example

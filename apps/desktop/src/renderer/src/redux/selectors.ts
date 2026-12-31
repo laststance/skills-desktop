@@ -372,8 +372,7 @@ export const selectFilteredSkillCount = createSelector(
 
 /**
  * Count orphan skill rows for the source-view Orphan toggle's label.
- * An orphan is a skill whose source directory is gone while agent symlinks
- * still point at it ({@link Skill.isOrphan}); the count is row-level. It can
+ * An orphan is a skill whose folder is gone while symlinks still lead to it ({@link Skill.isOrphan}); the count is row-level. It can
  * exceed {@link SymlinkCleanupPlan}'s `totals.orphanRecords`, which skips
  * orphans with zero cleanup-eligible broken slots.
  * @returns Number of orphan skills in the latest scan.

@@ -476,11 +476,17 @@ describe('SkillDetail orphan skill', () => {
     await screen.getByRole('button', { name: 'Info' }).click()
 
     // Assert
-    await expect.element(screen.getByText('Missing target')).toBeVisible()
+    await expect
+      .element(
+        screen.getByText('Missing target of the link in ~/.agents/skills'),
+      )
+      .toBeVisible()
     await expect
       .element(screen.getByText('/Volumes/work/skills/task'))
       .toBeVisible()
-    await expect.element(screen.getByText('~/.agents/skills')).toBeVisible()
+    await expect
+      .element(screen.getByText('~/.agents/skills', { exact: true }))
+      .toBeVisible()
     await expect.element(screen.getByText('Broken:1')).toBeVisible()
   })
 })

@@ -28,7 +28,7 @@ import {
 import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { runLockWrite } from '@/main/services/skillLockService'
 import { scanSkills } from '@/main/services/skillScanner'
-import { isValidSkillDir } from '@/main/services/skillValidation'
+import { isValidSkillDir, probeSkillDir } from '@/main/services/skillValidation'
 import { resolveRawSymlinkTarget } from '@/main/services/symlinkChecker'
 import {
   moveToTrash,
@@ -559,7 +559,7 @@ async function clearReviewedBrokenSymlinkSlot(item: {
 /**
  * Finds live filesystem entries that make orphan-only cleanup unsafe for one skill name.
  * @param skillName - Agent-side skill directory name selected in the cleanup dialog.
- * @returns Null when only symlinks/missing slots remain; otherwise a user-facing stale-plan reason.
+ * @returns Null when no agent has a usable skill of that name; otherwise a user-facing stale-plan reason.
  * @example
  * await findOrphanCleanupBlocker('abandoned') // => null
  */
@@ -578,15 +578,31 @@ async function findOrphanCleanupBlocker(
   }
 
   for (const agent of AGENTS) {
-    const agentSkillPath = join(agent.path, skillName)
     try {
+      // The exact name, as in the scan: on most Macs a look for `Foo` finds `foo` too.
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- short-circuiting probe over AGENTS: returns the first agent's blocker and continues otherwise, so parallelizing would lose first-blocker-wins ordering and early-exit.
-      const stats = await fs.lstat(agentSkillPath)
-      if (stats.isSymbolicLink()) continue
-      if (stats.isDirectory()) {
-        return `${agent.name} has a local skill folder. Rescan before cleanup.`
-      }
-      return `${agent.name} has a non-symlink entry. Rescan before cleanup.`
+      const entry = (
+        await fs.readdir(agent.path, { withFileTypes: true })
+      ).find(({ name }) => name === skillName)
+      if (!entry?.isDirectory()) continue
+      const probe = await probeSkillDir(
+        toAbsolutePath(join(agent.path, skillName)),
+      )
+      // The scan calls a skill an orphan beside a folder without SKILL.md, so the
+      // cleanup must not refuse it for that folder.
+      if (probe === 'not-a-skill') continue
+      return match(probe)
+        .with(
+          'valid',
+          () =>
+            `${agent.name} has a local skill folder. Rescan before cleanup.`,
+        )
+        .with(
+          'unreadable',
+          () =>
+            `Cannot verify ${agent.name}: SKILL.md of ${skillName} cannot be read.`,
+        )
+        .exhaustive()
     } catch (error) {
       if (isMissingPathError(error)) continue
       return `Cannot verify ${agent.name}: ${extractErrorMessage(error)}`
@@ -688,55 +704,43 @@ async function clearReviewedOrphanLink(
 async function clearReviewedOrphanRecord(
   item: ClearOrphanSymlinksOptions['items'][number],
 ): Promise<ClearOrphanSymlinkItemResult> {
-  // Hoisted above the try so a mid-loop throw (e.g. source reappears between
-  // adjacent agent unlinks) still reports the unlinks already committed to disk.
-  const removed: RemovedEntry[] = []
-  try {
-    const blocker = await findOrphanCleanupBlocker(item.skillName)
-    // blocker is string | null.
-    return await match(blocker)
-      .returnType<Promise<ClearOrphanSymlinkItemResult>>()
-      .with(null, '', async () => {
-        for (const reviewedLink of item.links) {
-          // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each iteration unlinks a symlink and pushes to the shared removed array; serial run is required so a mid-loop throw still reports the unlinks already committed.
-          const entry = await clearReviewedOrphanLink(
-            item.skillName,
-            reviewedLink,
-          )
-          // entry is RemovedEntry | null.
-          match(entry)
-            .with(P.nonNullable, (entry) => {
-              removed.push(entry)
-            })
-            .with(null, () => undefined)
-            .exhaustive()
-        }
-
-        return {
-          skillName: item.skillName,
-          outcome: 'orphan-cleared',
-          removed,
-        }
-      })
-      .with(P.string, async (blocker) => {
-        throw new TrashError(blocker, 'ESTALE')
-      })
-      .exhaustive()
-  } catch (error) {
-    const { message, code } = describeError(error)
-    // Surface any partial cleanup so the summary mirrors disk state instead of
-    // reporting zero removed when N-1 of N links are already gone.
-    // removed is RemovedEntry[].
+  const { skillName, links } = item
+  const blocker = await findOrphanCleanupBlocker(skillName)
+  if (blocker !== null) {
     return {
-      skillName: item.skillName,
+      skillName,
       outcome: 'error',
-      error: code ? { message, code } : { message },
-      ...match(removed)
-        .with([P._, ...P.array()], () => ({ removed }))
-        .with([], () => ({}))
-        .exhaustive(),
+      error: { message: blocker, code: 'ESTALE' },
     }
   }
+
+  const removed: RemovedEntry[] = []
+  const failures: Array<ReturnType<typeof describeError>> = []
+  for (const reviewedLink of links) {
+    try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one at a time, so the removed list has the order of the links and few files are open.
+      const entry = await clearReviewedOrphanLink(skillName, reviewedLink)
+      if (entry) removed.push(entry)
+    } catch (error) {
+      // Each link is checked by itself, so one that has to stay does not keep the
+      // others. Otherwise the same row would fail on every try.
+      failures.push(describeError(error))
+    }
+  }
+
+  const failure = failures.at(0)
+  // failure can be undefined.
+  return match(failure)
+    .returnType<ClearOrphanSymlinkItemResult>()
+    .with(undefined, () => ({ skillName, outcome: 'orphan-cleared', removed }))
+    .with(P.nonNullable, ({ message, code }) => ({
+      skillName,
+      outcome: 'error',
+      error: code ? { message, code } : { message },
+      // What is gone is reported too, so the summary matches the disk.
+      ...(removed.length > 0 ? { removed } : {}),
+    }))
+    .exhaustive()
 }
 
 /**

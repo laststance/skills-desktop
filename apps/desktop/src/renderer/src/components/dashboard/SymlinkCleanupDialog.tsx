@@ -1001,7 +1001,7 @@ export const SymlinkCleanupDialog =
                   'stale',
                   'error',
                   'complete',
-                  () => 'Scanning agent symlinks',
+                  () => 'Scanning symlinks',
                 )
                 .exhaustive()}
               // state.phase is CleanupPhase.
@@ -1019,8 +1019,7 @@ export const SymlinkCleanupDialog =
                   'stale',
                   'error',
                   'complete',
-                  () =>
-                    'Checking broken links across agents and preparing a safe plan.',
+                  () => 'Checking broken links and preparing a safe plan.',
                 )
                 .exhaustive()}
             />

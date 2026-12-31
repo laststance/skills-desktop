@@ -106,7 +106,8 @@ export const StatsWidget = function StatsWidget(): React.ReactElement {
   const skills = useAppSelector(selectSkillsItems)
   const agents = useAppSelector(selectAgentItems)
 
-  const totalSkills = skills.length
+  // An orphan is only what is left of a skill.
+  const totalSkills = skills.filter((skill) => !skill.isOrphan).length
   const linkedSkills = countLinkedSkills(skills)
   const activeAgents = countActiveAgents(agents)
 

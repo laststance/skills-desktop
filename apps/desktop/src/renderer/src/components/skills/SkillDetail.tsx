@@ -368,7 +368,8 @@ const InfoView = function InfoView({
             .with(P.nonNullable, ({ targetPath }) => (
               <div className="mt-2">
                 <LocationPathRow
-                  label="Missing target"
+                  // The path above can be another link, or a usable folder.
+                  label={`Missing target of the link in ${SOURCE_FOLDER_LABEL}`}
                   path={targetPath}
                   isCopied={copiedPath === targetPath}
                   onCopy={copyPath}

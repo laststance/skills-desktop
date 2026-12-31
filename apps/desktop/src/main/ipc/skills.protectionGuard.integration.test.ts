@@ -24,6 +24,7 @@ import {
   writeSkill,
 } from '@/main/services/protection/protectionTestHome'
 import { IPC_CHANNELS } from '@/shared/ipc-channels'
+import type { Skill } from '@/shared/types'
 import { toAbsolutePath, toSkillName } from '@/shared/types'
 
 const testHome = createProtectionTestHome('skills-guard-')
@@ -527,8 +528,8 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
     expect(await fs.readlink(sourceLink)).toBe(locoPath)
   })
 
-  // protects=a dead link that blocks Restore can be removed in the app, without the links Restore needs; fails_when=the refused agent link stops the cleanup first, or Restore still finds something in the way; no_claim=the order in which the window lists the links, its own tests cover that
-  test('frees the place of a missing protected skill from a dead link, so Restore works', async () => {
+  // protects=a dead link that blocks Restore can be removed in the app, and that counts as success; fails_when=the row offers a link Restore needs, the cleanup reports an error, or Restore still finds something in the way; no_claim=what the window says, its own tests cover that
+  test('offers only the dead link in the place of a missing protected skill, so Restore works after the cleanup', async () => {
     // Arrange
     await deleteByForce(rexPath)
     await fs.symlink('/nowhere', rexPath)
@@ -539,10 +540,7 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
       items: [
         {
           skillName: 'rex',
-          links: [
-            { agentId: null, linkPath: rexPath, targetPath: '/nowhere' },
-            { agentId: 'cursor', linkPath: rexLink, targetPath: rexPath },
-          ],
+          links: [{ agentId: null, linkPath: rexPath, targetPath: '/nowhere' }],
         },
       ],
     })
@@ -557,19 +555,118 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
       {
         name: 'rex',
         isOrphan: true,
+        path: rexPath,
         brokenSourceLink: { linkPath: rexPath, targetPath: '/nowhere' },
+        symlinks: expect.arrayContaining([
+          expect.objectContaining({ agentId: 'cursor', status: 'missing' }),
+        ]),
       },
     ])
-    expect(result).toMatchObject({
+    expect(result).toEqual({
       items: [
         {
-          outcome: 'error',
-          error: { code: 'EPROTECTED' },
+          skillName: 'rex',
+          outcome: 'orphan-cleared',
           removed: [{ path: rexPath, kind: 'symlink' }],
         },
       ],
     })
     expect(await readSkill(rexPath)).toMatchObject({ 'SKILL.md': '# Rex' })
     expect(await fs.readlink(rexLink)).toBe(rexPath)
+  })
+
+  // protects=Restore can be unblocked also when an agent folder is the source folder itself; fails_when=the refused link of another agent, listed before it, ends the cleanup; no_claim=other ways to share a folder
+  test('frees the place of a missing protected skill through an agent folder that is a link to the source folder', async () => {
+    // Arrange
+    const codexDir = join(testHome.home, '.codex', 'skills')
+    await fs.mkdir(join(testHome.home, '.codex'))
+    await fs.symlink(testHome.sourceDir, codexDir)
+    await deleteByForce(rexPath)
+    await fs.symlink('/nowhere', rexPath)
+
+    // Act
+    const skills = (await invoke('skills:getAll', undefined)) as Skill[]
+    const links = (skills.find(({ name }) => name === 'rex')?.symlinks ?? [])
+      .filter(({ status }) => status === 'broken')
+      .map(({ agentId, linkPath, targetPath }) => ({
+        agentId,
+        linkPath,
+        targetPath,
+      }))
+    const result = await invoke('skills:clearOrphanSymlinks', {
+      items: [{ skillName: 'rex', links }],
+    })
+
+    // Assert
+    expect(links).toEqual([
+      {
+        agentId: 'codex',
+        linkPath: join(codexDir, 'rex'),
+        targetPath: '/nowhere',
+      },
+    ])
+    expect(result).toMatchObject({ items: [{ outcome: 'orphan-cleared' }] })
+    await expect(fs.lstat(rexPath)).rejects.toThrow(/ENOENT/)
+    expect(await fs.readlink(rexLink)).toBe(rexPath)
+  })
+
+  // protects=a link that has to stay does not keep the other dead links of its row; fails_when=the first refusal ends the cleanup, so the same row fails on every try; no_claim=refusals for other reasons, they take the same way
+  test('removes the other dead links of an orphan when Protect keeps one', async () => {
+    // Arrange
+    const sourceLink = join(testHome.sourceDir, 'loco')
+    const strangerLink = join(testHome.cursorDir, 'loco')
+    await fs.symlink(locoPath, sourceLink)
+    await deleteByForce(locoPath)
+    await fs.symlink('/nowhere', strangerLink)
+
+    // Act
+    const skills = await invoke('skills:getAll', undefined)
+    const result = await invoke('skills:clearOrphanSymlinks', {
+      items: [
+        {
+          skillName: 'loco',
+          links: [
+            { agentId: null, linkPath: sourceLink, targetPath: locoPath },
+            {
+              agentId: 'cursor',
+              linkPath: strangerLink,
+              targetPath: '/nowhere',
+            },
+          ],
+        },
+      ],
+    })
+
+    // Assert
+    const [loco] = skills as Skill[]
+    expect(loco).toMatchObject({ name: 'loco', path: strangerLink })
+    expect(loco.brokenSourceLink).toBeUndefined()
+    expect(result).toMatchObject({
+      items: [
+        {
+          outcome: 'error',
+          error: { code: 'EPROTECTED' },
+          removed: [{ path: strangerLink, kind: 'symlink' }],
+        },
+      ],
+    })
+    expect(await fs.readlink(sourceLink)).toBe(locoPath)
+    await expect(fs.lstat(strangerLink)).rejects.toThrow(/ENOENT/)
+  })
+
+  // protects=Symlink Health does not offer a link that Protect always refuses; fails_when=the link is reported on the usable skill and every cleanup fails; no_claim=broken agent links on such a skill, they are listed as before
+  test('does not report a source link that waits for a missing protected skill on a usable skill of the same name', async () => {
+    // Arrange
+    await fs.symlink(locoPath, join(testHome.sourceDir, 'loco'))
+    await deleteByForce(locoPath)
+    await writeSkill(join(testHome.cursorDir, 'loco'), { 'SKILL.md': '# Loco' })
+
+    // Act
+    const skills = (await invoke('skills:getAll', undefined)) as Skill[]
+
+    // Assert
+    const loco = skills.find(({ name }) => name === 'loco')
+    expect(loco).toMatchObject({ isOrphan: false })
+    expect(loco?.brokenSourceLink).toBeUndefined()
   })
 })

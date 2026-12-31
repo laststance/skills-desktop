@@ -132,6 +132,29 @@ describe('CoverageWidget', () => {
       .toBeVisible()
   })
 
+  // protects=an agent with every skill has a full bar; fails_when=a dead link counts as a skill the agent lacks; no_claim=the counts beside the bar
+  test('leaves orphans out of the share of skills an agent has', async () => {
+    // Arrange
+    const agents = [makeAgent('cursor', 'Cursor', true, 2, 0)]
+    const orphan: Skill = { ...makeSkill('gone'), isOrphan: true }
+
+    // Act
+    const { screen } = await renderCoverage(agents, [
+      makeSkill('alpha-skill'),
+      makeSkill('beta-skill'),
+      orphan,
+    ])
+
+    // Assert
+    const row = screen.getByRole('button', {
+      name: 'Cursor: 2 linked, 0 local',
+    })
+    await expect.element(row).toBeVisible()
+    expect(
+      row.element().querySelector<HTMLElement>('[style]')?.style.width,
+    ).toBe('100%')
+  })
+
   test('selects the clicked agent so the main list filters to it', async () => {
     // Arrange: two installed agents; nothing selected yet.
     const agents = [

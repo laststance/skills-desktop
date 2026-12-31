@@ -82,6 +82,26 @@ async function renderStats(skills: Skill[], agents: Agent[]) {
 }
 
 describe('StatsWidget', () => {
+  // protects=the total counts skills, not dead links; fails_when=an orphan raises it; no_claim=nothing beyond this widget
+  test('leaves orphans out of the number of skills', async () => {
+    // Arrange
+    const orphan: Skill = { ...makeSkill('gone', 0), isOrphan: true }
+
+    // Act
+    const { screen } = await renderStats(
+      [
+        makeSkill('alpha', 1),
+        makeSkill('beta', 0),
+        makeSkill('gamma', 0),
+        orphan,
+      ],
+      [],
+    )
+
+    // Assert
+    await expect.element(screen.getByText('3', { exact: true })).toBeVisible()
+  })
+
   test('counts only symlinked skills as Linked and only on-disk agents as active', async () => {
     // Arrange: 3 skills where 2 carry valid symlinks and 1 is unlinked (count 0),
     // plus 4 agents where exactly 1 has its skills dir on disk and 3 do not. The

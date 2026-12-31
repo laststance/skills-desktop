@@ -1217,7 +1217,7 @@ export interface ClearOrphanSymlinksOptions {
   /** Orphan records selected in the Symlink Health cleanup dialog. */
   items: Array<{
     skillName: SkillName
-    /** Removed in this order. The first one that fails stops its record. */
+    /** Each one is checked by itself. One that has to stay does not keep the others. */
     links: Array<{
       /** `null` = the link is in `~/.agents/skills/` itself, like `selectedAgentId`. */
       agentId: AgentId | null

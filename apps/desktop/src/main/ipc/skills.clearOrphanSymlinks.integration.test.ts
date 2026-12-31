@@ -7,6 +7,7 @@ import {
   realpath,
   rm,
   symlink,
+  writeFile,
 } from 'node:fs/promises'
 import type * as NodeFsPromises from 'node:fs/promises'
 import type * as NodeOs from 'node:os'
@@ -480,6 +481,82 @@ describe('skills:clearOrphanSymlinks handler', () => {
     })
     expect(await readdir(sourceDir)).toEqual([])
     expect(await readdir(codexSkillsDir)).toEqual([])
+  })
+
+  // protects=every orphan the list shows can be cleaned; fails_when=something in an agent folder that is no skill blocks the cleanup with "Rescan", which changes nothing; no_claim=folders without read rights
+  test('removes a dead source link although agent folders hold a folder without SKILL.md, a file and a skill in other case with that name', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const notes = join(tempHome, '.codex', 'skills', 'dead')
+    const file = join(tempHome, '.cursor', 'skills', 'dead')
+    const otherCase = join(tempHome, '.claude', 'skills', 'Dead')
+    const linkPath = join(sourceDir, 'dead')
+    const targetPath = join(tempHome, 'dev', 'dead')
+    await mkdir(sourceDir, { recursive: true })
+    await mkdir(notes, { recursive: true })
+    await mkdir(join(tempHome, '.cursor', 'skills'), { recursive: true })
+    await writeFile(file, 'notes')
+    await mkdir(otherCase, { recursive: true })
+    await writeFile(join(otherCase, 'SKILL.md'), '# Dead')
+    await symlink(targetPath, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+    // Act
+    const result = await handler(
+      {},
+      {
+        items: [
+          {
+            skillName: 'dead',
+            links: [{ agentId: null, linkPath, targetPath }],
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result).toMatchObject({ items: [{ outcome: 'orphan-cleared' }] })
+    expect(await readdir(sourceDir)).toEqual([])
+    expect((await lstat(notes)).isDirectory()).toBe(true)
+    expect((await lstat(file)).isFile()).toBe(true)
+    expect(await readdir(otherCase)).toEqual(['SKILL.md'])
+  })
+
+  // protects=a row that is no orphan any more is not cleaned as one; fails_when=the links go although an agent has a usable skill with that name by now; no_claim=Symlink Health, it cleans such a link after a new scan
+  test('keeps the links when an agent has a usable skill of that name by now', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const localSkill = join(tempHome, '.codex', 'skills', 'dead')
+    const linkPath = join(sourceDir, 'dead')
+    const targetPath = join(tempHome, 'dev', 'dead')
+    await mkdir(sourceDir, { recursive: true })
+    await mkdir(localSkill, { recursive: true })
+    await writeFile(join(localSkill, 'SKILL.md'), '# Dead')
+    await symlink(targetPath, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+    // Act
+    const result = await handler(
+      {},
+      {
+        items: [
+          {
+            skillName: 'dead',
+            links: [{ agentId: null, linkPath, targetPath }],
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
+    })
+    expect(await readlink(linkPath)).toBe(targetPath)
   })
 
   // protects=a skill that came back between review and Delete keeps its link; fails_when=the link to a live folder is removed; no_claim=a change during the last file operation, trashService tests cover that

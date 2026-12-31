@@ -356,7 +356,7 @@ export async function scanSkills(): Promise<Skill[]> {
     /* v8 ignore next -- on a name collision the surviving `existing` record is always a non-orphan (orphans merge last & are name-deduped), so existing.isOrphan is always false and skill.isOrphan is never evaluated */
     existing.isOrphan = existing.isOrphan && skill.isOrphan
   }
-  await dropRowsOfMissingProtectedSkills(bySlot)
+  await leaveOutLinksOfMissingProtectedSkills(bySlot)
   applyInstalledNamesAndSources(bySlot, skillLock.entries)
   // skillLock.isUnreadable is boolean.
   match(skillLock.isUnreadable)
@@ -370,29 +370,48 @@ export async function scanSkills(): Promise<Skill[]> {
 }
 
 /**
- * Take out orphan rows whose links all wait for a protected skill that Restore can
- * bring back. The notice above the list stands for them, and no cleanup may offer
- * the links. A row with any other broken link stays. {@link scanSkills} calls it.
- * @example await dropRowsOfMissingProtectedSkills(bySlot)
+ * Take out the broken links that wait for a protected skill Restore can bring
+ * back. The notice above the list stands for them, and no cleanup may offer them.
+ * An orphan row without any other broken link goes too. {@link scanSkills} calls it.
+ * @example await leaveOutLinksOfMissingProtectedSkills(bySlot)
  */
-async function dropRowsOfMissingProtectedSkills(
+async function leaveOutLinksOfMissingProtectedSkills(
   bySlot: Map<SkillName, Skill>,
 ): Promise<void> {
   for (const [slot, skill] of bySlot) {
-    if (!skill.isOrphan) continue
+    // A usable skill keeps its broken agent links: their slots are taken, and Add
+    // has to see that.
     const agentLinks = skill.symlinks.filter(
-      ({ status }) => status === 'broken',
+      ({ status }) => skill.isOrphan && status === 'broken',
     )
-    // An orphan can have only the source link. Without it here, "all of no links
-    // are guarded" would be true and take the row out.
     const links = [skill.brokenSourceLink, ...agentLinks].flatMap(
       (link) => link?.linkPath ?? [],
     )
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- orphan rows are normally none; parallel lookups would read the records once per row at the same time.
-    // Unreadable records must not empty the whole list. The row stays then, and
-    // the main process still refuses to clean up its links.
+    if (links.length === 0) continue
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- broken links are normally none; parallel lookups would read the records once per row at the same time.
+    // Unreadable records must not empty the whole list. The links stay then, and
+    // the main process still refuses to clean them up.
     const guarded = await findProtectedPaths(links).catch(() => null)
-    if (guarded?.size === links.length) bySlot.delete(slot)
+    if (!guarded || guarded.size === 0) continue
+    const [firstLink] = links.filter((link) => !guarded.has(link))
+    if (skill.isOrphan && !firstLink) {
+      bySlot.delete(slot)
+      continue
+    }
+    if (
+      skill.brokenSourceLink &&
+      guarded.has(skill.brokenSourceLink.linkPath)
+    ) {
+      delete skill.brokenSourceLink
+    }
+    if (!skill.isOrphan) continue
+    // The path of an orphan is one of its links, and that one can be gone now.
+    skill.path = firstLink
+    skill.symlinks = skill.symlinks.map((link) =>
+      guarded.has(link.linkPath)
+        ? { ...link, status: 'missing', targetPath: undefined }
+        : link,
+    )
   }
 }
 
