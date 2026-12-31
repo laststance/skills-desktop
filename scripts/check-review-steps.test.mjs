@@ -73,3 +73,42 @@ test('the folded section that gstack-post makes of a heading is read too', () =>
     'The row `QA` is empty.',
   ])
 })
+
+test('rows without outer pipes count, as they do on GitHub', () => {
+  const body =
+    '## Review steps\n\nStep | Result\n--- | ---\n`/review` | clean\nQA | 3 runs\n'
+  assert.deepEqual(findProblems(body, twoSteps), [])
+})
+
+test('text in a third column does not hide an empty result', () => {
+  const body = '## Review steps\n| `/review` | clean |\n| QA | | 3 runs |\n'
+  assert.deepEqual(findProblems(body, twoSteps), ['The row `QA` is empty.'])
+})
+
+test('an example in a code block is neither the section nor a result', () => {
+  const example = `\`\`\`md\n${twoSteps}\`\`\`\n`
+  const filled = '## Review steps\n| `/review` | clean |\n| QA | 3 runs |\n'
+  assert.deepEqual(findProblems(`${example}\n${filled}`, twoSteps), [])
+  assert.match(
+    findProblems(`~~~\n${filled}~~~\n`, twoSteps)[0],
+    /section .* is missing/,
+  )
+})
+
+test('a comment that is never closed hides the table, as it does on GitHub', () => {
+  const filled = '## Review steps\n| `/review` | clean |\n| QA | 3 runs |\n'
+  assert.match(
+    findProblems(`Text\n<!-- draft\n${filled}`, twoSteps)[0],
+    /section .* is missing/,
+  )
+  // In the middle of a line it is only text, for example in inline code.
+  assert.deepEqual(findProblems(`Text \`<!--\`\n${filled}`, twoSteps), [])
+})
+
+test('a hint in a comment and a struck-out word are not a result', () => {
+  const body =
+    '## Review steps\n| `/review` | <!-- fill in --> |\n| QA | ~~N/A~~ |\n'
+  const problems = findProblems(body, twoSteps)
+  assert.equal(problems[0], 'The row `/review` is empty.')
+  assert.match(problems[1], /`QA` says only/)
+})

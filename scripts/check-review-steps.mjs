@@ -24,6 +24,31 @@ const FOLD = /<summary> *Review steps *<\/summary>/i
 const NO_REASON = /^(n\/?a|none|no|skip(ped)?|todo|tbd|later|done|ok|yes)$/i
 
 /**
+ * Lines that GitHub shows as Markdown. Leaves out code blocks and comments, also
+ * those that are never closed: they go on to the end of the text.
+ * @param {string} markdown - Description of a pull request, or the template.
+ * @returns {string[]}
+ */
+function visibleLines(markdown) {
+  const visible = []
+  /** Tells whether a line ends the hidden block we are in. */
+  let isEnd = null
+  for (const line of markdown.split(/\r?\n/)) {
+    if (isEnd) {
+      if (isEnd(line.trim())) isEnd = null
+      continue
+    }
+    const fence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1]
+    if (fence)
+      isEnd = (text) => text.startsWith(fence) && /^(`+|~+)$/.test(text)
+    else if (/^ {0,3}<!--/.test(line))
+      isEnd = line.includes('-->') ? null : (text) => text.includes('-->')
+    else visible.push(line)
+  }
+  return visible
+}
+
+/**
  * Rows of the table `Review steps`, by the name in the first column.
  * @param {string} markdown - Description of a pull request, or the template.
  * @returns {Map<string, string> | null} null when there is no such section.
@@ -32,20 +57,30 @@ const NO_REASON = /^(n\/?a|none|no|skip(ped)?|todo|tbd|later|done|ok|yes)$/i
  * // => Map { 'QA' => '3 runs' }
  */
 export function readSteps(markdown) {
-  const lines = markdown.replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)
+  const lines = visibleLines(markdown)
   const start = lines.findIndex((line) => HEADING.test(line) || FOLD.test(line))
   if (start === -1) return null
   const end = FOLD.test(lines[start]) ? /^<\/details>/ : /^##? /
   const steps = new Map()
   for (const line of lines.slice(start + 1)) {
     if (end.test(line)) break
-    if (!line.trim().startsWith('|')) continue
-    // A `\|` inside a cell is text, not the end of the cell.
-    const [, step = '', ...rest] = line.trim().split(/(?<!\\)\|/)
+    // As on GitHub: the outer pipes are optional, a third cell is not shown, and a
+    // `\|` inside a cell is text.
+    const cells = line
+      .trim()
+      .replace(/^\|/, '')
+      .split(/(?<!\\)\|/)
+    if (cells.length < 2) continue
+    const [step, result] = cells
     const name = step.replace(/[`*]/g, '').trim()
-    const result = rest.join('|').replace(/\|?\s*$/, '')
     if (name === 'Step' || /^:?-+:?$/.test(name)) continue
-    steps.set(name, result.trim())
+    steps.set(
+      name,
+      result
+        .split(/<!--.*?-->/)
+        .join('')
+        .trim(),
+    )
   }
   return steps
 }
@@ -68,7 +103,7 @@ export function findProblems(body, template) {
   return required.flatMap((name) => {
     const result = steps.get(name)
     if (result === undefined) return [`The row \`${name}\` is missing.`]
-    const text = result.replace(/[`*_.\s-]/g, '')
+    const text = result.replace(/[`*_~.\s-]/g, '')
     if (text === '') return [`The row \`${name}\` is empty.`]
     if (NO_REASON.test(text))
       return [
