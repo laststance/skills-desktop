@@ -5,12 +5,12 @@ It manages skills already on the Mac and never downloads them.
 
 The core entities the app displays:
 
-| Entity    | Location             | Meaning                                                |
-| --------- | -------------------- | ------------------------------------------------------ |
-| Skill     | `~/.agents/skills/`  | Folder with a `SKILL.md`                               |
-| Agent     | `~/.<agent>/skills/` | AI agent, one entry of `AGENT_DEFINITIONS`             |
-| Symlink   | Agent → Skill        | `valid`, `broken`, `inaccessible` or `missing`         |
-| Universal | `~/.agents/skills/`  | Folder that every agent in `UNIVERSAL_AGENT_IDS` reads |
+| Entity    | Location                                                | Meaning                                                |
+| --------- | ------------------------------------------------------- | ------------------------------------------------------ |
+| Skill     | `~/.agents/skills/`, or the folder of one agent         | Folder with a `SKILL.md`                               |
+| Agent     | `scanDir` of its entry, for example `~/.claude/skills/` | AI agent, one entry of `AGENT_DEFINITIONS`             |
+| Symlink   | Agent → Skill                                           | `valid`, `broken`, `inaccessible` or `missing`         |
+| Universal | `~/.agents/skills/`                                     | Folder that every agent in `UNIVERSAL_AGENT_IDS` reads |
 
 The lists are in `apps/desktop/src/shared/constants.ts`. This glossary covers the
 vocabulary those entities are not enough to express.

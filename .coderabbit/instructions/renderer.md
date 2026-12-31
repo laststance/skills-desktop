@@ -8,7 +8,7 @@ paths:
 This is the React renderer. It runs in a sandbox, with React Compiler.
 
 - It imports no Node.js module. It reaches files through `window.electron.*`.
-- Whether a dialog is open lives in a Redux slice. State that only the open dialog needs may stay local.
+- Whether a dialog is open lives in a Redux slice or in its own `useXxxDialog` hook. Do not ask to move an existing dialog from one to the other.
 - Conditional logic sits in a pure helper next to the component, for example `skillItemHelpers.ts`.
 - UI uses Radix primitives and Tailwind CSS (shadcn/ui). Check `asChild` when two triggers are nested, such as a tooltip and a menu.
 - A right-click menu opens in `handleContextMenu`. Its `onOpenChange` only closes it.
