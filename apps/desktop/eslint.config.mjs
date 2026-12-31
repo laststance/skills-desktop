@@ -87,7 +87,7 @@ function withImportXResolverNext(config) {
   }
 }
 
-/** A child process can run `npx skills add`, which is how the app installed skills before ADR 0003. */
+/** A child process can run `npx skills add`, which is how early versions of the app installed skills. */
 const childProcessModuleNames = ['child_process', 'node:child_process']
 /** Modules that open a connection or start a process. ESLint compares exact names, so both forms are listed. */
 const outboundModuleNames = [

@@ -1443,7 +1443,7 @@ so `removeSkillFromLock` is never called and the lock record survives — exactl
 the state the fix was meant to clear. Narrowing the flag changes which
 directories get deleted; it cannot change whether the lock entry goes.
 
-**So the only branch left is owning the lock format**, which ADR 0001 rejected
+**So the only branch left is owning the lock format**, which an earlier decision rejected
 because the lock carries a `"version"` field and a parser means tracking the CLI
 forever. Nothing found here overturns that reasoning — this evidence only
 removes the alternative to it. That leaves a genuine architecture decision with

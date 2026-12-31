@@ -1,5 +1,5 @@
 /**
- * QA matrix scale-out runner — ADR-0003's endgame gate.
+ * QA matrix scale-out runner.
  *
  * Enumerates the operation×state space (464 unique satisfiable patterns
  * expanded to exactly 1000 executions), chunks executions across parallel
@@ -13,7 +13,7 @@
  *   MATRIX_WORKERS=n     playwright worker count (config reads it)
  * Playwright's own `--shard=k/n` partitions chunks across machines.
  *
- * protects=the ADR-0003 display-truth endgame gate
+ * protects=the display matches the filesystem after every operation
  * fails_when=any operation in any state makes the display drift from the filesystem
  * no_claim=pixel-level UI behavior — owned by the default and real-fs lanes
  */

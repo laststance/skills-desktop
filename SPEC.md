@@ -763,8 +763,8 @@ skills-desktop/               # pnpm workspace root (private, no version)
 │   │   │       ├── ipc-contract.ts         # Typed IPC contract (zod schemas)
 │   │   │       └── ipc-channels.ts
 │   │   ├── native/
-│   │   │   ├── app-icon-dock-tile/         # Dock plug-in: keeps the app icon after quit (ADR 0006)
-│   │   │   └── app-icon-finder/            # Addon: gives Finder the app icon (ADR 0007)
+│   │   │   ├── app-icon-dock-tile/         # Dock plug-in: keeps the app icon after quit
+│   │   │   └── app-icon-finder/            # Addon: gives Finder the app icon
 │   │   └── resources/
 │   │       ├── app-icons/                  # Images of the app icon choices, for the Dock and Finder
 │   │       ├── backgrounds/

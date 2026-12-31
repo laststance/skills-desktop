@@ -78,7 +78,7 @@ afterwards. It takes about 40 seconds because it waits for two real undo windows
 from `PATH` fails; this does not detect a subprocess started by absolute path. CI
 runs it after the other specs in shard 5.
 
-## QA matrix lane (hermetic, ADR-0003 endgame gate)
+## QA matrix lane (hermetic)
 
 `playwright.matrix.config.ts` runs the operation×state matrix: 464 unique
 satisfiable patterns expanded to exactly **1000 executions**, asserting after
@@ -128,7 +128,7 @@ What is compared after every operation:
 - on the first execution of each operation per worker: the cards the Installed
   list draws.
 
-Counting semantics: the 1000 floor counts **executions** (ADR-0003's wording),
+Counting semantics: the 1000 floor counts **executions**,
 reported separately from unique satisfiable patterns. Skips and retries never
 count toward the floor.
 
