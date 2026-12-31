@@ -112,3 +112,24 @@ test('a hint in a comment and a struck-out word are not a result', () => {
   assert.equal(problems[0], 'The row `/review` is empty.')
   assert.match(problems[1], /`QA` says only/)
 })
+
+test('a second row or an indented next section does not fill an empty row', () => {
+  const empty = '## Review steps\n| `/review` | clean |\n| QA | |\n'
+  const problem = ['The row `QA` is empty.']
+  assert.deepEqual(findProblems(`${empty}| QA | 3 runs |\n`, twoSteps), problem)
+  assert.deepEqual(
+    findProblems(
+      '## Review steps\n| `/review` | clean |\n\n  ## Other\n| QA | 3 runs |\n',
+      twoSteps,
+    ),
+    ['The row `QA` is missing.'],
+  )
+})
+
+test('a fence that is indented by four spaces does not end a code block', () => {
+  const filled = '## Review steps\n| `/review` | clean |\n| QA | 3 runs |\n'
+  assert.match(
+    findProblems(`\`\`\`\n    \`\`\`\n${filled}\`\`\`\n`, twoSteps)[0],
+    /section .* is missing/,
+  )
+})

@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url'
  * The section starts with the heading of the template, or with the fold that
  * `gstack-post` makes of every heading when it posts a description.
  */
-const HEADING = /^## +Review steps *$/i
+const HEADING = /^ {0,3}## +Review steps *$/i
 const FOLD = /<summary> *Review steps *<\/summary>/i
 /** Words that say a step was left out but not why. */
 const NO_REASON = /^(n\/?a|none|no|skip(ped)?|todo|tbd|later|done|ok|yes)$/i
@@ -35,12 +35,13 @@ function visibleLines(markdown) {
   let isEnd = null
   for (const line of markdown.split(/\r?\n/)) {
     if (isEnd) {
-      if (isEnd(line.trim())) isEnd = null
+      if (isEnd(line)) isEnd = null
       continue
     }
     const fence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1]
     if (fence)
-      isEnd = (text) => text.startsWith(fence) && /^(`+|~+)$/.test(text)
+      isEnd = (text) =>
+        /^ {0,3}(`+|~+)\s*$/.test(text) && text.trim().startsWith(fence)
     else if (/^ {0,3}<!--/.test(line))
       isEnd = line.includes('-->') ? null : (text) => text.includes('-->')
     else visible.push(line)
@@ -67,7 +68,7 @@ export function readSteps(markdown) {
   const lines = visibleLines(markdown)
   const start = lines.findIndex((line) => HEADING.test(line) || FOLD.test(line))
   if (start === -1) return null
-  const end = FOLD.test(lines[start]) ? /^<\/details>/ : /^##? /
+  const end = FOLD.test(lines[start]) ? /^ *<\/details>/ : /^ {0,3}##? /
   const steps = new Map()
   for (const line of lines.slice(start + 1)) {
     if (end.test(line)) break
@@ -81,7 +82,8 @@ export function readSteps(markdown) {
     const [step, result] = cells
     const name = step.replace(/[`*]/g, '').trim()
     if (name === 'Step' || /^:?-+:?$/.test(name)) continue
-    steps.set(name, withoutComments(result).trim())
+    // The first row counts, so a second one cannot fill a row that is empty.
+    if (!steps.has(name)) steps.set(name, withoutComments(result).trim())
   }
   return steps
 }
