@@ -61,7 +61,7 @@ Run package scripts from the repository root. The root `package.json` delegates 
 
    `pnpm coverage:patch` lists the changed lines that no unit or browser test covers. The required check `codecov/patch` wants 80%. Run the Electron E2E suite only after `validate` passes.
 
-5. Open a pull request that fills in the template's Test Plan and Security Checklist.
+5. Open a pull request that fills in the template's Test Plan and Security Checklist. The table `Review steps` is for maintainers, you can delete it.
 
 ## Style
 
