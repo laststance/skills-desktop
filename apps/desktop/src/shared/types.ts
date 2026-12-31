@@ -512,7 +512,7 @@ export interface Skill {
   name: SkillName
   /**
    * The name in `SKILL.md`, when `name` is the folder name only because a dead link
-   * has that name. Bookmarks are saved under it, see `getBookmarkName`.
+   * has that name. Bookmarks are saved under it, see `selectBookmarkName`.
    */
   title?: SkillName
   /** Summary from SKILL.md frontmatter. @example "Test-driven development workflow" */

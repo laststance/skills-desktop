@@ -1362,6 +1362,36 @@ describe('selectBookmarksWithInstallStatus', () => {
 })
 
 describe('bookmark category scopes', () => {
+  // protects=a skill stays in its category while a dead link has its title; fails_when=only one of its two names is looked up; no_claim=the scan that keeps the title
+  test.each([{ savedAs: 'task' }, { savedAs: 'renamed-dir' }])(
+    'keeps a skill in the category of its bookmark $savedAs',
+    ({ savedAs }) => {
+      // Arrange
+      const state = buildState({
+        skills: [
+          {
+            ...makeSkill('renamed-dir', 'claude-code'),
+            title: toSkillName('task'),
+          },
+          makeSkill('never-saved', 'claude-code'),
+        ],
+        bookmarks: [
+          {
+            ...makeBookmark(savedAs, ''),
+            categoryId: toBookmarkCategoryId('frontend-design'),
+          },
+        ],
+        installedCategoryFilter: 'frontend-design',
+      })
+
+      // Act
+      const skills = selectFilteredSkills(state as never)
+
+      // Assert
+      expect(skills.map(({ name }) => name)).toEqual(['renamed-dir'])
+    },
+  )
+
   test('combines Installed search and category for visible rows and bulk actions while the sidebar includes an uninstalled bookmark', () => {
     // Arrange
     const state = buildState({

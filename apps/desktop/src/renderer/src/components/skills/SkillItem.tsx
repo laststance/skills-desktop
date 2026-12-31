@@ -47,8 +47,8 @@ import {
 } from '@/renderer/src/redux/selectors'
 import {
   addBookmark,
-  getBookmarkName,
   removeBookmark,
+  selectBookmarkName,
   selectIsBookmarked,
   selectCategoryForSkill,
 } from '@/renderer/src/redux/slices/bookmarkSlice'
@@ -690,7 +690,9 @@ export const SkillItem = function SkillItem({
   // Two agent links to one folder are two skills with the same path.
   const isSelected =
     selectedSkill?.path === skill.path && selectedSkill.name === skill.name
-  const bookmarkName = getBookmarkName(skill)
+  const bookmarkName = useAppSelector((state) =>
+    selectBookmarkName(state, skill),
+  )
   const isBookmarked = useAppSelector((state) =>
     selectIsBookmarked(state, bookmarkName),
   )

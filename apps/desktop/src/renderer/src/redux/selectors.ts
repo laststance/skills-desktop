@@ -23,7 +23,6 @@ import type {
 import { isLinkedSourceSkill, toSkillCount } from '@/shared/types'
 
 import {
-  getBookmarkName,
   selectBookmarkItems,
   selectCategoryMemberNames,
 } from './slices/bookmarkSlice'
@@ -243,7 +242,10 @@ const selectVisibleInCategory = createSelector(
     // included is ReadonlySet<SkillName> | undefined.
     match(included)
       .with(P.nonNullable, (included) =>
-        skills.filter((skill) => included.has(getBookmarkName(skill))),
+        skills.filter(
+          ({ name, title }) =>
+            included.has(name) || (title !== undefined && included.has(title)),
+        ),
       )
       .with(undefined, () => skills)
       .exhaustive(),
@@ -719,7 +721,7 @@ const selectInstalledSkillsByName = createSelector(
         .filter((skill) => !skill.isOrphan)
         .flatMap((skill) => [
           [skill.name, skill],
-          [getBookmarkName(skill), skill],
+          [skill.title ?? skill.name, skill],
         ]),
     ),
 )

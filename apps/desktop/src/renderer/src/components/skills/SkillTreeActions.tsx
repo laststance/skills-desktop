@@ -16,8 +16,8 @@ import {
 import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   addBookmark,
-  getBookmarkName,
   removeBookmark,
+  selectBookmarkName,
   selectIsBookmarked,
 } from '@/renderer/src/redux/slices/bookmarkSlice'
 import {
@@ -66,7 +66,9 @@ export function SkillTreeActions({
     .with(undefined, () => null)
     .exhaustive()
   const isProtected = protectionLabel !== null
-  const bookmarkName = getBookmarkName(skill)
+  const bookmarkName = useAppSelector((state) =>
+    selectBookmarkName(state, skill),
+  )
   const bookmarked = useAppSelector((state) =>
     selectIsBookmarked(state, bookmarkName),
   )
