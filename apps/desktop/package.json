@@ -12,7 +12,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "build:mac": "electron-vite build && node scripts/build-native-code.mjs && electron-builder --mac",
-    "build:mac:unsigned": "electron-vite build && node scripts/build-native-code.mjs --unsigned && electron-builder --mac dir --publish never -c.mac.identity=null -c.mac.notarize=false -c.directories.output=dist/unsigned",
+    "build:mac:unsigned": "electron-vite build && node scripts/build-native-code.mjs --unsigned && electron-builder --mac dir --arm64 --publish never -c.mac.identity=null -c.mac.notarize=false -c.directories.output=dist/unsigned",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
