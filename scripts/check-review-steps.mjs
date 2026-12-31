@@ -48,6 +48,13 @@ function visibleLines(markdown) {
   return visible
 }
 
+/** Text of a cell without its comments, which GitHub does not show. */
+function withoutComments(cell) {
+  const [before, ...comments] = cell.split('<!--')
+  const after = comments.map((text) => text.split('-->').slice(1).join('-->'))
+  return before + after.join('')
+}
+
 /**
  * Rows of the table `Review steps`, by the name in the first column.
  * @param {string} markdown - Description of a pull request, or the template.
@@ -74,13 +81,7 @@ export function readSteps(markdown) {
     const [step, result] = cells
     const name = step.replace(/[`*]/g, '').trim()
     if (name === 'Step' || /^:?-+:?$/.test(name)) continue
-    steps.set(
-      name,
-      result
-        .split(/<!--.*?-->/)
-        .join('')
-        .trim(),
-    )
+    steps.set(name, withoutComments(result).trim())
   }
   return steps
 }
