@@ -278,11 +278,14 @@ export async function resolveRawSymlinkTarget(
     async (before, segment) => {
       const { path, isPhysical } = await before
       if (segment === '' || segment === '.') return { path, isPhysical }
-      if (segment !== '..') {
-        return { path: join(path, segment), isPhysical: false }
-      }
-      const folder = isPhysical ? path : await realpath(path).catch(() => path)
-      return { path: dirname(folder), isPhysical: true }
+      // Not `join`: it would take `alias/..` off the text.
+      const longerPath = `${path === '/' ? '' : path}/${segment}`
+      if (segment !== '..') return { path: longerPath, isPhysical: false }
+      const folder = isPhysical ? path : await realpath(path).catch(() => null)
+      // Nobody can say now where `..` leads from there, so it stays in the path.
+      return folder === null
+        ? { path: longerPath, isPhysical: false }
+        : { path: dirname(folder), isPhysical: true }
     },
     Promise.resolve({ path: start, isPhysical: true }),
   )

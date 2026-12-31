@@ -566,6 +566,51 @@ describe('skills:clearOrphanSymlinks handler', () => {
     },
   )
 
+  // protects=an agent's skill of that name that cannot be read stops the cleanup, because it may be usable; fails_when=a failed look counts as "no skill"; no_claim=a run as root, which can read it
+  test.skipIf(process.getuid?.() === 0)(
+    'keeps the links while the skill of that name in an agent folder cannot be read',
+    async () => {
+      // Arrange
+      const sourceDir = join(tempHome, '.agents', 'skills')
+      const localSkill = join(tempHome, '.codex', 'skills', 'dead')
+      const linkPath = join(sourceDir, 'dead')
+      const targetPath = join(tempHome, 'dev', 'dead')
+      await mkdir(sourceDir, { recursive: true })
+      await mkdir(localSkill, { recursive: true })
+      await writeFile(join(localSkill, 'SKILL.md'), '# Dead')
+      await symlink(targetPath, linkPath)
+      await chmod(localSkill, 0o000)
+      const { registerSkillsHandlers } = await import('./skills')
+      registerSkillsHandlers()
+      const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+      // Act
+      const result = await handler(
+        {},
+        {
+          items: [
+            {
+              skillName: 'dead',
+              links: [{ agentId: null, linkPath, targetPath }],
+            },
+          ],
+        },
+      )
+      await chmod(localSkill, 0o755)
+
+      // Assert
+      expect(result).toMatchObject({
+        items: [
+          {
+            outcome: 'error',
+            error: { message: expect.stringMatching(/^Cannot verify Codex/) },
+          },
+        ],
+      })
+      expect(await readlink(linkPath)).toBe(targetPath)
+    },
+  )
+
   // protects=a row that is no orphan any more is not cleaned as one; fails_when=the links go although an agent has a usable skill with that name by now; no_claim=Symlink Health, it cleans such a link after a new scan
   test('keeps the links when an agent has a usable skill of that name by now', async () => {
     // Arrange
@@ -713,6 +758,38 @@ describe('skills:clearOrphanSymlinks handler', () => {
       items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
     })
     expect(await readlink(linkPath)).toBe(replacement)
+  })
+
+  // protects=a link over a folder that is not there now, such as a disk that is not connected, is not taken for the reviewed one; fails_when=the part that cannot be followed is taken off the text; no_claim=a disk that comes back during the cleanup
+  test('keeps a link that goes through a folder nobody can follow now', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const linkPath = join(sourceDir, 'task')
+    const replacement = `${tempHome}/base/offline/../task`
+    await mkdir(sourceDir, { recursive: true })
+    await mkdir(join(tempHome, 'base'))
+    await symlink(join(tempHome, 'disk', 'dir'), join(tempHome, 'base/offline'))
+    await symlink(replacement, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearBrokenSymlinkSlots')
+    const clean = async (targetPath: string) =>
+      handler(
+        {},
+        { items: [{ agentId: null, linkName: 'task', linkPath, targetPath }] },
+      )
+
+    // Act
+    const asReviewedElsewhere = await clean(join(tempHome, 'base', 'task'))
+    const linkAfterRefusal = await readlink(linkPath)
+    const asScanned = await clean(replacement)
+
+    // Assert
+    expect(asReviewedElsewhere).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
+    })
+    expect(linkAfterRefusal).toBe(replacement)
+    expect(asScanned).toMatchObject({ items: [{ outcome: 'unlinked' }] })
   })
 
   // protects=only the link the user saw is removed; fails_when=another dead link that took its place goes; no_claim=nothing about the list in the window

@@ -1003,7 +1003,8 @@ export async function readReviewedDanglingSymlink(options: {
     options.linkPath,
     rawTarget,
   )
-  if (resolve(resolvedTarget) !== resolve(options.targetPath)) {
+  // As they are: `resolve` would take a `..` off that nobody could follow.
+  if (resolvedTarget !== options.targetPath) {
     throw new TrashError(options.targetChangedMessage, 'ESTALE')
   }
 }

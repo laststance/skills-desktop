@@ -28,7 +28,7 @@ import {
 import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { runLockWrite } from '@/main/services/skillLockService'
 import { scanSkills } from '@/main/services/skillScanner'
-import { isValidSkillDir } from '@/main/services/skillValidation'
+import { isValidSkillDir, probeSkillDir } from '@/main/services/skillValidation'
 import { resolveRawSymlinkTarget } from '@/main/services/symlinkChecker'
 import {
   moveToTrash,
@@ -344,7 +344,8 @@ async function removeLinkPathByKind(
           quarantinePath,
           rawTarget,
         )
-        if (resolve(resolvedTarget) !== resolve(reviewedTargetPath)) {
+        // As they are: `resolve` would take a `..` off that nobody could follow.
+        if (resolvedTarget !== reviewedTargetPath) {
           const restored = await restoreQuarantinedPath(
             quarantinePath,
             linkPath,
@@ -557,26 +558,46 @@ async function clearReviewedBrokenSymlinkSlot(item: {
 }
 
 /**
- * Tell whether an agent's own folder has a usable skill, by the rules of the scan.
- * With other rules {@link findOrphanCleanupBlocker} would refuse an orphan that every
- * new scan shows again. A folder that cannot be opened has none, as in the scan.
- * @param agentPath - Skills folder of the agent.
+ * Look for a usable skill in an agent's own folder, by the rules of the scan. With
+ * other rules {@link findOrphanCleanupBlocker} would refuse an orphan that every new
+ * scan shows again.
+ * @param agent - Agent whose skills folder is read.
  * @param skillName - Exact name: on most Macs a look for `Foo` finds `foo` too.
- * @returns true for a real folder with that name and a `SKILL.md`.
- * @example await hasUsableSkill('/Users/me/.codex/skills', 'task') // => false
+ * @returns
+ * - A reason when the folder has the skill, or has one that cannot be read.
+ * - null when it has none, or cannot be listed. The scan sees nothing there either,
+ *   and one closed folder must not stop the cleanup of every other name.
+ * @example await findUsableSkillBlocker(codex, 'task') // => null
  */
-async function hasUsableSkill(
-  agentPath: AbsolutePath,
+async function findUsableSkillBlocker(
+  agent: (typeof AGENTS)[number],
   skillName: SkillName,
-): Promise<boolean> {
+): Promise<string | null> {
+  const names = await fs.readdir(agent.path).catch((): string[] => [])
+  if (!names.some((name) => name === skillName)) return null
+  const skillPath = toAbsolutePath(join(agent.path, skillName))
   try {
-    const names = await fs.readdir(agentPath)
-    if (!names.some((name) => name === skillName)) return false
-    const skillPath = toAbsolutePath(join(agentPath, skillName))
-    const stats = await fs.lstat(skillPath)
-    return stats.isDirectory() && (await isValidSkillDir(skillPath))
-  } catch {
-    return false
+    if (!(await fs.lstat(skillPath)).isDirectory()) return null
+    return match(await probeSkillDir(skillPath))
+      .with(
+        'valid',
+        () => `${agent.name} has a local skill folder. Rescan before cleanup.`,
+      )
+      .with(
+        'unreadable',
+        () => `Cannot verify ${agent.name}: ${skillName} cannot be read.`,
+      )
+      .with('not-a-skill', () => null)
+      .exhaustive()
+  } catch (error) {
+    // isMissingPathError(error) is boolean.
+    return match(isMissingPathError(error))
+      .with(true, () => null)
+      .with(
+        false,
+        () => `Cannot verify ${agent.name}: ${extractErrorMessage(error)}`,
+      )
+      .exhaustive()
   }
 }
 
@@ -603,9 +624,8 @@ async function findOrphanCleanupBlocker(
 
   for (const agent of AGENTS) {
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- short-circuiting probe over AGENTS: returns the first agent's blocker and continues otherwise, so parallelizing would lose first-blocker-wins ordering and early-exit.
-    if (await hasUsableSkill(agent.path, skillName)) {
-      return `${agent.name} has a local skill folder. Rescan before cleanup.`
-    }
+    const blocker = await findUsableSkillBlocker(agent, skillName)
+    if (blocker !== null) return blocker
   }
 
   return null
