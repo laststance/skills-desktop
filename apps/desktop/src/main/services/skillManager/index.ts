@@ -8,7 +8,7 @@ import {
 
 /**
  * Public interface of the skill manager — the module that removes a skill the
- * way the skills CLI's `remove` does (docs/adr/0003, docs/adr/0004). The app
+ * way the skills CLI's `remove` does. The app
  * never downloads skills, so removal is its only operation. Callers
  * remove skills only through this one seam.
  *

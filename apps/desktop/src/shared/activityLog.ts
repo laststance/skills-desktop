@@ -5,7 +5,7 @@ import { z } from 'zod'
  * have live emit sites in the IPC mutation handlers; `renamed` is defined for
  * completeness (the widget already renders it) but has NO emit site yet because
  * the app currently ships no skill-rename feature — the moment one lands it
- * flows through with zero schema/UI changes. See `docs/activity-log.md`.
+ * flows through with zero schema/UI changes.
  */
 const ACTIVITY_EVENT_TYPES = [
   'created',

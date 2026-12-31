@@ -1,7 +1,7 @@
 // Draws the chosen app icon on the pinned Dock tile while Skills Desktop is
 // closed. macOS loads this bundle into a process of the Dock, not of the app.
-// It reads one user default and one image, and does nothing else: see
-// docs/adr/0006-the-app-ships-a-dock-tile-plug-in.md.
+// It reads one user default and one image, and does nothing else. Keep it that
+// small: it is the only code of this app that runs in a system process.
 #import <AppKit/AppKit.h>
 
 @interface AppIconDockTile : NSObject <NSDockTilePlugIn>

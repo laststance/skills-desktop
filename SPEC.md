@@ -4,7 +4,7 @@
 
 ## Overview
 
-Skills Desktop provides a GUI to manage and monitor the skills already on the Mac. It never searches for, downloads or updates skills ([ADR 0004](docs/adr/0004-the-app-does-not-download-skills.md)). It displays the central skill repository (`~/.agents/skills/`) and shows symlink status for each supported AI agent.
+Skills Desktop provides a GUI to manage and monitor the skills already on the Mac. It never searches for, downloads or updates skills. It displays the central skill repository (`~/.agents/skills/`) and shows symlink status for each supported AI agent.
 
 ## Platform Support
 
@@ -243,7 +243,7 @@ The app detects CLI-managed skills by the `source` field on the Skill record (po
 
 ### Protect
 
-Protect blocks deletion of a Local skill inside and outside the app and keeps backups of it. It works on the disk, in the main process ([ADR 0005](docs/adr/0005-protect-removes-folder-write-permission.md)).
+Protect blocks deletion of a Local skill inside and outside the app and keeps backups of it. It works on the disk, in the main process.
 
 **Which skills** — a row offers Protect when the scan sets `Skill.protectableFolders`: no recorded repository, `isSourceUnreadable` not set, a real folder, and a real `SKILL.md`. The main process scans again before it changes anything, and refuses a folder that holds a `.git` or is over 10 MB. A skill that is already protected keeps its control, also when it gets a repository later.
 

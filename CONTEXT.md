@@ -1,11 +1,18 @@
 # Skills Desktop
 
 Desktop app for viewing and managing which Skills each AI agent has available.
-It manages skills already on the Mac and never downloads them
-([ADR 0004](docs/adr/0004-the-app-does-not-download-skills.md)).
+It manages skills already on the Mac and never downloads them.
 
-The core entities the app displays — Skill, Agent, Symlink, Universal — are
-defined in the Domain Concepts table in `AGENTS.md`. This glossary covers the
+The core entities the app displays:
+
+| Entity    | Location             | Meaning                                                |
+| --------- | -------------------- | ------------------------------------------------------ |
+| Skill     | `~/.agents/skills/`  | Folder with a `SKILL.md`                               |
+| Agent     | `~/.<agent>/skills/` | AI agent, one entry of `AGENT_DEFINITIONS`             |
+| Symlink   | Agent → Skill        | `valid`, `broken`, `inaccessible` or `missing`         |
+| Universal | `~/.agents/skills/`  | Folder that every agent in `UNIVERSAL_AGENT_IDS` reads |
+
+The lists are in `apps/desktop/src/shared/constants.ts`. This glossary covers the
 vocabulary those entities are not enough to express.
 
 ## Language

@@ -112,7 +112,7 @@ const electronModuleNames = [
 ]
 
 const outboundRequestMessage =
-  'The app does not download skills, so this code opens no connection and starts no process. See docs/adr/0004-the-app-does-not-download-skills.md.'
+  'The app does not download skills, so this code opens no connection and starts no process. A new connection or process is a decision of the owner: ARCHITECTURE.md names the allowed ones.'
 
 /**
  * Build the rules that keep network and process access out of code with full

@@ -100,7 +100,10 @@ import { ProtectRefusal } from './protectRefusal'
  *
  * The disk decides the state. No action writes down an unfinished step: each one
  * can start again from the beginning, and a cut-off action leaves a state that
- * the check knows. See docs/adr/0005-protect-removes-folder-write-permission.md.
+ * the check knows.
+ *
+ * Not an access control list and not the `uchg` flag of Finder: both would also
+ * stop Claude Code's Edit, and Node sets neither without a child process.
  */
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000

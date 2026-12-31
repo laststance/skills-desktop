@@ -375,8 +375,8 @@ interface LocalOnlyManifest {
  *   3. `moveLocalOnlyToTrash` renames each into `<entryDir>/local-copies/<agentId>`.
  *   4. Manifest is written with `kind: 'local-only'` (not `'source-backed'`).
  *
- * Codex is chosen over claude/cursor because the QA Safety contract in
- * AGENTS.md flags those two as the user's live working sets — even though
+ * Codex is chosen over claude/cursor because CLAUDE.md flags those two as
+ * the user's live working sets — even though
  * this test runs under an isolated tempdir HOME, picking codex keeps the
  * pattern consistent with the spirit of the rule for manual audit.
  *

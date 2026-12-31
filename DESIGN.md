@@ -6,7 +6,7 @@ awesome-design-md: a plain Markdown design system that coding and design agents
 can read before changing UI.
 
 Use this document for UI polish, component sizing, color decisions, motion, and
-visual QA. Keep `AGENTS.md` focused on build, release, and operational rules.
+visual QA. `CLAUDE.md` holds the rules for releases, QA and pull requests.
 
 ## Product Context
 
@@ -470,9 +470,7 @@ Rules:
 
 ### Background Gallery
 
-This is the implemented gallery contract. Keep the existing opacity rules above;
-verification status and any remaining native/provider gates belong in
-[the background QA record](docs/qa/background-gallery.md).
+This is the implemented gallery contract. Keep the existing opacity rules above.
 
 - Appearance owns the current preview, Choose background, Crop, Clear, layout and
   opacity. Browse in a dedicated opaque dialog with Built-in / Unsplash / Your

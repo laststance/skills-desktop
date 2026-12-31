@@ -26,7 +26,7 @@ import {
 /**
  * Removal for the skill manager — a global-scope-only port of the skills
  * CLI's `remove` command (v1.7.4). Project scope, eve subagents, and the
- * interactive picker are dropped per the port spec (docs/adr/0003). The one
+ * interactive picker are dropped, because this app has none of them. The one
  * deliberate upgrade over the CLI: per-item failures are reported in the
  * result instead of being logged while the process exits 0.
  *

@@ -30,7 +30,7 @@ mac:
   icon: resources/icon.icns
   # `scripts/build-native-code.mjs` builds this plug-in and the addon below. The
   # Dock loads the plug-in to keep the chosen app icon after the app quits. The app
-  # loads the addon to give Finder the same icon: docs/adr/0006 and 0007.
+  # loads the addon to give Finder the same icon.
   extraFiles:
     - from: native/app-icon-dock-tile/build/AppIcon.docktileplugin
       to: PlugIns/AppIcon.docktileplugin
