@@ -257,19 +257,12 @@ function leadsNowhere(error: unknown): boolean {
  * not, a guard too many is the smaller mistake.
  */
 function isSamePlace(one: AbsolutePath, other: AbsolutePath): boolean {
-  return foldPath(one) === foldPath(other)
+  const fold = (path: AbsolutePath): string =>
+    path.normalize('NFC').toLowerCase()
+  return fold(one) === fold(other)
 }
 
-/** The spelling that all names of one place share, for {@link isSamePlace}. */
-function foldPath(path: AbsolutePath): string {
-  return path.normalize('NFC').toLowerCase()
-}
-
-/**
- * Find the record whose folder belongs to a place, also after the skills folder moved.
- * A place inside of the folder belongs to it only while the folder is missing: with the
- * folder there, Restore would not bring that place back.
- */
+/** Find the record whose folder belongs to a place, also after the skills folder moved. */
 async function findByPlace(
   place: AbsolutePath,
   records: readonly ProtectionRecord[],
@@ -278,9 +271,8 @@ async function findByPlace(
     const { realParent, scannedParent, folderName } = record
     const parents = [realParent, scannedParent]
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- two lookups per record, and only for a path that leads nowhere.
-    const isMissing = await isFree(toAbsolutePath(join(realParent, folderName)))
-    // isMissing is boolean.
-    await match(isMissing)
+    // isFree() is boolean.
+    await match(await isFree(toAbsolutePath(join(realParent, folderName))))
       .with(true, async () => {
         // Only then it can be the folder that moved along with its skills folder.
         parents.push(
@@ -299,13 +291,9 @@ async function findByPlace(
       })
       .with(false, async () => undefined)
       .exhaustive()
-    const isPlace = parents.some((parent) => {
-      const folder = toAbsolutePath(join(parent, folderName))
-      return (
-        isSamePlace(place, folder) ||
-        (isMissing && foldPath(place).startsWith(`${foldPath(folder)}/`))
-      )
-    })
+    const isPlace = parents.some((parent) =>
+      isSamePlace(place, toAbsolutePath(join(parent, folderName))),
+    )
     if (isPlace) return record
   }
   return undefined
@@ -313,7 +301,8 @@ async function findByPlace(
 
 /**
  * Find the missing folder that a path waits for. It goes from link to link, because
- * one of them can be a recorded one, or the last can lead to the place of the folder.
+ * one of them can be a recorded one, or the last can lead to the place of the folder or
+ * into it.
  */
 async function matchMissingFolder(
   path: AbsolutePath,
@@ -350,7 +339,16 @@ async function matchMissingFolder(
       ),
     )
     .exhaustive()
-  if (record || target === null || hopsLeft === 0) return record ?? null
+  if (record || hopsLeft === 0) return record ?? null
+  if (target === null) {
+    // Nothing is here. While the folder around it is gone too, the path waits for that
+    // one: a link to a skill inside of a missing skill works again after Restore.
+    const parent = toAbsolutePath(dirname(path))
+    const { kind } = await followPath(parent)
+    return kind === 'reached'
+      ? null
+      : matchMissingFolder(parent, records, hopsLeft)
+  }
   // Not `resolve`: it takes `..` off the text, and a folder on the way can be a link.
   const next = isAbsolute(target) ? target : `${dirname(place)}/${target}`
   // `link/.` means the folder behind the link, so the link itself is the next step.

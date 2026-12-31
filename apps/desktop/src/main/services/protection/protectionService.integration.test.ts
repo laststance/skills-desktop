@@ -1330,6 +1330,41 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(intoNeighbour)).toBe(false)
     })
 
+    test('a link waits for a missing skill also when it goes there through other links', async () => {
+      // Arrange: `.claude/skills/rex` leads to rex, and `alias` to the folder of rex.
+      await protectRex()
+      const alias = join(testHome.home, 'alias')
+      const throughSkillLink = join(testHome.claudeDir, 'nested')
+      const throughAlias = join(testHome.cursorDir, 'nested')
+      await fs.symlink(rexPath, join(testHome.claudeDir, 'rex'))
+      await fs.symlink('rex/skills/nested', throughSkillLink)
+      await fs.symlink(testHome.sourceDir, alias)
+      await fs.symlink(join(alias, 'rex', 'skills', 'nested'), throughAlias)
+      await deleteByForce(rexPath)
+
+      // Act & Assert
+      expect(await isGuarded(throughSkillLink)).toBe(true)
+      expect(await isGuarded(throughAlias)).toBe(true)
+    })
+
+    // protects=a link that stays dead can be cleaned while nothing is missing; fails_when=the skill counts as missing because its skills folder has another path now; no_claim=links to the skill itself, the test about the moved folder has them
+    test('a dead link into a skill whose skills folder moved does not wait', async () => {
+      // Arrange
+      const before = join(testHome.home, 'before')
+      const after = join(testHome.home, 'after')
+      await fs.rename(testHome.sourceDir, before)
+      await fs.symlink(before, testHome.sourceDir)
+      await protectRex()
+      await fs.rename(before, after)
+      await fs.rm(testHome.sourceDir)
+      await fs.symlink(after, testHome.sourceDir)
+      const linkPath = join(testHome.cursorDir, 'nested')
+      await fs.symlink(join(rexPath, 'skills', 'nested'), linkPath)
+
+      // Act & Assert
+      expect(await isGuarded(linkPath)).toBe(false)
+    })
+
     // protects=Restore brings back the skills folder too, so every way to write a link through it works again; fails_when=a `..` behind the missing folder makes the link look unrelated; no_claim=a link through a folder that never comes back, it waits too
     test.each([
       '../../.agents/skills/rex',
