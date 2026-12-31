@@ -12,7 +12,7 @@ macOS app (Electron) that shows and manages the skills of each AI agent. `ARCHIT
 
 ## One Task per named step
 
-When the owner names a chain of skills, create one Task per step and pull request with `TaskCreate` before the first step. Complete a Task when its skill ran on the final diff. When a step does not apply, write the reason into the Task and complete it. Copy each result or reason into the table `Review steps` of the pull request, also when you write its text yourself: `.github/pull_request_template.md` has the rows. Merge when no Task before the merge is open and no row is empty. The Tasks survive a compaction; its summary has dropped steps before.
+When the owner names a chain of skills, create one Task per step and pull request with `TaskCreate` before the first step. Complete a Task when its skill ran on the final diff. When a step does not apply, write the reason into the Task and complete it. Copy each result or reason into the table `Review steps` of the pull request, also when you write its text yourself: `.github/pull_request_template.md` has the rows. The required check `review-steps` fails while a row is empty; try a draft with `node scripts/check-review-steps.mjs <body.md>`. Merge when no Task before the merge is open. The Tasks survive a compaction; its summary has dropped steps before.
 
 ## Checks
 

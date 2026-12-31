@@ -10,7 +10,7 @@
 
 ## Review steps
 
-<!-- For maintainers and their agents. Before the merge, every row holds a result or the reason why the step does not apply. Other contributors can delete this section. -->
+<!-- For maintainers and their agents. Before the merge, every row holds a result or the reason why the step does not apply. The check `review-steps` fails while one is empty. It does not run for contributors with a fork, they can delete this section. -->
 
 | Step                         | Result |
 | ---------------------------- | ------ |

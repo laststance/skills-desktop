@@ -28,6 +28,7 @@
     "test:e2e:warm": "pnpm --filter skills-desktop test:e2e:warm",
     "test:e2e:real-fs": "pnpm --filter skills-desktop test:e2e:real-fs",
     "test:e2e:headed": "pnpm --filter skills-desktop test:e2e:headed",
+    "test:scripts": "node --test scripts/check-review-steps.test.mjs",
     "test:contract": "pnpm --filter @skills-desktop/unsplash-contract test",
     "test:release:macos-window": "pnpm --filter skills-desktop test:release:macos-window",
     "test:packaged:backgrounds": "pnpm --filter skills-desktop test:packaged:backgrounds",
