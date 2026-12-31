@@ -159,7 +159,7 @@ When no skill is selected, the detail panel renders a customizable, widget-based
 
 | Widget         | Shows                                                                                                                          |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Skill Stats    | Totals for skills, linked skills, and agents at a glance                                                                       |
+| Skill Stats    | Totals for skills without orphans, linked skills, and agents at a glance                                                       |
 | Symlink Health | Valid vs. broken symlinks across all agents, and broken ones in `~/.agents/skills/`; "Scan issues" opens orphan/broken cleanup |
 | Agent Coverage | Which agents have which skills — quick matrix view                                                                             |
 | Bookmarks      | Saved skills, their optional category and known repository                                                                     |
@@ -274,9 +274,13 @@ When a skill source directory is deleted (e.g. `rm -rf ~/.agents/skills/foo`) bu
 
 The symlink in `~/.agents/skills/` is not a slot of an agent. It is in `Skill.brokenSourceLink`, and the cleanup channels name its folder with `agentId: null`. When an agent folder still has a usable skill with that name, the row is no orphan, but it keeps `brokenSourceLink`: Symlink Health counts and cleans the link. An agent folder that resolves to `~/.agents/skills/` lists the link in its own slot, and then `brokenSourceLink` stays empty. A symlink loop or a target without read rights is no orphan: the row is `unreadable`.
 
-Cleanup removes the symlink in `~/.agents/skills/` before the agent symlinks. It can sit in the place of a missing [protected](#protect) skill, where it blocks Restore, and the refused agent symlinks of that skill would stop the cleanup before it.
+A symlink is broken when macOS cannot follow it. The app never judges a target path that it worked out from the text of the symlink: with `alias/../data` that can be another place than the one macOS reaches, and a working symlink would look broken.
 
-The scan drops the record when every one of those symlinks waits for a [protected](#protect) skill that is missing. A notice stands for that skill, and no cleanup may take the links Restore needs.
+The scan leaves out every symlink that waits for a missing [protected](#protect) skill, and the record too when no other symlink is left. A notice stands for that skill, and no cleanup may take the symlinks Restore needs. A dead symlink in the place of that skill is another thing: it blocks Restore, so it stays in the list and can be cleaned.
+
+Cleanup checks each symlink by itself, right before it removes it. One that has to stay does not keep the others, and the message says what was removed and why the rest stayed. A folder without `SKILL.md`, a file, or a skill whose name differs in upper and lower case does not stop the cleanup.
+
+A target on a disk that is not connected looks like a deleted one, and a removed symlink does not come back. So the Info tab names the missing target of the symlink in `~/.agents/skills/`, Symlink Health lists every target, and Delete says to connect the disk first.
 
 **Visual treatment:**
 
@@ -285,12 +289,10 @@ The scan drops the record when every one of those symlinks waits for a [protecte
 
 **Cleanup paths:**
 
-| Path                     | Trigger                                    | Scope                                                        |
-| ------------------------ | ------------------------------------------ | ------------------------------------------------------------ |
-| Per-skill unlink         | Skill row's action menu → "Unlink..."      | Removes one orphan skill from one or more selected agents    |
-| Per-agent cleanup dialog | Sidebar agent context menu → "Clean up..." | Previews and executes all orphan removals for a single agent |
-| Global cleanup           | Sidebar footer "Clean up orphan symlinks"  | Removes all orphan symlinks across every agent               |
-| Symlink Health cleanup   | Dashboard widget → "Scan issues"           | Reviews and removes orphan records plus other broken links   |
+| Path                   | Trigger                                                | Scope                                                      |
+| ---------------------- | ------------------------------------------------------ | ---------------------------------------------------------- |
+| Delete                 | Card or list header, after `Orphan` in the source view | Removes every dangling symlink of the picked orphans       |
+| Symlink Health cleanup | Dashboard widget → "Scan issues"                       | Reviews and removes orphan records plus other broken links |
 
 Missing-link recovery is separate from orphan cleanup. The agent menu's "Cleanup missing skills…", also offered in the empty list of an agent, uses `sync:preview` / `sync:execute` with a required `agentId` to recreate only that agent's missing source-skill links. Existing symlinks and real folders are preserved. Global Sync and conflict replacement are unavailable; malformed or legacy requests are rejected before execution.
 
