@@ -9,7 +9,6 @@ import type { FileDigest } from '@/main/services/protection/digests'
 import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { toSkillFolderName } from '@/main/services/skillManager/skillLayout'
 import type { SkillFolderName } from '@/main/services/skillManager/skillLayout'
-import { resolveRawSymlinkTarget } from '@/main/services/symlinkChecker'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
@@ -321,15 +320,13 @@ async function matchMissingFolder(
   records: readonly ProtectionRecord[],
   hopsLeft = MAX_LINK_HOPS,
 ): Promise<ProtectionRecord | null> {
-  // The whole skills folder can be gone. Then the path itself has to do, without the
-  // `..` that macOS can follow. One that it cannot follow stays, so nothing matches it.
-  const place = await resolveParent(path).catch(async (error: unknown) => {
+  // The whole skills folder can be gone. Then the path itself has to do, also with a
+  // `..` that nobody can follow now: Restore can bring back the folder in front of it.
+  const place = await resolveParent(path).catch((error: unknown) => {
     // leadsNowhere(error) is boolean.
     return match(leadsNowhere(error))
-      .with(true, async () =>
-        resolveRawSymlinkTarget(path, toRawSymlinkTarget(path)),
-      )
-      .with(false, async () => {
+      .with(true, () => toAbsolutePath(resolve(path)))
+      .with(false, () => {
         throw error
       })
       .exhaustive()

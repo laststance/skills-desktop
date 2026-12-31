@@ -1330,29 +1330,24 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(intoNeighbour)).toBe(false)
     })
 
-    // protects=a link that Restore cannot repair can be cleaned; fails_when=`..` is taken off the text behind a folder that is not there; no_claim=the scan, it asks the same function
-    test('a link that macOS cannot follow after Restore either does not wait', async () => {
-      // Arrange
-      await protectRex()
-      const linkPath = join(testHome.cursorDir, 'rex')
-      await fs.symlink(`${testHome.sourceDir}/nobody/../rex`, linkPath)
+    // protects=Restore brings back the skills folder too, so every way to write a link through it works again; fails_when=a `..` behind the missing folder makes the link look unrelated; no_claim=a link through a folder that never comes back, it waits too
+    test.each([
+      '../../.agents/skills/rex',
+      '../../.agents/skills/../skills/rex',
+      '../../.agents/skills/rex/../rex/docs',
+    ])(
+      'the link %s waits also when the whole skills folder is gone',
+      async (target) => {
+        // Arrange
+        await protectRex()
+        const linkPath = join(testHome.cursorDir, 'rex')
+        await fs.symlink(target, linkPath)
+        await deleteByForce(testHome.sourceDir)
 
-      // Act & Assert
-      expect(await isGuarded(linkPath)).toBe(false)
-      await deleteByForce(rexPath)
-      expect(await isGuarded(linkPath)).toBe(false)
-    })
-
-    test('a relative link waits also when the whole skills folder is gone', async () => {
-      // Arrange
-      await protectRex()
-      const linkPath = join(testHome.cursorDir, 'rex')
-      await fs.symlink('../../.agents/skills/rex', linkPath)
-      await deleteByForce(testHome.sourceDir)
-
-      // Act & Assert
-      expect(await isGuarded(linkPath)).toBe(true)
-    })
+        // Act & Assert
+        expect(await isGuarded(linkPath)).toBe(true)
+      },
+    )
 
     test('links that go round in a circle never stop a clean-up', async () => {
       // Arrange
