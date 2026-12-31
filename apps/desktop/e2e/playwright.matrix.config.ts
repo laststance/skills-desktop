@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test'
 const e2eRoot = __dirname
 
 /**
- * QA-matrix lane — ADR-0003's endgame gate. Hermetic: every worker boots its
+ * QA-matrix lane. Hermetic: every worker boots its
  * own bare fixture HOME; nothing touches the real HOME or the committed azure
  * snapshot, and no operation needs the network.
  *

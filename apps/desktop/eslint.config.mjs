@@ -87,7 +87,7 @@ function withImportXResolverNext(config) {
   }
 }
 
-/** A child process can run `npx skills add`, which is how the app installed skills before ADR 0003. */
+/** A child process can run `npx skills add`, which is how early versions of the app installed skills. */
 const childProcessModuleNames = ['child_process', 'node:child_process']
 /** Modules that open a connection or start a process. ESLint compares exact names, so both forms are listed. */
 const outboundModuleNames = [
@@ -112,7 +112,7 @@ const electronModuleNames = [
 ]
 
 const outboundRequestMessage =
-  'The app does not download skills, so this code opens no connection and starts no process. See docs/adr/0004-the-app-does-not-download-skills.md.'
+  'The app does not download skills, so this code opens no connection and starts no process. A new connection or process is a decision of the owner: ARCHITECTURE.md names the allowed ones.'
 
 /**
  * Build the rules that keep network and process access out of code with full

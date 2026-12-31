@@ -9,7 +9,7 @@ Search [existing issues](https://github.com/laststance/skills-desktop/issues) fi
 Read the product and domain notes that apply to your change:
 
 - [SPEC.md](SPEC.md): product behavior.
-- [CONTEXT.md](CONTEXT.md) and [docs/adr/](docs/adr/): domain language and recorded decisions.
+- [CONTEXT.md](CONTEXT.md): domain language.
 - [ARCHITECTURE.md](ARCHITECTURE.md): process and package boundaries.
 - [DESIGN.md](DESIGN.md): the visual source of truth for UI, layout, motion and design-token changes.
 

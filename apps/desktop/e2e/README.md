@@ -50,7 +50,7 @@ that startup, repeated checks and live settings changes request no artifact unti
 Download is clicked. The fake ZIP then returns 404, so the spec observes Update
 Error without staging or installing an update. The flow records video in the test output.
 
-`spec/outbound-requests.e2e.ts` loads `helpers/record-outbound-requests.cjs` with Electron's `-r`, before the app's own code. It opens every dashboard page, searches, previews a skill that names outside hosts, opens a bookmark and deletes the skill, and expects no outbound request and no child process. It then sends one request and starts one process through each path to show that the recorder was live. See [ADR 0004](../../../docs/adr/0004-the-app-does-not-download-skills.md).
+`spec/outbound-requests.e2e.ts` loads `helpers/record-outbound-requests.cjs` with Electron's `-r`, before the app's own code. It opens every dashboard page, searches, previews a skill that names outside hosts, opens a bookmark and deletes the skill, and expects no outbound request and no child process. It then sends one request and starts one process through each path to show that the recorder was live.
 
 `spec/skills-tree.e2e.ts` adds two throwaway skills with three nested files under the isolated HOME. It verifies Tree-to-Inspector navigation, List/Tree continuity, temporary Files-tab intent and view preference persistence across a real Electron restart. New fixture files never overwrite hardlinked snapshot content. Manual visual QA additionally attaches `playwright-cli` to the isolated Electron CDP port and records the expand/preview/collapse flow; screenshots alone are not motion evidence.
 
@@ -78,7 +78,7 @@ afterwards. It takes about 40 seconds because it waits for two real undo windows
 from `PATH` fails; this does not detect a subprocess started by absolute path. CI
 runs it after the other specs in shard 5.
 
-## QA matrix lane (hermetic, ADR-0003 endgame gate)
+## QA matrix lane (hermetic)
 
 `playwright.matrix.config.ts` runs the operation×state matrix: 464 unique
 satisfiable patterns expanded to exactly **1000 executions**, asserting after
@@ -128,7 +128,7 @@ What is compared after every operation:
 - on the first execution of each operation per worker: the cards the Installed
   list draws.
 
-Counting semantics: the 1000 floor counts **executions** (ADR-0003's wording),
+Counting semantics: the 1000 floor counts **executions**,
 reported separately from unique satisfiable patterns. Skips and retries never
 count toward the floor.
 

@@ -1,8 +1,7 @@
 /**
  * QA matrix pattern enumeration — the dimension tables, satisfiability
- * preconditions, and stable pattern IDs mandated by ADR-0003 ("a pattern
- * matrix ... executed a thousand times, asserting displayed state equals
- * filesystem truth after every operation").
+ * preconditions, and stable pattern IDs. The matrix runs a thousand times and
+ * asserts after every operation that the displayed state equals the filesystem.
  *
  * Triggered when `spec-matrix/matrix.e2e.ts` loads, which then applies
  * `MATRIX_LIST`, `MATRIX_PATTERN` and `MATRIX_FAMILY`; nothing here touches the
@@ -10,7 +9,7 @@
  * runs without booting the app.
  *
  * Design decisions absorbed from the eng outside review:
- * - The 1000 floor counts EXECUTIONS, not distinct behaviors (ADR wording).
+ * - The 1000 floor counts EXECUTIONS, not distinct behaviors.
  *   Unique satisfiable cases and executed steps are reported separately.
  * - Every operation carries explicit preconditions; unsatisfiable
  *   combinations are never emitted (e.g. `rename` requires a populated
@@ -169,7 +168,7 @@ export function enumerateMatrixPatterns(): MatrixPattern[] {
   return patterns
 }
 
-/** Total executions including seeded repetitions needed to reach the ADR floor. */
+/** Total executions including seeded repetitions needed to reach the floor of 1000. */
 export const EXECUTION_FLOOR = 1000
 
 /**

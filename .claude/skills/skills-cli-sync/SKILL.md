@@ -22,8 +22,8 @@ procedure.
   `vercel-labs/skills`.
 - **This app:** the JSDoc on `AGENT_DEFINITIONS` and `UNIVERSAL_AGENT_IDS` in
   `apps/desktop/src/shared/constants.ts` is authoritative — read it before
-  editing. `AGENTS.md` → **Domain Concepts → Skills CLI** lists the same
-  pointers. Don't duplicate those rules here; this skill is the _procedure_.
+  editing. Its first line holds the synced version. Don't duplicate those
+  rules here; this skill is the _procedure_.
 
 ## Phase 1 — Fetch the upstream agent list (no local clone)
 
@@ -123,13 +123,13 @@ Skip an upstream agent when:
   automatically (`SHARED_AGENT_PATHS` guards any folder that several agents read,
   through `scanDir` or `SHARED_READ_DIRS`).
 - The app only removes skills, in-process via `skillManager`, and never installs,
-  updates or searches (ADR 0004). New upstream commands (`run` / `prompt` /
+  updates or searches. New upstream commands (`run` / `prompt` /
   `sync` / …) need no app change.
 
 ## Phase 6 — Update the docs
 
-- **AGENTS.md / CLAUDE.md** — synced version and universal count in the
-  _Domain Concepts → Skills CLI_ table.
+- **`apps/desktop/src/shared/constants.ts`** — the synced version in the first
+  line of the JSDoc on `AGENT_DEFINITIONS`.
 - **README.md** — the "N AI Agents Supported" count, any renamed display name,
   and the "…and X more" tail.
 - **SPEC.md** — the agent table (add new rows, fix renames), every agent-count
@@ -142,7 +142,7 @@ Skip an upstream agent when:
 
 ```bash
 node .claude/skills/skills-cli-sync/reconcile-agents.mjs   # constants ↔ SPEC drift gate
-npx prettier --check README.md SPEC.md AGENTS.md
+npx prettier --check README.md SPEC.md
 pnpm validate                                              # lint + test + typecheck + dead-code
 pnpm test:e2e                                              # only after validate is green
 ```
@@ -171,7 +171,7 @@ Do not bump `package.json` `version` — releases are owned solely by
 
 ## Latest run (example — point-in-time, NOT part of the procedure)
 
-These entries name install, update and discovery code that ADR 0004 removed later.
+These entries name install, update and discovery code that v0.38.0 removed later.
 
 **2026-12-28 · v1.11.0 → v1.12.2** (39 agents moved to the universal source, 2 agents left)
 

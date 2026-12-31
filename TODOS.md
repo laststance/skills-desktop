@@ -1298,7 +1298,7 @@ Deferred from the #347 pre-landing review (cycle 3) and its adversarial pass.
 
 ## Skill deletion protection follow-ups (2026-06-16)
 
-Since [ADR 0005](docs/adr/0005-protect-removes-folder-write-permission.md) Protect works on the disk, in the main process. The two fixed entries below describe the earlier list in `localStorage`; only the upgrade still reads it.
+Protect now works on the disk, in the main process. The two fixed entries below describe the earlier list in `localStorage`; only the upgrade still reads it.
 
 ### ~~P2. Skill rename silently drops its lock~~
 
@@ -1409,8 +1409,7 @@ decision below, which is an architecture call, not a UI one.
 
 **Fix direction:** ~~either narrow the delegation (pass `--agent` restricted to
 universal-source agents), or~~ stop delegating and edit the lock directly,
-accepting ownership of the lock format. See
-`docs/adr/0001-prune-the-skill-lock-at-trash-eviction.md`
+accepting ownership of the lock format
 (corrected 2026-09-06).
 
 **The `--agent` branch is closed — it provably cannot work.** Read from the
@@ -1444,7 +1443,7 @@ so `removeSkillFromLock` is never called and the lock record survives — exactl
 the state the fix was meant to clear. Narrowing the flag changes which
 directories get deleted; it cannot change whether the lock entry goes.
 
-**So the only branch left is owning the lock format**, which ADR 0001 rejected
+**So the only branch left is owning the lock format**, which an earlier decision rejected
 because the lock carries a `"version"` field and a parser means tracking the CLI
 forever. Nothing found here overturns that reasoning — this evidence only
 removes the alternative to it. That leaves a genuine architecture decision with

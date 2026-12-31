@@ -71,13 +71,11 @@ bundle, because Finder reads it there. `codesign --verify --deep --strict` then 
 "Finder information"; the check without `--strict` and Gatekeeper still pass. The
 `Default` icon removes it again. Without a
 chosen icon the strict check passes too, so that message then means that something else
-changed the bundle, for example an icon pasted in Finder. See
-[ADR 0007](docs/adr/0007-the-app-writes-its-icon-into-its-own-bundle.md).
+changed the bundle, for example an icon pasted in Finder.
 
 The app does not search for, download or update skills. Its only outbound
 requests are the update check on GitHub Releases and Unsplash backgrounds. A lint
-rule and an end-to-end test guard this; see
-[ADR 0004](docs/adr/0004-the-app-does-not-download-skills.md).
+rule and an end-to-end test guard this.
 
 GitHub security automation is tracked in issue #241. Every pull request runs:
 

@@ -275,7 +275,7 @@ export const THEME_PRESETS = {
 } as const
 
 /**
- * Agent definitions synced with vercel-labs/skills CLI
+ * Agent definitions synced with vercel-labs/skills CLI v1.12.2
  * Source: https://github.com/vercel-labs/skills/blob/main/src/agents/definitions.ts
  *
  * - `id`: Internal ID used in this app (used for state, checkbox values)

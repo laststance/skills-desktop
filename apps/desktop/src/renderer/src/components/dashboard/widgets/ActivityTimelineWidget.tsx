@@ -101,7 +101,7 @@ const TimelineRow = function TimelineRow({
  * store via `useActivitySync`. Replaces the earlier last-sync-only placeholder
  * with a real cross-session feed. Gated behind `ENABLE_DASHBOARD_EXPERIMENTAL`
  * in the widget registry, so it stays hidden from the picker until that flag
- * flips. See `docs/activity-log.md`.
+ * flips.
  */
 export const ActivityTimelineWidget =
   function ActivityTimelineWidget(): React.ReactElement {

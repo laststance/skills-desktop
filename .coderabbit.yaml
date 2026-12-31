@@ -1,142 +1,41 @@
-# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v3.json
+version: 3
 language: 'ja-JP'
 # Values this file leaves out come from the CodeRabbit organization settings.
 inheritance: true
-early_access: true
 
-tone_instructions: >
-  Be concise and technical. Focus on correctness, type safety, and Electron security boundaries.
-  Skip praise — go straight to actionable feedback.
-
+# What to look for in each folder is in .coderabbit/instructions/.
 reviews:
-  profile: 'assertive'
-  request_changes_workflow: true
-  high_level_summary: true
-  high_level_summary_placeholder: '@coderabbitai summary'
-  poem: false
-  review_status: true
-  collapse_walkthrough: false
-  sequence_diagrams: true
+  behavior:
+    profile: 'assertive'
+    # Requests changes for findings and approves when they are resolved.
+    auto_approvals:
+      enabled: true
+    path_filters:
+      - '!**/dist/**'
+      - '!**/out/**'
+      - '!**/node_modules/**'
+      - '!pnpm-lock.yaml'
+      - '!**/*.pen'
   auto_review:
     enabled: true
     drafts: false
-    ignore_title_keywords:
-      - 'WIP'
-      - 'DO NOT MERGE'
-  path_filters:
-    - '!**/dist/**'
-    - '!**/out/**'
-    - '!**/node_modules/**'
-    - '!pnpm-lock.yaml'
-    - '!**/*.pen'
+    # One review of the whole pull request, not one per push.
+    incremental_review: false
+  output:
+    summary:
+      placement: 'description'
+    walkthrough:
+      collapse: false
+      review_status: true
   tools:
     eslint:
       enabled: true
     gitleaks:
       enabled: true
 
-  # ── Architecture-specific review instructions ──
-  path_instructions:
-    # Main process (Electron Node.js side)
-    - path: 'apps/desktop/src/main/**'
-      instructions: |
-        This is the Electron main process. Review for:
-        - IPC handlers MUST use `typedHandle()` from `apps/desktop/src/main/ipc/typedHandle.ts` — never raw `ipcMain.handle()` with string channels.
-        - New IPC channels MUST be added to BOTH `IPC_CHANNELS` constant AND the corresponding contract type (`IpcInvokeContract` or `IpcEventContract`) in `apps/desktop/src/shared/ipc-contract.ts`.
-        - Destructive filesystem operations (delete, rm) must use two-phase pattern: preview first, then execute on confirmation.
-        - `fs.rm` with `{ recursive: true }` requires explicit user confirmation before execution.
-        - Never import from `apps/desktop/src/renderer/` — main process must not depend on renderer code.
-
-    # Preload bridge
-    - path: 'apps/desktop/src/preload/**'
-      instructions: |
-        This is the Electron preload script (context bridge). Review for:
-        - All IPC calls MUST use `typedInvoke()` from `apps/desktop/src/preload/typedInvoke.ts` — never raw `ipcRenderer.invoke()`.
-        - Only expose methods defined in `IpcInvokeContract` and `IpcEventContract`.
-        - Never expose `ipcRenderer` or `fs` directly to the renderer — this is a security boundary.
-        - The `window.electron` API surface should remain minimal.
-
-    # Renderer (React + Redux)
-    - path: 'apps/desktop/src/renderer/**'
-      instructions: |
-        This is the React renderer process. Review for:
-        - MUST NOT import `fs`, `path`, `child_process`, or any Node.js built-in modules — use `window.electron.*` IPC calls instead.
-        - Modal/dialog state MUST be managed via Redux slices, not local component state (useState).
-        - Extract conditional rendering logic into pure helper functions (e.g., `skillItemHelpers.ts`) for testability without React Testing Library.
-        - UI components use Radix UI primitives + Tailwind CSS (shadcn/ui pattern). Check for proper `asChild` composition when nesting trigger-based components (Tooltip + DropdownMenu).
-        - Radix DropdownMenu for right-click: `onOpenChange` must only allow close, open via `handleContextMenu`.
-        - StatusBadge (install count) should only appear in global view, not agent view.
-        - Lucide icons only — do not introduce other icon libraries.
-
-    # Shared types and constants
-    - path: 'apps/desktop/src/shared/**'
-      instructions: |
-        This is the shared layer imported by both main and renderer. Review for:
-        - Type unions (AgentId, AgentName) MUST be derived from `AGENT_DEFINITIONS as const` — never manually maintained lists.
-        - `UNIVERSAL_AGENT_IDS` must use `satisfies readonly AgentId[]` for compile-time validation.
-        - `IPC_CHANNELS` must stay in sync with `IpcInvokeContract` and `IpcEventContract` — adding a channel to one but not the other will cause runtime errors.
-        - Constants must not import from `apps/desktop/src/main/` or `apps/desktop/src/renderer/` — shared is the dependency root.
-
-    # Tests
-    - path: '**/*.test.ts'
-      instructions: |
-        Tests use Vitest. Review for:
-        - Main process tests: mock the fs module with the SAME specifier the module
-          under test imports — `vi.mock('node:fs/promises')` for a module importing
-          `node:fs/promises`, `vi.mock('fs/promises')` for one importing `fs/promises`.
-          Vitest normalises the two, so a mismatch still intercepts today, but the
-          test's interception then rides on resolver aliasing instead of on the
-          specifier it names.
-        - Renderer tests: stub `window.electron` via `vi.stubGlobal`.
-        - Pure helper tests: no mocking needed — test input/output directly.
-        - Prefer testing extracted pure functions over React component rendering (no RTL in this project).
-        - `describe`/`it` names should clearly state the scenario and expected outcome.
-
-    # Shared workspace packages
-    - path: 'packages/**'
-      instructions: |
-        Workspace packages consumed by apps/desktop and apps/website. Review for:
-        - Keep them runtime-agnostic: no Node-only or DOM-only APIs beyond what both apps provide.
-        - Relative imports use explicit `.ts` extensions (Node loads them natively via the electron-vite config).
-        - apps/desktop must list them as devDependencies so electron-vite bundles them into out/main.
-
-    # Website
-    - path: 'apps/website/**'
-      instructions: |
-        Marketing website (Next.js/Astro). Review for:
-        - Download URLs must point to the latest release version on GitHub Releases.
-        - Only the ARM64 DMG is published. Flag any x64 download link.
-
-chat:
-  auto_reply: true
+fun:
   art: false
-
-code_generation:
-  docstrings:
-    path_instructions:
-      - path: 'apps/desktop/src/**/*.ts'
-        instructions: |
-          Use TSDoc format with @param, @returns, and @example tags.
-          @example must include concrete input → output.
-          Keep descriptions understandable by non-engineers.
-      - path: '**/*.test.ts'
-        instructions: |
-          Describe test purpose and expected behavior.
-          Keep docstrings concise — focus on what scenario is being tested.
-  unit_tests:
-    path_instructions:
-      - path: 'apps/desktop/src/main/**/*.ts'
-        instructions: |
-          Use Vitest. Mock the fs and `path` modules, matching the specifier the
-          module under test imports (`node:fs/promises` vs `fs/promises`).
-          For symlink-related tests, mock both `lstat` and `readlink`.
-          Use `vi.mock()` at module level, `vi.mocked()` for type-safe assertions.
-      - path: 'apps/desktop/src/renderer/**/*.ts'
-        instructions: |
-          Use Vitest. No React Testing Library — extract logic to pure helper
-          functions and test those directly with input/output assertions.
-          Stub `window.electron` via `vi.stubGlobal` when IPC calls are needed.
-      - path: 'apps/desktop/src/shared/**/*.ts'
-        instructions: |
-          Use Vitest. Test data validation, type derivation correctness,
-          and compile-time type checks using `expectTypeOf` or `satisfies`.
+  tone_instructions: >-
+    Be concise and technical. Focus on correctness, type safety, and Electron
+    security boundaries. Skip praise and go straight to actionable feedback.
