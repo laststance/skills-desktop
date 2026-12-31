@@ -793,7 +793,7 @@ describe('skillsSlice bulkCopyToAgents thunk', () => {
       clearSelectedOrphanSymlinks.pending('inflight-orphan-req', [
         {
           skillName: toSkillName('alpha'),
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: toAbsolutePath('/home/u/.codex/skills/alpha'),
@@ -1427,7 +1427,7 @@ describe('skillsSlice clearSelectedOrphanSymlinks thunk', () => {
       clearSelectedOrphanSymlinks([
         {
           skillName: toSkillName('task'),
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: toAbsolutePath('/home/user/.codex/skills/task'),
@@ -1437,7 +1437,7 @@ describe('skillsSlice clearSelectedOrphanSymlinks thunk', () => {
         },
         {
           skillName: toSkillName('ghost'),
-          agents: [
+          links: [
             {
               agentId: 'cursor',
               linkPath: toAbsolutePath('/home/user/.cursor/skills/ghost'),
@@ -1502,7 +1502,7 @@ describe('skillsSlice clearSelectedOrphanSymlinks thunk', () => {
       clearSelectedOrphanSymlinks([
         {
           skillName: toSkillName('task'),
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: toAbsolutePath('/home/user/.codex/skills/task'),
@@ -1544,7 +1544,7 @@ describe('skillsSlice clearSelectedOrphanSymlinks thunk', () => {
       clearSelectedOrphanSymlinks([
         {
           skillName: toSkillName('task'),
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: toAbsolutePath('/home/user/.codex/skills/task'),
@@ -1575,7 +1575,7 @@ describe('skillsSlice clearSelectedOrphanSymlinks thunk', () => {
       clearSelectedOrphanSymlinks([
         {
           skillName: toSkillName('task'),
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: toAbsolutePath('/home/user/.codex/skills/task'),

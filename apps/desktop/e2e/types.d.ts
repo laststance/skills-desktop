@@ -125,8 +125,8 @@ declare global {
         clearOrphanSymlinks: (options: {
           items: Array<{
             skillName: string
-            agents: Array<{
-              agentId: string
+            links: Array<{
+              agentId: string | null
               linkPath: string
               targetPath: string
             }>
@@ -147,7 +147,7 @@ declare global {
         }>
         clearBrokenSymlinkSlots: (options: {
           items: Array<{
-            agentId: string
+            agentId: string | null
             linkName: string
             linkPath: string
             targetPath: string
@@ -155,13 +155,13 @@ declare global {
         }) => Promise<{
           items: Array<
             | {
-                agentId: string
+                agentId: string | null
                 skillName: string
                 linkPath: string
                 outcome: 'unlinked'
               }
             | {
-                agentId: string
+                agentId: string | null
                 skillName: string
                 linkPath: string
                 outcome: 'error'

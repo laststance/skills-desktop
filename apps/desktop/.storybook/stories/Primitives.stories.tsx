@@ -212,12 +212,12 @@ export const FeedbackAndStatus: Story = {
           <StatusBadge
             status="valid"
             count={toSymlinkCount(3)}
-            agentNames={['Claude Code', 'Cursor', 'Codex']}
+            ownerNames={['Claude Code', 'Cursor', 'Codex']}
           />
           <StatusBadge
             status="broken"
             count={toSymlinkCount(1)}
-            agentNames={['Cursor']}
+            ownerNames={['Cursor']}
           />
           <StatusBadge status="missing" />
         </div>
@@ -225,7 +225,11 @@ export const FeedbackAndStatus: Story = {
       <StoryCard label="SymlinkStatus">
         <div className="space-y-2">
           {storySkills[1]?.symlinks.map((symlink) => (
-            <SymlinkStatus key={symlink.agentId} symlink={symlink} />
+            <SymlinkStatus
+              key={symlink.agentId}
+              ownerName={symlink.agentName}
+              status={symlink.status}
+            />
           ))}
         </div>
       </StoryCard>

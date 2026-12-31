@@ -1,5 +1,5 @@
 import { lstat, readlink, access, realpath } from 'fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'path'
+import { dirname, isAbsolute, join } from 'path'
 
 import { match, P } from 'ts-pattern'
 
@@ -54,23 +54,7 @@ async function checkLinkOrLocal(
       isDirectory: stats.isDirectory(),
     })
       .with({ isSymlink: true }, async (): Promise<LinkOrLocalResult> => {
-        // Resolve through the physical parent so symlinked agent dirs mirror OS behavior.
-        const target = toRawSymlinkTarget(await readlink(path))
-        const resolvedTarget = await resolveRawSymlinkTarget(path, target)
-        try {
-          await access(resolvedTarget)
-          return { status: 'valid', isLocal: false }
-        } catch (error) {
-          return {
-            // isMissingPathError(error) is boolean.
-            status: match(isMissingPathError(error))
-              .returnType<SymlinkStatus>()
-              .with(true, () => 'broken')
-              .with(false, () => 'inaccessible')
-              .exhaustive(),
-            isLocal: false,
-          }
-        }
+        return { status: await probeSymlinkTarget(path), isLocal: false }
       })
       .with(
         { isSymlink: false, isDirectory: true },
@@ -203,7 +187,7 @@ export async function checkSymlinkStatus(
       return 'missing'
     }
 
-    return await resolveSymlinkTarget(linkPath)
+    return await probeSymlinkTarget(linkPath)
   } catch {
     return 'missing'
   }
@@ -226,7 +210,7 @@ export async function checkSymlinkTargetFromKnownLink(
   linkPath: AbsolutePath,
 ): Promise<SymlinkStatus> {
   try {
-    return await resolveSymlinkTarget(linkPath)
+    return await probeSymlinkTarget(linkPath)
   } catch {
     return 'missing'
   }
@@ -270,41 +254,67 @@ export async function readSymlinkTargetIfPresent(
 }
 
 /**
- * Resolve readlink's raw target exactly as the OS does when parent dirs include symlinks.
+ * Resolve readlink's raw target as the OS does, also when folders on the way are links.
+ * `path.resolve` takes `alias/..` off the text, but the OS goes up from where `alias`
+ * leads. Cleanup compares these paths, so two links to different places must never
+ * get the same one. Folders keep their name as long as no `..` follows them.
  * @param linkPath - Logical path to the symlink being inspected.
  * @param target - Raw `readlink` target, absolute or relative.
  * @returns Absolute target path anchored at the physical symlink parent.
  * @example
  * resolveRawSymlinkTarget('/home/me/.config/devin/skills/foo', '../../../../.agents/skills/foo')
  * // => '/home/me/.agents/skills/foo' when `.config` points into dotfiles
+ * @example
+ * resolveRawSymlinkTarget('/home/me/.agents/skills/foo', '/base/alias/../foo')
+ * // => '/other/foo' when `/base/alias` points to `/other/inner`
  */
 export async function resolveRawSymlinkTarget(
   linkPath: AbsolutePath,
   target: RawSymlinkTarget,
 ): Promise<AbsolutePath> {
-  if (isAbsolute(target)) {
-    return toAbsolutePath(resolve(target))
-  }
-  const physicalParent = await realpath(dirname(linkPath))
-  return toAbsolutePath(resolve(physicalParent, target))
+  const start = isAbsolute(target) ? '/' : await realpath(dirname(linkPath))
+  // `isPhysical` is true while no folder on the way can be a link we have not followed.
+  const { path } = await target.split('/').reduce(
+    async (before, segment) => {
+      const { path, isPhysical } = await before
+      if (segment === '' || segment === '.') return { path, isPhysical }
+      // Not `join`: it would take `alias/..` off the text.
+      const longerPath = `${path === '/' ? '' : path}/${segment}`
+      if (segment !== '..') return { path: longerPath, isPhysical: false }
+      // Ask the OS to take this step first: `realpath` alone accepts a file here too.
+      const folder = isPhysical
+        ? path
+        : await access(longerPath)
+            .then(async () => realpath(path))
+            .catch(() => null)
+      // Nobody can say now where `..` leads from there, so it stays in the path.
+      return folder === null
+        ? { path: longerPath, isPhysical: false }
+        : { path: dirname(folder), isPhysical: true }
+    },
+    Promise.resolve({ path: start, isPhysical: true }),
+  )
+  return toAbsolutePath(path)
 }
 
 /**
- * Shared core: read the symlink, resolve it relative to its physical parent, then probe for existence.
- * Centralizing this makes the slow-path and fast-path identical in meaning.
- * @param linkPath - Symlink path whose raw target should be checked.
+ * Shared core of every symlink status: let the OS follow the link and see whether it arrives.
+ * It asks about the link and not about a path that we worked out, because a mistake
+ * there would make a working link look broken, and cleanup would remove it.
+ * @param linkPath - Path that is known to be a symlink.
  * @returns `valid` when target exists, `broken` when missing, or `inaccessible` when probing is unsafe.
+ * @throws When the link went away since the caller saw it.
  * @example
- * resolveSymlinkTarget('/Users/me/.config/devin/skills/foo')
+ * probeSymlinkTarget('/Users/me/.config/devin/skills/foo')
  * // => 'valid'
  */
-async function resolveSymlinkTarget(
+async function probeSymlinkTarget(
   linkPath: AbsolutePath,
 ): Promise<SymlinkStatus> {
-  const target = toRawSymlinkTarget(await readlink(linkPath))
-  const resolvedTarget = await resolveRawSymlinkTarget(linkPath, target)
+  // Without it a link that went away would count as broken.
+  await readlink(linkPath)
   try {
-    await access(resolvedTarget)
+    await access(linkPath)
     return 'valid'
   } catch (error) {
     // isMissingPathError(error) is boolean.

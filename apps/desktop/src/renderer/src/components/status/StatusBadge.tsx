@@ -8,14 +8,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/renderer/src/components/ui/tooltip'
-import type { AgentName } from '@/shared/constants'
+import type { LinkOwnerName } from '@/shared/constants'
 import type { SymlinkCount, SymlinkStatus } from '@/shared/types'
 
 interface StatusBadgeProps {
   status: SymlinkStatus
   count?: SymlinkCount
-  /** Agent names to display in tooltip (e.g. ["Claude", "Cursor"]) */
-  agentNames?: AgentName[]
+  /** Who holds the links, for the tooltip (e.g. ["Claude", "Cursor"]) */
+  ownerNames?: LinkOwnerName[]
 }
 
 const STATUS_CONFIG = {
@@ -50,16 +50,16 @@ const STATUS_CONFIG = {
  * Displays tooltip on hover explaining the status meaning.
  * @param status - The symlink status: 'valid' | 'broken' | 'inaccessible' | 'missing'
  * @param count - Optional count to display instead of label
- * @param agentNames - Agent names to list in tooltip
+ * @param ownerNames - Agents, or the source folder, to list in tooltip
  * @returns Badge with icon and tooltip
  * @example
- * <StatusBadge status="valid" count={3} agentNames={["Claude", "Cursor", "Devin Desktop"]} />
+ * <StatusBadge status="valid" count={3} ownerNames={["Claude", "Cursor", "Devin Desktop"]} />
  * // Shows: ✓ 3 with tooltip listing "Claude, Cursor, Devin Desktop"
  */
 export const StatusBadge = function StatusBadge({
   status,
   count,
-  agentNames,
+  ownerNames,
 }: StatusBadgeProps): React.ReactElement {
   const config = STATUS_CONFIG[status]
   const Icon = config.icon
@@ -90,9 +90,9 @@ export const StatusBadge = function StatusBadge({
         </Badge>
       </TooltipTrigger>
       <TooltipContent>
-        {agentNames && agentNames.length > 0 ? (
+        {ownerNames && ownerNames.length > 0 ? (
           <div className="flex flex-col gap-0.5">
-            {agentNames.map((name) => (
+            {ownerNames.map((name) => (
               <span key={name}>{name}</span>
             ))}
           </div>

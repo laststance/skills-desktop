@@ -44,7 +44,7 @@ describe('renderBulkDeleteDescription', () => {
 
     // Assert — orphan cleanup has no tombstone or UndoToast restore path
     expect(description).toBe(
-      'This removes reviewed dangling symlinks for 2 orphan skills. Source skill files are already missing, and this cleanup cannot be undone from the notification.',
+      'This removes reviewed dangling symlinks for 2 orphan skills. The skill files were not found. If they are on a disk that is not connected, connect it first. This cleanup cannot be undone.',
     )
   })
 

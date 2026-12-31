@@ -521,6 +521,12 @@ export interface Skill {
   /** Per-agent symlink status entries */
   symlinks: SymlinkInfo[]
   /**
+   * The link of this name in `~/.agents/skills/` itself, when its target is gone.
+   * Not a slot of `symlinks`: those are one per agent. An orphan can have only this
+   * link, and a usable skill in an agent folder can have it too. Set by `scanSkills()`.
+   */
+  brokenSourceLink?: BrokenSourceLink
+  /**
    * `true` when the skill lives under SOURCE_DIR (`~/.agents/skills/`); `false`
    * when it is an agent-local-only directory under `~/.<agent>/skills/`.
    * Used by the renderer to filter the SourceCard view to source-dir skills only.
@@ -528,9 +534,9 @@ export interface Skill {
   isSource: boolean
   /**
    * `true` when every entry in `symlinks` is broken/missing AND no real local
-   * folder exists for the skill — i.e. the source skill was deleted but agent
-   * symlinks still dangle. Set by `scanOrphanSymlinks`; the renderer reads it
-   * to gate delete/unlink buttons (see issue #127, cleanup flow #71).
+   * folder exists for the skill — i.e. the skill is gone but links to it are left,
+   * in agent folders or in `~/.agents/skills/`. Set by `scanOrphanSymlinks`; the
+   * renderer reads it to gate delete/unlink buttons (see issue #127, cleanup flow #71).
    */
   isOrphan: boolean
   /**
@@ -560,6 +566,16 @@ export interface Skill {
    * @example ["/Users/me/.agents/skills/rex", "/Users/me/.claude/skills/rex"]
    */
   protectableFolders?: AbsolutePath[]
+}
+
+/**
+ * A symlink directly in `~/.agents/skills/` whose target is gone.
+ * @example { linkPath: '/Users/me/.agents/skills/task', targetPath: '/Users/me/dev/task' }
+ */
+export interface BrokenSourceLink {
+  linkPath: AbsolutePath
+  /** Where the link leads. It is the only trace of where the skill was. */
+  targetPath: AbsolutePath
 }
 
 /**
@@ -1194,15 +1210,17 @@ export interface BulkDeleteResult {
 }
 
 /**
- * IPC argument for `skills:clearOrphanSymlinks` — remove reviewed dangling agent links without touching source skills.
- * @example { items: [{ skillName: 'abandoned', agents: [{ agentId: 'codex', linkPath: '/Users/me/.codex/skills/abandoned', targetPath: '/Users/me/.agents/skills/abandoned' }] }] }
+ * IPC argument for `skills:clearOrphanSymlinks` — remove reviewed dangling links without touching source skills.
+ * @example { items: [{ skillName: 'abandoned', links: [{ agentId: 'codex', linkPath: '/Users/me/.codex/skills/abandoned', targetPath: '/Users/me/.agents/skills/abandoned' }] }] }
  */
 export interface ClearOrphanSymlinksOptions {
   /** Orphan records selected in the Symlink Health cleanup dialog. */
   items: Array<{
     skillName: SkillName
-    agents: Array<{
-      agentId: AgentId
+    /** Each one is checked by itself. One that has to stay does not keep the others. */
+    links: Array<{
+      /** `null` = the link is in `~/.agents/skills/` itself, like `selectedAgentId`. */
+      agentId: AgentId | null
       linkPath: AbsolutePath
       targetPath: AbsolutePath
     }>
@@ -1238,13 +1256,14 @@ export interface ClearOrphanSymlinksResult {
 }
 
 /**
- * IPC argument for `skills:clearBrokenSymlinkSlots` — remove reviewed broken agent links after exact target revalidation.
+ * IPC argument for `skills:clearBrokenSymlinkSlots` — remove reviewed broken links after exact target revalidation.
  * @example { items: [{ agentId: 'codex', linkName: 'task', linkPath: '/Users/me/.codex/skills/task', targetPath: '/Users/me/.agents/skills/task' }] }
  */
 export interface ClearBrokenSymlinkSlotsOptions {
   /** Broken slots selected in the Symlink Health cleanup dialog. */
   items: Array<{
-    agentId: AgentId
+    /** `null` = the link is in `~/.agents/skills/` itself, like `selectedAgentId`. */
+    agentId: AgentId | null
     linkName: SkillName
     linkPath: AbsolutePath
     targetPath: AbsolutePath
@@ -1258,13 +1277,13 @@ export interface ClearBrokenSymlinkSlotsOptions {
  */
 export type ClearBrokenSymlinkSlotItemResult =
   | {
-      agentId: AgentId
+      agentId: AgentId | null
       skillName: SkillName
       linkPath: AbsolutePath
       outcome: 'unlinked'
     }
   | {
-      agentId: AgentId
+      agentId: AgentId | null
       skillName: SkillName
       linkPath: AbsolutePath
       outcome: 'error'

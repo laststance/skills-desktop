@@ -318,7 +318,7 @@ describe('partitionGlobalDeleteTargets', () => {
     expect(result.orphanRecords).toEqual([
       {
         skillName: 'abandoned',
-        agents: [
+        links: [
           {
             agentId: 'codex',
             linkPath: '/Users/me/.codex/skills/abandoned',
@@ -330,5 +330,40 @@ describe('partitionGlobalDeleteTargets', () => {
     expect(result.orphanErrors).toEqual([])
     expect(result.deleteTargets).toEqual([])
     expect(result.staleDeleteErrors).toEqual([])
+  })
+
+  // protects=Delete works on an orphan that only the source folder still links to; fails_when=the row answers "Rescan before cleanup" forever; no_claim=the removal itself
+  test('turns an orphan with only a source link into a cleanup record', () => {
+    // Arrange
+    const orphanSkill: Skill = {
+      ...makeSkill('abandoned', []),
+      isSource: false,
+      isOrphan: true,
+      brokenSourceLink: {
+        linkPath: toAbsolutePath('/Users/me/.agents/skills/abandoned'),
+        targetPath: toAbsolutePath('/Users/me/dev/abandoned'),
+      },
+    }
+
+    // Act
+    const result = partitionGlobalDeleteTargets(
+      [orphanSkill],
+      [toSkillName('abandoned')],
+    )
+
+    // Assert
+    expect(result.orphanRecords).toEqual([
+      {
+        skillName: 'abandoned',
+        links: [
+          {
+            agentId: null,
+            linkPath: '/Users/me/.agents/skills/abandoned',
+            targetPath: '/Users/me/dev/abandoned',
+          },
+        ],
+      },
+    ])
+    expect(result.orphanErrors).toEqual([])
   })
 })

@@ -148,6 +148,30 @@ describe('HealthWidget', () => {
     expect(store.getState().ui.symlinkCleanupDialogOpen).toBe(true)
   })
 
+  // protects=Symlink Health never says 100% while the source folder has a dead link; fails_when=the link is not counted or cannot be cleaned from here; no_claim=the scan that finds it
+  test('counts a dead link in the source folder and offers to clean it', async () => {
+    // Arrange
+    const skill: Skill = {
+      ...makeSkill([makeSymlink('valid')]),
+      brokenSourceLink: {
+        linkPath: toAbsolutePath('/Users/test/.agents/skills/task'),
+        targetPath: toAbsolutePath('/Users/test/dev/task'),
+      },
+    }
+
+    // Act
+    const { screen } = await renderHealthWidget([skill])
+
+    // Assert
+    await expect.element(screen.getByText('50%')).toBeVisible()
+    await expect
+      .element(screen.getByRole('img', { name: '1 valid, 1 broken' }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: 'Scan issues' }))
+      .toBeVisible()
+  })
+
   test('shows Healthy instead of Scan issues when no broken links exist', async () => {
     // Arrange
     const skills = [makeSkill([makeSymlink('valid')])]

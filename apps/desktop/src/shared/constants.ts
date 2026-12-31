@@ -918,6 +918,15 @@ export const FORMER_AGENT_DIRS: Partial<Record<AgentId, readonly string[]>> = {
 export type AgentName = (typeof AGENT_DEFINITIONS)[number]['name']
 
 /**
+ * Name of the source folder wherever a list names the agents that hold a link.
+ * A broken link can be in the source folder itself, and then no agent has it.
+ */
+export const SOURCE_FOLDER_LABEL = '~/.agents/skills'
+
+/** Who holds a link, for texts: an agent or the source folder. */
+export type LinkOwnerName = AgentName | typeof SOURCE_FOLDER_LABEL
+
+/**
  * Agent IDs where G-Stack-managed skills may appear in card-level UI.
  * Currently the team operates G-Stack primarily through Claude Code, with
  * Codex/Cursor included for forward compatibility.

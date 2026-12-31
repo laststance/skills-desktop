@@ -496,14 +496,14 @@ test('cleaning up a broken orphan symlink removes the dangling link without crea
     async (payload: {
       items: Array<{
         skillName: string
-        agents: Array<{ agentId: string; linkPath: string; targetPath: string }>
+        links: Array<{ agentId: string; linkPath: string; targetPath: string }>
       }>
     }) => window.electron.skills.clearOrphanSymlinks(payload),
     {
       items: [
         {
           skillName,
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: orphanLinkPath,

@@ -241,6 +241,26 @@ describe('SymlinkCleanupDialog', () => {
     expect(evidenceElement.className).toContain('bg-muted/30')
   })
 
+  // protects=nobody removes the links to skills on a disk that is not connected without a warning; fails_when=the dialog does not say it for every kind of link; no_claim=the disk itself, the app cannot tell the two cases apart
+  test('says to connect a missing disk before a cleanup that cannot be undone', async () => {
+    // Arrange
+    mockGetSkills.mockResolvedValueOnce([
+      makeSkillWithBrokenSlot(toSkillName('task'), 'cursor'),
+    ])
+
+    // Act
+    const screen = await renderOpenedDialog()
+
+    // Assert
+    await expect
+      .element(
+        screen.getByText(
+          'Review dangling skill links before removing them. If a target is on a disk that is not connected, connect it first. This cleanup cannot be undone.',
+        ),
+      )
+      .toBeVisible()
+  })
+
   test('shows a rescan affordance after an initial scan failure', async () => {
     // Arrange
     mockGetSkills
@@ -965,7 +985,7 @@ describe('SymlinkCleanupDialog', () => {
       items: [
         {
           skillName: 'abandoned-task',
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: '/Users/test/.codex/skills/abandoned-task',
@@ -975,6 +995,166 @@ describe('SymlinkCleanupDialog', () => {
         },
       ],
     })
+  })
+
+  // protects=Symlink Health offers dead source links of orphans and of usable skills, and sends exactly the shown links; fails_when=a link is missing, gets a wrong owner, or the usable skill is touched; no_claim=the main process is mocked, its own tests remove real links
+  test('cleans dead links in the source folder, of an orphan and beside a usable skill', async () => {
+    // Arrange
+    const orphan: Skill = {
+      ...makeOrphanSkill(toSkillName('abandoned-task'), 'codex'),
+      brokenSourceLink: {
+        linkPath: toAbsolutePath('/Users/test/.agents/skills/abandoned-task'),
+        targetPath: toAbsolutePath('/Users/test/dev/abandoned-task'),
+      },
+    }
+    const usable: Skill = {
+      ...makeSkillWithBrokenSlot(toSkillName('usable-task'), 'cursor'),
+      path: toAbsolutePath('/Users/test/.cursor/skills/usable-task'),
+      isSource: false,
+      symlinks: [
+        {
+          agentId: 'cursor',
+          agentName: 'Cursor',
+          status: 'valid',
+          linkPath: toAbsolutePath('/Users/test/.cursor/skills/usable-task'),
+          isLocal: true,
+        },
+      ],
+      brokenSourceLink: {
+        linkPath: toAbsolutePath('/Users/test/.agents/skills/usable-task'),
+        targetPath: toAbsolutePath('/Users/test/dev/usable-task'),
+      },
+    }
+    mockGetSkills
+      .mockResolvedValueOnce([orphan, usable])
+      .mockResolvedValueOnce([orphan, usable])
+      .mockResolvedValueOnce([])
+    mockClearOrphanSymlinks.mockResolvedValue({
+      items: [
+        {
+          skillName: 'abandoned-task',
+          outcome: 'orphan-cleared',
+          removed: [
+            {
+              path: '/Users/test/.agents/skills/abandoned-task',
+              kind: 'symlink',
+            },
+            {
+              path: '/Users/test/.codex/skills/abandoned-task',
+              kind: 'symlink',
+            },
+          ],
+        },
+      ],
+    })
+    mockClearBrokenSymlinkSlots.mockResolvedValue({
+      items: [
+        {
+          agentId: null,
+          skillName: 'usable-task',
+          linkPath: '/Users/test/.agents/skills/usable-task',
+          outcome: 'unlinked',
+        },
+      ],
+    })
+    const screen = await renderOpenedDialog()
+    await expect
+      .element(screen.getByText('2 symlinks in 1 agent and ~/.agents/skills'))
+      .toBeVisible()
+    await expect
+      .element(
+        screen.getByRole('heading', {
+          name: 'Broken links in ~/.agents/skills',
+        }),
+      )
+      .toBeVisible()
+
+    // Act
+    await screen.getByRole('button', { name: 'Clean 2 selected' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByText('Unlinked usable-task from ~/.agents/skills.'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('1 broken link unlinked'))
+      .toBeVisible()
+    expect(mockClearOrphanSymlinks).toHaveBeenCalledWith({
+      items: [
+        {
+          skillName: 'abandoned-task',
+          links: [
+            {
+              agentId: null,
+              linkPath: '/Users/test/.agents/skills/abandoned-task',
+              targetPath: '/Users/test/dev/abandoned-task',
+            },
+            {
+              agentId: 'codex',
+              linkPath: '/Users/test/.codex/skills/abandoned-task',
+              targetPath: '/Users/test/.agents/skills/abandoned-task',
+            },
+          ],
+        },
+      ],
+    })
+    expect(mockClearBrokenSymlinkSlots).toHaveBeenCalledWith({
+      items: [
+        {
+          agentId: null,
+          linkName: 'usable-task',
+          linkPath: '/Users/test/.agents/skills/usable-task',
+          targetPath: '/Users/test/dev/usable-task',
+        },
+      ],
+    })
+  })
+
+  // protects=after a partly done cleanup the user sees what is gone and why the rest stayed; fails_when=the dialog only says "Rescan required" although links were removed for good; no_claim=the main process is mocked
+  test('says what was removed and what failed when an orphan loses only some of its links', async () => {
+    // Arrange
+    const reviewed: Skill = {
+      ...makeOrphanSkill(toSkillName('half-task'), 'codex'),
+      brokenSourceLink: {
+        linkPath: toAbsolutePath('/Users/test/.agents/skills/half-task'),
+        targetPath: toAbsolutePath('/Users/test/dev/half-task'),
+      },
+    }
+    const leftOver: Skill = { ...reviewed, symlinks: [] }
+    mockGetSkills
+      .mockResolvedValueOnce([reviewed])
+      .mockResolvedValueOnce([reviewed])
+      .mockResolvedValueOnce([leftOver])
+    mockClearOrphanSymlinks.mockResolvedValue({
+      items: [
+        {
+          skillName: 'half-task',
+          outcome: 'error',
+          error: { message: 'EACCES: permission denied', code: 'EACCES' },
+          removed: [
+            { path: '/Users/test/.codex/skills/half-task', kind: 'symlink' },
+          ],
+        },
+      ],
+    })
+    const screen = await renderOpenedDialog()
+
+    // Act
+    await screen.getByRole('button', { name: 'Clean 1 selected' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByText('Cleanup finished with failures.'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('EACCES: permission denied'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('1 orphan symlink removed'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('1 symlink in ~/.agents/skills'))
+      .toBeVisible()
   })
 
   test('shows link-folder identity before metadata name for broken cleanup rows', async () => {
@@ -1225,7 +1405,7 @@ describe('SymlinkCleanupDialog', () => {
       .element(screen.getByText(/Cleaned up 2 symlink issues/))
       .toBeVisible()
     await expect
-      .element(screen.getByText(/2 broken agent links unlinked/))
+      .element(screen.getByText(/2 broken links unlinked/))
       .toBeVisible()
   })
 

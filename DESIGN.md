@@ -989,6 +989,9 @@ Use them on toolbar buttons where the shortcut is non-obvious:
   sidebar and the list count `~/.agents/skills` only. Symlink Health gives the lock
   records a line of their own, `2 lock records to prune, 13 need attention`: they are
   not symlinks, and the percentage does not count them.
+- A list that names the agents which hold a link names the source folder
+  `~/.agents/skills`, as its card in the sidebar does. It comes first, because it is
+  not an agent.
 - Widgets that share a row of the first layout have the same height.
 
 ### Toggleable Protection Controls

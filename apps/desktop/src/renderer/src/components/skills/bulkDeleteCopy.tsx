@@ -192,7 +192,7 @@ export const renderBulkDeleteDescription = ({
     .with(
       { hasTrashRows: false, hasOrphanCleanupRows: true },
       () =>
-        `This removes reviewed dangling symlinks for ${orphanCleanupCount} orphan ${pluralize(orphanCleanupCount, 'skill')}. Source skill files are already missing, and this cleanup cannot be undone from the notification.`,
+        `This removes reviewed dangling symlinks for ${orphanCleanupCount} orphan ${pluralize(orphanCleanupCount, 'skill')}. The skill files were not found. If they are on a disk that is not connected, connect it first. This cleanup cannot be undone.`,
     )
     .with(
       { hasTrashRows: true, hasOrphanCleanupRows: true },

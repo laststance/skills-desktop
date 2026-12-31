@@ -2,6 +2,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -79,10 +80,180 @@ test('a linked source with a manifest appears in Installed and the sidebar witho
       skill.path,
       skill.filesystemIdentity?.kind,
     ]),
-  ).toEqual([['Linked skill', join(source, 'linked'), 'symlink']])
+  ).toEqual([
+    ['broken', join(source, 'broken'), undefined],
+    ['Linked skill', join(source, 'linked'), 'symlink'],
+  ])
   expect(stats.skillCount).toBe(1)
   expect(cleanup.toCreate).toBe(0)
   expect(readlinkSync(join(source, 'linked'))).toBe('../../checkout')
+})
+
+// protects=a dead link in ~/.agents/skills reaches the Orphan list; fails_when=the scan drops it, or it raises the skill count; no_claim=nothing about cleanup, and the home folder is a temporary one
+test('a link in the source folder whose target is gone is an orphan and leaves the skill count alone', async () => {
+  // Arrange
+  installFixture(source, 'real', 'Real')
+  symlinkSync(join(home, 'gone'), join(source, 'dead'))
+
+  // Act
+  const [skills, stats] = await Promise.all([scanSkills(), getSourceStats()])
+
+  // Assert
+  const orphans = skills.filter((skill) => skill.isOrphan)
+  expect(orphans).toHaveLength(1)
+  expect(orphans[0]).toMatchObject({
+    name: 'dead',
+    isSource: false,
+    path: join(source, 'dead'),
+    symlinkCount: 0,
+    symlinks: [{ agentId: 'goose', status: 'missing' }],
+    brokenSourceLink: {
+      linkPath: join(source, 'dead'),
+      targetPath: join(home, 'gone'),
+    },
+  })
+  expect(stats.skillCount).toBe(1)
+})
+
+// protects=one row lists the source link and the agent link, so one cleanup can take both; fails_when=the row knows only the agent link; no_claim=the removal itself
+test('an agent link to a dead source link shares its orphan row', async () => {
+  // Arrange
+  symlinkSync(join(home, 'gone'), join(source, 'dead'))
+  symlinkSync(join(source, 'dead'), join(agent, 'dead'))
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({
+    name: 'dead',
+    isOrphan: true,
+    symlinks: [
+      {
+        agentId: 'goose',
+        status: 'broken',
+        linkPath: join(agent, 'dead'),
+        targetPath: join(source, 'dead'),
+      },
+    ],
+    brokenSourceLink: { linkPath: join(source, 'dead') },
+  })
+})
+
+// protects=a usable skill is never called an orphan because of a dead link with its name, and the link is still reported; fails_when=the row turns into an orphan or the link is lost in the merge; no_claim=what the dashboard shows
+test('a dead source link beside a real agent folder of the same name is reported on that usable skill', async () => {
+  // Arrange
+  symlinkSync(join(home, 'gone'), join(source, 'dead'))
+  installFixture(agent, 'dead', 'Readable title')
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({
+    name: 'Readable title',
+    isOrphan: false,
+    path: join(agent, 'dead'),
+    symlinks: [{ agentId: 'goose', status: 'valid', isLocal: true }],
+    brokenSourceLink: { linkPath: join(source, 'dead') },
+  })
+})
+
+// protects=Skill Stats does not count a local folder as linked; fails_when=a dead link with the name of the folder raises its link count; no_claim=how the widget shows the count
+test('a dead source link does not make a local folder of the same name count as linked', async () => {
+  // Arrange
+  symlinkSync(join(home, 'gone'), join(source, 'dead'))
+  installFixture(agent, 'dead', 'Local')
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({ name: 'Local', symlinkCount: 0 })
+})
+
+// protects=one link on disk is one broken link in the app; fails_when=it is listed for the agent and again for the source folder; no_claim=several agents that share one folder, each keeps its own slot
+test('an agent folder that is a link to the source folder reports a dead link once', async () => {
+  // Arrange
+  rmSync(agent, { recursive: true })
+  symlinkSync(source, agent)
+  symlinkSync(join(home, 'gone'), join(source, 'dead'))
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({
+    name: 'dead',
+    isOrphan: true,
+    symlinks: [{ status: 'broken', linkPath: join(agent, 'dead') }],
+  })
+  expect(skills[0].brokenSourceLink).toBeUndefined()
+})
+
+// protects=the files of a linked skill come from where the link leads; fails_when=the path shown and read is another folder, so the skill has no description; no_claim=links without `..`
+test('a skill linked through a linked folder shows its own files', async () => {
+  // Arrange
+  mkdirSync(join(home, 'other', 'inner'), { recursive: true })
+  installFixture(join(home, 'other'), 'task', 'Task')
+  mkdirSync(join(home, 'base'))
+  symlinkSync(join(home, 'other', 'inner'), join(home, 'base', 'alias'))
+  symlinkSync(`${home}/base/alias/../task`, join(agent, 'task'))
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({
+    name: 'task',
+    description: 'A QA fixture',
+    path: join(realpathSync(home), 'other', 'task'),
+  })
+})
+
+// protects=a link that works is never offered for cleanup; fails_when=`..` in the link is taken off the text before the folder link in front of it is followed, as path.resolve does; no_claim=links in agent folders, they use the same check
+test('a working link that goes up from inside a linked folder is not broken', async () => {
+  // Arrange
+  mkdirSync(join(home, 'other', 'inner'), { recursive: true })
+  mkdirSync(join(home, 'other', 'data'))
+  mkdirSync(join(home, 'base'))
+  symlinkSync(join(home, 'other', 'inner'), join(home, 'base', 'alias'))
+  symlinkSync(`${home}/base/alias/../data`, join(source, 'data'))
+  installFixture(agent, 'data', 'Usable')
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({ name: 'Usable', isOrphan: false })
+  expect(skills[0].brokenSourceLink).toBeUndefined()
+})
+
+// protects=only a missing target makes an orphan; fails_when=a loop, a folder without SKILL.md or a hidden link gets an orphan row that offers Delete; no_claim=folders without read rights
+test('a link loop, a link to a folder without SKILL.md and a hidden link are no orphans', async () => {
+  // Arrange
+  symlinkSync('loop', join(source, 'loop'))
+  mkdirSync(join(home, 'notes'))
+  symlinkSync(join(home, 'notes'), join(source, 'notes'))
+  symlinkSync(join(home, 'gone'), join(source, '.hidden'))
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(
+    skills.map(({ name, isOrphan, isUnreadable }) => ({
+      name,
+      isOrphan,
+      isUnreadable,
+    })),
+  ).toEqual([{ name: 'loop', isOrphan: false, isUnreadable: true }])
 })
 
 test('two source folders with the same title keep separate rows and their own repository links', async () => {

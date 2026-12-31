@@ -1359,7 +1359,7 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
     await expect
       .element(
         screen.getByText(
-          'This removes reviewed dangling symlinks for 1 orphan skill. Source skill files are already missing, and this cleanup cannot be undone from the notification.',
+          'This removes reviewed dangling symlinks for 1 orphan skill. The skill files were not found. If they are on a disk that is not connected, connect it first. This cleanup cannot be undone.',
         ),
       )
       .toBeVisible()
@@ -1371,7 +1371,7 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
       items: [
         {
           skillName: 'abandoned',
-          agents: [
+          links: [
             {
               agentId: 'devin',
               linkPath: '/Users/me/.config/devin/skills/abandoned',

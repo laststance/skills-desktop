@@ -73,14 +73,9 @@ import {
   getFlashEndsAt,
 } from '@/renderer/src/utils/bulkOpVisuals'
 import { releaseKeyboardToList } from '@/renderer/src/utils/releaseKeyboardToList'
-import { GSTACK_REPOSITORY_URL } from '@/shared/constants'
-import type { AgentId, AgentName } from '@/shared/constants'
-import type {
-  Skill,
-  SkillName,
-  SymlinkCount,
-  SymlinkInfo,
-} from '@/shared/types'
+import { GSTACK_REPOSITORY_URL, SOURCE_FOLDER_LABEL } from '@/shared/constants'
+import type { AgentId, AgentName, LinkOwnerName } from '@/shared/constants'
+import type { Skill, SkillName, SymlinkCount } from '@/shared/types'
 import { isLinkedSourceSkill, toSymlinkCount } from '@/shared/types'
 
 import { BookmarkCategoryPicker } from '../bookmarks/BookmarkCategoryPicker'
@@ -228,30 +223,35 @@ interface SymlinkStatusBuckets {
   brokenCount: SymlinkCount
   inaccessibleCount: SymlinkCount
   validAgentNames: AgentName[]
-  brokenAgentNames: AgentName[]
+  /** Can start with the source folder, which holds a broken link of its own. */
+  brokenOwnerNames: LinkOwnerName[]
   inaccessibleAgentNames: AgentName[]
 }
 
 /**
  * Groups symlink status counts outside the large card render path to keep the component under fallow complexity limits.
- * @param symlinks - Symlink rows attached to the skill being rendered.
- * @returns Counts plus tooltip agent names for the global-view badges.
+ * @param skill - Skill being rendered, with its agent links and the broken one in the source folder.
+ * @returns Counts plus tooltip names for the global-view badges.
  * @example
- * getSymlinkStatusBuckets([{ status: 'valid', agentName: 'Codex', ... }]).validCount // => 1
+ * getSymlinkStatusBuckets({ symlinks: [{ status: 'valid', agentName: 'Codex', ... }] }).validCount // => 1
  */
 function getSymlinkStatusBuckets(
-  symlinks: readonly SymlinkInfo[],
+  skill: Pick<Skill, 'symlinks' | 'brokenSourceLink'>,
 ): SymlinkStatusBuckets {
   const buckets: SymlinkStatusBuckets = {
     validCount: toSymlinkCount(0),
     brokenCount: toSymlinkCount(0),
     inaccessibleCount: toSymlinkCount(0),
     validAgentNames: [],
-    brokenAgentNames: [],
+    brokenOwnerNames: [],
     inaccessibleAgentNames: [],
   }
+  if (skill.brokenSourceLink) {
+    buckets.brokenCount = toSymlinkCount(1)
+    buckets.brokenOwnerNames.push(SOURCE_FOLDER_LABEL)
+  }
 
-  for (const symlink of symlinks) {
+  for (const symlink of skill.symlinks) {
     // symlink.status is SymlinkStatus.
     match(symlink.status)
       .with('valid', () => {
@@ -260,7 +260,7 @@ function getSymlinkStatusBuckets(
       })
       .with('broken', () => {
         buckets.brokenCount = toSymlinkCount(buckets.brokenCount + 1)
-        buckets.brokenAgentNames.push(symlink.agentName)
+        buckets.brokenOwnerNames.push(symlink.agentName)
       })
       .with('inaccessible', () => {
         buckets.inaccessibleCount = toSymlinkCount(
@@ -326,21 +326,21 @@ const GlobalStatusBadges = function GlobalStatusBadges({
         <StatusBadge
           status="valid"
           count={buckets.validCount}
-          agentNames={buckets.validAgentNames}
+          ownerNames={buckets.validAgentNames}
         />
       )}
       {buckets.brokenCount > 0 && (
         <StatusBadge
           status="broken"
           count={buckets.brokenCount}
-          agentNames={buckets.brokenAgentNames}
+          ownerNames={buckets.brokenOwnerNames}
         />
       )}
       {buckets.inaccessibleCount > 0 && (
         <StatusBadge
           status="inaccessible"
           count={buckets.inaccessibleCount}
-          agentNames={buckets.inaccessibleAgentNames}
+          ownerNames={buckets.inaccessibleAgentNames}
         />
       )}
       {
@@ -736,7 +736,7 @@ export const SkillItem = function SkillItem({
   const isBulkOpBusy = useAppSelector(selectIsBulkOpBusy)
   const isTicked = selectedNamesSet.has(skill.name)
 
-  const symlinkStatusBuckets = getSymlinkStatusBuckets(skill.symlinks)
+  const symlinkStatusBuckets = getSymlinkStatusBuckets(skill)
 
   const {
     showAddButton,

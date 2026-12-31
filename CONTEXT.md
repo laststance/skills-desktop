@@ -9,7 +9,7 @@ The core entities the app displays:
 | --------- | ------------------------------------------------------- | ------------------------------------------------------ |
 | Skill     | `~/.agents/skills/`, or the folder of one agent         | Folder with a `SKILL.md`                               |
 | Agent     | `scanDir` of its entry, for example `~/.claude/skills/` | AI agent, one entry of `AGENT_DEFINITIONS`             |
-| Symlink   | Agent → Skill                                           | `valid`, `broken`, `inaccessible` or `missing`         |
+| Symlink   | Agent → Skill, or `~/.agents/skills/` → Skill           | `valid`, `broken`, `inaccessible` or `missing`         |
 | Universal | `~/.agents/skills/`                                     | Folder that every agent in `UNIVERSAL_AGENT_IDS` reads |
 
 The lists are in `apps/desktop/src/shared/constants.ts`. This glossary covers the
@@ -22,6 +22,13 @@ Disagreement between what a skill actually is on disk and what some record says
 it is. Health is the app's view of drift; a stale lock entry and a broken slot
 are two kinds of it.
 _Avoid_: inconsistency, desync, corruption
+
+**Orphan**:
+A name with nothing left but broken symlinks, in agent folders or in
+`~/.agents/skills/` itself. As soon as one agent has a usable skill with that name, it
+is no orphan, and what is broken beside it is only a broken symlink. An orphan is not a
+skill, so no count of skills includes it.
+_Avoid_: broken skill, dead skill, ghost
 
 ### Protect
 

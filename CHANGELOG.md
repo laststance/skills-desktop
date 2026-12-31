@@ -65,6 +65,12 @@
 
 ### Fixed
 
+- A link in `~/.agents/skills` whose folder is gone shows up under `Orphan` and in Symlink Health, and you can remove it there. Before, the app did not show such a link at all, and cleaning an orphan left it behind. The Info tab says where the link leads.
+- Every orphan in the list can be cleaned. Before, a folder without `SKILL.md` or a file with the same name in a skills folder stopped the cleanup each time.
+- Symlink Health no longer calls a working link broken when the link goes up from inside a linked folder, such as `current/../my-skill`. Before, the cleanup could remove it.
+- Skill Stats and Agent Coverage no longer count orphans as skills.
+- Skill Stats no longer counts a skill folder of one agent as linked when a dead link has the same name.
+- A cleanup removes only links that are directly in a skills folder. Before, a damaged window could send a path that led out of the folder through a linked skill, and the app removed a dead link there.
 - Finder and the About panel show the app icon you chose. Before, only the Dock and the app switcher did. The same goes for the Dock of a closed app that you put there with v0.42.1 or earlier: it now shows your icon after your next login.
 - The sidebar and the list of an agent show the same number of skills again. A folder of the agent that has the name of a shared skill but holds no `SKILL.md`, such as an empty folder, had a card with the `Local` badge. The app now treats it like a missing skill and leaves the folder alone.
 - When a skill cannot be linked or copied to any of the agents you picked, the message names each agent and the reason, for example `Codex: Already exists`.
