@@ -1,0 +1,63 @@
+name: Package
+
+# Builds the app the way a release does, without a signature, and opens it. A release
+# would otherwise be the first time that a wrong or missing file in the package shows.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - '.github/workflows/package.yml'
+      - 'apps/desktop/electron-builder.yml'
+      - 'apps/desktop/electron.vite.config.ts'
+      - 'apps/desktop/package.json'
+      - 'apps/desktop/native/**'
+      - 'apps/desktop/resources/**'
+      - 'apps/desktop/scripts/**'
+      - 'apps/desktop/src/main/**'
+      - 'apps/desktop/src/preload/**'
+      # The pages hold the CSP. The rest of the renderer would start this job on most
+      # pull requests, and nothing here looks at it.
+      - 'apps/desktop/src/renderer/**/*.html'
+      - 'packages/unsplash-contract/**'
+      - 'pnpm-lock.yaml'
+  pull_request:
+    branches: [main]
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Also installs Node from `.node-version`.
+      - name: Install pnpm and Node.js
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          install: false
+
+      # Not the shared Prepare action, which also installs the Website packages.
+      - name: Install desktop dependencies
+        run: pnpm install --frozen-lockfile --filter "skills-desktop..."
+
+      - name: Build the app without a signature
+        run: pnpm --filter skills-desktop build:mac:unsigned
+
+      - name: Open the app and check its files, Sharp, uploads and CSP
+        run: >-
+          pnpm --filter skills-desktop test:packaged:backgrounds --
+          --app 'dist/unsigned/mac-arm64/Skills Desktop.app'
+          --output dist/unsigned/check.json

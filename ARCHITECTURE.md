@@ -137,15 +137,18 @@ Main process      ──image bytes (fetch)──▶ Unsplash image CDN (validat
 
 ## Quality gates
 
-`pnpm validate` runs every fast gate for all three packages in a single flat `run-p`:
+`pnpm validate` (`scripts/validate.mjs`) runs every fast gate for all three packages, first those without tests, then the tests in four parts:
 
 - sherif
 - lint, unit and browser tests, and type checks for each package
 - the website build
 - Fallow dead-code, duplication and health checks over the whole workspace
 - the Storybook build
+- the Prettier check
 
-`pnpm test:e2e` then drives the built Electron app with Playwright under an isolated `HOME`. CI runs the same gates as separate required checks, plus `codecov/patch`, CodeQL, Dependency Review, a production dependency audit and Socket.
+`pnpm coverage:patch` measures the changed lines of `apps/desktop` the way `codecov/patch` does.
+
+`pnpm test:e2e` then drives the built Electron app with Playwright under an isolated `HOME`. CI runs the same gates as separate required checks, plus `codecov/patch`, CodeQL, Dependency Review, a production dependency audit and Socket. When a file changes that can affect the packaged app, `package.yml` also builds it without a signature on macOS, opens it and checks its contents.
 
 Run the isolated migration, retry and cross-window regression suite from the root:
 

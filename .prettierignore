@@ -20,5 +20,7 @@ bun.lockb
 next-env.d.ts
 
 # Local agent tooling (ignored via global gitignore, never in CI)
+.frizz
 .playwright-cli
 .serena
+_trials

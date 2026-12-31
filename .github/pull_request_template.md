@@ -5,7 +5,22 @@
 ## Test Plan
 
 - [ ] `pnpm validate`
+- [ ] `pnpm coverage:patch`
 - [ ] `pnpm test:e2e`
+
+## Review steps
+
+<!-- For maintainers and their agents. Before the merge, every row holds a result or the reason why the step does not apply. Other contributors can delete this section. -->
+
+| Step                         | Result |
+| ---------------------------- | ------ |
+| `/plan-eng-review`           |        |
+| `/open-code-review-delegate` |        |
+| `/review`                    |        |
+| `/design-review`             |        |
+| QA                           |        |
+| `/document-release`          |        |
+| `/coderabbit-resolver`       |        |
 
 ## Security Checklist
 
