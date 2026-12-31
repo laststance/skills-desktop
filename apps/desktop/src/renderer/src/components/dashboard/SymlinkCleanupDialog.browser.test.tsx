@@ -241,6 +241,26 @@ describe('SymlinkCleanupDialog', () => {
     expect(evidenceElement.className).toContain('bg-muted/30')
   })
 
+  // protects=nobody removes the links to skills on a disk that is not connected without a warning; fails_when=the dialog does not say it for every kind of link; no_claim=the disk itself, the app cannot tell the two cases apart
+  test('says to connect a missing disk before a cleanup that cannot be undone', async () => {
+    // Arrange
+    mockGetSkills.mockResolvedValueOnce([
+      makeSkillWithBrokenSlot(toSkillName('task'), 'cursor'),
+    ])
+
+    // Act
+    const screen = await renderOpenedDialog()
+
+    // Assert
+    await expect
+      .element(
+        screen.getByText(
+          'Review dangling skill links before removing them. If a target is on a disk that is not connected, connect it first. This cleanup cannot be undone.',
+        ),
+      )
+      .toBeVisible()
+  })
+
   test('shows a rescan affordance after an initial scan failure', async () => {
     // Arrange
     mockGetSkills

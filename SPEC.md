@@ -280,7 +280,7 @@ The scan leaves out every symlink of an orphan that waits for a missing [protect
 
 Cleanup checks each symlink by itself, right before it removes it. One that has to stay does not keep the others, and the message says what was removed and why the rest stayed. A folder without `SKILL.md`, a file, or a skill whose name differs in upper and lower case does not stop the cleanup.
 
-A target on a disk that is not connected looks like a deleted one, and a removed symlink does not come back. So the Info tab names the missing target of the symlink in `~/.agents/skills/`, Symlink Health lists every target, and Delete says to connect the disk first.
+A target on a disk that is not connected looks like a deleted one, and a removed symlink does not come back. So the Info tab names the missing target of the symlink in `~/.agents/skills/`, Symlink Health lists every target, and both Symlink Health and Delete say to connect the disk first.
 
 **Visual treatment:**
 

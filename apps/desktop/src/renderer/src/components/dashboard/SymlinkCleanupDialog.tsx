@@ -1035,7 +1035,9 @@ export const SymlinkCleanupDialog =
                   Symlink cleanup
                 </DialogTitle>
                 <DialogDescription>
-                  Review dangling skill links before removing them.
+                  Review dangling skill links before removing them. If a target
+                  is on a disk that is not connected, connect it first. This
+                  cleanup cannot be undone.
                 </DialogDescription>
               </DialogHeader>
 

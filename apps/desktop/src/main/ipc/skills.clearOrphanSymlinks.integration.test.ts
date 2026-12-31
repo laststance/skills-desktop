@@ -586,10 +586,10 @@ describe('skills:clearOrphanSymlinks handler', () => {
       await mkdir(sourceDir, { recursive: true })
       await mkdir(closedFolder, { recursive: true })
       await symlink(targetPath, linkPath)
-      await chmod(closedFolder, mode)
       const { registerSkillsHandlers } = await import('./skills')
       registerSkillsHandlers()
       const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+      await chmod(closedFolder, mode)
 
       // Act
       const result = await handler(
@@ -602,8 +602,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
             },
           ],
         },
-      )
-      await chmod(closedFolder, 0o755)
+      ).finally(async () => chmod(closedFolder, 0o755))
 
       // Assert
       expect(result).toMatchObject({ items: [{ outcome: 'orphan-cleared' }] })
@@ -624,10 +623,10 @@ describe('skills:clearOrphanSymlinks handler', () => {
       await mkdir(localSkill, { recursive: true })
       await writeFile(join(localSkill, 'SKILL.md'), '# Dead')
       await symlink(targetPath, linkPath)
-      await chmod(localSkill, 0o000)
       const { registerSkillsHandlers } = await import('./skills')
       registerSkillsHandlers()
       const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+      await chmod(localSkill, 0o000)
 
       // Act
       const result = await handler(
@@ -640,8 +639,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
             },
           ],
         },
-      )
-      await chmod(localSkill, 0o755)
+      ).finally(async () => chmod(localSkill, 0o755))
 
       // Assert
       expect(result).toMatchObject({
