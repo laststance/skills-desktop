@@ -2,8 +2,8 @@
  * Runs every fast check of the three packages: `pnpm validate`.
  *
  * The checks without tests run first, all at once. Then the tests run in four
- * parts at once. Both at the same time overload a Mac, and browser tests then run
- * into their timeouts.
+ * parts at once. Keep them apart: with everything at the same time, 9 tests ran
+ * into their timeout on correct code (2026-12-31), and the run was not shorter.
  *
  * It prints one line per check and keeps the full output in
  * `node_modules/.cache/validate/`. All checks run, also after a failure, so one run
