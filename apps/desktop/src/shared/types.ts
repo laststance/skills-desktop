@@ -510,6 +510,11 @@ export const semanticVersion = (value: string): SemanticVersion =>
 export interface Skill {
   /** Human-readable identifier matching the directory name. @example "tdd-workflow" */
   name: SkillName
+  /**
+   * The name in `SKILL.md`, when `name` is the folder name only because a dead link
+   * has that name. Bookmarks are saved under it, see `getBookmarkName`.
+   */
+  title?: SkillName
   /** Summary from SKILL.md frontmatter. @example "Test-driven development workflow" */
   description: string
   /** Absolute filesystem path to the skill directory. @example "/Users/me/.agents/skills/tdd-workflow" */
@@ -697,6 +702,13 @@ export interface SymlinkInfo {
    * @example "/Users/me/.claude/skills/gstack/ship/SKILL.md"
    */
   skillMdSymlinkTarget?: AbsolutePath
+  /**
+   * `true` when the link is broken only until Restore brings a missing protected
+   * skill back. The slot is taken, but no cleanup may offer the link and Symlink
+   * Health does not count it: the notice above the list stands for it. Only on a
+   * usable skill, because an orphan does not list such a link at all.
+   */
+  waitsForRestore?: true
 }
 
 /**
@@ -1241,9 +1253,15 @@ export type ClearOrphanSymlinkItemResult =
   | {
       skillName: SkillName
       outcome: 'error'
+      /** Why the first link stayed, or why the whole row was refused. */
       error: { message: string; code?: string }
-      /** Unlinks committed to disk before the failing iteration threw, if any. */
+      /** Links that are gone although another one of the row stayed, if any. */
       removed?: RemovedEntry[]
+      /** Why each link stayed. Absent when the row was refused before any link was tried. */
+      failedLinks?: Array<{
+        linkPath: AbsolutePath
+        error: { message: string; code?: string }
+      }>
     }
 
 /**

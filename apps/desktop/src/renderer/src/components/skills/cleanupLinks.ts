@@ -22,6 +22,7 @@ export interface CleanupLink {
  * - The link in the source folder first, as in the texts.
  * - Then the agent links whose target is known. Without a target the main process
  *   could not tell whether the link is still the reviewed one.
+ * - Never a link that waits for Restore. The main process refuses to remove it.
  * @example
  * listCleanupLinks(skill)
  * // => [{ agentId: null, ownerName: '~/.agents/skills', linkPath, targetPath }, { agentId: 'cursor', ownerName: 'Cursor', linkPath, targetPath }]
@@ -38,8 +39,19 @@ export function listCleanupLinks(
     .with(undefined, () => [])
     .exhaustive()
   const agentLinks = skill.symlinks.flatMap(
-    ({ agentId, agentName, status, isLocal, linkPath, targetPath }) =>
-      status === 'broken' && !isLocal && targetPath !== undefined
+    ({
+      agentId,
+      agentName,
+      status,
+      isLocal,
+      waitsForRestore,
+      linkPath,
+      targetPath,
+    }) =>
+      status === 'broken' &&
+      !isLocal &&
+      !waitsForRestore &&
+      targetPath !== undefined
         ? [{ agentId, ownerName: agentName, linkPath, targetPath }]
         : [],
   )

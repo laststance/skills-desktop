@@ -23,6 +23,7 @@ import type {
 import { isLinkedSourceSkill, toSkillCount } from '@/shared/types'
 
 import {
+  getBookmarkName,
   selectBookmarkItems,
   selectCategoryMemberNames,
 } from './slices/bookmarkSlice'
@@ -242,7 +243,7 @@ const selectVisibleInCategory = createSelector(
     // included is ReadonlySet<SkillName> | undefined.
     match(included)
       .with(P.nonNullable, (included) =>
-        skills.filter((skill) => included.has(skill.name)),
+        skills.filter((skill) => included.has(getBookmarkName(skill))),
       )
       .with(undefined, () => skills)
       .exhaustive(),
@@ -707,7 +708,7 @@ export const selectSourceFilterViewModel = createSelector(
 /**
  * Index the scanner's occupied skill names for bookmarks.
  * A dangling agent link alone does not establish an installation.
- * @example selectInstalledSkillsByName(state).get(skill.name)
+ * @example selectInstalledSkillsByName(state).get(bookmark.name)
  */
 const selectInstalledSkillsByName = createSelector(
   [selectSkillsItems],
@@ -715,7 +716,7 @@ const selectInstalledSkillsByName = createSelector(
     new Map(
       skills
         .filter((skill) => !skill.isOrphan)
-        .map((skill) => [skill.name, skill]),
+        .map((skill) => [getBookmarkName(skill), skill]),
     ),
 )
 

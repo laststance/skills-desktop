@@ -47,6 +47,7 @@ import {
 } from '@/renderer/src/redux/selectors'
 import {
   addBookmark,
+  getBookmarkName,
   removeBookmark,
   selectIsBookmarked,
   selectCategoryForSkill,
@@ -689,8 +690,9 @@ export const SkillItem = function SkillItem({
   // Two agent links to one folder are two skills with the same path.
   const isSelected =
     selectedSkill?.path === skill.path && selectedSkill.name === skill.name
+  const bookmarkName = getBookmarkName(skill)
   const isBookmarked = useAppSelector((state) =>
-    selectIsBookmarked(state, skill.name),
+    selectIsBookmarked(state, bookmarkName),
   )
   const protection = useAppSelector((state) =>
     selectProtectionByName(state).get(skill.name),
@@ -700,7 +702,7 @@ export const SkillItem = function SkillItem({
   )
   const showBookmark = canBookmarkSkill(skill)
   const category = useAppSelector((state) =>
-    selectCategoryForSkill(state, skill.name),
+    selectCategoryForSkill(state, bookmarkName),
   )
   const [pickerOpen, setPickerOpen] = useState(false)
   const applyFilteredEdit = (
@@ -878,12 +880,12 @@ export const SkillItem = function SkillItem({
       .with(true, () => {
         setPickerOpen(false)
         if (e.detail === 0)
-          applyBookmarkEdit(() => dispatch(removeBookmark(skill.name)))
-        else dispatch(removeBookmark(skill.name))
+          applyBookmarkEdit(() => dispatch(removeBookmark(bookmarkName)))
+        else dispatch(removeBookmark(bookmarkName))
       })
       .with(false, () => {
         const { repo, url } = skillToBookmarkData(skill)
-        dispatch(addBookmark({ name: skill.name, repo, url }))
+        dispatch(addBookmark({ name: bookmarkName, repo, url }))
         setPickerOpen(true)
       })
       .exhaustive()
@@ -1196,7 +1198,7 @@ export const SkillItem = function SkillItem({
                     .with(true, () => (
                       <BookmarkCategoryPicker
                         className="bookmark-card-category"
-                        skillName={skill.name}
+                        skillName={bookmarkName}
                         open={pickerOpen}
                         onOpenChange={(open) => setPickerOpen(open)}
                         onChangeBookmark={applyBookmarkEdit}
