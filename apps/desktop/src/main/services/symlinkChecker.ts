@@ -281,7 +281,12 @@ export async function resolveRawSymlinkTarget(
       // Not `join`: it would take `alias/..` off the text.
       const longerPath = `${path === '/' ? '' : path}/${segment}`
       if (segment !== '..') return { path: longerPath, isPhysical: false }
-      const folder = isPhysical ? path : await realpath(path).catch(() => null)
+      // Ask the OS to take this step first: `realpath` alone accepts a file here too.
+      const folder = isPhysical
+        ? path
+        : await access(longerPath)
+            .then(async () => realpath(path))
+            .catch(() => null)
       // Nobody can say now where `..` leads from there, so it stays in the path.
       return folder === null
         ? { path: longerPath, isPhysical: false }

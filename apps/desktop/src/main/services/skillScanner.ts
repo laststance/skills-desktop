@@ -347,7 +347,10 @@ export async function scanSkills(): Promise<Skill[]> {
         existing.symlinks[i] = skill.symlinks[i]
       }
     }
-    existing.symlinkCount = countValidSymlinks(existing.symlinks)
+    // An orphan adds no working link, and a new count would take a local folder for one.
+    if (!skill.isOrphan) {
+      existing.symlinkCount = countValidSymlinks(existing.symlinks)
+    }
     // The usable skill of an agent does not repair the dead link beside it.
     existing.brokenSourceLink ??= skill.brokenSourceLink
     // Once a real source or local folder is present, the skill is no longer

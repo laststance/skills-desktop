@@ -161,6 +161,20 @@ test('a dead source link beside a real agent folder of the same name is reported
   })
 })
 
+// protects=Skill Stats does not count a local folder as linked; fails_when=a dead link with the name of the folder raises its link count; no_claim=how the widget shows the count
+test('a dead source link does not make a local folder of the same name count as linked', async () => {
+  // Arrange
+  symlinkSync(join(home, 'gone'), join(source, 'dead'))
+  installFixture(agent, 'dead', 'Local')
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({ name: 'Local', symlinkCount: 0 })
+})
+
 // protects=one link on disk is one broken link in the app; fails_when=it is listed for the agent and again for the source folder; no_claim=several agents that share one folder, each keeps its own slot
 test('an agent folder that is a link to the source folder reports a dead link once', async () => {
   // Arrange

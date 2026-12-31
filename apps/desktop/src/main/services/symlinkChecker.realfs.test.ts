@@ -98,6 +98,39 @@ describe('symlinkChecker real filesystem behavior', () => {
     }
   })
 
+  // protects=the target shown for a broken link is not a folder that exists; fails_when=`..` after a file is taken off the text, which macOS refuses to follow; no_claim=the status of the link, the OS decides that
+  test.each([
+    { title: 'a file', name: 'notes' },
+    { title: 'a link to a file', name: 'alias' },
+  ])('keeps `..` in the target when it follows $title', async ({ name }) => {
+    // Arrange
+    const temporaryRoot = await realpathFs(
+      await mkdtemp(join(tmpdir(), 'skills-desktop-symlink-file-')),
+    )
+
+    try {
+      const linkPath = join(temporaryRoot, 'link')
+      const target = `${temporaryRoot}/${name}/../skill`
+      await mkdir(join(temporaryRoot, 'skill'))
+      await writeFile(join(temporaryRoot, 'notes'), 'notes')
+      await symlink('notes', join(temporaryRoot, 'alias'))
+      await symlink(target, linkPath)
+
+      // Act
+      const status = await checkSymlinkStatus(toAbsolutePath(linkPath))
+      const resolvedTarget = await resolveRawSymlinkTarget(
+        toAbsolutePath(linkPath),
+        toRawSymlinkTarget(target),
+      )
+
+      // Assert
+      expect(status).toBe('broken')
+      expect(resolvedTarget).toBe(target)
+    } finally {
+      await rm(temporaryRoot, { recursive: true, force: true })
+    }
+  })
+
   test('resolves absolute symlink targets without requiring the link parent to exist', async () => {
     // Arrange
     const temporaryRoot = await mkdtemp(

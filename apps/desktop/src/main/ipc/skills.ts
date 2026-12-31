@@ -503,12 +503,14 @@ async function clearReviewedBrokenSymlinkSlot(item: {
           )
         }
 
-        assertAgentSlotPath(item.linkPath, skillsFolder)
-        await assertNotProtected(item.linkPath)
+        // Only this path from here on. macOS follows a link before `..`, so the path
+        // from the window can lead out of the folder that was just checked.
+        const slotPath = assertAgentSlotPath(item.linkPath, skillsFolder)
+        await assertNotProtected(slotPath)
 
         let stats: Stats
         try {
-          stats = await fs.lstat(item.linkPath)
+          stats = await fs.lstat(slotPath)
         } catch (error) {
           if (isMissingPathError(error)) {
             return {
@@ -529,7 +531,7 @@ async function clearReviewedBrokenSymlinkSlot(item: {
         }
 
         await unlinkReviewedDanglingSymlink({
-          linkPath: item.linkPath,
+          linkPath: slotPath,
           targetPath: item.targetPath,
           targetChangedMessage:
             'Reviewed broken link target changed. Rescan before cleanup.',
@@ -564,7 +566,8 @@ async function clearReviewedBrokenSymlinkSlot(item: {
  * @param agent - Agent whose skills folder is read.
  * @param skillName - Exact name: on most Macs a look for `Foo` finds `foo` too.
  * @returns
- * - A reason when the folder has the skill, or has one that cannot be read.
+ * - A reason when the folder has the skill, as a folder or as a working link, or has
+ *   one that cannot be read.
  * - null when it has none, or cannot be listed. The scan sees nothing there either,
  *   and one closed folder must not stop the cleanup of every other name.
  * @example await findUsableSkillBlocker(codex, 'task') // => null
@@ -576,29 +579,18 @@ async function findUsableSkillBlocker(
   const names = await fs.readdir(agent.path).catch((): string[] => [])
   if (!names.some((name) => name === skillName)) return null
   const skillPath = toAbsolutePath(join(agent.path, skillName))
-  try {
-    if (!(await fs.lstat(skillPath)).isDirectory()) return null
-    return match(await probeSkillDir(skillPath))
-      .with(
-        'valid',
-        () => `${agent.name} has a local skill folder. Rescan before cleanup.`,
-      )
-      .with(
-        'unreadable',
-        () => `Cannot verify ${agent.name}: ${skillName} cannot be read.`,
-      )
-      .with('not-a-skill', () => null)
-      .exhaustive()
-  } catch (error) {
-    // isMissingPathError(error) is boolean.
-    return match(isMissingPathError(error))
-      .with(true, () => null)
-      .with(
-        false,
-        () => `Cannot verify ${agent.name}: ${extractErrorMessage(error)}`,
-      )
-      .exhaustive()
-  }
+  // probeSkillDir() is SkillDirProbe. It follows links, and a dead one is no skill.
+  return match(await probeSkillDir(skillPath))
+    .with(
+      'valid',
+      () => `${agent.name} has a usable skill. Rescan before cleanup.`,
+    )
+    .with(
+      'unreadable',
+      () => `Cannot verify ${agent.name}: ${skillName} cannot be read.`,
+    )
+    .with('not-a-skill', () => null)
+    .exhaustive()
 }
 
 /**
@@ -658,12 +650,14 @@ async function clearReviewedOrphanLink(
         )
       }
 
-      assertAgentSlotPath(reviewedLink.linkPath, skillsFolder)
-      await assertNotProtected(reviewedLink.linkPath)
+      // Only this path from here on. macOS follows a link before `..`, so the path
+      // from the window can lead out of the folder that was just checked.
+      const slotPath = assertAgentSlotPath(reviewedLink.linkPath, skillsFolder)
+      await assertNotProtected(slotPath)
 
       let stats: Stats
       try {
-        stats = await fs.lstat(reviewedLink.linkPath)
+        stats = await fs.lstat(slotPath)
       } catch (error) {
         // isMissingPathError(error) is boolean.
         return match(isMissingPathError(error))
@@ -681,7 +675,7 @@ async function clearReviewedOrphanLink(
       }
 
       const outcome = await unlinkReviewedDanglingSymlink({
-        linkPath: reviewedLink.linkPath,
+        linkPath: slotPath,
         targetPath: reviewedLink.targetPath,
         targetChangedMessage:
           'Reviewed orphan link target changed. Rescan before cleanup.',
@@ -705,7 +699,7 @@ async function clearReviewedOrphanLink(
         .returnType<RemovedEntry | null>()
         .with('missing', () => null)
         .with('unlinked', () => ({
-          path: reviewedLink.linkPath,
+          path: slotPath,
           kind: 'symlink',
         }))
         .exhaustive()
