@@ -503,7 +503,7 @@ test('cleaning up a broken orphan symlink removes the dangling link without crea
       items: [
         {
           skillName,
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: orphanLinkPath,

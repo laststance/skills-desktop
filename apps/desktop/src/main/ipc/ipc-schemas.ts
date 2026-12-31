@@ -286,10 +286,11 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
         .array(
           z.object({
             skillName: skillNameString,
-            agents: z
+            links: z
               .array(
                 z.object({
-                  agentId: nonEmptyString,
+                  // null is the source folder itself.
+                  agentId: nonEmptyString.nullable(),
                   linkPath: absolutePathArg,
                   targetPath: absolutePathArg,
                 }),
@@ -305,7 +306,8 @@ export const IPC_ARG_SCHEMAS: Partial<Record<IpcInvokeChannel, z.ZodTuple>> = {
       items: z
         .array(
           z.object({
-            agentId: nonEmptyString,
+            // null is the source folder itself.
+            agentId: nonEmptyString.nullable(),
             linkName: skillNameString,
             linkPath: absolutePathArg,
             targetPath: absolutePathArg,

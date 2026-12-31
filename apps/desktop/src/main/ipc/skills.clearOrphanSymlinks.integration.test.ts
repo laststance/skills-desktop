@@ -2,6 +2,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readlink,
   realpath,
   rm,
@@ -39,8 +40,12 @@ function getRegisteredHandler(channel: string): (
     items: Array<{
       skillName?: string
       linkName?: string
-      agents?: Array<{ agentId: string; linkPath: string; targetPath: string }>
-      agentId?: string
+      links?: Array<{
+        agentId: string | null
+        linkPath: string
+        targetPath: string
+      }>
+      agentId?: string | null
       linkPath?: string
       targetPath?: string
     }>
@@ -56,12 +61,12 @@ function getRegisteredHandler(channel: string): (
       items: Array<{
         skillName?: string
         linkName?: string
-        agents?: Array<{
-          agentId: string
+        links?: Array<{
+          agentId: string | null
           linkPath: string
           targetPath: string
         }>
-        agentId?: string
+        agentId?: string | null
         linkPath?: string
         targetPath?: string
       }>
@@ -119,7 +124,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
         items: [
           {
             skillName,
-            agents: [{ agentId: 'codex', linkPath, targetPath }],
+            links: [{ agentId: 'codex', linkPath, targetPath }],
           },
         ],
       },
@@ -161,7 +166,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
         items: [
           {
             skillName,
-            agents: [
+            links: [
               { agentId: 'codex', linkPath: goneLinkPath, targetPath },
               { agentId: 'cursor', linkPath, targetPath },
             ],
@@ -205,7 +210,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
       {},
       {
         items: [
-          { skillName, agents: [{ agentId: 'codex', linkPath, targetPath }] },
+          { skillName, links: [{ agentId: 'codex', linkPath, targetPath }] },
         ],
       },
     )
@@ -251,7 +256,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
       {},
       {
         items: [
-          { skillName, agents: [{ agentId: 'codex', linkPath, targetPath }] },
+          { skillName, links: [{ agentId: 'codex', linkPath, targetPath }] },
         ],
       },
     )
@@ -297,7 +302,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
         items: [
           {
             skillName,
-            agents: [{ agentId: 'codex', linkPath, targetPath }],
+            links: [{ agentId: 'codex', linkPath, targetPath }],
           },
         ],
       },
@@ -340,7 +345,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
         await symlink(`${targetPath}/`, join(sourceDir, skillName))
         return {
           skillName,
-          agents: [{ agentId: 'claude-code', linkPath, targetPath }],
+          links: [{ agentId: 'claude-code', linkPath, targetPath }],
         }
       }),
     )
@@ -384,6 +389,210 @@ describe('skills:clearOrphanSymlinks handler', () => {
     expect(trashItemMock).not.toHaveBeenCalled()
   })
 
+  // protects=Delete on an orphan clears the link in the source folder for good; fails_when=the link stays, a skill beside it goes, or it lands in the trash; no_claim=Electron is mocked, the disk is a real temporary home
+  test('removes a dead link in the source folder and nothing beside it', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const linkPath = join(sourceDir, 'dead')
+    const targetPath = join(tempHome, 'dev', 'dead')
+    await mkdir(join(sourceDir, 'alive'), { recursive: true })
+    await symlink(targetPath, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+    // Act
+    const result = await handler(
+      {},
+      {
+        items: [
+          {
+            skillName: 'dead',
+            links: [{ agentId: null, linkPath, targetPath }],
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result).toEqual({
+      items: [
+        {
+          skillName: 'dead',
+          outcome: 'orphan-cleared',
+          removed: [{ path: linkPath, kind: 'symlink' }],
+        },
+      ],
+    })
+    expect(await readdir(sourceDir)).toEqual(['alive'])
+    expect(await readdir(join(tempHome, '.agents'))).toEqual(['skills'])
+    expect(trashItemMock).not.toHaveBeenCalled()
+  })
+
+  // protects=one Delete leaves no link of that name behind; fails_when=the source link stays, as in issue 537; no_claim=the order of the two removals
+  test('removes a dead source link together with the agent link that leads to it', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const codexSkillsDir = join(tempHome, '.codex', 'skills')
+    const sourceLink = join(sourceDir, 'dead')
+    const agentLink = join(codexSkillsDir, 'dead')
+    const targetPath = join(tempHome, 'dev', 'dead')
+    await mkdir(sourceDir, { recursive: true })
+    await mkdir(codexSkillsDir, { recursive: true })
+    await symlink(targetPath, sourceLink)
+    await symlink(sourceLink, agentLink)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+    // Act
+    const result = await handler(
+      {},
+      {
+        items: [
+          {
+            skillName: 'dead',
+            links: [
+              { agentId: null, linkPath: sourceLink, targetPath },
+              {
+                agentId: 'codex',
+                linkPath: agentLink,
+                targetPath: sourceLink,
+              },
+            ],
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result).toEqual({
+      items: [
+        {
+          skillName: 'dead',
+          outcome: 'orphan-cleared',
+          removed: [
+            { path: sourceLink, kind: 'symlink' },
+            { path: agentLink, kind: 'symlink' },
+          ],
+        },
+      ],
+    })
+    expect(await readdir(sourceDir)).toEqual([])
+    expect(await readdir(codexSkillsDir)).toEqual([])
+  })
+
+  // protects=a skill that came back between review and Delete keeps its link; fails_when=the link to a live folder is removed; no_claim=a change during the last file operation, trashService tests cover that
+  test('keeps a source link whose target is there again', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const linkPath = join(sourceDir, 'dead')
+    const targetPath = join(tempHome, 'dev', 'dead')
+    await mkdir(sourceDir, { recursive: true })
+    await symlink(targetPath, linkPath)
+    await mkdir(targetPath, { recursive: true })
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+    // Act
+    const result = await handler(
+      {},
+      {
+        items: [
+          {
+            skillName: 'dead',
+            links: [{ agentId: null, linkPath, targetPath }],
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
+    })
+    expect(await readlink(linkPath)).toBe(targetPath)
+  })
+
+  // protects=only the link the user saw is removed; fails_when=another dead link that took its place goes; no_claim=nothing about the list in the window
+  test('keeps a source link that leads somewhere else than reviewed', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const linkPath = join(sourceDir, 'dead')
+    const otherTarget = join(tempHome, 'dev', 'other')
+    await mkdir(sourceDir, { recursive: true })
+    await symlink(otherTarget, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+    // Act
+    const result = await handler(
+      {},
+      {
+        items: [
+          {
+            skillName: 'dead',
+            links: [
+              {
+                agentId: null,
+                linkPath,
+                targetPath: join(tempHome, 'dev', 'dead'),
+              },
+            ],
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
+    })
+    expect(await readlink(linkPath)).toBe(otherTarget)
+  })
+
+  // protects=the window cannot use "no agent" to remove a link anywhere else; fails_when=a dead link outside ~/.agents/skills goes; no_claim=relative paths, the schema test covers those
+  test('refuses a link outside the source folder when no agent is named', async () => {
+    // Arrange
+    const codexSkillsDir = join(tempHome, '.codex', 'skills')
+    const linkPath = join(codexSkillsDir, 'dead')
+    const targetPath = join(tempHome, 'dev', 'dead')
+    await mkdir(codexSkillsDir, { recursive: true })
+    await symlink(targetPath, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const clearOrphans = getRegisteredHandler('skills:clearOrphanSymlinks')
+    const clearSlots = getRegisteredHandler('skills:clearBrokenSymlinkSlots')
+
+    // Act
+    const orphanResult = await clearOrphans(
+      {},
+      {
+        items: [
+          {
+            skillName: 'dead',
+            links: [{ agentId: null, linkPath, targetPath }],
+          },
+        ],
+      },
+    )
+    const slotResult = await clearSlots(
+      {},
+      { items: [{ agentId: null, linkName: 'dead', linkPath, targetPath }] },
+    )
+
+    // Assert
+    expect(orphanResult).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
+    })
+    expect(slotResult).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
+    })
+    expect(await readlink(linkPath)).toBe(targetPath)
+  })
+
   test('resolves broken targets through a symlinked Devin config parent before unlinking', async () => {
     // Arrange
     const skillName = 'devin-orphan'
@@ -414,7 +623,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
         items: [
           {
             skillName,
-            agents: [{ agentId: 'devin', linkPath, targetPath }],
+            links: [{ agentId: 'devin', linkPath, targetPath }],
           },
         ],
       },
@@ -459,7 +668,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
         items: [
           {
             skillName,
-            agents: [
+            links: [
               {
                 agentId: 'codex',
                 linkPath,
@@ -552,6 +761,36 @@ describe('skills:clearBrokenSymlinkSlots handler', () => {
       items: [{ agentId: 'codex', skillName, linkPath, outcome: 'unlinked' }],
     })
     await expect(lstat(linkPath)).rejects.toThrow(/ENOENT/)
+  })
+
+  // protects=Symlink Health removes the dead source link and leaves the usable skill of the same name; fails_when=the link stays or the folder goes; no_claim=Electron is mocked
+  test('removes a dead source link and keeps the real agent folder of the same name', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const localSkill = join(tempHome, '.codex', 'skills', 'dead')
+    const linkPath = join(sourceDir, 'dead')
+    const targetPath = join(tempHome, 'dev', 'dead')
+    await mkdir(sourceDir, { recursive: true })
+    await mkdir(localSkill, { recursive: true })
+    await symlink(targetPath, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearBrokenSymlinkSlots')
+
+    // Act
+    const result = await handler(
+      {},
+      { items: [{ agentId: null, linkName: 'dead', linkPath, targetPath }] },
+    )
+
+    // Assert
+    expect(result).toEqual({
+      items: [
+        { agentId: null, skillName: 'dead', linkPath, outcome: 'unlinked' },
+      ],
+    })
+    expect(await readdir(sourceDir)).toEqual([])
+    expect((await lstat(localSkill)).isDirectory()).toBe(true)
   })
 
   test('refuses to unlink a reviewed broken slot when its target was restored', async () => {

@@ -85,7 +85,7 @@ describe('path-traversal skill names blocked on every skill-name-accepting chann
           items: [
             {
               skillName: malicious,
-              agents: [
+              links: [
                 {
                   agentId: 'cursor',
                   linkPath: '/tmp/link',
@@ -140,7 +140,7 @@ describe('cleanup IPC target path schemas', () => {
           items: [
             {
               skillName: 'abandoned',
-              agents: [
+              links: [
                 {
                   agentId: 'cursor',
                   linkPath: '/tmp/link',
@@ -158,7 +158,7 @@ describe('cleanup IPC target path schemas', () => {
           items: [
             {
               skillName: 'abandoned',
-              agents: [
+              links: [
                 {
                   agentId: 'cursor',
                   linkPath: '/tmp/link',
@@ -169,6 +169,33 @@ describe('cleanup IPC target path schemas', () => {
           ],
         },
       ]).success,
+    ).toBe(false)
+  })
+
+  // protects=the window can name the source folder, and only with null; fails_when=null is refused, or an empty agent id passes as "no agent"; no_claim=what the handler does with it
+  test('accepts null for the source folder and rejects an empty agent id', () => {
+    // Arrange
+    const link = { linkPath: '/tmp/link', targetPath: '/tmp/target' }
+    const orphanOf = (agentId: string | null) => [
+      { items: [{ skillName: 'abandoned', links: [{ agentId, ...link }] }] },
+    ]
+    const slotOf = (agentId: string | null) => [
+      { items: [{ agentId, linkName: 'task', ...link }] },
+    ]
+
+    // Act / Assert
+    expect(orphanSchema.safeParse(orphanOf(null)).success).toBe(true)
+    expect(orphanSchema.safeParse(orphanOf('')).success).toBe(false)
+    expect(brokenSchema.safeParse(slotOf(null)).success).toBe(true)
+    expect(brokenSchema.safeParse(slotOf('')).success).toBe(false)
+  })
+
+  // protects=an orphan without any link is a mistake of the caller; fails_when=it passes and is reported as cleared; no_claim=nothing beyond the schema
+  test('rejects an orphan cleanup record without links', () => {
+    // Arrange / Act / Assert
+    expect(
+      orphanSchema.safeParse([{ items: [{ skillName: 'gone', links: [] }] }])
+        .success,
     ).toBe(false)
   })
 

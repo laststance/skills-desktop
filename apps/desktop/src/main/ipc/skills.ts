@@ -49,6 +49,7 @@ import type {
   BulkDeleteResult,
   ClearBrokenSymlinkSlotItemResult,
   ClearOrphanSymlinkItemResult,
+  ClearOrphanSymlinksOptions,
   BulkUnlinkItemResult,
   BulkUnlinkResult,
   FilesystemEntryIdentity,
@@ -457,6 +458,21 @@ async function removeReviewedPathFromAgent(
 }
 
 /**
+ * Find the skills folder that holds a reviewed broken link. Both cleanup channels
+ * call it, so the window can name a folder only by its owner, never by a path.
+ * @param agentId - Agent that has the link, or null for the source folder itself.
+ * @returns The folder, or undefined for an unknown agent.
+ * @example findCleanupFolder(null) // => '/Users/me/.agents/skills'
+ */
+function findCleanupFolder(agentId: AgentId | null): AbsolutePath | undefined {
+  // agentId is AgentId | null.
+  return match(agentId)
+    .with(null, () => SOURCE_DIR)
+    .with(P.string, (agentId) => findAgentById(agentId)?.path)
+    .exhaustive()
+}
+
+/**
  * Removes one reviewed broken symlink slot after rechecking exact slot path and target identity.
  * @param item - Reviewed broken-slot target from Symlink Health cleanup.
  * @returns Per-slot unlink result.
@@ -464,21 +480,21 @@ async function removeReviewedPathFromAgent(
  * await clearReviewedBrokenSymlinkSlot({ agentId: 'codex', linkName: 'task', linkPath: '/Users/me/.codex/skills/task', targetPath: '/Users/me/.agents/skills/task' })
  */
 async function clearReviewedBrokenSymlinkSlot(item: {
-  agentId: AgentId
+  agentId: AgentId | null
   linkName: SkillName
   linkPath: AbsolutePath
   targetPath: AbsolutePath
 }): Promise<ClearBrokenSymlinkSlotItemResult> {
   try {
-    const agent = findAgentById(item.agentId)
-    // agent can be undefined.
-    return await match(agent)
+    const skillsFolder = findCleanupFolder(item.agentId)
+    // skillsFolder is AbsolutePath | undefined.
+    return await match(skillsFolder)
       .returnType<Promise<ClearBrokenSymlinkSlotItemResult>>()
       .with(undefined, async () => {
         throw new TrashError('Agent not found', 'ENOENT')
       })
-      .with(P.nonNullable, async (agent) => {
-        const expectedLinkPath = resolve(agent.path, item.linkName)
+      .with(P.nonNullable, async (skillsFolder) => {
+        const expectedLinkPath = resolve(skillsFolder, item.linkName)
         if (resolve(item.linkPath) !== expectedLinkPath) {
           throw new TrashError(
             'Reviewed broken link path no longer matches agent slot',
@@ -486,7 +502,7 @@ async function clearReviewedBrokenSymlinkSlot(item: {
           )
         }
 
-        assertAgentSlotPath(item.linkPath, agent.path)
+        assertAgentSlotPath(item.linkPath, skillsFolder)
         await assertNotProtected(item.linkPath)
 
         let stats: Stats
@@ -581,29 +597,25 @@ async function findOrphanCleanupBlocker(
 }
 
 /**
- * Removes one reviewed orphan symlink after rechecking the exact agent slot and dangling target.
+ * Removes one reviewed orphan symlink after rechecking the exact slot and dangling target.
  * @param skillName - Skill name whose source is expected to be absent.
- * @param reviewedLink - Agent and link path reviewed by the renderer.
+ * @param reviewedLink - Link reviewed by the renderer, with its agent or null for the source folder.
  * @returns The removed link, or null when it was already gone.
  * @example
  * await clearReviewedOrphanLink('abandoned', { agentId: 'codex', linkPath: '/Users/me/.codex/skills/abandoned' })
  */
 async function clearReviewedOrphanLink(
   skillName: SkillName,
-  reviewedLink: {
-    agentId: AgentId
-    linkPath: AbsolutePath
-    targetPath: AbsolutePath
-  },
+  reviewedLink: ClearOrphanSymlinksOptions['items'][number]['links'][number],
 ): Promise<RemovedEntry | null> {
-  const agent = findAgentById(reviewedLink.agentId)
-  // agent can be undefined.
-  return match(agent)
+  const skillsFolder = findCleanupFolder(reviewedLink.agentId)
+  // skillsFolder is AbsolutePath | undefined.
+  return match(skillsFolder)
     .with(undefined, async () => {
       throw new TrashError('Agent not found', 'ENOENT')
     })
-    .with(P.nonNullable, async (agent) => {
-      const expectedLinkPath = resolve(agent.path, skillName)
+    .with(P.nonNullable, async (skillsFolder) => {
+      const expectedLinkPath = resolve(skillsFolder, skillName)
       if (resolve(reviewedLink.linkPath) !== expectedLinkPath) {
         throw new TrashError(
           'Reviewed link path no longer matches agent slot',
@@ -611,7 +623,7 @@ async function clearReviewedOrphanLink(
         )
       }
 
-      assertAgentSlotPath(reviewedLink.linkPath, agent.path)
+      assertAgentSlotPath(reviewedLink.linkPath, skillsFolder)
       await assertNotProtected(reviewedLink.linkPath)
 
       let stats: Stats
@@ -668,19 +680,14 @@ async function clearReviewedOrphanLink(
 
 /**
  * Clears one reviewed orphan record without ever calling source-delete paths.
- * @param item - Skill name plus the exact orphan agent links selected in the dialog.
+ * @param item - Skill name plus the exact orphan links selected in the dialog.
  * @returns Per-item cleanup outcome for the dialog summary.
  * @example
- * await clearReviewedOrphanRecord({ skillName: 'abandoned', agents: [{ agentId: 'codex', linkPath: '/Users/me/.codex/skills/abandoned', targetPath: '/Users/me/.agents/skills/abandoned' }] })
+ * await clearReviewedOrphanRecord({ skillName: 'abandoned', links: [{ agentId: 'codex', linkPath: '/Users/me/.codex/skills/abandoned', targetPath: '/Users/me/.agents/skills/abandoned' }] })
  */
-async function clearReviewedOrphanRecord(item: {
-  skillName: SkillName
-  agents: Array<{
-    agentId: AgentId
-    linkPath: AbsolutePath
-    targetPath: AbsolutePath
-  }>
-}): Promise<ClearOrphanSymlinkItemResult> {
+async function clearReviewedOrphanRecord(
+  item: ClearOrphanSymlinksOptions['items'][number],
+): Promise<ClearOrphanSymlinkItemResult> {
   // Hoisted above the try so a mid-loop throw (e.g. source reappears between
   // adjacent agent unlinks) still reports the unlinks already committed to disk.
   const removed: RemovedEntry[] = []
@@ -690,7 +697,7 @@ async function clearReviewedOrphanRecord(item: {
     return await match(blocker)
       .returnType<Promise<ClearOrphanSymlinkItemResult>>()
       .with(null, '', async () => {
-        for (const reviewedLink of item.agents) {
+        for (const reviewedLink of item.links) {
           // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each iteration unlinks a symlink and pushes to the shared removed array; serial run is required so a mid-loop throw still reports the unlinks already committed.
           const entry = await clearReviewedOrphanLink(
             item.skillName,
@@ -718,7 +725,7 @@ async function clearReviewedOrphanRecord(item: {
   } catch (error) {
     const { message, code } = describeError(error)
     // Surface any partial cleanup so the summary mirrors disk state instead of
-    // reporting zero removed when N-1 of N agents already unlinked.
+    // reporting zero removed when N-1 of N links are already gone.
     // removed is RemovedEntry[].
     return {
       skillName: item.skillName,
@@ -1172,11 +1179,11 @@ export function registerSkillsHandlers(): void {
 
   /**
    * Clear reviewed orphan symlinks without calling the source-delete path.
-   * Revalidates the exact agent slots in main so a stale renderer plan cannot
+   * Revalidates the exact links in main so a stale renderer plan cannot
    * delete live source skills or unrelated local folders.
-   * @param options - orphan records and exact agent link paths reviewed by the user
+   * @param options - orphan records and exact link paths reviewed by the user
    * @returns Per-orphan cleanup outcomes with no tombstones
-   * @example clearOrphanSymlinks({ items: [{ skillName: 'abandoned', agents: [...] }] })
+   * @example clearOrphanSymlinks({ items: [{ skillName: 'abandoned', links: [...] }] })
    */
   guardedHandle(
     IPC_CHANNELS.SKILLS_CLEAR_ORPHAN_SYMLINKS,

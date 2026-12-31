@@ -161,7 +161,7 @@ const DESTRUCTIVE_CALLS: Array<{
       items: [
         {
           skillName: 'rex',
-          agents: [
+          links: [
             { agentId: 'cursor', linkPath: rexLink, targetPath: rexPath },
           ],
         },
@@ -171,7 +171,7 @@ const DESTRUCTIVE_CALLS: Array<{
       items: [
         {
           skillName: 'rex',
-          agents: [
+          links: [
             { agentId: 'cursor', linkPath: rexLink, targetPath: rexPath },
           ],
         },
@@ -496,5 +496,80 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
       { name: 'loco' },
       { name: 'rex', isOrphan: true },
     ])
+  })
+
+  // protects=Restore still finds the source link of a missing protected skill; fails_when=the link gets an orphan row or a cleanup removes it; no_claim=links that go through more than one other link
+  test('hides and keeps a source link that waits for a missing protected skill', async () => {
+    // Arrange
+    const sourceLink = join(testHome.sourceDir, 'loco')
+    await fs.symlink(locoPath, sourceLink)
+    await deleteByForce(locoPath)
+    const link = { agentId: null, linkPath: sourceLink, targetPath: locoPath }
+
+    // Act
+    const skills = await invoke('skills:getAll', undefined)
+    const orphanResult = await invoke('skills:clearOrphanSymlinks', {
+      items: [{ skillName: 'loco', links: [link] }],
+    })
+    const slotResult = await invoke('skills:clearBrokenSymlinkSlots', {
+      items: [{ linkName: 'loco', ...link }],
+    })
+
+    // Assert
+    expect(skills).toMatchObject([{ name: 'rex' }])
+    expect(skills).toHaveLength(1)
+    expect(orphanResult).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'EPROTECTED' } }],
+    })
+    expect(slotResult).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'EPROTECTED' } }],
+    })
+    expect(await fs.readlink(sourceLink)).toBe(locoPath)
+  })
+
+  // protects=a dead link that blocks Restore can be removed in the app, without the links Restore needs; fails_when=the refused agent link stops the cleanup first, or Restore still finds something in the way; no_claim=the order in which the window lists the links, its own tests cover that
+  test('frees the place of a missing protected skill from a dead link, so Restore works', async () => {
+    // Arrange
+    await deleteByForce(rexPath)
+    await fs.symlink('/nowhere', rexPath)
+
+    // Act
+    const skills = await invoke('skills:getAll', undefined)
+    const result = await invoke('skills:clearOrphanSymlinks', {
+      items: [
+        {
+          skillName: 'rex',
+          links: [
+            { agentId: null, linkPath: rexPath, targetPath: '/nowhere' },
+            { agentId: 'cursor', linkPath: rexLink, targetPath: rexPath },
+          ],
+        },
+      ],
+    })
+    const { records } = await protection.checkProtection()
+    const rex = records.find(({ skillName }) => skillName === 'rex')
+    if (!rex) throw new Error('rex has no record')
+    await protection.restoreVersion(rex.id, rex.versions[0].id)
+
+    // Assert
+    expect(skills).toMatchObject([
+      { name: 'loco' },
+      {
+        name: 'rex',
+        isOrphan: true,
+        brokenSourceLink: { linkPath: rexPath, targetPath: '/nowhere' },
+      },
+    ])
+    expect(result).toMatchObject({
+      items: [
+        {
+          outcome: 'error',
+          error: { code: 'EPROTECTED' },
+          removed: [{ path: rexPath, kind: 'symlink' }],
+        },
+      ],
+    })
+    expect(await readSkill(rexPath)).toMatchObject({ 'SKILL.md': '# Rex' })
+    expect(await fs.readlink(rexLink)).toBe(rexPath)
   })
 })

@@ -1,4 +1,4 @@
-import { lstat, readdir, stat } from 'fs/promises'
+import { lstat, readdir, realpath, stat } from 'fs/promises'
 import { basename, join } from 'path'
 
 import { match, P } from 'ts-pattern'
@@ -21,6 +21,7 @@ import {
 } from '@/shared/types'
 import type {
   AbsolutePath,
+  BrokenSourceLink,
   FileSizeBytes,
   Skill,
   SkillName,
@@ -266,9 +267,9 @@ function pickGitHubSpellings(
 /**
  * Scan ~/.agents/skills/ and return all installed skills (source + local + orphan)
  *
- * Orphan symlinks (broken symlinks in agent dirs whose source skill no longer
- * exists) are surfaced as `Skill` records with `isSource:false` and per-agent
- * `symlinks[].status:'broken'`. Without this, broken-symlink data never enters
+ * Orphan symlinks (broken symlinks in agent dirs or in the source folder whose
+ * skill no longer exists) are surfaced as `Skill` records with `isSource:false`,
+ * per-agent `symlinks[].status:'broken'` and `brokenSourceLink`. Without this, broken-symlink data never enters
  * the renderer and `HealthWidget` reports 100% even when agents have dangling
  * links — see issue #127.
  *
@@ -347,6 +348,8 @@ export async function scanSkills(): Promise<Skill[]> {
       }
     }
     existing.symlinkCount = countValidSymlinks(existing.symlinks)
+    // The usable skill of an agent does not repair the dead link beside it.
+    existing.brokenSourceLink ??= skill.brokenSourceLink
     // Once a real source or local folder is present, the skill is no longer
     // an orphan in the UI sense — only treat as orphan if every contributing
     // record agreed.
@@ -377,9 +380,14 @@ async function dropRowsOfMissingProtectedSkills(
 ): Promise<void> {
   for (const [slot, skill] of bySlot) {
     if (!skill.isOrphan) continue
-    const links = skill.symlinks
-      .filter(({ status }) => status === 'broken')
-      .map(({ linkPath }) => linkPath)
+    const agentLinks = skill.symlinks.filter(
+      ({ status }) => status === 'broken',
+    )
+    // An orphan can have only the source link. Without it here, "all of no links
+    // are guarded" would be true and take the row out.
+    const links = [skill.brokenSourceLink, ...agentLinks].flatMap(
+      (link) => link?.linkPath ?? [],
+    )
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- orphan rows are normally none; parallel lookups would read the records once per row at the same time.
     // Unreadable records must not empty the whole list. The row stays then, and
     // the main process still refuses to clean up its links.
@@ -617,12 +625,77 @@ async function scanAgentLinkedSymlinks(
   return Array.from(linkedSkillsByName.values())
 }
 
+/** One broken link in the source folder with its name. */
+interface SourceLinkHit extends BrokenSourceLink {
+  name: SkillName
+}
+
 /**
- * Scan all agent directories for orphan symlinks — broken symlinks whose target
- * source skill no longer exists in `~/.agents/skills/`.
+ * Tell whether an agent's folder is the source folder itself, through a link such
+ * as `~/.claude/skills → ~/.agents/skills` or a `CLAUDE_CONFIG_DIR` that points there.
+ * @returns true when the slots of that agent already list every source link.
+ * @example await isSourceFolderAlsoAgentFolder() // => false
+ */
+async function isSourceFolderAlsoAgentFolder(): Promise<boolean> {
+  const readRealPath = async (path: AbsolutePath): Promise<string | null> =>
+    realpath(path).catch(() => null)
+  const [sourceFolder, ...agentFolders] = await Promise.all(
+    [SOURCE_DIR, ...AGENTS.map(({ path }) => path)].map(readRealPath),
+  )
+  return sourceFolder !== null && agentFolders.includes(sourceFolder)
+}
+
+/**
+ * Find links in the source folder whose target is gone. {@link listSourceSkillDirs}
+ * drops them, because for its `SKILL.md` probe they look like a folder that is no
+ * skill. {@link scanOrphanSymlinks} calls it, so they do not disappear.
+ * @param sourceNames - Names the source scan already lists, unreadable ones included.
+ * @returns The broken links, or none when an agent's slots list them already.
+ * @example
+ * await scanBrokenSourceLinks(new Set())
+ * // => [{ name: 'task', linkPath: '/Users/me/.agents/skills/task', targetPath: '/Users/me/dev/task' }]
+ */
+async function scanBrokenSourceLinks(
+  sourceNames: Set<SkillName>,
+): Promise<SourceLinkHit[]> {
+  // The source scan already reports a folder that cannot be read.
+  const entries = await readdir(SOURCE_DIR, { withFileTypes: true }).catch(
+    () => [],
+  )
+  const candidates = entries.filter(
+    (entry) =>
+      entry.isSymbolicLink() &&
+      !entry.name.startsWith('.') &&
+      !sourceNames.has(toSkillName(entry.name)),
+  )
+  const hits = await Promise.all(
+    candidates.map(async (entry): Promise<SourceLinkHit[]> => {
+      const linkPath = toAbsolutePath(join(SOURCE_DIR, entry.name))
+      const [status, targetPath] = await Promise.all([
+        checkSymlinkTargetFromKnownLink(linkPath),
+        readSymlinkTargetIfPresent(linkPath),
+      ])
+      // No target: the link went away while we looked.
+      return status === 'broken' && targetPath
+        ? [{ name: toSkillName(entry.name), linkPath, targetPath }]
+        : []
+    }),
+  )
+  const brokenLinks = hits.flat()
+  // Asked last: it looks at every agent folder, and broken links are rare.
+  if (brokenLinks.length > 0 && (await isSourceFolderAlsoAgentFolder())) {
+    return []
+  }
+  return brokenLinks
+}
+
+/**
+ * Scan the agent directories and the source folder for orphan symlinks — broken
+ * symlinks whose skill no longer exists in `~/.agents/skills/`.
  *
  * Each orphan name collapses into a single `Skill` record whose `symlinks[]`
- * marks every affected agent as `'broken'` and the rest as `'missing'`. Names
+ * marks every affected agent as `'broken'` and the rest as `'missing'`, and whose
+ * `brokenSourceLink` holds the link in the source folder. Names
  * that already exist as source skills are skipped — broken symlinks for live
  * sources are represented inside the source skill's own `symlinks[]`.
  *
@@ -638,33 +711,38 @@ async function scanOrphanSymlinks(
   // Phase 1 — collect (agent, name, linkPath) tuples for every broken symlink
   // across all AGENTS in parallel. `entry.isSymbolicLink()` already proved
   // these are symlinks, so the fast-path checker skips the redundant lstat.
-  const brokenLinks = (await scanAgentSymlinkStatusHits(sourceNames)).filter(
-    (hit) => hit.status === 'broken',
-  )
+  const [agentHits, brokenSourceLinks] = await Promise.all([
+    scanAgentSymlinkStatusHits(sourceNames),
+    scanBrokenSourceLinks(sourceNames),
+  ])
+  const brokenLinks = agentHits.filter((hit) => hit.status === 'broken')
 
   // Phase 2 — group by name; first sighting builds the full per-agent
   // template (every agent 'missing'), subsequent sightings flip that agent's
   // slot to 'broken'. Single branch, no existing/new split.
   const orphansByName = new Map<SkillName, Skill>()
-  for (const { agent, name, linkPath, targetPath } of brokenLinks) {
-    let skill = orphansByName.get(name)
-    if (!skill) {
-      skill = {
-        name,
-        description: 'Orphan symlink — source skill no longer exists',
-        path: linkPath,
-        symlinkCount: toSymlinkCount(0),
-        symlinks: createMissingSymlinkSlots(name),
-        isSource: false,
-        isOrphan: true,
-      }
-      orphansByName.set(name, skill)
+  const getOrphan = (name: SkillName, linkPath: AbsolutePath): Skill => {
+    const orphan = orphansByName.get(name) ?? {
+      name,
+      description: 'Orphan symlink — source skill no longer exists',
+      path: linkPath,
+      symlinkCount: toSymlinkCount(0),
+      symlinks: createMissingSymlinkSlots(name),
+      isSource: false,
+      isOrphan: true,
     }
-    updateAgentSymlinkSlot(skill, agent.id, {
+    orphansByName.set(name, orphan)
+    return orphan
+  }
+  for (const { agent, name, linkPath, targetPath } of brokenLinks) {
+    updateAgentSymlinkSlot(getOrphan(name, linkPath), agent.id, {
       status: 'broken',
       linkPath,
       targetPath,
     })
+  }
+  for (const { name, linkPath, targetPath } of brokenSourceLinks) {
+    getOrphan(name, linkPath).brokenSourceLink = { linkPath, targetPath }
   }
 
   return Array.from(orphansByName.values())
