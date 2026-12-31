@@ -1310,6 +1310,50 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(toFolderBehindLink)).toBe(true)
     })
 
+    // protects=no cleanup removes a link that Restore would make work again; fails_when=only links to the folder itself wait, so a link to a skill inside of it is offered; no_claim=links that were removed before, no record has them
+    test('a link into a missing skill waits for it, and only while the skill is missing', async () => {
+      // Arrange
+      await protectRex()
+      const intoSkill = join(testHome.cursorDir, 'nested')
+      const intoNeighbour = join(testHome.cursorDir, 'neighbour')
+      await fs.symlink(join(rexPath, 'skills', 'nested'), intoSkill)
+      await fs.symlink(`${rexPath}-old/skills/nested`, intoNeighbour)
+
+      // Act
+      const whileThere = await isGuarded(intoSkill)
+      await deleteByForce(rexPath)
+      const whileMissing = await isGuarded(intoSkill)
+
+      // Assert: the skill has no such folder, so its link is dead while rex is there.
+      expect(whileThere).toBe(false)
+      expect(whileMissing).toBe(true)
+      expect(await isGuarded(intoNeighbour)).toBe(false)
+    })
+
+    // protects=a link that Restore cannot repair can be cleaned; fails_when=`..` is taken off the text behind a folder that is not there; no_claim=the scan, it asks the same function
+    test('a link that macOS cannot follow after Restore either does not wait', async () => {
+      // Arrange
+      await protectRex()
+      const linkPath = join(testHome.cursorDir, 'rex')
+      await fs.symlink(`${testHome.sourceDir}/nobody/../rex`, linkPath)
+
+      // Act & Assert
+      expect(await isGuarded(linkPath)).toBe(false)
+      await deleteByForce(rexPath)
+      expect(await isGuarded(linkPath)).toBe(false)
+    })
+
+    test('a relative link waits also when the whole skills folder is gone', async () => {
+      // Arrange
+      await protectRex()
+      const linkPath = join(testHome.cursorDir, 'rex')
+      await fs.symlink('../../.agents/skills/rex', linkPath)
+      await deleteByForce(testHome.sourceDir)
+
+      // Act & Assert
+      expect(await isGuarded(linkPath)).toBe(true)
+    })
+
     test('links that go round in a circle never stop a clean-up', async () => {
       // Arrange
       await protectRex()
