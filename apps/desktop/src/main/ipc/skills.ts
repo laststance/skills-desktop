@@ -28,7 +28,7 @@ import {
 import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { runLockWrite } from '@/main/services/skillLockService'
 import { scanSkills } from '@/main/services/skillScanner'
-import { isValidSkillDir, probeSkillDir } from '@/main/services/skillValidation'
+import { isValidSkillDir } from '@/main/services/skillValidation'
 import { resolveRawSymlinkTarget } from '@/main/services/symlinkChecker'
 import {
   moveToTrash,
@@ -557,6 +557,30 @@ async function clearReviewedBrokenSymlinkSlot(item: {
 }
 
 /**
+ * Tell whether an agent's own folder has a usable skill, by the rules of the scan.
+ * With other rules {@link findOrphanCleanupBlocker} would refuse an orphan that every
+ * new scan shows again. A folder that cannot be opened has none, as in the scan.
+ * @param agentPath - Skills folder of the agent.
+ * @param skillName - Exact name: on most Macs a look for `Foo` finds `foo` too.
+ * @returns true for a real folder with that name and a `SKILL.md`.
+ * @example await hasUsableSkill('/Users/me/.codex/skills', 'task') // => false
+ */
+async function hasUsableSkill(
+  agentPath: AbsolutePath,
+  skillName: SkillName,
+): Promise<boolean> {
+  try {
+    const names = await fs.readdir(agentPath)
+    if (!names.some((name) => name === skillName)) return false
+    const skillPath = toAbsolutePath(join(agentPath, skillName))
+    const stats = await fs.lstat(skillPath)
+    return stats.isDirectory() && (await isValidSkillDir(skillPath))
+  } catch {
+    return false
+  }
+}
+
+/**
  * Finds live filesystem entries that make orphan-only cleanup unsafe for one skill name.
  * @param skillName - Agent-side skill directory name selected in the cleanup dialog.
  * @returns Null when no agent has a usable skill of that name; otherwise a user-facing stale-plan reason.
@@ -578,32 +602,9 @@ async function findOrphanCleanupBlocker(
   }
 
   for (const agent of AGENTS) {
-    const agentSkillPath = toAbsolutePath(join(agent.path, skillName))
-    try {
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- short-circuiting probe over AGENTS: returns the first agent's blocker and continues otherwise, so parallelizing would lose first-blocker-wins ordering and early-exit.
-      if (!(await fs.lstat(agentSkillPath)).isDirectory()) continue
-      const probe = await probeSkillDir(agentSkillPath)
-      // The scan calls a skill an orphan beside a folder without SKILL.md, so the
-      // cleanup must not refuse it for that folder.
-      if (probe === 'not-a-skill') continue
-      // The exact name, as in the scan: on most Macs a look for `Foo` finds `foo` too.
-      const names = await fs.readdir(agent.path)
-      if (!names.includes(skillName)) continue
-      return match(probe)
-        .with(
-          'valid',
-          () =>
-            `${agent.name} has a local skill folder. Rescan before cleanup.`,
-        )
-        .with(
-          'unreadable',
-          () =>
-            `Cannot verify ${agent.name}: SKILL.md of ${skillName} cannot be read.`,
-        )
-        .exhaustive()
-    } catch (error) {
-      if (isMissingPathError(error)) continue
-      return `Cannot verify ${agent.name}: ${extractErrorMessage(error)}`
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- short-circuiting probe over AGENTS: returns the first agent's blocker and continues otherwise, so parallelizing would lose first-blocker-wins ordering and early-exit.
+    if (await hasUsableSkill(agent.path, skillName)) {
+      return `${agent.name} has a local skill folder. Rescan before cleanup.`
     }
   }
 

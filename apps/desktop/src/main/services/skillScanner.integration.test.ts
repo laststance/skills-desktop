@@ -2,6 +2,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -178,6 +179,27 @@ test('an agent folder that is a link to the source folder reports a dead link on
     symlinks: [{ status: 'broken', linkPath: join(agent, 'dead') }],
   })
   expect(skills[0].brokenSourceLink).toBeUndefined()
+})
+
+// protects=the files of a linked skill come from where the link leads; fails_when=the path shown and read is another folder, so the skill has no description; no_claim=links without `..`
+test('a skill linked through a linked folder shows its own files', async () => {
+  // Arrange
+  mkdirSync(join(home, 'other', 'inner'), { recursive: true })
+  installFixture(join(home, 'other'), 'task', 'Task')
+  mkdirSync(join(home, 'base'))
+  symlinkSync(join(home, 'other', 'inner'), join(home, 'base', 'alias'))
+  symlinkSync(`${home}/base/alias/../task`, join(agent, 'task'))
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({
+    name: 'task',
+    description: 'A QA fixture',
+    path: join(realpathSync(home), 'other', 'task'),
+  })
 })
 
 // protects=a link that works is never offered for cleanup; fails_when=`..` in the link is taken off the text before the folder link in front of it is followed, as path.resolve does; no_claim=links in agent folders, they use the same check

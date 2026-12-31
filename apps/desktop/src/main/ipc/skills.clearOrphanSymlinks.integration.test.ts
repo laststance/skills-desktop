@@ -525,10 +525,14 @@ describe('skills:clearOrphanSymlinks handler', () => {
     expect(await readdir(otherCase)).toEqual(['SKILL.md'])
   })
 
-  // protects=an agent folder that cannot be listed does not stop the cleanup of a link in another folder; fails_when=every orphan cleanup answers "Cannot verify"; no_claim=a run as root, which can list every folder
-  test.skipIf(process.getuid?.() === 0)(
-    'removes a dead source link while another agent folder cannot be listed',
-    async () => {
+  // protects=an agent folder without rights does not stop the cleanup of a link in another folder; fails_when=every orphan cleanup answers "Cannot verify"; no_claim=a run as root, which can open every folder
+  test.skipIf(process.getuid?.() === 0).each([
+    { access: 'only be searched', mode: 0o111 },
+    { access: 'only be listed', mode: 0o444 },
+    { access: 'not be opened', mode: 0o000 },
+  ])(
+    'removes a dead source link while another agent folder can $access',
+    async ({ mode }) => {
       // Arrange
       const sourceDir = join(tempHome, '.agents', 'skills')
       const closedFolder = join(tempHome, '.codex', 'skills')
@@ -537,8 +541,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
       await mkdir(sourceDir, { recursive: true })
       await mkdir(closedFolder, { recursive: true })
       await symlink(targetPath, linkPath)
-      // Entries can be looked up by name, but not listed.
-      await chmod(closedFolder, 0o111)
+      await chmod(closedFolder, mode)
       const { registerSkillsHandlers } = await import('./skills')
       registerSkillsHandlers()
       const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
@@ -669,6 +672,47 @@ describe('skills:clearOrphanSymlinks handler', () => {
       items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
     })
     expect(await readlink(linkPath)).toBe(`${tempHome}/base/alias/../data`)
+  })
+
+  // protects=a link that leads somewhere else than the reviewed one stays, also when the text of both ends at the same path; fails_when=the two targets are compared as text; no_claim=a change during the last file operation
+  test('keeps a link that goes through a linked folder to another place than reviewed', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const linkPath = join(sourceDir, 'task')
+    const reviewedTarget = join(tempHome, 'base', 'task')
+    const replacement = `${tempHome}/base/alias/../task`
+    await mkdir(sourceDir, { recursive: true })
+    await mkdir(join(tempHome, 'other', 'inner'), { recursive: true })
+    await mkdir(reviewedTarget, { recursive: true })
+    await symlink(
+      join(tempHome, 'other', 'inner'),
+      join(tempHome, 'base', 'alias'),
+    )
+    await symlink(replacement, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearBrokenSymlinkSlots')
+
+    // Act
+    const result = await handler(
+      {},
+      {
+        items: [
+          {
+            agentId: null,
+            linkName: 'task',
+            linkPath,
+            targetPath: reviewedTarget,
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
+    })
+    expect(await readlink(linkPath)).toBe(replacement)
   })
 
   // protects=only the link the user saw is removed; fails_when=another dead link that took its place goes; no_claim=nothing about the list in the window

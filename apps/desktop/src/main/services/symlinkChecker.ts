@@ -1,5 +1,5 @@
 import { lstat, readlink, access, realpath } from 'fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'path'
+import { dirname, isAbsolute, join } from 'path'
 
 import { match, P } from 'ts-pattern'
 
@@ -254,30 +254,45 @@ export async function readSymlinkTargetIfPresent(
 }
 
 /**
- * Resolve readlink's raw target exactly as the OS does when parent dirs include symlinks.
+ * Resolve readlink's raw target as the OS does, also when folders on the way are links.
+ * `path.resolve` takes `alias/..` off the text, but the OS goes up from where `alias`
+ * leads. Cleanup compares these paths, so two links to different places must never
+ * get the same one. Folders keep their name as long as no `..` follows them.
  * @param linkPath - Logical path to the symlink being inspected.
  * @param target - Raw `readlink` target, absolute or relative.
  * @returns Absolute target path anchored at the physical symlink parent.
  * @example
  * resolveRawSymlinkTarget('/home/me/.config/devin/skills/foo', '../../../../.agents/skills/foo')
  * // => '/home/me/.agents/skills/foo' when `.config` points into dotfiles
+ * @example
+ * resolveRawSymlinkTarget('/home/me/.agents/skills/foo', '/base/alias/../foo')
+ * // => '/other/foo' when `/base/alias` points to `/other/inner`
  */
 export async function resolveRawSymlinkTarget(
   linkPath: AbsolutePath,
   target: RawSymlinkTarget,
 ): Promise<AbsolutePath> {
-  if (isAbsolute(target)) {
-    return toAbsolutePath(resolve(target))
-  }
-  const physicalParent = await realpath(dirname(linkPath))
-  return toAbsolutePath(resolve(physicalParent, target))
+  const start = isAbsolute(target) ? '/' : await realpath(dirname(linkPath))
+  // `isPhysical` is true while no folder on the way can be a link we have not followed.
+  const { path } = await target.split('/').reduce(
+    async (before, segment) => {
+      const { path, isPhysical } = await before
+      if (segment === '' || segment === '.') return { path, isPhysical }
+      if (segment !== '..') {
+        return { path: join(path, segment), isPhysical: false }
+      }
+      const folder = isPhysical ? path : await realpath(path).catch(() => path)
+      return { path: dirname(folder), isPhysical: true }
+    },
+    Promise.resolve({ path: start, isPhysical: true }),
+  )
+  return toAbsolutePath(path)
 }
 
 /**
  * Shared core of every symlink status: let the OS follow the link and see whether it arrives.
- * A path that we resolve ourselves can differ from the one the OS takes: with
- * `alias/../data` the text loses `alias`, while the OS first goes to where `alias`
- * leads. A working link would then look broken, and cleanup would remove it.
+ * It asks about the link and not about a path that we worked out, because a mistake
+ * there would make a working link look broken, and cleanup would remove it.
  * @param linkPath - Path that is known to be a symlink.
  * @returns `valid` when target exists, `broken` when missing, or `inaccessible` when probing is unsafe.
  * @throws When the link went away since the caller saw it.
