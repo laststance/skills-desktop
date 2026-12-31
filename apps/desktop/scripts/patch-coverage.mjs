@@ -16,8 +16,9 @@ import { join, resolve } from 'node:path'
 
 const desktop = resolve(import.meta.dirname, '..')
 const git = (...args) =>
+  // Without quotePath=false git prints a name like `日本語.ts` as escaped bytes.
   // A large branch has a diff of several megabytes.
-  execFileSync('git', args, {
+  execFileSync('git', ['-c', 'core.quotePath=false', ...args], {
     cwd: desktop,
     encoding: 'utf8',
     maxBuffer: Infinity,
@@ -73,8 +74,10 @@ function changedLines() {
     'diff',
     '-U0',
     '--relative',
-    // The settings of the user can change the prefix, the color and the program.
-    ...['--dst-prefix=b/', '--no-color', '--no-ext-diff'],
+    // The settings of the user can add unchanged lines between two changes, and
+    // change the prefix, the color and the program.
+    ...['--inter-hunk-context=0', '--dst-prefix=b/', '--no-color'],
+    '--no-ext-diff',
     ...[base, '--', 'src'],
   )
   for (const line of diff.split('\n')) {
