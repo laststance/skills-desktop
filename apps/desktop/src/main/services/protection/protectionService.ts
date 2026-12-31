@@ -9,6 +9,7 @@ import type { FileDigest } from '@/main/services/protection/digests'
 import { toRawSymlinkTarget } from '@/main/services/rawSymlinkTarget'
 import { toSkillFolderName } from '@/main/services/skillManager/skillLayout'
 import type { SkillFolderName } from '@/main/services/skillManager/skillLayout'
+import { resolveRawSymlinkTarget } from '@/main/services/symlinkChecker'
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
 import { fsyncPathOrThrow } from '@/main/utils/fsyncPath'
@@ -257,12 +258,19 @@ function leadsNowhere(error: unknown): boolean {
  * not, a guard too many is the smaller mistake.
  */
 function isSamePlace(one: AbsolutePath, other: AbsolutePath): boolean {
-  const fold = (path: AbsolutePath): string =>
-    path.normalize('NFC').toLowerCase()
-  return fold(one) === fold(other)
+  return foldPath(one) === foldPath(other)
 }
 
-/** Find the record whose folder belongs to a place, also after the skills folder moved. */
+/** The spelling that all names of one place share, for {@link isSamePlace}. */
+function foldPath(path: AbsolutePath): string {
+  return path.normalize('NFC').toLowerCase()
+}
+
+/**
+ * Find the record whose folder belongs to a place, also after the skills folder moved.
+ * A place inside of the folder belongs to it only while the folder is missing: with the
+ * folder there, Restore would not bring that place back.
+ */
 async function findByPlace(
   place: AbsolutePath,
   records: readonly ProtectionRecord[],
@@ -271,8 +279,9 @@ async function findByPlace(
     const { realParent, scannedParent, folderName } = record
     const parents = [realParent, scannedParent]
     // react-doctor-disable-next-line react-doctor/async-await-in-loop -- two lookups per record, and only for a path that leads nowhere.
-    // isFree() is boolean.
-    await match(await isFree(toAbsolutePath(join(realParent, folderName))))
+    const isMissing = await isFree(toAbsolutePath(join(realParent, folderName)))
+    // isMissing is boolean.
+    await match(isMissing)
       .with(true, async () => {
         // Only then it can be the folder that moved along with its skills folder.
         parents.push(
@@ -291,9 +300,13 @@ async function findByPlace(
       })
       .with(false, async () => undefined)
       .exhaustive()
-    const isPlace = parents.some((parent) =>
-      isSamePlace(place, toAbsolutePath(join(parent, folderName))),
-    )
+    const isPlace = parents.some((parent) => {
+      const folder = toAbsolutePath(join(parent, folderName))
+      return (
+        isSamePlace(place, folder) ||
+        (isMissing && foldPath(place).startsWith(`${foldPath(folder)}/`))
+      )
+    })
     if (isPlace) return record
   }
   return undefined
@@ -308,12 +321,15 @@ async function matchMissingFolder(
   records: readonly ProtectionRecord[],
   hopsLeft = MAX_LINK_HOPS,
 ): Promise<ProtectionRecord | null> {
-  // The whole skills folder can be gone. Then the path itself has to do.
-  const place = await resolveParent(path).catch((error: unknown) => {
+  // The whole skills folder can be gone. Then the path itself has to do, without the
+  // `..` that macOS can follow. One that it cannot follow stays, so nothing matches it.
+  const place = await resolveParent(path).catch(async (error: unknown) => {
     // leadsNowhere(error) is boolean.
     return match(leadsNowhere(error))
-      .with(true, () => toAbsolutePath(resolve(path)))
-      .with(false, () => {
+      .with(true, async () =>
+        resolveRawSymlinkTarget(path, toRawSymlinkTarget(path)),
+      )
+      .with(false, async () => {
         throw error
       })
       .exhaustive()
