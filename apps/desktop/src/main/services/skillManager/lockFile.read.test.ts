@@ -3,7 +3,15 @@ import { rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest'
 
 // Stamped synchronously at module load: `main/constants` computes SOURCE_DIR
 // from homedir() at import time, so the mocked home must exist before the
@@ -57,6 +65,10 @@ afterEach(async () => {
     if (entry === 'skills') continue
     await rm(join(agentsDir, entry), { recursive: true, force: true })
   }
+})
+
+afterAll(async () => {
+  await rm(sharedHome, { recursive: true, force: true })
 })
 
 describe('readSkillLock with torn recovery evidence', () => {

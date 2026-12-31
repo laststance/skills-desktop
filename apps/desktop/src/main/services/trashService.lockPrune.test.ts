@@ -3,7 +3,7 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { tombstoneId } from '@/shared/types'
 
@@ -85,6 +85,10 @@ beforeEach(async () => {
   queuePruneMock.mockReset()
   resolveLockKeyMock.mockReset()
   resolveLockKeyMock.mockResolvedValue(null)
+})
+
+afterAll(async () => {
+  await rm(sharedHome, { recursive: true, force: true })
 })
 
 describe('evict lock-prune hook', () => {
