@@ -535,8 +535,8 @@ export interface Skill {
   /**
    * `true` when every entry in `symlinks` is broken/missing AND no real local
    * folder exists for the skill — i.e. the skill is gone but links to it are left,
-   * in agent folders or in `~/.agents/skills/`. Set by `scanOrphanSymlinks`; the renderer reads it
-   * to gate delete/unlink buttons (see issue #127, cleanup flow #71).
+   * in agent folders or in `~/.agents/skills/`. Set by `scanOrphanSymlinks`; the
+   * renderer reads it to gate delete/unlink buttons (see issue #127, cleanup flow #71).
    */
   isOrphan: boolean
   /**

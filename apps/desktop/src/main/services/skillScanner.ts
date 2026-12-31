@@ -269,9 +269,9 @@ function pickGitHubSpellings(
  *
  * Orphan symlinks (broken symlinks in agent dirs or in the source folder whose
  * skill no longer exists) are surfaced as `Skill` records with `isSource:false`,
- * per-agent `symlinks[].status:'broken'` and `brokenSourceLink`. Without this, broken-symlink data never enters
- * the renderer and `HealthWidget` reports 100% even when agents have dangling
- * links — see issue #127.
+ * per-agent `symlinks[].status:'broken'` and `brokenSourceLink`. Without this,
+ * broken-symlink data never enters the renderer and `HealthWidget` reports 100%
+ * even when links dangle — see issues #127 and #537.
  *
  * Group by installed slot, with precedence source > local > linked > orphan. A live source slot
  * never becomes an orphan record (broken agent links for live source
