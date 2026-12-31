@@ -260,7 +260,7 @@ A skill with a folder in two places has a record for each. While only some are p
 
 **Backups** — `<userData>/protected-skills/<skill name>-<short id>/` holds `record.json` and `versions/`. The app keeps the first version and the 5 newest different ones, and applies the limit only when a check finds the skill `Protected`. After Unprotect they stay for 30 days. Restore saves the current files as a version first. The record names the restored version until the end, so Repair, Unprotect and a second Protect finish a Restore that was stopped.
 
-**In the app** — Delete, Unlink, the bulk actions, the agent folder delete, both symlink cleanups and the lock prune keep protected skills, links to them, and links that wait for a missing one. A refused delete has the code `EPROTECTED`.
+**In the app** — Delete, Unlink, the bulk actions, the agent folder delete, both symlink cleanups and the lock prune keep protected skills, links to them, and links that wait for a missing one. A link that leads into a missing skill, for example to a skill in one of its folders, waits for it too. A refused delete has the code `EPROTECTED`.
 
 ### Orphan Skill Cleanup
 

@@ -1310,6 +1310,80 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       expect(await isGuarded(toFolderBehindLink)).toBe(true)
     })
 
+    // protects=no cleanup removes a link that Restore would make work again; fails_when=only links to the folder itself wait, so a link to a skill inside of it is offered; no_claim=links that were removed before, no record has them
+    test('a link into a missing skill waits for it, and only while the skill is missing', async () => {
+      // Arrange
+      await protectRex()
+      const intoSkill = join(testHome.cursorDir, 'nested')
+      const intoNeighbour = join(testHome.cursorDir, 'neighbour')
+      await fs.symlink(join(rexPath, 'skills', 'nested'), intoSkill)
+      await fs.symlink(`${rexPath}-old/skills/nested`, intoNeighbour)
+
+      // Act
+      const whileThere = await isGuarded(intoSkill)
+      await deleteByForce(rexPath)
+      const whileMissing = await isGuarded(intoSkill)
+
+      // Assert: the skill has no such folder, so its link is dead while rex is there.
+      expect(whileThere).toBe(false)
+      expect(whileMissing).toBe(true)
+      expect(await isGuarded(intoNeighbour)).toBe(false)
+    })
+
+    test('a link waits for a missing skill also when it goes there through other links', async () => {
+      // Arrange: `.claude/skills/rex` leads to rex, and `alias` to the folder of rex.
+      await protectRex()
+      const alias = join(testHome.home, 'alias')
+      const throughSkillLink = join(testHome.claudeDir, 'nested')
+      const throughAlias = join(testHome.cursorDir, 'nested')
+      await fs.symlink(rexPath, join(testHome.claudeDir, 'rex'))
+      await fs.symlink('rex/skills/nested', throughSkillLink)
+      await fs.symlink(testHome.sourceDir, alias)
+      await fs.symlink(join(alias, 'rex', 'skills', 'nested'), throughAlias)
+      await deleteByForce(rexPath)
+
+      // Act & Assert
+      expect(await isGuarded(throughSkillLink)).toBe(true)
+      expect(await isGuarded(throughAlias)).toBe(true)
+    })
+
+    // protects=a link that stays dead can be cleaned while nothing is missing; fails_when=the skill counts as missing because its skills folder has another path now; no_claim=links to the skill itself, the test about the moved folder has them
+    test('a dead link into a skill whose skills folder moved does not wait', async () => {
+      // Arrange
+      const before = join(testHome.home, 'before')
+      const after = join(testHome.home, 'after')
+      await fs.rename(testHome.sourceDir, before)
+      await fs.symlink(before, testHome.sourceDir)
+      await protectRex()
+      await fs.rename(before, after)
+      await fs.rm(testHome.sourceDir)
+      await fs.symlink(after, testHome.sourceDir)
+      const linkPath = join(testHome.cursorDir, 'nested')
+      await fs.symlink(join(rexPath, 'skills', 'nested'), linkPath)
+
+      // Act & Assert
+      expect(await isGuarded(linkPath)).toBe(false)
+    })
+
+    // protects=Restore brings back the skills folder too, so every way to write a link through it works again; fails_when=a `..` behind the missing folder makes the link look unrelated; no_claim=a link through a folder that never comes back, it waits too
+    test.each([
+      '../../.agents/skills/rex',
+      '../../.agents/skills/../skills/rex',
+      '../../.agents/skills/rex/../rex/docs',
+    ])(
+      'the link %s waits also when the whole skills folder is gone',
+      async (target) => {
+        // Arrange
+        await protectRex()
+        const linkPath = join(testHome.cursorDir, 'rex')
+        await fs.symlink(target, linkPath)
+        await deleteByForce(testHome.sourceDir)
+
+        // Act & Assert
+        expect(await isGuarded(linkPath)).toBe(true)
+      },
+    )
+
     test('links that go round in a circle never stop a clean-up', async () => {
       // Arrange
       await protectRex()
@@ -1319,10 +1393,13 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       await fs.symlink(two, one)
       await fs.symlink(one, two)
       await fs.symlink(join(one, 'rex'), through)
+      const deepThrough = join(testHome.cursorDir, 'deep-through')
+      await fs.symlink(join(one, 'skills', 'nested'), deepThrough)
 
       // Act & Assert
       expect(await isGuarded(one)).toBe(false)
       expect(await isGuarded(through)).toBe(false)
+      expect(await isGuarded(deepThrough)).toBe(false)
     })
 
     test('the guard follows a skills folder that moved, before any check has seen it', async () => {

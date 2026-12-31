@@ -72,6 +72,7 @@
 - Skill Stats no longer counts a skill folder of one agent as linked when a dead link has the same name.
 - Symlink Health counts only links. Before, a real skill folder of an agent counted as a working link, so the percentage was too high. With no links at all the widget shows `—`.
 - Symlink Health no longer lists an agent link that waits for a missing protected skill while another agent has a skill with the same name. Before, every cleanup of that link failed.
+- No cleanup offers a link that leads into a missing protected skill, such as a link to a skill in one of its folders. Before, the cleanup could remove the link, and Restore did not bring it back.
 - After a partly done cleanup the app says for each link why it stayed. Before, it showed the reason of the first one for all.
 - A bookmark still finds its skill when a dead link has the name of the skill. Before, the bookmark said `Not installed`.
 - A cleanup removes only links that are directly in a skills folder. Before, a damaged window could send a path that led out of the folder through a linked skill, and the app removed a dead link there.

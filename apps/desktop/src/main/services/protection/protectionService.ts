@@ -301,23 +301,26 @@ async function findByPlace(
 
 /**
  * Find the missing folder that a path waits for. It goes from link to link, because
- * one of them can be a recorded one, or the last can lead to the place of the folder.
+ * one of them can be a recorded one, or the last can lead to the place of the folder or
+ * into it.
  */
 async function matchMissingFolder(
   path: AbsolutePath,
   records: readonly ProtectionRecord[],
   hopsLeft = MAX_LINK_HOPS,
 ): Promise<ProtectionRecord | null> {
-  // The whole skills folder can be gone. Then the path itself has to do.
-  const place = await resolveParent(path).catch((error: unknown) => {
+  const reached = await resolveParent(path).catch((error: unknown) => {
     // leadsNowhere(error) is boolean.
     return match(leadsNowhere(error))
-      .with(true, () => toAbsolutePath(resolve(path)))
+      .with(true, () => null)
       .with(false, () => {
         throw error
       })
       .exhaustive()
   })
+  // The whole skills folder can be gone. Then the path itself has to do, also with a
+  // `..` that nobody can follow now: Restore can bring back the folder in front of it.
+  const place = reached ?? toAbsolutePath(resolve(path))
   const target = await fs
     .readlink(path)
     .then(toRawSymlinkTarget)
@@ -337,7 +340,14 @@ async function matchMissingFolder(
       ),
     )
     .exhaustive()
-  if (record || target === null || hopsLeft === 0) return record ?? null
+  if (record || hopsLeft === 0) return record ?? null
+  if (target === null) {
+    // Nothing is here. While the folder around it is gone too, the path waits for that
+    // one: a link to a skill inside of a missing skill works again after Restore.
+    return reached
+      ? null
+      : matchMissingFolder(toAbsolutePath(dirname(path)), records, hopsLeft)
+  }
   // Not `resolve`: it takes `..` off the text, and a folder on the way can be a link.
   const next = isAbsolute(target) ? target : `${dirname(place)}/${target}`
   // `link/.` means the folder behind the link, so the link itself is the next step.
