@@ -269,8 +269,15 @@ export function buildDeletedSkills({
           .with({ outcome: 'error' }, (item) => {
             // Each link of an orphan can stay for another reason.
             if (item.failedLinks) {
-              return item.failedLinks.map(({ linkPath, error }) => ({
-                paths: [linkPath],
+              // Two agents can share one folder, and then one link comes twice.
+              const errorByPath = new Map(
+                item.failedLinks.map(({ linkPath, error }) => [
+                  linkPath,
+                  error,
+                ]),
+              )
+              return [...errorByPath].map(([path, error]) => ({
+                paths: [path],
                 skillName: item.skillName,
                 error,
               }))

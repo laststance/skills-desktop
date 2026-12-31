@@ -1320,14 +1320,18 @@ describe('selectBookmarksWithInstallStatus', () => {
         },
         { ...makeSkill('task', 'claude-code'), isOrphan: true },
       ],
-      bookmarks: [makeBookmark('task', '')],
+      // v0.43.1 saved the folder name while the dead link was there.
+      bookmarks: [makeBookmark('task', ''), makeBookmark('renamed-dir', '')],
     })
 
     // Act
-    const [bookmark] = selectBookmarksWithInstallStatus(state as never)
+    const bookmarks = selectBookmarksWithInstallStatus(state as never)
 
     // Assert
-    expect(bookmark.installStatus).toBe('installed')
+    expect(bookmarks.map(({ installStatus }) => installStatus)).toEqual([
+      'installed',
+      'installed',
+    ])
   })
 
   test('shows an empty bookmarks list when nothing is bookmarked', () => {

@@ -352,6 +352,11 @@ describe('deleted skills', () => {
           error: isProtected,
           failedLinks: [
             { linkPath: sourceLink, error: isProtected },
+            // Claude Code and Codex can share one folder, so one link has two owners.
+            {
+              linkPath: codexLink,
+              error: { message: 'Permission denied', code: 'EACCES' },
+            },
             {
               linkPath: codexLink,
               error: { message: 'Permission denied', code: 'EACCES' },

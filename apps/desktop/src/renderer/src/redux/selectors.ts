@@ -706,7 +706,8 @@ export const selectSourceFilterViewModel = createSelector(
 )
 
 /**
- * Index the scanner's occupied skill names for bookmarks.
+ * Index the scanner's occupied skill names for bookmarks. A skill that shows its folder
+ * name is found by that name too, because v0.43.1 and older saved bookmarks under it.
  * A dangling agent link alone does not establish an installation.
  * @example selectInstalledSkillsByName(state).get(bookmark.name)
  */
@@ -716,7 +717,10 @@ const selectInstalledSkillsByName = createSelector(
     new Map(
       skills
         .filter((skill) => !skill.isOrphan)
-        .map((skill) => [getBookmarkName(skill), skill]),
+        .flatMap((skill) => [
+          [skill.name, skill],
+          [getBookmarkName(skill), skill],
+        ]),
     ),
 )
 

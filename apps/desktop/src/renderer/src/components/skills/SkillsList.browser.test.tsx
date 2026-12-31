@@ -731,6 +731,57 @@ describe('personal bookmark categories in Installed', () => {
       expect(store.getState().ui.installedCategoryFilter).toBe(filter)
     },
   )
+
+  // protects=keyboard focus stays in the list next to a skill that shows its folder name; fails_when=the next card is looked up under a name that its category button does not have; no_claim=the scan that sets the title
+  test('keyboard focus goes to the next card also when that card is bookmarked under its title', async () => {
+    // Arrange
+    const { store, screen } = await renderCollection(['alpha', 'renamed-dir'])
+    const { addBookmark } = await import('../../redux/slices/bookmarkSlice')
+    const { setBookmarkCategoryFilter } =
+      await import('../../redux/slices/uiSlice')
+    const { fetchSkills } = await import('../../redux/slices/skillsSlice')
+    store.dispatch(
+      fetchSkills.fulfilled(
+        store
+          .getState()
+          .skills.items.map((skill) =>
+            skill.name === 'renamed-dir'
+              ? { ...skill, title: toSkillName('task') }
+              : skill,
+          ),
+        'with-title',
+      ),
+    )
+    for (const name of ['alpha', 'task']) {
+      store.dispatch(
+        addBookmark({
+          name: toSkillName(name),
+          repo: '',
+          url: toHttpUrl('https://example.test'),
+        }),
+      )
+    }
+    store.dispatch(
+      setBookmarkCategoryFilter({ surface: 'installed', id: 'uncategorized' }),
+    )
+    const remove = screen.getByRole('button', {
+      name: 'Remove bookmark from alpha',
+    })
+    await expect.element(remove).toBeVisible()
+
+    // Act
+    ;(remove.element() as HTMLElement).focus()
+    await userEvent.keyboard('{Enter}')
+
+    // Assert
+    await expect
+      .poll(() =>
+        document.activeElement
+          ?.closest('[data-skill-name]')
+          ?.getAttribute('data-skill-name'),
+      )
+      .toBe('renamed-dir')
+  })
 })
 
 describe('SkillsList global card spacing', () => {

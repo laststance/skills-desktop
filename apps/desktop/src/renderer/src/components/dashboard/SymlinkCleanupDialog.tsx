@@ -27,6 +27,7 @@ import type {
 } from '@/renderer/src/components/dashboard/utils/buildSymlinkCleanupPlan'
 import {
   describeLinkOwners,
+  describeRowFailure,
   doesFreshItemMatchReviewedItem,
   isRestOfReviewedItem,
 } from '@/renderer/src/components/dashboard/utils/cleanupItemHelpers'
@@ -371,7 +372,7 @@ function collectFailedRows(params: {
     if (item.outcome !== 'error') continue
     const itemId = createOrphanCleanupItemId(item.skillName)
     failedItemIds.push(itemId)
-    rowErrors[itemId] = item.error.message
+    rowErrors[itemId] = describeRowFailure(item)
   }
 
   for (const { agentId, result } of params.unlinkResults) {
@@ -1598,7 +1599,10 @@ const CleanupRow = function CleanupRow({
         match(error)
           .with(undefined, '', () => null)
           .with(P.string, (error) => (
-            <p className="ml-14 mt-1 text-xs text-destructive" role="alert">
+            <p
+              className="ml-14 mt-1 text-xs whitespace-pre-line text-destructive"
+              role="alert"
+            >
               {error}
             </p>
           ))
