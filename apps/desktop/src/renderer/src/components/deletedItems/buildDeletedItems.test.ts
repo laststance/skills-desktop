@@ -331,39 +331,46 @@ describe('deleted skills', () => {
     })
   })
 
-  test('names each orphan link that is still there after a cleanup that stopped halfway', () => {
-    // Act: three links were reviewed, one went, the next one failed.
+  // protects=the list names the real reason for each link, and only a protected one is listed as kept; fails_when=the first reason stands for all links; no_claim=a row that was refused before any link was tried
+  test('gives each link of a partly cleaned orphan its own reason', () => {
+    // Arrange
+    const sourceLink = toAbsolutePath('/Users/me/.agents/skills/abandoned')
+    const codexLink = toAbsolutePath('/Users/me/.codex/skills/abandoned')
+    const cursorLink = toAbsolutePath('/Users/me/.cursor/skills/abandoned')
+    const isProtected = {
+      message: 'abandoned is protected',
+      code: 'EPROTECTED',
+    }
+
+    // Act
     const deletedItems = buildDeletedSkills({
       items: [
         {
           skillName: toSkillName('abandoned'),
           outcome: 'error',
-          removed: [link('/Users/me/.codex/skills/abandoned')],
-          error: { message: 'Permission denied', code: 'EACCES' },
+          removed: [link('/Users/me/.cursor/skills/abandoned')],
+          error: isProtected,
+          failedLinks: [
+            { linkPath: sourceLink, error: isProtected },
+            {
+              linkPath: codexLink,
+              error: { message: 'Permission denied', code: 'EACCES' },
+            },
+          ],
         },
       ],
       reviewedPaths: new Map([
-        [
-          'abandoned',
-          [
-            toAbsolutePath('/Users/me/.codex/skills/abandoned'),
-            toAbsolutePath('/Users/me/.cursor/skills/abandoned'),
-            toAbsolutePath('/Users/me/.warp/skills/abandoned'),
-          ],
-        ],
+        ['abandoned', [sourceLink, codexLink, cursorLink]],
       ]),
       kept: [],
       undo: null,
     })
 
     // Assert
+    expect(deletedItems?.kept).toEqual(['/Users/me/.agents/skills/abandoned'])
     expect(deletedItems?.notDeleted).toEqual([
       {
-        label: '/Users/me/.cursor/skills/abandoned',
-        message: 'Permission denied',
-      },
-      {
-        label: '/Users/me/.warp/skills/abandoned',
+        label: '/Users/me/.codex/skills/abandoned',
         message: 'Permission denied',
       },
     ])

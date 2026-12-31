@@ -136,6 +136,27 @@ function readVisibleWords(action: Element): string {
 }
 
 describe('HealthWidget', () => {
+  // protects=the percentage speaks about links only; fails_when=a real folder of an agent, or a link that Restore needs, is in the numbers; no_claim=the list of the cleanup, its own test covers that
+  test('counts neither a real skill folder nor a link that waits for a protected skill', async () => {
+    // Arrange
+    const skill = makeSkill([
+      { ...makeSymlink('valid'), isLocal: true, targetPath: undefined },
+      { ...makeSymlink('broken'), waitsForRestore: true },
+      makeSymlink('broken'),
+    ])
+
+    // Act
+    const { screen } = await renderHealthWidget([skill])
+
+    // Assert
+    await expect
+      .element(
+        screen.getByRole('img', { name: '0 valid, 1 broken, 0 manual review' }),
+      )
+      .toBeInTheDocument()
+    await expect.element(screen.getByText('0%')).toBeVisible()
+  })
+
   test('opens the Symlink Health cleanup dialog when broken links exist', async () => {
     // Arrange
     const skills = [makeSkill([makeSymlink('valid'), makeSymlink('broken')])]

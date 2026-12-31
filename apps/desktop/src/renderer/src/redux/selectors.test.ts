@@ -1309,6 +1309,27 @@ describe('selectBookmarksWithInstallStatus', () => {
     ])
   })
 
+  // protects=a dead link does not make the bookmark of a usable skill say Not installed; fails_when=the bookmark is looked up by the name in the list only; no_claim=the scan that keeps the title
+  test('finds a bookmarked skill by its title while an orphan has its name', () => {
+    // Arrange
+    const state = buildState({
+      skills: [
+        {
+          ...makeSkill('renamed-dir', 'claude-code'),
+          title: toSkillName('task'),
+        },
+        { ...makeSkill('task', 'claude-code'), isOrphan: true },
+      ],
+      bookmarks: [makeBookmark('task', '')],
+    })
+
+    // Act
+    const [bookmark] = selectBookmarksWithInstallStatus(state as never)
+
+    // Assert
+    expect(bookmark.installStatus).toBe('installed')
+  })
+
   test('shows an empty bookmarks list when nothing is bookmarked', () => {
     // Arrange
     const state = buildState({

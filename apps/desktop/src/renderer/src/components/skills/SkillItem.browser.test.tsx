@@ -1422,6 +1422,32 @@ describe('SkillItem bookmark toggle', () => {
     // Assert
     expect(store.getState().bookmarks.items).toEqual([])
   })
+
+  // protects=a bookmark made while a dead link has the title of the skill is still right after the link is gone; fails_when=the bookmark gets the folder name, or the card does not see the bookmark of its title; no_claim=the scan that sets the title
+  test('bookmarks a skill under its title while the list shows its folder name', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(
+      makeSkill({
+        name: toSkillName('renamed-dir'),
+        title: toSkillName('task'),
+      }),
+    )
+
+    // Act
+    await screen.getByRole('button', { name: 'Bookmark renamed-dir' }).click()
+
+    // Assert
+    expect(store.getState().bookmarks.items.map(({ name }) => name)).toEqual([
+      'task',
+    ])
+    await expect
+      .element(
+        screen.getByRole('button', {
+          name: 'Remove bookmark from renamed-dir',
+        }),
+      )
+      .toBeVisible()
+  })
 })
 
 describe('SkillItem card click', () => {
