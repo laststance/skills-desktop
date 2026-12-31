@@ -13,7 +13,7 @@ import {
 import type * as NodeFsPromises from 'node:fs/promises'
 import type * as NodeOs from 'node:os'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -200,6 +200,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
     const targetPath = join(tempHome, 'missing-target')
     await mkdir(sourceDir, { recursive: true })
     await mkdir(restoredSkillPath)
+    await writeFile(join(restoredSkillPath, 'SKILL.md'), '# Restored')
     await mkdir(codexSkillsDir, { recursive: true })
     await symlink(restoredSkillPath, sourcePath)
     await symlink(targetPath, linkPath)
@@ -224,7 +225,8 @@ describe('skills:clearOrphanSymlinks handler', () => {
           skillName,
           outcome: 'error',
           error: {
-            message: 'Source skill exists. Rescan before cleanup.',
+            message:
+              '~/.agents/skills has a usable skill. Rescan before cleanup.',
             code: 'ESTALE',
           },
         },
@@ -271,7 +273,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
           outcome: 'error',
           error: {
             message: expect.stringMatching(
-              /^Cannot verify source skill: ELOOP/,
+              /^Cannot verify ~\/\.agents\/skills: /,
             ),
             code: 'ESTALE',
           },
@@ -291,6 +293,7 @@ describe('skills:clearOrphanSymlinks handler', () => {
     const targetPath = sourceDir
     const linkPath = join(codexSkillsDir, skillName)
     await mkdir(sourceDir, { recursive: true })
+    await writeFile(join(sourceDir, 'SKILL.md'), '# Restored')
     await mkdir(codexSkillsDir, { recursive: true })
     await symlink(sourceDir, linkPath)
     const { registerSkillsHandlers } = await import('./skills')
@@ -317,7 +320,8 @@ describe('skills:clearOrphanSymlinks handler', () => {
           skillName,
           outcome: 'error',
           error: {
-            message: 'Source skill exists. Rescan before cleanup.',
+            message:
+              '~/.agents/skills has a usable skill. Rescan before cleanup.',
             code: 'ESTALE',
           },
         },
@@ -524,6 +528,47 @@ describe('skills:clearOrphanSymlinks handler', () => {
     expect((await lstat(file)).isFile()).toBe(true)
     expect(await readdir(otherCase)).toEqual(['SKILL.md'])
   })
+
+  // protects=every orphan in the list can be cleaned, also when ~/.agents/skills has something else with its name; fails_when=an entry that the scan does not list as a skill counts as one; no_claim=the entry itself, it stays as it is
+  test.each([
+    { entry: 'a file', path: 'dead' },
+    { entry: 'a folder without SKILL.md', path: 'dead/notes.md' },
+    { entry: 'a skill in other case', path: 'Dead/SKILL.md' },
+  ])(
+    'removes a dead agent link while the source folder has $entry with that name',
+    async ({ path }) => {
+      // Arrange
+      const sourceEntry = join(tempHome, '.agents', 'skills', path)
+      const agentDir = join(tempHome, '.codex', 'skills')
+      const linkPath = join(agentDir, 'dead')
+      const targetPath = join(tempHome, 'dev', 'dead')
+      await mkdir(dirname(sourceEntry), { recursive: true })
+      await writeFile(sourceEntry, 'text')
+      await mkdir(agentDir, { recursive: true })
+      await symlink(targetPath, linkPath)
+      const { registerSkillsHandlers } = await import('./skills')
+      registerSkillsHandlers()
+      const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+      // Act
+      const result = await handler(
+        {},
+        {
+          items: [
+            {
+              skillName: 'dead',
+              links: [{ agentId: 'codex', linkPath, targetPath }],
+            },
+          ],
+        },
+      )
+
+      // Assert
+      expect(result).toMatchObject({ items: [{ outcome: 'orphan-cleared' }] })
+      expect(await readdir(agentDir)).toEqual([])
+      expect((await lstat(sourceEntry)).isFile()).toBe(true)
+    },
+  )
 
   // protects=an agent folder without rights does not stop the cleanup of a link in another folder; fails_when=every orphan cleanup answers "Cannot verify"; no_claim=a run as root, which can open every folder
   test.skipIf(process.getuid?.() === 0).each([

@@ -268,7 +268,7 @@ When a skill source directory is deleted (e.g. `rm -rf ~/.agents/skills/foo`) bu
 
 **Detection rules** — `isOrphan` is set when ALL hold:
 
-1. `~/.agents/skills/` has no folder and no working symlink with that name
+1. `~/.agents/skills/` has no usable skill with that name
 2. No agent folder has a usable skill with that name
 3. At least one agent folder, or `~/.agents/skills/` itself, has a dangling symlink with that name
 

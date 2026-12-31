@@ -40,7 +40,11 @@ import {
 import { errorCode, isMissingPathError } from '@/main/utils/errorCode'
 import { extractErrorMessage } from '@/main/utils/errors'
 import { restoreQuarantinedPath } from '@/main/utils/restoreQuarantinedPath'
-import { BULK_PROGRESS_THRESHOLD } from '@/shared/constants'
+import {
+  BULK_PROGRESS_THRESHOLD,
+  SOURCE_FOLDER_LABEL,
+} from '@/shared/constants'
+import type { LinkOwnerName } from '@/shared/constants'
 import { IPC_CHANNELS } from '@/shared/ipc-channels'
 import type {
   AbsolutePath,
@@ -560,34 +564,34 @@ async function clearReviewedBrokenSymlinkSlot(item: {
 }
 
 /**
- * Look for a usable skill in an agent's own folder, by the rules of the scan. With
- * other rules {@link findOrphanCleanupBlocker} would refuse an orphan that every new
- * scan shows again.
- * @param agent - Agent whose skills folder is read.
+ * Look for a usable skill in one skills folder, by the rules of the scan. With other
+ * rules {@link findOrphanCleanupBlocker} would refuse an orphan that every new scan
+ * shows again.
+ * @param folder - An agent, or the source folder with its label as the name.
  * @param skillName - Exact name: on most Macs a look for `Foo` finds `foo` too.
  * @returns
  * - A reason when the folder has the skill, as a folder or as a working link, or has
  *   one that cannot be read.
  * - null when it has none, or cannot be listed. The scan sees nothing there either,
  *   and one closed folder must not stop the cleanup of every other name.
- * @example await findUsableSkillBlocker(codex, 'task') // => null
+ * @example await findUsableSkillBlocker({ name: 'Codex', path: '/Users/me/.codex/skills' }, 'task') // => null
  */
 async function findUsableSkillBlocker(
-  agent: (typeof AGENTS)[number],
+  folder: { name: LinkOwnerName; path: AbsolutePath },
   skillName: SkillName,
 ): Promise<string | null> {
-  const names = await fs.readdir(agent.path).catch((): string[] => [])
+  const names = await fs.readdir(folder.path).catch((): string[] => [])
   if (!names.some((name) => name === skillName)) return null
-  const skillPath = toAbsolutePath(join(agent.path, skillName))
+  const skillPath = toAbsolutePath(join(folder.path, skillName))
   // probeSkillDir() is SkillDirProbe. It follows links, and a dead one is no skill.
   return match(await probeSkillDir(skillPath))
     .with(
       'valid',
-      () => `${agent.name} has a usable skill. Rescan before cleanup.`,
+      () => `${folder.name} has a usable skill. Rescan before cleanup.`,
     )
     .with(
       'unreadable',
-      () => `Cannot verify ${agent.name}: ${skillName} cannot be read.`,
+      () => `Cannot verify ${folder.name}: ${skillName} cannot be read.`,
     )
     .with('not-a-skill', () => null)
     .exhaustive()
@@ -596,27 +600,17 @@ async function findUsableSkillBlocker(
 /**
  * Finds live filesystem entries that make orphan-only cleanup unsafe for one skill name.
  * @param skillName - Agent-side skill directory name selected in the cleanup dialog.
- * @returns Null when no agent has a usable skill of that name; otherwise a user-facing stale-plan reason.
+ * @returns Null when no skills folder has a usable skill of that name; otherwise a user-facing stale-plan reason.
  * @example
  * await findOrphanCleanupBlocker('abandoned') // => null
  */
 async function findOrphanCleanupBlocker(
   skillName: SkillName,
 ): Promise<string | null> {
-  const sourcePath = join(SOURCE_DIR, skillName)
-  try {
-    // Follow source aliases so dangling links do not block their own orphan cleanup.
-    await fs.stat(sourcePath)
-    return 'Source skill exists. Rescan before cleanup.'
-  } catch (error) {
-    if (!isMissingPathError(error)) {
-      return `Cannot verify source skill: ${extractErrorMessage(error)}`
-    }
-  }
-
-  for (const agent of AGENTS) {
-    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- short-circuiting probe over AGENTS: returns the first agent's blocker and continues otherwise, so parallelizing would lose first-blocker-wins ordering and early-exit.
-    const blocker = await findUsableSkillBlocker(agent, skillName)
+  const sourceFolder = { name: SOURCE_FOLDER_LABEL, path: SOURCE_DIR } as const
+  for (const folder of [sourceFolder, ...AGENTS]) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- short-circuiting probe over the folders: returns the first blocker and continues otherwise, so parallelizing would lose first-blocker-wins ordering and early-exit.
+    const blocker = await findUsableSkillBlocker(folder, skillName)
     if (blocker !== null) return blocker
   }
 
