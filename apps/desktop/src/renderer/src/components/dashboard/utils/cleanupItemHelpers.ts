@@ -3,6 +3,7 @@ import { match } from 'ts-pattern'
 import type { CleanupLink } from '@/renderer/src/components/skills/cleanupLinks'
 import { pluralize } from '@/renderer/src/utils/pluralize'
 import { SOURCE_FOLDER_LABEL } from '@/shared/constants'
+import type { BulkDeleteItemResult } from '@/shared/types'
 
 import type { SymlinkCleanupPlanItem } from './buildSymlinkCleanupPlan'
 
@@ -75,6 +76,21 @@ export function isRestOfReviewedItem(
   return remainingItem.links.every((link) =>
     reviewedLinks.has(getLinkKey(link)),
   )
+}
+
+/**
+ * Say why a row failed, one line per reason. The links of an orphan can stay for
+ * different reasons, and the row shows all of them in one place.
+ * @param item - Failed result of one orphan or skill.
+ * @returns Every reason once, in the order of the links.
+ * @example describeRowFailure({ skillName, outcome: 'error', error }) // => 'Permission denied'
+ */
+export function describeRowFailure({
+  error,
+  failedLinks = [],
+}: Extract<BulkDeleteItemResult, { outcome: 'error' }>): string {
+  const reasons = failedLinks.map((link) => link.error.message)
+  return [...new Set([error.message, ...reasons])].join('\n')
 }
 
 /**

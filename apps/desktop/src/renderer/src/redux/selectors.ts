@@ -242,7 +242,10 @@ const selectVisibleInCategory = createSelector(
     // included is ReadonlySet<SkillName> | undefined.
     match(included)
       .with(P.nonNullable, (included) =>
-        skills.filter((skill) => included.has(skill.name)),
+        skills.filter(
+          ({ name, title }) =>
+            included.has(name) || (title !== undefined && included.has(title)),
+        ),
       )
       .with(undefined, () => skills)
       .exhaustive(),
@@ -705,9 +708,10 @@ export const selectSourceFilterViewModel = createSelector(
 )
 
 /**
- * Index the scanner's occupied skill names for bookmarks.
+ * Index the scanner's occupied skill names for bookmarks. A skill that shows its folder
+ * name is found by that name too, because v0.43.1 and older saved bookmarks under it.
  * A dangling agent link alone does not establish an installation.
- * @example selectInstalledSkillsByName(state).get(skill.name)
+ * @example selectInstalledSkillsByName(state).get(bookmark.name)
  */
 const selectInstalledSkillsByName = createSelector(
   [selectSkillsItems],
@@ -715,7 +719,10 @@ const selectInstalledSkillsByName = createSelector(
     new Map(
       skills
         .filter((skill) => !skill.isOrphan)
-        .map((skill) => [skill.name, skill]),
+        .flatMap((skill) => [
+          [skill.name, skill],
+          [skill.title ?? skill.name, skill],
+        ]),
     ),
 )
 

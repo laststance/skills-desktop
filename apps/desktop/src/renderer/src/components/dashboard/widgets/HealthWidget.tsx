@@ -46,6 +46,9 @@ function tallySymlinks(skills: readonly Skill[]): HealthTotals {
   }
   for (const skill of skills) {
     for (const link of skill.symlinks) {
+      // A real folder is no link. A link that waits for Restore has a notice above
+      // the list, and the cleanup does not offer it.
+      if (link.isLocal || link.waitsForRestore) continue
       totals[link.status] = toSymlinkCount(totals[link.status] + 1)
     }
     if (skill.brokenSourceLink) {

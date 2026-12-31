@@ -722,7 +722,9 @@ async function clearReviewedOrphanRecord(
   }
 
   const removed: RemovedEntry[] = []
-  const failures: Array<ReturnType<typeof describeError>> = []
+  const failedLinks: NonNullable<
+    Extract<ClearOrphanSymlinkItemResult, { outcome: 'error' }>['failedLinks']
+  > = []
   for (const reviewedLink of links) {
     try {
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one at a time, so the removed list has the order of the links and few files are open.
@@ -731,19 +733,22 @@ async function clearReviewedOrphanRecord(
     } catch (error) {
       // Each link is checked by itself, so one that has to stay does not keep the
       // others. Otherwise the same row would fail on every try.
-      failures.push(describeError(error))
+      failedLinks.push({
+        linkPath: reviewedLink.linkPath,
+        error: describeError(error),
+      })
     }
   }
 
-  const failure = failures.at(0)
-  // failure can be undefined.
-  return match(failure)
+  // failedLinks is an array, empty or not.
+  return match(failedLinks)
     .returnType<ClearOrphanSymlinkItemResult>()
-    .with(undefined, () => ({ skillName, outcome: 'orphan-cleared', removed }))
-    .with(P.nonNullable, ({ message, code }) => ({
+    .with([], () => ({ skillName, outcome: 'orphan-cleared', removed }))
+    .with([P._, ...P.array()], ([firstFailure]) => ({
       skillName,
       outcome: 'error',
-      error: code ? { message, code } : { message },
+      error: firstFailure.error,
+      failedLinks,
       // What is gone is reported too, so the summary matches the disk.
       ...(removed.length > 0 ? { removed } : {}),
     }))

@@ -6,6 +6,7 @@ import type { RootState } from '@/renderer/src/redux/store'
 import type {
   BookmarkCategoryId,
   BookmarkedSkill,
+  Skill,
   SkillName,
 } from '@/shared/types'
 import { toBookmarkCategoryId, toIsoTimestamp } from '@/shared/types'
@@ -221,8 +222,22 @@ export function selectCategoryMemberNames(
 }
 
 /**
+ * The name under which a skill is bookmarked, or would be. While a dead link has the
+ * title of the skill, the list shows its folder name, and then a new bookmark gets the
+ * title. A bookmark under the folder name wins, because v0.43.1 and older saved it so.
+ * Every card, menu and row goes through it, so none of them adds a second bookmark.
+ * @example selectBookmarkName(state, { name: 'renamed-dir', title: 'task' }) // => 'task'
+ * @example selectBookmarkName(state, { name: 'task' }) // => 'task'
+ */
+export const selectBookmarkName = (
+  state: BookmarkSelectorState,
+  { name, title }: Pick<Skill, 'name' | 'title'>,
+): SkillName =>
+  title === undefined || selectBookmarksByName(state).has(name) ? name : title
+
+/**
  * Check if a skill is bookmarked by name.
- * @param name - Skill name to check
+ * @param name - Name of the bookmark, from {@link selectBookmarkName} for a skill
  * @returns boolean
  * @example
  * const isBookmarked = useAppSelector((state) => selectIsBookmarked(state, 'task'))

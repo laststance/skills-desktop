@@ -173,7 +173,7 @@ When no skill is selected, the detail panel renders a customizable, widget-based
 
 ### Bookmarks
 
-A bookmark keeps a skill's name and repository. Its details compare both with the local skill of the same name:
+A bookmark keeps a skill's name and repository. When a dead symlink has the name of a usable skill, the list shows the folder name of the skill, and the bookmark still finds it by the name in its `SKILL.md`. Its details compare both with the local skill of the same name:
 
 | Label                         | Meaning                                                                       |
 | ----------------------------- | ----------------------------------------------------------------------------- |
@@ -276,7 +276,7 @@ The symlink in `~/.agents/skills/` is not a slot of an agent. It is in `Skill.br
 
 A symlink is broken when macOS cannot follow it. For a symlink such as `alias/../data` the app goes up from where `alias` leads, as macOS does. Read as text, the target would be another place, and a working symlink would look broken.
 
-The scan leaves out every symlink of an orphan that waits for a missing [protected](#protect) skill, and the record too when no other symlink is left. The one in `~/.agents/skills/` is left out of any row. A notice stands for that skill, and no cleanup may take the symlinks Restore needs. A dead symlink in the place of that skill is another thing: it blocks Restore, so it stays in the list and can be cleaned.
+The scan leaves out every symlink of an orphan that waits for a missing [protected](#protect) skill, and the record too when no other symlink is left. The one in `~/.agents/skills/` is left out of any row. A usable skill with that name keeps its other such symlinks and marks them with `waitsForRestore`: their slots are taken, so Add does not offer the agent, but Symlink Health neither counts nor offers them. A notice stands for that skill, and no cleanup may take the symlinks Restore needs. A dead symlink in the place of that skill is another thing: it blocks Restore, so it stays in the list and can be cleaned.
 
 Cleanup checks each symlink by itself, right before it removes it. One that has to stay does not keep the others, and the message says what was removed and why the rest stayed. A folder without `SKILL.md`, a file, or a skill whose name differs in upper and lower case does not stop the cleanup.
 
@@ -580,6 +580,8 @@ listenerMiddleware.startListening({
 ```typescript
 interface Skill {
   name: string
+  /** The name in `SKILL.md`, when `name` is the folder name only because a dead symlink has that name. */
+  title?: string
   description: string
   path: string
   filesystemIdentity?: FilesystemEntryIdentity
@@ -627,6 +629,8 @@ interface SymlinkInfo {
   isLocal: boolean
   filesystemIdentity?: FilesystemEntryIdentity
   skillMdSymlinkTarget?: string
+  /** The symlink is broken only until Restore brings a missing protected skill back. No cleanup offers it. */
+  waitsForRestore?: true
 }
 
 type SymlinkStatus = 'valid' | 'broken' | 'inaccessible' | 'missing'

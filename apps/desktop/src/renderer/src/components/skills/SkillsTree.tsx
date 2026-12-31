@@ -39,7 +39,10 @@ import {
 } from '@/shared/constants'
 import type { AbsolutePath, Skill } from '@/shared/types'
 
-import { selectCategoryForSkill } from '../../redux/slices/bookmarkSlice'
+import {
+  selectBookmarkName,
+  selectCategoryForSkill,
+} from '../../redux/slices/bookmarkSlice'
 import { BookmarkCategoryLabel } from '../bookmarks/BookmarkCategoryLabel'
 import { categoryAppearance } from '../bookmarks/categoryAppearance'
 
@@ -156,7 +159,7 @@ function SkillTreeRow({
     // node?.kind is 'file' | 'root' | 'directory' | 'notice' | undefined.
     match(node)
       .with({ kind: 'root' }, (node) =>
-        selectCategoryForSkill(state, node.skill.name),
+        selectCategoryForSkill(state, selectBookmarkName(state, node.skill)),
       )
       .with(
         undefined,

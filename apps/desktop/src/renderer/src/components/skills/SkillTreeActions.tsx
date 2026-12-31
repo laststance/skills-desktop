@@ -17,6 +17,7 @@ import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import {
   addBookmark,
   removeBookmark,
+  selectBookmarkName,
   selectIsBookmarked,
 } from '@/renderer/src/redux/slices/bookmarkSlice'
 import {
@@ -65,8 +66,11 @@ export function SkillTreeActions({
     .with(undefined, () => null)
     .exhaustive()
   const isProtected = protectionLabel !== null
+  const bookmarkName = useAppSelector((state) =>
+    selectBookmarkName(state, skill),
+  )
   const bookmarked = useAppSelector((state) =>
-    selectIsBookmarked(state, skill.name),
+    selectIsBookmarked(state, bookmarkName),
   )
   const busy = useAppSelector(selectIsBulkOpBusy)
   const visibility = getSkillItemVisibility(agentId, skill)
@@ -180,10 +184,10 @@ export function SkillTreeActions({
                     dispatch(
                       // bookmarked is boolean.
                       match(bookmarked)
-                        .with(true, () => removeBookmark(skill.name))
+                        .with(true, () => removeBookmark(bookmarkName))
                         .with(false, () =>
                           addBookmark({
-                            name: skill.name,
+                            name: bookmarkName,
                             ...skillToBookmarkData(skill),
                           }),
                         )

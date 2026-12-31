@@ -610,6 +610,77 @@ describe('skills:clearOrphanSymlinks handler', () => {
     },
   )
 
+  // protects=the list after a cleanup says for each link why it stayed; fails_when=one reason stands for every link of the row; no_claim=a run as root, which can write in every folder
+  test.skipIf(process.getuid?.() === 0)(
+    'gives each link that stays its own reason',
+    async () => {
+      // Arrange
+      const sourceDir = join(tempHome, '.agents', 'skills')
+      const codexDir = join(tempHome, '.codex', 'skills')
+      const cursorDir = join(tempHome, '.cursor', 'skills')
+      const targetPath = join(tempHome, 'dev', 'dead')
+      for (const folder of [sourceDir, codexDir, cursorDir]) {
+        await mkdir(folder, { recursive: true })
+        await symlink(targetPath, join(folder, 'dead'))
+      }
+      const { registerSkillsHandlers } = await import('./skills')
+      registerSkillsHandlers()
+      const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+      await chmod(sourceDir, 0o555)
+      await chmod(codexDir, 0o555)
+
+      // Act
+      const result = await handler(
+        {},
+        {
+          items: [
+            {
+              skillName: 'dead',
+              links: [
+                { agentId: null, folder: sourceDir },
+                { agentId: 'codex', folder: codexDir },
+                { agentId: 'cursor', folder: cursorDir },
+              ].map(({ agentId, folder }) => ({
+                agentId,
+                linkPath: join(folder, 'dead'),
+                targetPath,
+              })),
+            },
+          ],
+        },
+      ).finally(async () => {
+        await chmod(sourceDir, 0o755)
+        await chmod(codexDir, 0o755)
+      })
+
+      // Assert
+      expect(result).toMatchObject({
+        items: [
+          {
+            outcome: 'error',
+            removed: [{ path: join(cursorDir, 'dead') }],
+            failedLinks: [
+              {
+                linkPath: join(sourceDir, 'dead'),
+                error: {
+                  code: 'EACCES',
+                  message: expect.stringContaining(join(sourceDir, 'dead')),
+                },
+              },
+              {
+                linkPath: join(codexDir, 'dead'),
+                error: {
+                  code: 'EACCES',
+                  message: expect.stringContaining(join(codexDir, 'dead')),
+                },
+              },
+            ],
+          },
+        ],
+      })
+    },
+  )
+
   // protects=an agent's skill of that name that cannot be read stops the cleanup, because it may be usable; fails_when=a failed look counts as "no skill"; no_claim=a run as root, which can read it
   test.skipIf(process.getuid?.() === 0)(
     'keeps the links while the skill of that name in an agent folder cannot be read',
@@ -1106,6 +1177,16 @@ describe('skills:clearOrphanSymlinks handler', () => {
               'Reviewed orphan link target changed. Rescan before cleanup.',
             code: 'ESTALE',
           },
+          failedLinks: [
+            {
+              linkPath,
+              error: {
+                message:
+                  'Reviewed orphan link target changed. Rescan before cleanup.',
+                code: 'ESTALE',
+              },
+            },
+          ],
         },
       ],
     })
@@ -1187,6 +1268,7 @@ describe('skills:clearBrokenSymlinkSlots handler', () => {
     const targetPath = join(tempHome, 'dev', 'dead')
     await mkdir(sourceDir, { recursive: true })
     await mkdir(localSkill, { recursive: true })
+    await writeFile(join(localSkill, 'SKILL.md'), '# Dead')
     await symlink(targetPath, linkPath)
     const { registerSkillsHandlers } = await import('./skills')
     registerSkillsHandlers()
@@ -1205,7 +1287,7 @@ describe('skills:clearBrokenSymlinkSlots handler', () => {
       ],
     })
     expect(await readdir(sourceDir)).toEqual([])
-    expect((await lstat(localSkill)).isDirectory()).toBe(true)
+    expect(await readdir(localSkill)).toEqual(['SKILL.md'])
   })
 
   test('refuses to unlink a reviewed broken slot when its target was restored', async () => {

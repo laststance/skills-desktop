@@ -1422,6 +1422,60 @@ describe('SkillItem bookmark toggle', () => {
     // Assert
     expect(store.getState().bookmarks.items).toEqual([])
   })
+
+  // protects=a bookmark made while a dead link has the title of the skill is still right after the link is gone; fails_when=the bookmark gets the folder name, or the card does not see the bookmark of its title; no_claim=the scan that sets the title
+  test('bookmarks a skill under its title while the list shows its folder name', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(
+      makeSkill({
+        name: toSkillName('renamed-dir'),
+        title: toSkillName('task'),
+      }),
+    )
+
+    // Act
+    await screen.getByRole('button', { name: 'Bookmark renamed-dir' }).click()
+
+    // Assert
+    expect(store.getState().bookmarks.items.map(({ name }) => name)).toEqual([
+      'task',
+    ])
+    await expect
+      .element(
+        screen.getByRole('button', {
+          name: 'Remove bookmark from renamed-dir',
+        }),
+      )
+      .toBeVisible()
+  })
+
+  // protects=a bookmark that v0.43.1 saved under the folder name can still be removed on the card; fails_when=the card looks for the title only, so the button adds a second bookmark; no_claim=the bookmark after the dead link is gone, the skill has another name then
+  test('removes a bookmark that was saved under the folder name of the skill', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(
+      makeSkill({
+        name: toSkillName('renamed-dir'),
+        title: toSkillName('task'),
+      }),
+    )
+    const { addBookmark } =
+      await import('@/renderer/src/redux/slices/bookmarkSlice')
+    store.dispatch(
+      addBookmark({
+        name: toSkillName('renamed-dir'),
+        repo: '',
+        url: toHttpUrl('https://example.test'),
+      }),
+    )
+
+    // Act
+    await screen
+      .getByRole('button', { name: 'Remove bookmark from renamed-dir' })
+      .click()
+
+    // Assert
+    expect(store.getState().bookmarks.items).toEqual([])
+  })
 })
 
 describe('SkillItem card click', () => {

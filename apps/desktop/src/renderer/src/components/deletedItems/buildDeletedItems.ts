@@ -267,13 +267,22 @@ export function buildDeletedSkills({
         return match(item)
           .with({ outcome: 'deleted' }, { outcome: 'orphan-cleared' }, () => [])
           .with({ outcome: 'error' }, (item) => {
-            // An orphan can lose one link before the next one fails.
-            const removedPaths = new Set(
-              item.removed?.map((entry) => entry.path),
-            )
-            const paths = (reviewedPaths.get(item.skillName) ?? []).filter(
-              (path) => !removedPaths.has(path),
-            )
+            // Each link of an orphan can stay for another reason.
+            if (item.failedLinks) {
+              // Two agents can share one folder, and then one link comes twice.
+              const errorByPath = new Map(
+                item.failedLinks.map(({ linkPath, error }) => [
+                  linkPath,
+                  error,
+                ]),
+              )
+              return [...errorByPath].map(([path, error]) => ({
+                paths: [path],
+                skillName: item.skillName,
+                error,
+              }))
+            }
+            const paths = reviewedPaths.get(item.skillName) ?? []
             return [{ paths, skillName: item.skillName, error: item.error }]
           })
           .exhaustive()

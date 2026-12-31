@@ -654,7 +654,36 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
     await expect(fs.lstat(strangerLink)).rejects.toThrow(/ENOENT/)
   })
 
-  // protects=Symlink Health does not offer a link that Protect always refuses; fails_when=the link is reported on the usable skill and every cleanup fails; no_claim=broken agent links on such a skill, they are listed as before
+  // protects=Symlink Health does not offer an agent link that Protect always refuses, while Add still sees that its place is taken; fails_when=the slot looks like any other broken link, or like a free one; no_claim=what the window shows, its own tests cover that
+  test('marks an agent link that waits for a missing protected skill on a usable skill of the same name, until Restore', async () => {
+    // Arrange
+    await deleteByForce(rexPath)
+    await writeSkill(join(testHome.claudeDir, 'rex'), { 'SKILL.md': '# Rex' })
+    const readCursorSlot = async () => {
+      const skills = (await invoke('skills:getAll', undefined)) as Skill[]
+      const rex = skills.find(({ name }) => name === 'rex')
+      return rex?.symlinks.find(({ agentId }) => agentId === 'cursor')
+    }
+
+    // Act
+    const whileMissing = await readCursorSlot()
+    const { records } = await protection.checkProtection()
+    const record = records.find(({ skillName }) => skillName === 'rex')
+    if (!record) throw new Error('rex has no record')
+    await protection.restoreVersion(record.id, record.versions[0].id)
+    const afterRestore = await readCursorSlot()
+
+    // Assert
+    expect(whileMissing).toMatchObject({
+      status: 'broken',
+      linkPath: rexLink,
+      waitsForRestore: true,
+    })
+    expect(afterRestore).toMatchObject({ status: 'valid', linkPath: rexLink })
+    expect(afterRestore?.waitsForRestore).toBeUndefined()
+  })
+
+  // protects=Symlink Health does not offer a link that Protect always refuses; fails_when=the link is reported on the usable skill and every cleanup fails; no_claim=agent links, the test above covers them
   test('does not report a source link that waits for a missing protected skill on a usable skill of the same name', async () => {
     // Arrange
     await fs.symlink(locoPath, join(testHome.sourceDir, 'loco'))

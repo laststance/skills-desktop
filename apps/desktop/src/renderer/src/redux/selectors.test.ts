@@ -1309,6 +1309,31 @@ describe('selectBookmarksWithInstallStatus', () => {
     ])
   })
 
+  // protects=a dead link does not make the bookmark of a usable skill say Not installed; fails_when=the bookmark is looked up by the name in the list only; no_claim=the scan that keeps the title
+  test('finds a bookmarked skill by its title while an orphan has its name', () => {
+    // Arrange
+    const state = buildState({
+      skills: [
+        {
+          ...makeSkill('renamed-dir', 'claude-code'),
+          title: toSkillName('task'),
+        },
+        { ...makeSkill('task', 'claude-code'), isOrphan: true },
+      ],
+      // v0.43.1 saved the folder name while the dead link was there.
+      bookmarks: [makeBookmark('task', ''), makeBookmark('renamed-dir', '')],
+    })
+
+    // Act
+    const bookmarks = selectBookmarksWithInstallStatus(state as never)
+
+    // Assert
+    expect(bookmarks.map(({ installStatus }) => installStatus)).toEqual([
+      'installed',
+      'installed',
+    ])
+  })
+
   test('shows an empty bookmarks list when nothing is bookmarked', () => {
     // Arrange
     const state = buildState({
@@ -1337,6 +1362,36 @@ describe('selectBookmarksWithInstallStatus', () => {
 })
 
 describe('bookmark category scopes', () => {
+  // protects=a skill stays in its category while a dead link has its title; fails_when=only one of its two names is looked up; no_claim=the scan that keeps the title
+  test.each([{ savedAs: 'task' }, { savedAs: 'renamed-dir' }])(
+    'keeps a skill in the category of its bookmark $savedAs',
+    ({ savedAs }) => {
+      // Arrange
+      const state = buildState({
+        skills: [
+          {
+            ...makeSkill('renamed-dir', 'claude-code'),
+            title: toSkillName('task'),
+          },
+          makeSkill('never-saved', 'claude-code'),
+        ],
+        bookmarks: [
+          {
+            ...makeBookmark(savedAs, ''),
+            categoryId: toBookmarkCategoryId('frontend-design'),
+          },
+        ],
+        installedCategoryFilter: 'frontend-design',
+      })
+
+      // Act
+      const skills = selectFilteredSkills(state as never)
+
+      // Assert
+      expect(skills.map(({ name }) => name)).toEqual(['renamed-dir'])
+    },
+  )
+
   test('combines Installed search and category for visible rows and bulk actions while the sidebar includes an uninstalled bookmark', () => {
     // Arrange
     const state = buildState({

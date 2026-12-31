@@ -74,7 +74,7 @@ function getPendingFocus(
       match(next)
         .with(P.nonNullable, (next) => ({
           rowName: next.name,
-          selector: `[data-category-for="${CSS.escape(next.name)}"]`,
+          selector: `[data-skill-name="${CSS.escape(next.name)}"] [data-category-for]`,
         }))
         .with(undefined, () => ({
           rowName: null,

@@ -373,19 +373,19 @@ export async function scanSkills(): Promise<Skill[]> {
 }
 
 /**
- * Take out the broken links that wait for a protected skill Restore can bring
- * back. The notice above the list stands for them, and no cleanup may offer them.
- * An orphan row without any other broken link goes too. {@link scanSkills} calls it.
+ * Keep every cleanup away from the broken links that wait for a protected skill
+ * Restore can bring back. The notice above the list stands for them. An orphan does
+ * not list them, and goes too when it has no other link. A usable skill marks its
+ * agent links instead, because Add has to see that their slots are taken.
+ * {@link scanSkills} calls it.
  * @example await leaveOutLinksOfMissingProtectedSkills(bySlot)
  */
 async function leaveOutLinksOfMissingProtectedSkills(
   bySlot: Map<SkillName, Skill>,
 ): Promise<void> {
   for (const [slot, skill] of bySlot) {
-    // A usable skill keeps its broken agent links: their slots are taken, and Add
-    // has to see that.
     const agentLinks = skill.symlinks.filter(
-      ({ status }) => skill.isOrphan && status === 'broken',
+      ({ status }) => status === 'broken',
     )
     const links = [skill.brokenSourceLink, ...agentLinks].flatMap(
       (link) => link?.linkPath ?? [],
@@ -407,14 +407,14 @@ async function leaveOutLinksOfMissingProtectedSkills(
     ) {
       delete skill.brokenSourceLink
     }
-    if (!skill.isOrphan) continue
-    // The path of an orphan is one of its links, and that one can be gone now.
-    skill.path = firstLink
-    skill.symlinks = skill.symlinks.map((link) =>
-      guarded.has(link.linkPath)
+    skill.symlinks = skill.symlinks.map((link) => {
+      if (!guarded.has(link.linkPath)) return link
+      return skill.isOrphan
         ? { ...link, status: 'missing', targetPath: undefined }
-        : link,
-    )
+        : { ...link, waitsForRestore: true }
+    })
+    // The path of an orphan is one of its links, and that one can be gone now.
+    if (skill.isOrphan) skill.path = firstLink
   }
 }
 
@@ -460,9 +460,10 @@ function applyInstalledNamesAndSources(
   for (const owner of [...uniqueOwners.values()]) uniqueOwners.set(owner, owner)
   const recordedDirectories = new Set([...lockEntries.keys()].map(sanitizeName))
   const spellings = pickGitHubSpellings(lockEntries)
+  // An orphan has no title, only the name of its link.
   const titleCounts = new Map<SkillName, number>()
-  for (const skill of bySlot.values()) {
-    titleCounts.set(skill.name, (titleCounts.get(skill.name) ?? 0) + 1)
+  for (const { name, isOrphan } of bySlot.values()) {
+    if (!isOrphan) titleCounts.set(name, (titleCounts.get(name) ?? 0) + 1)
   }
 
   for (const [slot, skill] of bySlot) {
@@ -473,16 +474,23 @@ function applyInstalledNamesAndSources(
     // ambiguousTitle is boolean.
     match(ambiguousTitle)
       .with(true, () => {
+        // Only a dead link has the same name, so the title still means this skill.
+        const isTitleClear =
+          !skill.isOrphan &&
+          titleCounts.get(skill.name) === 1 &&
+          bySlot.get(skill.name)?.isOrphan === true
+        if (isTitleClear) skill.title = skill.name
         skill.name = slot
       })
       .with(false, () => undefined)
       .exhaustive()
 
     const directory = toSkillName(basename(skill.path))
+    const title = skill.title ?? skill.name
     const owner =
       uniqueOwners.get(directory) ??
       uniqueOwners.get(slot) ??
-      (lockEntries.has(skill.name) ? uniqueOwners.get(skill.name) : undefined)
+      (lockEntries.has(title) ? uniqueOwners.get(title) : undefined)
     // Two records can claim one folder, and then none of them owns it.
     if (!owner && !recordedDirectories.has(sanitizeName(directory))) continue
     const entry = lockSource.safeParse(owner && lockEntries.get(owner))

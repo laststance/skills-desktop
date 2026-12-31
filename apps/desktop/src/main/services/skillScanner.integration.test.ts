@@ -256,6 +256,44 @@ test('a link loop, a link to a folder without SKILL.md and a hidden link are no 
   ).toEqual([{ name: 'loop', isOrphan: false, isUnreadable: true }])
 })
 
+// protects=a bookmark finds its skill also when a dead link has the title of the skill; fails_when=the scan drops the title from the row that gets the name of its folder; no_claim=two usable skills with one title, nobody can tell which one was meant
+test('a usable skill keeps its title when a dead link takes its name in the list', async () => {
+  // Arrange
+  installFixture(source, 'renamed-dir', 'task')
+  symlinkSync(join(home, 'gone'), join(agent, 'task'))
+  writeLock({ task: { source: 'demo/review', sourceType: 'github' } })
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(
+    skills.map(({ name, title, isOrphan }) => ({ name, title, isOrphan })),
+  ).toEqual([
+    { name: 'renamed-dir', title: 'task', isOrphan: false },
+    { name: 'task', title: undefined, isOrphan: true },
+  ])
+  // The lock record of an older install can have the title as its key.
+  expect(skills[0].source).toBe('demo/review')
+})
+
+test('two usable skills with one title have no title to find them by', async () => {
+  // Arrange
+  installFixture(source, 'blue', 'task')
+  installFixture(source, 'green', 'task')
+  symlinkSync(join(home, 'gone'), join(agent, 'task'))
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills.map(({ name, title }) => ({ name, title }))).toEqual([
+    { name: 'blue', title: undefined },
+    { name: 'green', title: undefined },
+    { name: 'task', title: undefined },
+  ])
+})
+
 test('two source folders with the same title keep separate rows and their own repository links', async () => {
   // Arrange
   installFixture(source, 'blue', 'Review')

@@ -7,6 +7,7 @@ import { createOrphanCleanupItemId } from './buildSymlinkCleanupPlan'
 import type { OrphanCleanupPlanItem } from './buildSymlinkCleanupPlan'
 import {
   describeLinkOwners,
+  describeRowFailure,
   doesFreshItemMatchReviewedItem,
   isRestOfReviewedItem,
 } from './cleanupItemHelpers'
@@ -111,6 +112,28 @@ describe('Symlink Health rows', () => {
       expect(isRest).toBe(ok)
     },
   )
+
+  // protects=a row says why each of its links stayed; fails_when=only the first reason is there, or one reason stands there twice; no_claim=the main process, its own test covers that
+  test('names every reason of a row once', () => {
+    // Arrange
+    const denied = { message: 'Permission denied', code: 'EACCES' }
+    const changed = { message: 'The target changed.', code: 'ESTALE' }
+
+    // Act
+    const text = describeRowFailure({
+      skillName: toSkillName('task'),
+      outcome: 'error',
+      error: denied,
+      failedLinks: [
+        { linkPath: sourceLink.linkPath, error: denied },
+        { linkPath: cursorLink.linkPath, error: changed },
+        { linkPath: codexLink.linkPath, error: denied },
+      ],
+    })
+
+    // Assert
+    expect(text).toBe('Permission denied\nThe target changed.')
+  })
 
   test('after a cleanup, a row that is gone is not the rest', () => {
     // Act
