@@ -309,17 +309,18 @@ async function matchMissingFolder(
   records: readonly ProtectionRecord[],
   hopsLeft = MAX_LINK_HOPS,
 ): Promise<ProtectionRecord | null> {
-  // The whole skills folder can be gone. Then the path itself has to do, also with a
-  // `..` that nobody can follow now: Restore can bring back the folder in front of it.
-  const place = await resolveParent(path).catch((error: unknown) => {
+  const reached = await resolveParent(path).catch((error: unknown) => {
     // leadsNowhere(error) is boolean.
     return match(leadsNowhere(error))
-      .with(true, () => toAbsolutePath(resolve(path)))
+      .with(true, () => null)
       .with(false, () => {
         throw error
       })
       .exhaustive()
   })
+  // The whole skills folder can be gone. Then the path itself has to do, also with a
+  // `..` that nobody can follow now: Restore can bring back the folder in front of it.
+  const place = reached ?? toAbsolutePath(resolve(path))
   const target = await fs
     .readlink(path)
     .then(toRawSymlinkTarget)
@@ -343,15 +344,9 @@ async function matchMissingFolder(
   if (target === null) {
     // Nothing is here. While the folder around it is gone too, the path waits for that
     // one: a link to a skill inside of a missing skill works again after Restore.
-    const parent = toAbsolutePath(dirname(path))
-    const isThere = await fs.realpath(parent).then(
-      () => true,
-      (error: unknown) => {
-        if (leadsNowhere(error)) return false
-        throw error
-      },
-    )
-    return isThere ? null : matchMissingFolder(parent, records, hopsLeft)
+    return reached
+      ? null
+      : matchMissingFolder(toAbsolutePath(dirname(path)), records, hopsLeft)
   }
   // Not `resolve`: it takes `..` off the text, and a folder on the way can be a link.
   const next = isAbsolute(target) ? target : `${dirname(place)}/${target}`
