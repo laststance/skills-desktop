@@ -1393,10 +1393,13 @@ describe.skipIf(isRoot)('Protect on real folders', () => {
       await fs.symlink(two, one)
       await fs.symlink(one, two)
       await fs.symlink(join(one, 'rex'), through)
+      const deepThrough = join(testHome.cursorDir, 'deep-through')
+      await fs.symlink(join(one, 'skills', 'nested'), deepThrough)
 
       // Act & Assert
       expect(await isGuarded(one)).toBe(false)
       expect(await isGuarded(through)).toBe(false)
+      expect(await isGuarded(deepThrough)).toBe(false)
     })
 
     test('the guard follows a skills folder that moved, before any check has seen it', async () => {

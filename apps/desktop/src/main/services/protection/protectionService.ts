@@ -344,10 +344,14 @@ async function matchMissingFolder(
     // Nothing is here. While the folder around it is gone too, the path waits for that
     // one: a link to a skill inside of a missing skill works again after Restore.
     const parent = toAbsolutePath(dirname(path))
-    const { kind } = await followPath(parent)
-    return kind === 'reached'
-      ? null
-      : matchMissingFolder(parent, records, hopsLeft)
+    const isThere = await fs.realpath(parent).then(
+      () => true,
+      (error: unknown) => {
+        if (leadsNowhere(error)) return false
+        throw error
+      },
+    )
+    return isThere ? null : matchMissingFolder(parent, records, hopsLeft)
   }
   // Not `resolve`: it takes `..` off the text, and a folder on the way can be a link.
   const next = isAbsolute(target) ? target : `${dirname(place)}/${target}`
