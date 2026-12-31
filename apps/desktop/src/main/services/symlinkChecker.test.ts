@@ -173,16 +173,14 @@ describe('checkSymlinkStatus', () => {
     expect(readlinkMock).not.toHaveBeenCalled()
   })
 
-  test('keeps a relative-target symlink valid by probing the resolved absolute path', async () => {
+  // A relative target below a linked folder: symlinkChecker.realfs.test.ts has it with real links.
+  test('leaves it to the OS to follow a relative target', async () => {
     // Arrange
     const linkPath = '/mock/agents/claude/skills/my-skill'
-    const relativeTarget = '../../../.agents/skills/my-skill'
-    const expectedResolved = resolve(dirname(linkPath), relativeTarget)
-
     lstatMock.mockResolvedValue(
       createStats({ isSymbolicLink: true, isDirectory: false }),
     )
-    readlinkMock.mockResolvedValue(relativeTarget)
+    readlinkMock.mockResolvedValue('../../../.agents/skills/my-skill')
     accessMock.mockResolvedValue(undefined)
 
     // Act
@@ -191,34 +189,7 @@ describe('checkSymlinkStatus', () => {
 
     // Assert
     expect(result).toBe('valid')
-    expect(accessMock).toHaveBeenCalledWith(expectedResolved)
-  })
-
-  test('keeps relative symlink valid when parent directory is itself symlinked', async () => {
-    // Arrange
-    const linkPath = '/Users/raphtalia/.config/devin/skills/analyze-app'
-    const relativeTarget = '../../../../.agents/skills/analyze-app'
-    const physicalParent = '/Users/raphtalia/dotfiles/.config/devin/skills'
-    const expectedPhysicalTarget = '/Users/raphtalia/.agents/skills/analyze-app'
-
-    lstatMock.mockResolvedValue(
-      createStats({ isSymbolicLink: true, isDirectory: false }),
-    )
-    readlinkMock.mockResolvedValue(relativeTarget)
-    realpathMock.mockResolvedValue(physicalParent)
-    accessMock.mockResolvedValue(undefined)
-
-    // Act
-    const { checkSymlinkStatus } = await import('./symlinkChecker')
-    const result = await checkSymlinkStatus(toAbsolutePath(linkPath))
-
-    // Assert
-    expect(result).toBe('valid')
-    expect(realpathMock).toHaveBeenCalledWith(dirname(linkPath))
-    expect(accessMock).toHaveBeenCalledWith(expectedPhysicalTarget)
-    expect(accessMock).not.toHaveBeenCalledWith(
-      '/Users/.agents/skills/analyze-app',
-    )
+    expect(accessMock.mock.calls).toEqual([[linkPath]])
   })
 })
 
@@ -244,11 +215,8 @@ describe('checkSkillSymlinks', () => {
 
     readlinkMock.mockResolvedValue('/mock/source/skills/my-skill')
 
-    accessMock.mockImplementation(async (path: string) => {
-      if (path === '/mock/source/skills/my-skill') {
-        throw makeFsError('ENOENT')
-      }
-    })
+    // Following either link ends at the deleted source.
+    accessMock.mockRejectedValue(makeFsError('ENOENT'))
 
     // Act
     const { checkSkillSymlinks } = await import('./symlinkChecker')

@@ -54,23 +54,7 @@ async function checkLinkOrLocal(
       isDirectory: stats.isDirectory(),
     })
       .with({ isSymlink: true }, async (): Promise<LinkOrLocalResult> => {
-        // Resolve through the physical parent so symlinked agent dirs mirror OS behavior.
-        const target = toRawSymlinkTarget(await readlink(path))
-        const resolvedTarget = await resolveRawSymlinkTarget(path, target)
-        try {
-          await access(resolvedTarget)
-          return { status: 'valid', isLocal: false }
-        } catch (error) {
-          return {
-            // isMissingPathError(error) is boolean.
-            status: match(isMissingPathError(error))
-              .returnType<SymlinkStatus>()
-              .with(true, () => 'broken')
-              .with(false, () => 'inaccessible')
-              .exhaustive(),
-            isLocal: false,
-          }
-        }
+        return { status: await probeSymlinkTarget(path), isLocal: false }
       })
       .with(
         { isSymlink: false, isDirectory: true },
@@ -203,7 +187,7 @@ export async function checkSymlinkStatus(
       return 'missing'
     }
 
-    return await resolveSymlinkTarget(linkPath)
+    return await probeSymlinkTarget(linkPath)
   } catch {
     return 'missing'
   }
@@ -226,7 +210,7 @@ export async function checkSymlinkTargetFromKnownLink(
   linkPath: AbsolutePath,
 ): Promise<SymlinkStatus> {
   try {
-    return await resolveSymlinkTarget(linkPath)
+    return await probeSymlinkTarget(linkPath)
   } catch {
     return 'missing'
   }
@@ -290,21 +274,24 @@ export async function resolveRawSymlinkTarget(
 }
 
 /**
- * Shared core: read the symlink, resolve it relative to its physical parent, then probe for existence.
- * Centralizing this makes the slow-path and fast-path identical in meaning.
- * @param linkPath - Symlink path whose raw target should be checked.
+ * Shared core of every symlink status: let the OS follow the link and see whether it arrives.
+ * A path that we resolve ourselves can differ from the one the OS takes: with
+ * `alias/../data` the text loses `alias`, while the OS first goes to where `alias`
+ * leads. A working link would then look broken, and cleanup would remove it.
+ * @param linkPath - Path that is known to be a symlink.
  * @returns `valid` when target exists, `broken` when missing, or `inaccessible` when probing is unsafe.
+ * @throws When the link went away since the caller saw it.
  * @example
- * resolveSymlinkTarget('/Users/me/.config/devin/skills/foo')
+ * probeSymlinkTarget('/Users/me/.config/devin/skills/foo')
  * // => 'valid'
  */
-async function resolveSymlinkTarget(
+async function probeSymlinkTarget(
   linkPath: AbsolutePath,
 ): Promise<SymlinkStatus> {
-  const target = toRawSymlinkTarget(await readlink(linkPath))
-  const resolvedTarget = await resolveRawSymlinkTarget(linkPath, target)
+  // Without it a link that went away would count as broken.
+  await readlink(linkPath)
   try {
-    await access(resolvedTarget)
+    await access(linkPath)
     return 'valid'
   } catch (error) {
     // isMissingPathError(error) is boolean.

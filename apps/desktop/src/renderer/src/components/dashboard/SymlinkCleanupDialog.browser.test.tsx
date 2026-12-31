@@ -1090,6 +1090,53 @@ describe('SymlinkCleanupDialog', () => {
     })
   })
 
+  // protects=after a partly done cleanup the user sees what is gone and why the rest stayed; fails_when=the dialog only says "Rescan required" although links were removed for good; no_claim=the main process is mocked
+  test('says what was removed and what failed when an orphan loses only some of its links', async () => {
+    // Arrange
+    const reviewed: Skill = {
+      ...makeOrphanSkill(toSkillName('half-task'), 'codex'),
+      brokenSourceLink: {
+        linkPath: toAbsolutePath('/Users/test/.agents/skills/half-task'),
+        targetPath: toAbsolutePath('/Users/test/dev/half-task'),
+      },
+    }
+    const leftOver: Skill = { ...reviewed, symlinks: [] }
+    mockGetSkills
+      .mockResolvedValueOnce([reviewed])
+      .mockResolvedValueOnce([reviewed])
+      .mockResolvedValueOnce([leftOver])
+    mockClearOrphanSymlinks.mockResolvedValue({
+      items: [
+        {
+          skillName: 'half-task',
+          outcome: 'error',
+          error: { message: 'EACCES: permission denied', code: 'EACCES' },
+          removed: [
+            { path: '/Users/test/.codex/skills/half-task', kind: 'symlink' },
+          ],
+        },
+      ],
+    })
+    const screen = await renderOpenedDialog()
+
+    // Act
+    await screen.getByRole('button', { name: 'Clean 1 selected' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByText('Cleanup finished with failures.'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('EACCES: permission denied'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('1 orphan symlink removed'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('1 symlink in ~/.agents/skills'))
+      .toBeVisible()
+  })
+
   test('shows link-folder identity before metadata name for broken cleanup rows', async () => {
     // Arrange
     const mismatchPlan = [

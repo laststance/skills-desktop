@@ -66,6 +66,38 @@ describe('symlinkChecker real filesystem behavior', () => {
     }
   })
 
+  // protects=links in agent folders are judged as the OS follows them; fails_when=`..` is taken off the text before the linked folder in front of it is followed; no_claim=the cleanup, its own test covers that
+  test('keeps a link valid that goes up from inside a linked folder', async () => {
+    // Arrange
+    const temporaryRoot = await mkdtemp(
+      join(tmpdir(), 'skills-desktop-symlink-up-'),
+    )
+
+    try {
+      const linkPath = join(temporaryRoot, 'skill')
+      await mkdir(join(temporaryRoot, 'other', 'inner'), { recursive: true })
+      await mkdir(join(temporaryRoot, 'other', 'skill'))
+      await mkdir(join(temporaryRoot, 'base'))
+      await symlink(
+        join(temporaryRoot, 'other', 'inner'),
+        join(temporaryRoot, 'base', 'alias'),
+      )
+      await symlink(`${temporaryRoot}/base/alias/../skill`, linkPath)
+
+      // Act
+      const slowStatus = await checkSymlinkStatus(toAbsolutePath(linkPath))
+      const fastStatus = await checkSymlinkTargetFromKnownLink(
+        toAbsolutePath(linkPath),
+      )
+
+      // Assert
+      expect(slowStatus).toBe('valid')
+      expect(fastStatus).toBe('valid')
+    } finally {
+      await rm(temporaryRoot, { recursive: true, force: true })
+    }
+  })
+
   test('resolves absolute symlink targets without requiring the link parent to exist', async () => {
     // Arrange
     const temporaryRoot = await mkdtemp(

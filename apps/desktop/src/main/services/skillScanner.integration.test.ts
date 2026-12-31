@@ -180,6 +180,25 @@ test('an agent folder that is a link to the source folder reports a dead link on
   expect(skills[0].brokenSourceLink).toBeUndefined()
 })
 
+// protects=a link that works is never offered for cleanup; fails_when=`..` in the link is taken off the text before the folder link in front of it is followed, as path.resolve does; no_claim=links in agent folders, they use the same check
+test('a working link that goes up from inside a linked folder is not broken', async () => {
+  // Arrange
+  mkdirSync(join(home, 'other', 'inner'), { recursive: true })
+  mkdirSync(join(home, 'other', 'data'))
+  mkdirSync(join(home, 'base'))
+  symlinkSync(join(home, 'other', 'inner'), join(home, 'base', 'alias'))
+  symlinkSync(`${home}/base/alias/../data`, join(source, 'data'))
+  installFixture(agent, 'data', 'Usable')
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({ name: 'Usable', isOrphan: false })
+  expect(skills[0].brokenSourceLink).toBeUndefined()
+})
+
 // protects=only a missing target makes an orphan; fails_when=a loop, a folder without SKILL.md or a hidden link gets an orphan row that offers Delete; no_claim=folders without read rights
 test('a link loop, a link to a folder without SKILL.md and a hidden link are no orphans', async () => {
   // Arrange

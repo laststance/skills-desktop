@@ -952,7 +952,7 @@ async function restoreMovedCleanupCandidate(
 /**
  * Read and verify the exact reviewed symlink target at the destructive slot.
  * @param options - Reviewed link path, target path, and stale-target message.
- * @returns Raw and resolved target for the still-reviewed symlink.
+ * @returns Promise that resolves when the link is still the reviewed one.
  * @example
  * await readReviewedDanglingSymlink({ linkPath, targetPath, targetChangedMessage })
  */
@@ -960,7 +960,7 @@ export async function readReviewedDanglingSymlink(options: {
   linkPath: AbsolutePath
   targetPath: AbsolutePath
   targetChangedMessage: string
-}): Promise<{ rawTarget: RawSymlinkTarget; resolvedTarget: AbsolutePath }> {
+}): Promise<void> {
   let stats: Stats
   try {
     stats = await fs.lstat(options.linkPath)
@@ -1006,8 +1006,6 @@ export async function readReviewedDanglingSymlink(options: {
   if (resolve(resolvedTarget) !== resolve(options.targetPath)) {
     throw new TrashError(options.targetChangedMessage, 'ESTALE')
   }
-
-  return { rawTarget, resolvedTarget }
 }
 
 /**
@@ -1155,20 +1153,21 @@ async function unlinkReviewedSourceSymlink(
 
 /**
  * Assert the reviewed symlink target is still absent and cleanup-safe.
- * @param resolvedTarget - Absolute target path resolved from the reviewed symlink.
+ * @param linkPath - The reviewed symlink itself. The OS follows it, because a target
+ *   that we resolve from its text can be another path than the one the link leads to.
  * @param targetExistsMessage - Stale message when the source target reappears.
  * @param targetProbePrefix - Prefix for non-missing probe failures.
  * @returns void when the target remains missing.
  * @example
- * await assertReviewedTargetMissing('/Users/me/.agents/skills/task', 'Target exists', 'Cannot verify target')
+ * await assertReviewedTargetMissing('/Users/me/.codex/skills/task', 'Target exists', 'Cannot verify target')
  */
 export async function assertReviewedTargetMissing(
-  resolvedTarget: AbsolutePath,
+  linkPath: AbsolutePath,
   targetExistsMessage: string,
   targetProbePrefix: string,
 ): Promise<void> {
   try {
-    await fs.access(resolvedTarget)
+    await fs.access(linkPath)
     throw new TrashError(targetExistsMessage, 'ESTALE')
   } catch (error) {
     if (error instanceof TrashError) throw error
@@ -1209,13 +1208,13 @@ export async function commitReviewedDanglingSymlink(options: {
   }
 
   try {
-    const movedReviewed = await readReviewedDanglingSymlink({
+    await readReviewedDanglingSymlink({
       linkPath: movedPath,
       targetPath: options.targetPath,
       targetChangedMessage: options.targetChangedMessage,
     })
     await assertReviewedTargetMissing(
-      movedReviewed.resolvedTarget,
+      movedPath,
       options.targetExistsMessage,
       options.targetProbePrefix,
     )
@@ -1244,19 +1243,19 @@ export async function unlinkReviewedDanglingSymlink(options: {
 }): Promise<'missing' | 'unlinked'> {
   try {
     // react-doctor-disable-next-line react-doctor/async-parallel -- deliberate ordered race-detection sequence (read, probe, assert-missing, re-read, re-assert, commit); the second read/assert catch concurrent slot/target changes, so they are order- and data-dependent.
-    const reviewed = await readReviewedDanglingSymlink(options)
+    await readReviewedDanglingSymlink(options)
 
     await options.beforeTargetProbe?.()
 
     await assertReviewedTargetMissing(
-      reviewed.resolvedTarget,
+      options.linkPath,
       options.targetExistsMessage,
       options.targetProbePrefix,
     )
 
-    const finalReviewed = await readReviewedDanglingSymlink(options)
+    await readReviewedDanglingSymlink(options)
     await assertReviewedTargetMissing(
-      finalReviewed.resolvedTarget,
+      options.linkPath,
       options.targetExistsMessage,
       options.targetProbePrefix,
     )

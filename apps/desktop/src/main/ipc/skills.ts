@@ -578,19 +578,17 @@ async function findOrphanCleanupBlocker(
   }
 
   for (const agent of AGENTS) {
+    const agentSkillPath = toAbsolutePath(join(agent.path, skillName))
     try {
-      // The exact name, as in the scan: on most Macs a look for `Foo` finds `foo` too.
       // react-doctor-disable-next-line react-doctor/async-await-in-loop -- short-circuiting probe over AGENTS: returns the first agent's blocker and continues otherwise, so parallelizing would lose first-blocker-wins ordering and early-exit.
-      const entry = (
-        await fs.readdir(agent.path, { withFileTypes: true })
-      ).find(({ name }) => name === skillName)
-      if (!entry?.isDirectory()) continue
-      const probe = await probeSkillDir(
-        toAbsolutePath(join(agent.path, skillName)),
-      )
+      if (!(await fs.lstat(agentSkillPath)).isDirectory()) continue
+      const probe = await probeSkillDir(agentSkillPath)
       // The scan calls a skill an orphan beside a folder without SKILL.md, so the
       // cleanup must not refuse it for that folder.
       if (probe === 'not-a-skill') continue
+      // The exact name, as in the scan: on most Macs a look for `Foo` finds `foo` too.
+      const names = await fs.readdir(agent.path)
+      if (!names.includes(skillName)) continue
       return match(probe)
         .with(
           'valid',

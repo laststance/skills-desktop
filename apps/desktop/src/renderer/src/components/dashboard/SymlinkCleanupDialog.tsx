@@ -319,6 +319,11 @@ function getBrokenSlotPlanItems(
   return Object.values(brokenSlotsByAgent).flatMap((items) => items ?? [])
 }
 
+/** Text that is the same only for the same link of the same owner to the same target. */
+function getLinkKey({ agentId, linkPath, targetPath }: CleanupLink): string {
+  return `${agentId}:${linkPath}:${targetPath}`
+}
+
 /**
  * Checks whether a selected row still describes the exact cleanup target the user reviewed.
  * @param reviewedItem - Row from the visible review plan.
@@ -347,12 +352,8 @@ function doesFreshItemMatchReviewedItem(
     )
     .with({ kind: 'orphan-record' }, (reviewedItem) => {
       if (freshItem.kind !== 'orphan-record') return false
-      const reviewedLinks = reviewedItem.links.map(
-        (link) => `${link.agentId}:${link.linkPath}:${link.targetPath}`,
-      )
-      const freshLinks = freshItem.links.map(
-        (link) => `${link.agentId}:${link.linkPath}:${link.targetPath}`,
-      )
+      const reviewedLinks = reviewedItem.links.map(getLinkKey)
+      const freshLinks = freshItem.links.map(getLinkKey)
       return (
         reviewedItem.skillName === freshItem.skillName &&
         reviewedItem.symlinkCount === freshItem.symlinkCount &&
@@ -361,6 +362,32 @@ function doesFreshItemMatchReviewedItem(
       )
     })
     .exhaustive()
+}
+
+/**
+ * Checks whether a failed row after the cleanup is what is left of the reviewed one.
+ * An orphan can lose some links before another one fails, and then its row still has
+ * to show the reason. {@link doesFreshItemMatchReviewedItem} would call it changed.
+ * @param reviewedItem - Row the user cleaned.
+ * @param remainingItem - Row with the same id in the plan after the cleanup.
+ * @returns True when nothing in the row is new to the user.
+ * @example
+ * isRestOfReviewedItem(orphanWithTwoLinks, orphanWithOneOfThem) // => true
+ */
+function isRestOfReviewedItem(
+  reviewedItem: SymlinkCleanupPlanItem,
+  remainingItem: SymlinkCleanupPlanItem | undefined,
+): boolean {
+  if (
+    reviewedItem.kind !== 'orphan-record' ||
+    remainingItem?.kind !== 'orphan-record'
+  ) {
+    return doesFreshItemMatchReviewedItem(reviewedItem, remainingItem)
+  }
+  const reviewedLinks = new Set(reviewedItem.links.map(getLinkKey))
+  return remainingItem.links.every((link) =>
+    reviewedLinks.has(getLinkKey(link)),
+  )
 }
 
 /**
@@ -897,10 +924,7 @@ export const SymlinkCleanupDialog =
               )
               const visibleFailedItemIds = failedAttemptedItems
                 .filter((item) =>
-                  doesFreshItemMatchReviewedItem(
-                    item,
-                    postCleanupItemsById.get(item.id),
-                  ),
+                  isRestOfReviewedItem(item, postCleanupItemsById.get(item.id)),
                 )
                 .map((item) => item.id)
               if (visibleFailedItemIds.length !== failedAttemptedItems.length) {

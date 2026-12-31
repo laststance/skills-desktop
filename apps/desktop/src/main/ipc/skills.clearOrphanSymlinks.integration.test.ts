@@ -1,4 +1,5 @@
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -524,6 +525,44 @@ describe('skills:clearOrphanSymlinks handler', () => {
     expect(await readdir(otherCase)).toEqual(['SKILL.md'])
   })
 
+  // protects=an agent folder that cannot be listed does not stop the cleanup of a link in another folder; fails_when=every orphan cleanup answers "Cannot verify"; no_claim=a run as root, which can list every folder
+  test.skipIf(process.getuid?.() === 0)(
+    'removes a dead source link while another agent folder cannot be listed',
+    async () => {
+      // Arrange
+      const sourceDir = join(tempHome, '.agents', 'skills')
+      const closedFolder = join(tempHome, '.codex', 'skills')
+      const linkPath = join(sourceDir, 'dead')
+      const targetPath = join(tempHome, 'dev', 'dead')
+      await mkdir(sourceDir, { recursive: true })
+      await mkdir(closedFolder, { recursive: true })
+      await symlink(targetPath, linkPath)
+      // Entries can be looked up by name, but not listed.
+      await chmod(closedFolder, 0o111)
+      const { registerSkillsHandlers } = await import('./skills')
+      registerSkillsHandlers()
+      const handler = getRegisteredHandler('skills:clearOrphanSymlinks')
+
+      // Act
+      const result = await handler(
+        {},
+        {
+          items: [
+            {
+              skillName: 'dead',
+              links: [{ agentId: null, linkPath, targetPath }],
+            },
+          ],
+        },
+      )
+      await chmod(closedFolder, 0o755)
+
+      // Assert
+      expect(result).toMatchObject({ items: [{ outcome: 'orphan-cleared' }] })
+      expect(await readdir(sourceDir)).toEqual([])
+    },
+  )
+
   // protects=a row that is no orphan any more is not cleaned as one; fails_when=the links go although an agent has a usable skill with that name by now; no_claim=Symlink Health, it cleans such a link after a new scan
   test('keeps the links when an agent has a usable skill of that name by now', async () => {
     // Arrange
@@ -590,6 +629,46 @@ describe('skills:clearOrphanSymlinks handler', () => {
       items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
     })
     expect(await readlink(linkPath)).toBe(targetPath)
+  })
+
+  // protects=a link that works is never removed, whatever the window sends; fails_when=the check looks at another path than the one macOS follows; no_claim=the scan, its own test covers that
+  test('keeps a working link that goes up from inside a linked folder', async () => {
+    // Arrange
+    const sourceDir = join(tempHome, '.agents', 'skills')
+    const linkPath = join(sourceDir, 'data')
+    await mkdir(sourceDir, { recursive: true })
+    await mkdir(join(tempHome, 'other', 'inner'), { recursive: true })
+    await mkdir(join(tempHome, 'other', 'data'))
+    await mkdir(join(tempHome, 'base'))
+    await symlink(
+      join(tempHome, 'other', 'inner'),
+      join(tempHome, 'base', 'alias'),
+    )
+    await symlink(`${tempHome}/base/alias/../data`, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const handler = getRegisteredHandler('skills:clearBrokenSymlinkSlots')
+
+    // Act
+    const result = await handler(
+      {},
+      {
+        items: [
+          {
+            agentId: null,
+            linkName: 'data',
+            linkPath,
+            targetPath: join(tempHome, 'base', 'data'),
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result).toMatchObject({
+      items: [{ outcome: 'error', error: { code: 'ESTALE' } }],
+    })
+    expect(await readlink(linkPath)).toBe(`${tempHome}/base/alias/../data`)
   })
 
   // protects=only the link the user saw is removed; fails_when=another dead link that took its place goes; no_claim=nothing about the list in the window
@@ -1221,7 +1300,7 @@ describe('skills:clearBrokenSymlinkSlots handler', () => {
       return {
         ...actual,
         access: async (path: string): Promise<void> => {
-          if (String(path) === targetPath) {
+          if (String(path) === linkPath) {
             targetProbeCount += 1
             if (targetProbeCount === 1) {
               await actual.rm(linkPath, { force: true })
@@ -1286,7 +1365,7 @@ describe('skills:clearBrokenSymlinkSlots handler', () => {
       return {
         ...actual,
         access: async (path: string): Promise<void> => {
-          if (String(path) === targetPath && targetProbeCount === 0) {
+          if (String(path) === linkPath && targetProbeCount === 0) {
             targetProbeCount += 1
             await actual.mkdir(targetPath, { recursive: true })
             throw Object.assign(new Error('missing target'), { code: 'ENOENT' })
