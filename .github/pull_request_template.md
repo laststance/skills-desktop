@@ -5,6 +5,7 @@
 ## Test Plan
 
 - [ ] `pnpm validate`
+- [ ] `pnpm coverage:patch`
 - [ ] `pnpm test:e2e`
 
 ## Security Checklist

@@ -137,6 +137,9 @@ pnpm test
 # Full fast gate, including Website and Electron bridge checks
 pnpm validate
 
+# Changed lines that no unit or browser test covers
+pnpm coverage:patch
+
 # E2E tests (Playwright Electron, macOS only)
 # Run only after pnpm validate succeeds
 pnpm test:e2e
@@ -165,6 +168,9 @@ APPLE_KEYCHAIN_PROFILE=skills-desktop pnpm build:mac
 # Verify gallery assets, Sharp, upload ownership and CSP in the built package
 # (the bundle path is relative to apps/desktop, where electron-builder writes dist/)
 pnpm test:packaged:backgrounds -- --app 'dist/mac-arm64/Skills Desktop.app' --output /tmp/backgrounds.json
+
+# The same app without a certificate, in dist/unsigned/. CI builds and checks it this way
+pnpm --filter skills-desktop build:mac:unsigned
 
 # Verify that the packaged window reaches the native compositor (requires Screen Recording)
 pnpm test:release:macos-window

@@ -16,7 +16,7 @@ When the owner names a chain of skills, create one Task per step and pull reques
 
 ## Checks
 
-Run `pnpm validate`, then `pnpm test:e2e`. The required check `codecov/patch` wants 80% of the changed lines covered by unit and browser tests, and E2E does not count.
+Run `pnpm validate` and `pnpm coverage:patch`, then `pnpm test:e2e`. The second one gives the number of the required check `codecov/patch` before the push: 80% of the changed lines, and E2E does not count.
 
 - Inside the terminal of an Electron app, start E2E with `env -u ELECTRON_RUN_AS_NODE`.
 - A protected skill has folders without write bits, so `rm -rf` fails on its test HOME. Clean up with `removeTestHome`.

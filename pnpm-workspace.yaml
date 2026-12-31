@@ -36,7 +36,6 @@ catalog:
   fallow: 3.59.1
   husky: ^9.1.7
   lint-staged: ^17.7.1
-  npm-run-all2: ^9.1.0
   sherif: 1.13.0
   '@babel/core': ^8.1.9
   '@electron/notarize': ^3.1.2

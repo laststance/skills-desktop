@@ -23,6 +23,7 @@
     "build:e2e": "pnpm --filter skills-desktop build:e2e",
     "test": "pnpm --filter skills-desktop test",
     "test:coverage": "pnpm --filter skills-desktop test:coverage",
+    "coverage:patch": "pnpm --filter skills-desktop coverage:patch",
     "test:e2e": "pnpm --filter skills-desktop test:e2e",
     "test:e2e:warm": "pnpm --filter skills-desktop test:e2e:warm",
     "test:e2e:real-fs": "pnpm --filter skills-desktop test:e2e:real-fs",
@@ -48,7 +49,7 @@
     "fallow:dead-code": "fallow dead-code --fail-on-issues",
     "fallow:dupes": "fallow dupes --fail-on-issues",
     "fallow:health": "fallow health --complexity --fail-on-issues",
-    "validate": "run-p sherif lint lint:contract test test:contract typecheck typecheck:e2e typecheck:contract validate:website fallow:dead-code fallow:dupes fallow:health storybook:build",
+    "validate": "node scripts/validate.mjs",
     "prepare": "husky",
     "test:e2e:matrix": "pnpm --filter skills-desktop test:e2e:matrix",
     "test:e2e:matrix:warm": "pnpm --filter skills-desktop test:e2e:matrix:warm"
@@ -57,7 +58,6 @@
     "fallow": "catalog:",
     "husky": "catalog:",
     "lint-staged": "catalog:",
-    "npm-run-all2": "catalog:",
     "prettier": "catalog:",
     "sherif": "catalog:"
   },

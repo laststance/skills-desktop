@@ -53,10 +53,13 @@ Run package scripts from the repository root. The root `package.json` delegates 
 
    ```sh
    pnpm validate
+   pnpm coverage:patch
    pnpm test:e2e
    ```
 
-   `pnpm validate` runs sherif, lint, unit and browser tests, type checks, the website checks, Fallow and the Storybook build in parallel. On a slower machine, run one gate and one test worker at a time: `VITEST_MAX_WORKERS=1 pnpm validate --max-parallel 1`. Run the Electron E2E suite only after `validate` passes.
+   `pnpm validate` runs sherif, lint, Prettier, type checks, the website checks, Fallow, the Storybook build, and then the unit and browser tests. It prints one line per check and the output of those that failed. On a slower machine, run one check and one test worker at a time: `VITEST_MAX_WORKERS=1 pnpm validate --max-parallel 1`.
+
+   `pnpm coverage:patch` lists the changed lines that no unit or browser test covers. The required check `codecov/patch` wants 80%. Run the Electron E2E suite only after `validate` passes.
 
 5. Open a pull request that fills in the template's Test Plan and Security Checklist.
 
