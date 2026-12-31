@@ -302,7 +302,7 @@ function isSameBulkTarget(
   after: Skill,
   selectedAgentId: AgentId | null,
 ): boolean {
-  const listLinks = (
+  const listAgentLinks = (
     skill: Skill,
     agentId: AgentId | null = null,
   ): ReviewedEntry[] =>
@@ -316,14 +316,26 @@ function isSameBulkTarget(
         targetPath: link.targetPath,
         identity: link.filesystemIdentity,
       }))
+  // Orphan cleanup also takes the link in the source folder, and no agent has that.
+  const listOrphanLinks = (skill: Skill): ReviewedEntry[] => [
+    ...(skill.brokenSourceLink
+      ? [
+          {
+            path: skill.brokenSourceLink.linkPath,
+            targetPath: skill.brokenSourceLink.targetPath,
+          },
+        ]
+      : []),
+    ...listAgentLinks(skill),
+  ]
 
   // before.isOrphan is boolean, after.isOrphan is boolean.
   return match([before.isOrphan, after.isOrphan])
     .with([true, P._], [false, true], () => {
-      const linksBefore = listLinks(before)
+      const linksBefore = listOrphanLinks(before)
       return (
         before.isOrphan === after.isOrphan &&
-        listLinks(after).every((link) =>
+        listOrphanLinks(after).every((link) =>
           linksBefore.some((seen) => isSameEntry(seen, link)),
         )
       )
@@ -337,8 +349,8 @@ function isSameBulkTarget(
       return match([isSameFolder, selectedAgentId])
         .with([false, P._], [true, null], () => isSameFolder)
         .with([true, P.nonNullable], () => {
-          const [linkBefore] = listLinks(before, selectedAgentId)
-          const [linkAfter] = listLinks(after, selectedAgentId)
+          const [linkBefore] = listAgentLinks(before, selectedAgentId)
+          const [linkAfter] = listAgentLinks(after, selectedAgentId)
           return Boolean(
             linkBefore && linkAfter && isSameEntry(linkBefore, linkAfter),
           )

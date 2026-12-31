@@ -861,7 +861,7 @@ describe('uiSlice undoToast (v2.4 bulk delete)', () => {
       clearSelectedOrphanSymlinks([
         {
           skillName: toSkillName('task'),
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: toAbsolutePath('/home/user/.codex/skills/task'),

@@ -66,6 +66,7 @@ function makeSkill(overrides: Partial<Skill> = {}): Skill {
       symlinks.filter((symlink) => symlink.status === 'valid').length,
     ),
     symlinks,
+    brokenSourceLink: overrides.brokenSourceLink,
     isSource: overrides.isSource ?? true,
     isOrphan: overrides.isOrphan ?? false,
     source: overrides.source,
@@ -130,16 +131,16 @@ describe('buildSymlinkCleanupPlan', () => {
         id: 'orphan:abandoned',
         kind: 'orphan-record',
         skillName: 'abandoned',
-        agents: [
+        links: [
           {
             agentId: 'cursor',
-            agentName: 'Cursor',
+            ownerName: 'Cursor',
             linkPath: '/Users/test/.cursor/skills/abandoned',
             targetPath: '/Users/test/.agents/skills/abandoned',
           },
           {
             agentId: 'codex',
-            agentName: 'Codex',
+            ownerName: 'Codex',
             linkPath: '/Users/test/.codex/skills/abandoned',
             targetPath: '/Users/test/.agents/skills/abandoned',
           },
@@ -152,6 +153,94 @@ describe('buildSymlinkCleanupPlan', () => {
       orphanSymlinks: 2,
       brokenSlots: 0,
       affectedAgents: 2,
+    })
+  })
+
+  // protects=one cleanup of an orphan takes the source link and the agent links, source first; fails_when=the source link is left out, or a refused agent link stops the cleanup before it; no_claim=the removal itself
+  test('puts the link in the source folder before the agent links of an orphan', () => {
+    // Arrange
+    const skills = [
+      makeSkill({
+        name: toSkillName('abandoned'),
+        isSource: false,
+        isOrphan: true,
+        symlinks: [
+          makeSymlink({
+            status: 'broken',
+            linkPath: toAbsolutePath('/Users/test/.cursor/skills/abandoned'),
+          }),
+        ],
+        brokenSourceLink: {
+          linkPath: toAbsolutePath('/Users/test/.agents/skills/abandoned'),
+          targetPath: toAbsolutePath('/Users/test/dev/abandoned'),
+        },
+      }),
+    ]
+
+    // Act
+    const plan = buildSymlinkCleanupPlan(skills)
+
+    // Assert
+    expect(plan.orphanRecords[0].links).toEqual([
+      {
+        agentId: null,
+        ownerName: '~/.agents/skills',
+        linkPath: '/Users/test/.agents/skills/abandoned',
+        targetPath: '/Users/test/dev/abandoned',
+      },
+      {
+        agentId: 'cursor',
+        ownerName: 'Cursor',
+        linkPath: '/Users/test/.cursor/skills/abandoned',
+        targetPath: '/Users/test/.agents/skills/abandoned',
+      },
+    ])
+    expect(plan.totals).toEqual({
+      orphanRecords: 1,
+      orphanSymlinks: 2,
+      brokenSlots: 0,
+      affectedAgents: 1,
+    })
+  })
+
+  // protects=a dead source link beside a usable skill is offered on its own row; fails_when=it is missing, counted as an agent, or the usable skill is offered; no_claim=how the dialog draws it
+  test('offers a dead source link beside a usable agent folder as its own row', () => {
+    // Arrange
+    const skills = [
+      makeSkill({
+        name: toSkillName('Readable title'),
+        path: toAbsolutePath('/Users/test/.cursor/skills/task'),
+        isSource: false,
+        symlinks: [makeSymlink({ status: 'valid', isLocal: true })],
+        brokenSourceLink: {
+          linkPath: toAbsolutePath('/Users/test/.agents/skills/task'),
+          targetPath: toAbsolutePath('/Users/test/dev/task'),
+        },
+      }),
+    ]
+
+    // Act
+    const plan = buildSymlinkCleanupPlan(skills)
+
+    // Assert
+    expect(getSymlinkCleanupPlanItems(plan)).toEqual([
+      {
+        id: 'broken:~%2F.agents%2Fskills:task',
+        kind: 'broken-slot',
+        displaySkillName: 'Readable title',
+        linkName: 'task',
+        preservedSkillPath: '/Users/test/.cursor/skills/task',
+        agentId: null,
+        ownerName: '~/.agents/skills',
+        linkPath: '/Users/test/.agents/skills/task',
+        targetPath: '/Users/test/dev/task',
+      },
+    ])
+    expect(plan.totals).toEqual({
+      orphanRecords: 0,
+      orphanSymlinks: 0,
+      brokenSlots: 1,
+      affectedAgents: 0,
     })
   })
 
@@ -188,7 +277,7 @@ describe('buildSymlinkCleanupPlan', () => {
         linkName: 'link-folder-name',
         preservedSkillPath: '/Users/test/.agents/skills/metadata-title',
         agentId: 'cursor',
-        agentName: 'Cursor',
+        ownerName: 'Cursor',
         linkPath: '/Users/test/.cursor/skills/link-folder-name',
         targetPath: '/Users/test/.agents/skills/missing-target',
       },

@@ -1,4 +1,10 @@
-import { existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  symlinkSync,
+} from 'node:fs'
 import { join } from 'node:path'
 
 import { test, expect } from '../fixtures/electron-app'
@@ -139,4 +145,37 @@ test('Orphan filter narrows visible list to orphan skills only', async ({
     filteredNamesUnderCursor,
     'orphan must NOT surface under cursor — its only broken slot is on windsurf',
   ).not.toContain(orphanSkillName)
+})
+
+// protects=a dead link in ~/.agents/skills is found and removed with the mouse alone, on a real disk; fails_when=the Orphan button is missing, Delete leaves the link, or a skill beside it goes; no_claim=links in agent folders, the test above has one
+test('a dead link in the source folder shows up under Orphan and Delete removes it', async ({
+  appWindow,
+  isolatedHome,
+}) => {
+  // Arrange
+  await waitForInitialScan(appWindow)
+  const sourceDir = join(isolatedHome, '.agents', 'skills')
+  const skillsBefore = readdirSync(sourceDir).sort()
+  const linkPath = join(sourceDir, 'dead-source-link')
+  symlinkSync(join(isolatedHome, 'dev', 'dead-source-link'), linkPath)
+  await refreshSkillsState(appWindow)
+
+  // Act
+  await appWindow
+    .getByRole('button', { name: 'Orphan view, show 1 orphaned skill' })
+    .click()
+  await expect(
+    appWindow.getByTestId('skill-orphan-badge-dead-source-link'),
+  ).toBeVisible()
+  await appWindow
+    .getByRole('button', { name: 'Delete dead-source-link', exact: true })
+    .click()
+  await appWindow.getByRole('button', { name: 'Delete', exact: true }).click()
+
+  // Assert
+  await expect(
+    appWindow.getByTestId('skill-orphan-badge-dead-source-link'),
+  ).toHaveCount(0)
+  expect(readdirSync(sourceDir).sort()).toEqual(skillsBefore)
+  expect(existsSync(join(isolatedHome, '.agents', '.trash'))).toBe(false)
 })

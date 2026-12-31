@@ -287,6 +287,29 @@ describe('SkillItem symlink status badges', () => {
     expect(screen.getByText('Not linked to any agent').query()).toBeNull()
   })
 
+  // protects=the card of an orphan says where its broken link is; fails_when=it says "Not linked to any agent" beside the orphan badge; no_claim=the scan that finds the link
+  test('counts a dead link in the source folder as broken and names the folder', async () => {
+    // Arrange
+    const orphanSkill = makeSkill({
+      isOrphan: true,
+      symlinks: [],
+      brokenSourceLink: {
+        linkPath: toAbsolutePath('/home/user/.agents/skills/task'),
+        targetPath: toAbsolutePath('/home/user/dev/task'),
+      },
+    })
+
+    // Act
+    const { screen } = await renderSkillItem(orphanSkill)
+    await screen.getByLabelText('Broken: 1').hover()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('tooltip', { name: '~/.agents/skills' }))
+      .toBeInTheDocument()
+    expect(screen.getByText('Not linked to any agent').query()).toBeNull()
+  })
+
   test('hides the normal unlink button for inaccessible slots in agent view', async () => {
     // Arrange
     const inaccessibleSkill = makeSkill({

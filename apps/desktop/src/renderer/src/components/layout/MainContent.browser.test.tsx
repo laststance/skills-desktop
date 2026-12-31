@@ -1371,7 +1371,7 @@ describe('MainContent bulk delete — uniform delete pipeline', () => {
       items: [
         {
           skillName: 'abandoned',
-          agents: [
+          links: [
             {
               agentId: 'devin',
               linkPath: '/Users/me/.config/devin/skills/abandoned',

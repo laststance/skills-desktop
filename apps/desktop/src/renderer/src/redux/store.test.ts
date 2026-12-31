@@ -1070,6 +1070,36 @@ describe('ticked skills whose folder or link was replaced before a refresh', () 
     expect(ticks).toEqual([])
   })
 
+  // protects=a tick means the link the user saw, also when only the source folder has it; fails_when=another dead link that took its place inherits the tick; no_claim=the check of the main process, its own tests cover that
+  test('an orphan whose source link leads somewhere else by now loses its cleanup tick', async () => {
+    // Arrange
+    const linkPath = toAbsolutePath('/home/user/.agents/skills/task')
+    const reviewed = taskSkill({
+      ...orphanRow,
+      path: linkPath,
+      symlinks: [],
+      brokenSourceLink: {
+        linkPath,
+        targetPath: toAbsolutePath('/home/user/dev/task'),
+      },
+    })
+    const replaced = {
+      ...reviewed,
+      brokenSourceLink: {
+        linkPath,
+        targetPath: toAbsolutePath('/home/user/dev/other'),
+      },
+    }
+
+    // Act
+    const afterReplace = await tickThenRefresh(null, reviewed, replaced)
+    const afterPlainRefresh = await tickThenRefresh(null, reviewed, reviewed)
+
+    // Assert
+    expect(afterReplace).toEqual([])
+    expect(afterPlainRefresh).toEqual(['task'])
+  })
+
   test('an orphan keeps its cleanup tick for a retry after one of its links is gone', async () => {
     // Act
     const ticks = await tickThenRefresh(

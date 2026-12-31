@@ -965,13 +965,126 @@ describe('SymlinkCleanupDialog', () => {
       items: [
         {
           skillName: 'abandoned-task',
-          agents: [
+          links: [
             {
               agentId: 'codex',
               linkPath: '/Users/test/.codex/skills/abandoned-task',
               targetPath: '/Users/test/.agents/skills/abandoned-task',
             },
           ],
+        },
+      ],
+    })
+  })
+
+  // protects=Symlink Health offers dead source links of orphans and of usable skills, and sends exactly the shown links; fails_when=a link is missing, gets a wrong owner, or the usable skill is touched; no_claim=the main process is mocked, its own tests remove real links
+  test('cleans dead links in the source folder, of an orphan and beside a usable skill', async () => {
+    // Arrange
+    const orphan: Skill = {
+      ...makeOrphanSkill(toSkillName('abandoned-task'), 'codex'),
+      brokenSourceLink: {
+        linkPath: toAbsolutePath('/Users/test/.agents/skills/abandoned-task'),
+        targetPath: toAbsolutePath('/Users/test/dev/abandoned-task'),
+      },
+    }
+    const usable: Skill = {
+      ...makeSkillWithBrokenSlot(toSkillName('usable-task'), 'cursor'),
+      path: toAbsolutePath('/Users/test/.cursor/skills/usable-task'),
+      isSource: false,
+      symlinks: [
+        {
+          agentId: 'cursor',
+          agentName: 'Cursor',
+          status: 'valid',
+          linkPath: toAbsolutePath('/Users/test/.cursor/skills/usable-task'),
+          isLocal: true,
+        },
+      ],
+      brokenSourceLink: {
+        linkPath: toAbsolutePath('/Users/test/.agents/skills/usable-task'),
+        targetPath: toAbsolutePath('/Users/test/dev/usable-task'),
+      },
+    }
+    mockGetSkills
+      .mockResolvedValueOnce([orphan, usable])
+      .mockResolvedValueOnce([orphan, usable])
+      .mockResolvedValueOnce([])
+    mockClearOrphanSymlinks.mockResolvedValue({
+      items: [
+        {
+          skillName: 'abandoned-task',
+          outcome: 'orphan-cleared',
+          removed: [
+            {
+              path: '/Users/test/.agents/skills/abandoned-task',
+              kind: 'symlink',
+            },
+            {
+              path: '/Users/test/.codex/skills/abandoned-task',
+              kind: 'symlink',
+            },
+          ],
+        },
+      ],
+    })
+    mockClearBrokenSymlinkSlots.mockResolvedValue({
+      items: [
+        {
+          agentId: null,
+          skillName: 'usable-task',
+          linkPath: '/Users/test/.agents/skills/usable-task',
+          outcome: 'unlinked',
+        },
+      ],
+    })
+    const screen = await renderOpenedDialog()
+    await expect
+      .element(screen.getByText('2 symlinks in 1 agent and ~/.agents/skills'))
+      .toBeVisible()
+    await expect
+      .element(
+        screen.getByRole('heading', {
+          name: 'Broken links in ~/.agents/skills',
+        }),
+      )
+      .toBeVisible()
+
+    // Act
+    await screen.getByRole('button', { name: 'Clean 2 selected' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByText('Unlinked usable-task from ~/.agents/skills.'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('1 broken link unlinked'))
+      .toBeVisible()
+    expect(mockClearOrphanSymlinks).toHaveBeenCalledWith({
+      items: [
+        {
+          skillName: 'abandoned-task',
+          links: [
+            {
+              agentId: null,
+              linkPath: '/Users/test/.agents/skills/abandoned-task',
+              targetPath: '/Users/test/dev/abandoned-task',
+            },
+            {
+              agentId: 'codex',
+              linkPath: '/Users/test/.codex/skills/abandoned-task',
+              targetPath: '/Users/test/.agents/skills/abandoned-task',
+            },
+          ],
+        },
+      ],
+    })
+    expect(mockClearBrokenSymlinkSlots).toHaveBeenCalledWith({
+      items: [
+        {
+          agentId: null,
+          linkName: 'usable-task',
+          linkPath: '/Users/test/.agents/skills/usable-task',
+          targetPath: '/Users/test/dev/usable-task',
         },
       ],
     })
@@ -1225,7 +1338,7 @@ describe('SymlinkCleanupDialog', () => {
       .element(screen.getByText(/Cleaned up 2 symlink issues/))
       .toBeVisible()
     await expect
-      .element(screen.getByText(/2 broken agent links unlinked/))
+      .element(screen.getByText(/2 broken links unlinked/))
       .toBeVisible()
   })
 

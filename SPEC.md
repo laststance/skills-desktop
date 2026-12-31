@@ -157,12 +157,12 @@ When no skill is selected, the detail panel renders a customizable, widget-based
 
 **Built-in widgets:**
 
-| Widget         | Shows                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------- |
-| Skill Stats    | Totals for skills, linked skills, and agents at a glance                               |
-| Symlink Health | Valid vs. broken symlinks across all agents; "Scan issues" opens orphan/broken cleanup |
-| Agent Coverage | Which agents have which skills — quick matrix view                                     |
-| Bookmarks      | Saved skills, their optional category and known repository                             |
+| Widget         | Shows                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Skill Stats    | Totals for skills, linked skills, and agents at a glance                                                                       |
+| Symlink Health | Valid vs. broken symlinks across all agents, and broken ones in `~/.agents/skills/`; "Scan issues" opens orphan/broken cleanup |
+| Agent Coverage | Which agents have which skills — quick matrix view                                                                             |
+| Bookmarks      | Saved skills, their optional category and known repository                                                                     |
 
 **Experimental widgets** — hidden from the picker unless `FEATURE_FLAGS.ENABLE_DASHBOARD_EXPERIMENTAL` is enabled:
 
@@ -194,8 +194,8 @@ The repository link opens in the browser. The app has no install action.
 | Missing      | `○`    | Gray (#475569)  | No symlink for this agent                 |
 
 **Orphan skill** is a separate concept layered on top of these states: a
-skill record whose source directory under `~/.agents/skills/` was deleted
-while one or more agent-side symlinks still dangle. Surfaced by
+skill record whose folder is gone while one or more symlinks to it still
+dangle, in agent folders or in `~/.agents/skills/` itself. Surfaced by
 `scanOrphanSymlinks` and represented as the per-skill `isOrphan: boolean`
 flag — see the [Orphan Skill Cleanup](#orphan-skill-cleanup) section.
 
@@ -264,13 +264,17 @@ A skill with a folder in two places has a record for each. While only some are p
 
 ### Orphan Skill Cleanup
 
-When a skill source directory is deleted (e.g. `rm -rf ~/.agents/skills/foo`) but agent-side symlinks remain, those symlinks dangle as **orphans**. The scanner surfaces this state via `scanOrphanSymlinks` and flags the skill record with `isOrphan: true`.
+When a skill source directory is deleted (e.g. `rm -rf ~/.agents/skills/foo`) but agent-side symlinks remain, those symlinks dangle as **orphans**. The same happens to a symlink in `~/.agents/skills/` itself when its target goes away. The scanner surfaces both via `scanOrphanSymlinks` and flags the skill record with `isOrphan: true`.
 
 **Detection rules** — `isOrphan` is set when ALL hold:
 
-1. The source directory under `~/.agents/skills/` is missing
-2. No real local folder exists for the skill in any agent dir
-3. At least one agent has a dangling symlink pointing to it
+1. `~/.agents/skills/` has no folder and no working symlink with that name
+2. No agent folder has a usable skill with that name
+3. At least one agent folder, or `~/.agents/skills/` itself, has a dangling symlink with that name
+
+The symlink in `~/.agents/skills/` is not a slot of an agent. It is in `Skill.brokenSourceLink`, and the cleanup channels name its folder with `agentId: null`. When an agent folder still has a usable skill with that name, the row is no orphan, but it keeps `brokenSourceLink`: Symlink Health counts and cleans the link. An agent folder that resolves to `~/.agents/skills/` lists the link in its own slot, and then `brokenSourceLink` stays empty. A symlink loop or a target without read rights is no orphan: the row is `unreadable`.
+
+Cleanup removes the symlink in `~/.agents/skills/` before the agent symlinks. It can sit in the place of a missing [protected](#protect) skill, where it blocks Restore, and the refused agent symlinks of that skill would stop the cleanup before it.
 
 The scan drops the record when every one of those symlinks waits for a [protected](#protect) skill that is missing. A notice stands for that skill, and no cleanup may take the links Restore needs.
 
@@ -286,7 +290,7 @@ The scan drops the record when every one of those symlinks waits for a [protecte
 | Per-skill unlink         | Skill row's action menu → "Unlink..."      | Removes one orphan skill from one or more selected agents    |
 | Per-agent cleanup dialog | Sidebar agent context menu → "Clean up..." | Previews and executes all orphan removals for a single agent |
 | Global cleanup           | Sidebar footer "Clean up orphan symlinks"  | Removes all orphan symlinks across every agent               |
-| Symlink Health cleanup   | Dashboard widget → "Scan issues"           | Reviews and removes orphan records plus broken agent links   |
+| Symlink Health cleanup   | Dashboard widget → "Scan issues"           | Reviews and removes orphan records plus other broken links   |
 
 Missing-link recovery is separate from orphan cleanup. The agent menu's "Cleanup missing skills…", also offered in the empty list of an agent, uses `sync:preview` / `sync:execute` with a required `agentId` to recreate only that agent's missing source-skill links. Existing symlinks and real folders are preserved. Global Sync and conflict replacement are unavailable; malformed or legacy requests are rejected before execution.
 
@@ -579,9 +583,11 @@ interface Skill {
   filesystemIdentity?: FilesystemEntryIdentity
   symlinkCount: number
   symlinks: SymlinkInfo[]
+  /** The symlink of this name in `~/.agents/skills/` itself, when its target is gone. No agent slot holds it. */
+  brokenSourceLink?: { linkPath: string; targetPath: string }
   /** True when the skill lives under SOURCE_DIR (`~/.agents/skills/`); false for agent-local-only skills. */
   isSource: boolean
-  /** True when every entry in `symlinks` is broken/missing AND no real local folder exists — i.e. the source skill was deleted but agent symlinks still dangle. Set by `scanOrphanSymlinks`; gates delete/unlink buttons in the renderer. */
+  /** True when every entry in `symlinks` is broken/missing AND no real local folder exists — i.e. the skill is gone but symlinks to it still dangle, in agent folders or in `~/.agents/skills/`. Set by `scanOrphanSymlinks`; gates delete/unlink buttons in the renderer. */
   isOrphan: boolean
   /** Short source identifier in `owner/repo` format. @example "vercel-labs/skills" */
   source?: string

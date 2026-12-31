@@ -1,7 +1,7 @@
 import { Check, Copy, Unlink2 } from 'lucide-react'
 import React, { Activity } from 'react'
 import { toast } from 'sonner'
-import { match } from 'ts-pattern'
+import { match, P } from 'ts-pattern'
 
 import { PathText } from '@/renderer/src/components/shared/PathText'
 import { SymlinkStatus } from '@/renderer/src/components/status/SymlinkStatus'
@@ -14,7 +14,10 @@ import { useAppDispatch, useAppSelector } from '@/renderer/src/redux/hooks'
 import { setInspectorTabOverride } from '@/renderer/src/redux/slices/skillsSlice'
 import type { LocationViewModel } from '@/renderer/src/utils/getLocationViewModel'
 import { getLocationViewModel } from '@/renderer/src/utils/getLocationViewModel'
-import { COPIED_FEEDBACK_DURATION_MS } from '@/shared/constants'
+import {
+  COPIED_FEEDBACK_DURATION_MS,
+  SOURCE_FOLDER_LABEL,
+} from '@/shared/constants'
 import type { Settings } from '@/shared/settings'
 import type {
   AbsolutePath,
@@ -72,9 +75,10 @@ export const SkillDetail = function SkillDetail({
   const locationView = getLocationViewModel(skill, selectedAgentId)
 
   const validCount = filteredSymlinks.filter((s) => s.status === 'valid').length
-  const brokenCount = filteredSymlinks.filter(
-    (s) => s.status === 'broken',
-  ).length
+  // The broken link in the source folder counts too, although no agent has it.
+  const brokenCount =
+    filteredSymlinks.filter((s) => s.status === 'broken').length +
+    (skill.brokenSourceLink ? 1 : 0)
   const inaccessibleCount = filteredSymlinks.filter(
     (s) => s.status === 'inaccessible',
   ).length
@@ -194,9 +198,9 @@ export const SkillDetail = function SkillDetail({
 
 /**
  * Files-tab placeholder shown when `skill.isOrphan` is true. The original
- * `~/.agents/skills/<name>/` directory is gone; only broken symlinks remain
- * in agent dirs. There is nothing to preview, so we explain the state and
- * point the user at the Info tab where the per-agent broken list lives.
+ * `~/.agents/skills/<name>/` directory is gone; only broken symlinks remain,
+ * in agent dirs or in the source folder. There is nothing to preview, so we explain
+ * the state and point the user at the Info tab where the list of links lives.
  */
 const OrphanNotice = function OrphanNotice(): React.ReactElement {
   return (
@@ -206,8 +210,8 @@ const OrphanNotice = function OrphanNotice(): React.ReactElement {
         Source skill is missing
       </h3>
       <p className="text-xs text-muted-foreground max-w-xs">
-        The original skill folder no longer exists. Remaining links in agent
-        directories are broken — see the Info tab for which agents are affected.
+        The original skill folder no longer exists. Every remaining link to it
+        is broken. See the Info tab for where the links are.
       </p>
     </div>
   )
@@ -356,6 +360,24 @@ const InfoView = function InfoView({
             onCopy={copyPath}
           />
         )}
+        {
+          // A target on a disk that is not connected looks like a deleted one, and
+          // removing the link cannot be undone. So say where it leads.
+          // skill.brokenSourceLink is BrokenSourceLink | undefined.
+          match(skill.brokenSourceLink)
+            .with(P.nonNullable, ({ targetPath }) => (
+              <div className="mt-2">
+                <LocationPathRow
+                  label="Missing target"
+                  path={targetPath}
+                  isCopied={copiedPath === targetPath}
+                  onCopy={copyPath}
+                />
+              </div>
+            ))
+            .with(undefined, () => null)
+            .exhaustive()
+        }
       </div>
 
       <Separator className="my-4" />
@@ -365,8 +387,15 @@ const InfoView = function InfoView({
           Symlink Status
         </h3>
         <div className="space-y-2">
+          {skill.brokenSourceLink && (
+            <SymlinkStatus ownerName={SOURCE_FOLDER_LABEL} status="broken" />
+          )}
           {filteredSymlinks.map((symlink) => (
-            <SymlinkStatus key={symlink.agentId} symlink={symlink} />
+            <SymlinkStatus
+              key={symlink.agentId}
+              ownerName={symlink.agentName}
+              status={symlink.status}
+            />
           ))}
         </div>
       </div>

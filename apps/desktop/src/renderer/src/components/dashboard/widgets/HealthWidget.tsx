@@ -29,7 +29,7 @@ interface HealthTotals {
 }
 
 /**
- * Fold all skill-level symlinks into one counts object.
+ * Fold all skill-level symlinks into one counts object, broken links in the source folder included.
  * We walk every skill once — cheaper than three separate filters.
  * @param skills - all discovered skills
  * @returns totals across every symlink entry
@@ -47,6 +47,9 @@ function tallySymlinks(skills: readonly Skill[]): HealthTotals {
   for (const skill of skills) {
     for (const link of skill.symlinks) {
       totals[link.status] = toSymlinkCount(totals[link.status] + 1)
+    }
+    if (skill.brokenSourceLink) {
+      totals.broken = toSymlinkCount(totals.broken + 1)
     }
   }
   return totals

@@ -542,8 +542,8 @@ export function installStorybookElectronMock(): void {
         items: options.items.map((item) => ({
           skillName: item.skillName,
           outcome: 'orphan-cleared' as const,
-          removed: item.agents.map((agent) => ({
-            path: agent.linkPath,
+          removed: item.links.map((link) => ({
+            path: link.linkPath,
             kind: 'symlink' as const,
           })),
         })),

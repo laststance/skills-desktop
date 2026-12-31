@@ -456,6 +456,33 @@ describe('SkillDetail orphan skill', () => {
       .element(screen.getByText('Source skill is missing'))
       .toBeInTheDocument()
   })
+
+  // protects=the user sees where a dead source link leads before a cleanup that cannot be undone; fails_when=the target or the folder that holds the link is missing, or the link is not counted; no_claim=whether the target is deleted or its disk is not connected
+  test('names the folder and the missing target of a dead link in the source folder', async () => {
+    // Arrange
+    const orphanSkill: Skill = {
+      ...makeSkill(),
+      isSource: false,
+      isOrphan: true,
+      symlinks: [],
+      brokenSourceLink: {
+        linkPath: SOURCE_PATH,
+        targetPath: toAbsolutePath('/Volumes/work/skills/task'),
+      },
+    }
+
+    // Act
+    const { screen } = await renderSkillDetail(null, orphanSkill)
+    await screen.getByRole('button', { name: 'Info' }).click()
+
+    // Assert
+    await expect.element(screen.getByText('Missing target')).toBeVisible()
+    await expect
+      .element(screen.getByText('/Volumes/work/skills/task'))
+      .toBeVisible()
+    await expect.element(screen.getByText('~/.agents/skills')).toBeVisible()
+    await expect.element(screen.getByText('Broken:1')).toBeVisible()
+  })
 })
 
 describe('SkillDetail clipboard unavailable', () => {

@@ -5,13 +5,14 @@ import type {
   BulkDeleteItemResult,
   ClearOrphanSymlinksOptions,
   Skill,
-  SymlinkInfo,
 } from '@/shared/types'
 
 import type {
   DeleteSelectedSkillTarget,
   UnlinkSelectedSkillTarget,
 } from '../../redux/slices/skillsSlice'
+
+import { listCleanupLinks } from './cleanupLinks'
 
 export type ReviewedOrphanCleanupRecord =
   ClearOrphanSymlinksOptions['items'][number]
@@ -30,26 +31,6 @@ export interface PartitionedGlobalDeleteTargets {
 export interface AgentUnlinkTargets {
   targets: UnlinkSelectedSkillTarget[]
   staleNames: Skill['name'][]
-}
-
-/**
- * Narrow to dangling, reviewed symlink slots that the orphan cleanup IPC can safely revalidate.
- * @param symlink - Agent slot from the reviewed renderer scan.
- * @returns true when the slot has the exact path and target cleanup requires.
- * @example isReviewedOrphanCleanupSlot(skill.symlinks[0])
- */
-function isReviewedOrphanCleanupSlot(
-  symlink: SymlinkInfo,
-): symlink is SymlinkInfo & {
-  status: 'broken'
-  isLocal: false
-  targetPath: AbsolutePath
-} {
-  return (
-    symlink.status === 'broken' &&
-    symlink.isLocal === false &&
-    symlink.targetPath !== undefined
-  )
 }
 
 /**
@@ -90,9 +71,7 @@ export function partitionGlobalDeleteTargets(
       if (protectedSkill?.isOrphan) {
         // An orphan's own path is only its first broken link; list them all.
         protectedPaths.push(
-          ...protectedSkill.symlinks
-            .filter((symlink) => symlink.status === 'broken')
-            .map((symlink) => symlink.linkPath),
+          ...listCleanupLinks(protectedSkill).map(({ linkPath }) => linkPath),
         )
       } else if (protectedSkill) {
         protectedPaths.push(protectedSkill.path)
@@ -121,16 +100,16 @@ export function partitionGlobalDeleteTargets(
       continue
     }
 
-    const agents = skill.symlinks
-      .filter(isReviewedOrphanCleanupSlot)
-      .map((symlink) => ({
-        agentId: symlink.agentId,
-        linkPath: symlink.linkPath,
-        targetPath: symlink.targetPath,
-      }))
+    const links = listCleanupLinks(skill).map(
+      ({ agentId, linkPath, targetPath }) => ({
+        agentId,
+        linkPath,
+        targetPath,
+      }),
+    )
 
-    if (agents.length > 0) {
-      orphanRecords.push({ skillName, agents })
+    if (links.length > 0) {
+      orphanRecords.push({ skillName, links })
       continue
     }
 

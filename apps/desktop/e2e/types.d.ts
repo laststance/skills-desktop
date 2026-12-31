@@ -173,7 +173,7 @@ declare global {
           options:
             | {
                 skillName: string
-                agentId: string | null
+                agentId: string
                 linkPath: string
                 targetPath: string
                 confirmedLocalDirectoryDelete?: false
@@ -181,7 +181,7 @@ declare global {
               }
             | {
                 skillName: string
-                agentId: string | null
+                agentId: string
                 linkPath: string
                 confirmedLocalDirectoryDelete: true
                 reviewedDirectoryIdentity: FilesystemEntryIdentity

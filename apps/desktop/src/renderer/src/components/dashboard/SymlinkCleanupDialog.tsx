@@ -31,6 +31,7 @@ import {
   formatCascadeSummary,
   formatUnlinkSummary,
 } from '@/renderer/src/components/skills/bulkDeleteHelpers'
+import type { CleanupLink } from '@/renderer/src/components/skills/cleanupLinks'
 import { Button } from '@/renderer/src/components/ui/button'
 import { Checkbox } from '@/renderer/src/components/ui/checkbox'
 import {
@@ -57,6 +58,7 @@ import {
   selectSymlinkCleanupDialogOpen,
 } from '@/renderer/src/redux/slices/uiSlice'
 import { pluralize } from '@/renderer/src/utils/pluralize'
+import { SOURCE_FOLDER_LABEL } from '@/shared/constants'
 import type {
   AgentId,
   BulkDeleteItemResult,
@@ -345,19 +347,17 @@ function doesFreshItemMatchReviewedItem(
     )
     .with({ kind: 'orphan-record' }, (reviewedItem) => {
       if (freshItem.kind !== 'orphan-record') return false
-      const reviewedAgents = reviewedItem.agents.map(
-        (agent) => `${agent.agentId}:${agent.linkPath}:${agent.targetPath}`,
+      const reviewedLinks = reviewedItem.links.map(
+        (link) => `${link.agentId}:${link.linkPath}:${link.targetPath}`,
       )
-      const freshAgents = freshItem.agents.map(
-        (agent) => `${agent.agentId}:${agent.linkPath}:${agent.targetPath}`,
+      const freshLinks = freshItem.links.map(
+        (link) => `${link.agentId}:${link.linkPath}:${link.targetPath}`,
       )
       return (
         reviewedItem.skillName === freshItem.skillName &&
         reviewedItem.symlinkCount === freshItem.symlinkCount &&
-        reviewedAgents.length === freshAgents.length &&
-        reviewedAgents.every(
-          (agentKey, index) => agentKey === freshAgents[index],
-        )
+        reviewedLinks.length === freshLinks.length &&
+        reviewedLinks.every((linkKey, index) => linkKey === freshLinks[index])
       )
     })
     .exhaustive()
@@ -399,7 +399,7 @@ function getFreshMatchingSelectedItems(
  */
 function collectFailedRows(params: {
   deleteResult: BulkDeleteResult | null
-  unlinkResults: Array<{ agentId: AgentId; result: BulkUnlinkResult }>
+  unlinkResults: Array<{ agentId: AgentId | null; result: BulkUnlinkResult }>
 }): {
   failedItemIds: SymlinkCleanupItemId[]
   rowErrors: Record<SymlinkCleanupItemId, string>
@@ -496,7 +496,7 @@ function didCleanupRefreshFail(summary: CleanupSummary | null): boolean {
 function buildCleanupSummary(params: {
   attemptedCount: number
   deleteResult: BulkDeleteResult | null
-  unlinkResults: Array<{ agentName: string; result: BulkUnlinkResult }>
+  unlinkResults: Array<{ ownerName: string; result: BulkUnlinkResult }>
   refreshMessage?: string | null
 }): CleanupSummary {
   // params.deleteResult is BulkDeleteResult | null.
@@ -507,7 +507,7 @@ function buildCleanupSummary(params: {
     .with(null, () => [])
     .exhaustive()
   const unlinkPhrases = params.unlinkResults
-    .map(({ agentName, result }) => formatUnlinkSummary(result, agentName))
+    .map(({ ownerName, result }) => formatUnlinkSummary(result, ownerName))
     .filter(Boolean)
 
   const deleteItems = params.deleteResult?.items ?? []
@@ -777,10 +777,10 @@ export const SymlinkCleanupDialog =
           )
           .map((item) => ({
             skillName: item.skillName,
-            agents: item.agents.map((agent) => ({
-              agentId: agent.agentId,
-              linkPath: agent.linkPath,
-              targetPath: agent.targetPath,
+            links: item.links.map(({ agentId, linkPath, targetPath }) => ({
+              agentId,
+              linkPath,
+              targetPath,
             })),
           }))
         // orphanRecords is an array, empty or not.
@@ -796,8 +796,8 @@ export const SymlinkCleanupDialog =
           .exhaustive()
 
         const unlinkResults: Array<{
-          agentId: AgentId
-          agentName: string
+          agentId: AgentId | null
+          ownerName: string
           result: BulkUnlinkResult
         }> = []
         const brokenItems = freshItemsToClean.filter(isBrokenSlotItem)
@@ -815,8 +815,8 @@ export const SymlinkCleanupDialog =
                 })),
               }),
             ).unwrap()
-            const agentNamesById = new Map(
-              brokenItems.map((item) => [item.agentId, item.agentName]),
+            const ownerNamesById = new Map(
+              brokenItems.map((item) => [item.agentId, item.ownerName]),
             )
             for (const item of result.items) {
               const agentId = item.agentId
@@ -829,7 +829,7 @@ export const SymlinkCleanupDialog =
               }
               unlinkResults.push({
                 agentId,
-                agentName: agentNamesById.get(agentId) ?? 'agent',
+                ownerName: ownerNamesById.get(agentId) ?? 'agent',
                 result: { items: [item] },
               })
             }
@@ -1392,6 +1392,7 @@ const ReviewContent = function ReviewContent({
   onToggleItem,
   onSetSection,
 }: ReviewContentProps): React.ReactElement {
+  const brokenSourceLinks = plan?.brokenSourceLinks ?? []
   return (
     <div className="max-h-[60vh] overflow-auto pr-1 space-y-4 text-sm">
       {
@@ -1424,6 +1425,23 @@ const ReviewContent = function ReviewContent({
         onSetSection={onSetSection}
       >
         {plan?.orphanRecords.map((item) => (
+          <CleanupRow
+            key={item.id}
+            item={item}
+            checked={selectedItemIdSet.has(item.id)}
+            error={rowErrors[item.id]}
+            onToggleItem={onToggleItem}
+          />
+        ))}
+      </CleanupSection>
+      <CleanupSection
+        title={`Broken links in ${SOURCE_FOLDER_LABEL}`}
+        description="Skill files are preserved. Cleanup removes the link only."
+        itemIds={brokenSourceLinks.map((item) => item.id)}
+        selectedItemIdSet={selectedItemIdSet}
+        onSetSection={onSetSection}
+      >
+        {brokenSourceLinks.map((item) => (
           <CleanupRow
             key={item.id}
             item={item}
@@ -1524,6 +1542,22 @@ interface CleanupRowProps {
 }
 
 /**
+ * Say where the links of an orphan are, for the badge of its row.
+ * @param links - Links of one orphan, at least one.
+ * @returns The number of agents, the source folder, or both.
+ * @example describeLinkOwners([sourceLink, cursorLink, codexLink]) // => '2 agents and ~/.agents/skills'
+ * @example describeLinkOwners([sourceLink]) // => '~/.agents/skills'
+ */
+function describeLinkOwners(links: readonly CleanupLink[]): string {
+  const agentCount = links.filter(({ agentId }) => agentId !== null).length
+  const agents = `${agentCount} ${pluralize(agentCount, 'agent')}`
+  if (agentCount === links.length) return agents
+  return agentCount === 0
+    ? SOURCE_FOLDER_LABEL
+    : `${agents} and ${SOURCE_FOLDER_LABEL}`
+}
+
+/**
  * Renders one cleanup row with checkbox, status icon, target identity, path details, and errors.
  * @param props - Cleanup item, checked state, optional row error, and toggle callback.
  * @returns Review row for one cleanup item.
@@ -1542,9 +1576,7 @@ const CleanupRow = function CleanupRow({
     : item.displaySkillName === item.linkName
       ? item.linkName
       : `${item.linkName} (${item.displaySkillName})`
-  const agentLabel = isOrphan
-    ? `${item.agents.length} ${pluralize(item.agents.length, 'agent')}`
-    : item.agentName
+  const ownerLabel = isOrphan ? describeLinkOwners(item.links) : item.ownerName
   // isOrphan is boolean.
   const Icon = match(isOrphan)
     .with(true, () => Trash2)
@@ -1552,10 +1584,10 @@ const CleanupRow = function CleanupRow({
     .exhaustive()
   const pathDetailsId = `${item.id}-path-details`
   const pathDetails = isOrphan
-    ? item.agents
+    ? item.links
     : [
         {
-          agentName: item.agentName,
+          ownerName: item.ownerName,
           linkPath: item.linkPath,
           targetPath: item.targetPath,
         },
@@ -1575,7 +1607,7 @@ const CleanupRow = function CleanupRow({
             .with(true, () => `Clean orphan symlinks for ${label}`)
             .with(
               false,
-              () => `Clean broken link for ${label} from ${agentLabel}`,
+              () => `Clean broken link for ${label} from ${ownerLabel}`,
             )
             .exhaustive()}
           aria-describedby={pathDetailsId}
@@ -1596,8 +1628,8 @@ const CleanupRow = function CleanupRow({
         <span className="min-w-0 truncate font-medium">{label}</span>
         <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-dense text-muted-foreground">
           {isOrphan
-            ? `${item.symlinkCount} ${pluralize(item.symlinkCount, 'symlink')} in ${agentLabel}`
-            : agentLabel}
+            ? `${item.symlinkCount} ${pluralize(item.symlinkCount, 'symlink')} in ${ownerLabel}`
+            : ownerLabel}
         </span>
       </div>
       <div
@@ -1605,13 +1637,13 @@ const CleanupRow = function CleanupRow({
         data-testid="cleanup-path-evidence"
         className="ml-14 mt-2 space-y-1 rounded-md border border-border/70 bg-muted/30 px-2 py-1.5 text-xs text-muted-foreground"
       >
-        {pathDetails.map(({ agentName, linkPath, targetPath }) => (
+        {pathDetails.map(({ ownerName, linkPath, targetPath }) => (
           <p key={linkPath} className="leading-5">
-            {/* The row of a broken link already names its one agent. */}
+            {/* The row of a broken link already names its one owner. */}
             {
               // isOrphan is boolean.
               match(isOrphan)
-                .with(true, () => `${agentName}: `)
+                .with(true, () => `${ownerName}: `)
                 .with(false, () => null)
                 .exhaustive()
             }
@@ -1657,7 +1689,7 @@ const SummaryLines = function SummaryLines({
       </p>
       <p>
         {summary.brokenLinksUnlinked}{' '}
-        {pluralize(summary.brokenLinksUnlinked, 'broken agent link')} unlinked
+        {pluralize(summary.brokenLinksUnlinked, 'broken link')} unlinked
       </p>
       {summary.failedCount > 0 ? (
         <p className="text-destructive">

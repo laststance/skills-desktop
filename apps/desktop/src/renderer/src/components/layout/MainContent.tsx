@@ -724,7 +724,7 @@ function useConfirmBulkDelete({
         (record) =>
           [
             record.skillName,
-            record.agents.map((agent) => agent.linkPath),
+            record.links.map((link) => link.linkPath),
           ] as const,
       ),
     ])
@@ -821,8 +821,7 @@ function useConfirmBulkDelete({
           return match(outcome)
             .with(
               { outcome: 'orphan-cleared' },
-              (outcome) =>
-                count + record.agents.length - outcome.removed.length,
+              (outcome) => count + record.links.length - outcome.removed.length,
             )
             .with(
               undefined,
@@ -1677,7 +1676,7 @@ const OrphanModeToggle = function OrphanModeToggle({
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom">
-        Source folder is gone, but agent links remain
+        Source folder is gone, but links remain
       </TooltipContent>
     </Tooltip>
   )

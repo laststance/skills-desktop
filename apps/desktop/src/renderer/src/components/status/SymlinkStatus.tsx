@@ -2,10 +2,13 @@ import { CheckCircle, AlertCircle, Circle } from 'lucide-react'
 import type React from 'react'
 
 import { cn } from '@/renderer/src/lib/utils'
-import type { SymlinkInfo } from '@/shared/types'
+import type { LinkOwnerName } from '@/shared/constants'
+import type { SymlinkStatus as SymlinkState } from '@/shared/types'
 
 interface SymlinkStatusProps {
-  symlink: SymlinkInfo
+  /** The agent, or the source folder for a link in it. */
+  ownerName: LinkOwnerName
+  status: SymlinkState
 }
 
 const STATUS_STYLES = {
@@ -32,12 +35,14 @@ const STATUS_STYLES = {
 }
 
 /**
- * Single symlink status row for an agent
+ * Single symlink status row in the Info tab, for an agent or the source folder.
+ * @example <SymlinkStatus ownerName="Cursor" status="broken" />
  */
 export const SymlinkStatus = function SymlinkStatus({
-  symlink,
+  ownerName,
+  status,
 }: SymlinkStatusProps): React.ReactElement {
-  const style = STATUS_STYLES[symlink.status]
+  const style = STATUS_STYLES[status]
   const Icon = style.icon
 
   return (
@@ -48,10 +53,8 @@ export const SymlinkStatus = function SymlinkStatus({
       )}
     >
       <Icon className={cn('h-4 w-4 shrink-0', style.iconClass)} />
-      <span className="text-sm flex-1 truncate">{symlink.agentName}</span>
-      <span className="text-xs text-muted-foreground capitalize">
-        {symlink.status}
-      </span>
+      <span className="text-sm flex-1 truncate">{ownerName}</span>
+      <span className="text-xs text-muted-foreground capitalize">{status}</span>
     </div>
   )
 }
