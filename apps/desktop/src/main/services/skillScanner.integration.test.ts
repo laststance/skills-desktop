@@ -115,6 +115,51 @@ test('a link in the source folder whose target is gone is an orphan and leaves t
   expect(stats.skillCount).toBe(1)
 })
 
+// protects=the scan skips agents without a skills folder, and a folder that is itself a link is not one of them; fails_when=such an agent counts as not installed and its skills look unlinked; no_claim=how long the scan takes
+test('a skill counts as linked for an agent whose skills folder is a link', async () => {
+  // Arrange
+  installFixture(source, 'review', 'Review')
+  const dotfiles = join(home, 'dotfiles', 'goose-skills')
+  mkdirSync(dotfiles, { recursive: true })
+  symlinkSync(join(source, 'review'), join(dotfiles, 'review'))
+  rmSync(agent, { recursive: true })
+  symlinkSync(dotfiles, agent)
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({
+    symlinkCount: 1,
+    symlinks: [{ agentId: 'goose', status: 'valid', isLocal: false }],
+  })
+})
+
+// protects=an agent that is not installed still has its slot, so the skill can be added to it; fails_when=skipping its missing folder also drops the slot; no_claim=the Add dialog itself
+test('a skill keeps a free slot for an agent that is not installed', async () => {
+  // Arrange
+  installFixture(source, 'review', 'Review')
+  rmSync(agent, { recursive: true })
+
+  // Act
+  const skills = await scanSkills()
+
+  // Assert
+  expect(skills).toHaveLength(1)
+  expect(skills[0]).toMatchObject({
+    symlinkCount: 0,
+    symlinks: [
+      {
+        agentId: 'goose',
+        status: 'missing',
+        isLocal: false,
+        linkPath: join(agent, 'review'),
+      },
+    ],
+  })
+})
+
 // protects=one row lists the source link and the agent link, so one cleanup can take both; fails_when=the row knows only the agent link; no_claim=the removal itself
 test('an agent link to a dead source link shares its orphan row', async () => {
   // Arrange

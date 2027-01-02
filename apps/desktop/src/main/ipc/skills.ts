@@ -61,6 +61,7 @@ import type {
   RemoveAllFromAgentOptions,
   RemoveAllFromAgentResult,
   RemovedEntry,
+  Skill,
   SkillName,
   TombstoneId,
 } from '@/shared/types'
@@ -80,6 +81,25 @@ type AgentPathRemovalResult =
   /** `wasMissing` marks a link that something else removed first. */
   | { success: true; wasMissing?: true }
   | { success: false; error: string; code?: string }
+
+/** Scan that {@link startFirstSkillScan} began; null once a window took it. */
+let firstSkillScan: Promise<Skill[]> | null = null
+
+/**
+ * Begins the scan that the first `skills:getAll` returns. Called once at launch,
+ * right after the window is created: the disk work then runs while the page
+ * loads, and the list does not wait for it afterwards.
+ * @param interruptedWorkFinished - The scan waits for it, because it can move
+ *   folders that an interrupted Protect left behind.
+ * @example startFirstSkillScan(finishInterruptedWork())
+ */
+export function startFirstSkillScan(
+  interruptedWorkFinished: Promise<void>,
+): void {
+  firstSkillScan = interruptedWorkFinished.then(scanSkills)
+  // The request reports a failure; until it comes nobody else listens.
+  firstSkillScan.catch(() => undefined)
+}
 
 /**
  * Name what sits at a path for the deleted items list.
@@ -987,7 +1007,10 @@ async function trashWholeAgentFolder(
  */
 export function registerSkillsHandlers(): void {
   typedHandle(IPC_CHANNELS.SKILLS_GET_ALL, async () => {
-    return scanSkills()
+    const scan = firstSkillScan ?? scanSkills()
+    // Only the first request after launch may get a scan it did not start.
+    firstSkillScan = null
+    return scan
   })
 
   /**

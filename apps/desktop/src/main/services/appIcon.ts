@@ -35,7 +35,7 @@ let pendingFinderIcon: NodeJS.Timeout | undefined
  * Shows the chosen icon in the Dock, the app switcher and Finder, and tells the
  * Dock plug-in which icon to keep after the app quits.
  *
- * Runs at every start, from `configureAboutPanel()`, and after every change that
+ * Runs at every start, as soon as the window is shown, and after every change that
  * `settings:set` saved. It compares with the icon on screen, not with the
  * settings before the save: two saves can overlap, and going back to the first
  * icon would then look like no change. `settings.json` is the source of truth.

@@ -1,10 +1,11 @@
-import { lstat, readlink, access, realpath } from 'fs/promises'
+import { lstat, readlink, access, realpath, stat } from 'fs/promises'
 import { dirname, isAbsolute, join } from 'path'
 
 import { match, P } from 'ts-pattern'
 
 import { AGENTS } from '@/main/constants'
 import { isMissingPathError } from '@/main/utils/errorCode'
+import type { AgentId } from '@/shared/constants'
 import type {
   AbsolutePath,
   FilesystemEntryIdentity,
@@ -86,20 +87,52 @@ async function checkLinkOrLocal(
 }
 
 /**
+ * Find the agents whose skills folder can be opened. A scan of the source folder
+ * asks once: most agents are not installed, and looking for every skill in every
+ * missing folder took 10,000 calls for 139 skills.
+ * @returns Ids for {@link checkSkillSymlinks}. Nothing in the other folders can be read.
+ * @example await findAgentsWithSkillsFolder() // => Set { 'claude-code', 'cursor' }
+ */
+export async function findAgentsWithSkillsFolder(): Promise<
+  ReadonlySet<AgentId>
+> {
+  const ids = await Promise.all(
+    AGENTS.map(async ({ id, path }) =>
+      stat(path).then(
+        () => [id],
+        () => [],
+      ),
+    ),
+  )
+  return new Set(ids.flat())
+}
+
+/**
  * Check symlink status for a skill across all agents
  * @param skillName - Name of the skill directory
+ * @param agentsWithFolder - From {@link findAgentsWithSkillsFolder}, for a scan of
+ *   many skills: every other agent is `missing` without a look at the disk. Without
+ *   it each agent is checked.
  * @returns Array of symlink info for each agent
  * @example
- * checkSkillSymlinks('theme-generator')
+ * checkSkillSymlinks('theme-generator', await findAgentsWithSkillsFolder())
  * // => [{ agentId: 'claude', status: 'valid', isLocal: false, ... }, ...]
  */
 export async function checkSkillSymlinks(
   skillName: SkillName,
+  agentsWithFolder: ReadonlySet<AgentId> = new Set(AGENTS.map(({ id }) => id)),
 ): Promise<SymlinkInfo[]> {
   const results = await Promise.all(
     AGENTS.map(async (agent) => {
       const linkPath = toAbsolutePath(join(agent.path, skillName))
-      const { status, isLocal } = await checkLinkOrLocal(linkPath)
+      // agentsWithFolder.has(agent.id) is boolean.
+      const { status, isLocal } = await match(agentsWithFolder.has(agent.id))
+        .with(true, async () => checkLinkOrLocal(linkPath))
+        .with(false, async (): Promise<LinkOrLocalResult> => ({
+          status: 'missing',
+          isLocal: false,
+        }))
+        .exhaustive()
 
       // Only symlinks (not local folders, not missing entries) have a target
       // worth recording. Read it lazily and tolerate failures so a flaky

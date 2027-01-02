@@ -132,6 +132,7 @@ const countValidSymlinksMock = vi.fn(
 
 vi.mock('./symlinkChecker', () => ({
   checkSkillSymlinks: vi.fn(async () => []),
+  findAgentsWithSkillsFolder: vi.fn(async () => new Set()),
   countValidSymlinks: countValidSymlinksMock,
   checkSymlinkTargetFromKnownLink: checkSymlinkTargetFromKnownLinkMock,
   readSymlinkTargetIfPresent: readSymlinkTargetIfPresentMock,

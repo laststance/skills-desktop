@@ -43,6 +43,7 @@ import {
   checkSkillSymlinks,
   checkSymlinkTargetFromKnownLink,
   countValidSymlinks,
+  findAgentsWithSkillsFolder,
   readSymlinkTargetIfPresent,
 } from './symlinkChecker'
 
@@ -515,7 +516,10 @@ function applyInstalledNamesAndSources(
  * @returns Array of source skills
  */
 async function scanSourceSkills(): Promise<Skill[]> {
-  const listing = await listSourceSkillDirs({ includeLinkedSkills: true })
+  const [listing, agentsWithFolder] = await Promise.all([
+    listSourceSkillDirs({ includeLinkedSkills: true }),
+    findAgentsWithSkillsFolder(),
+  ])
   // Degrade to an empty source list when the directory itself could not be
   // read, exactly as the old swallow did — but the emptiness is now stated
   // here, and `SourceStats.isUnreadable` is what tells the user about it.
@@ -530,7 +534,7 @@ async function scanSourceSkills(): Promise<Skill[]> {
       try {
         const [metadata, symlinks, stats] = await Promise.all([
           parseSkillMetadata(dir.path),
-          checkSkillSymlinks(dir.name),
+          checkSkillSymlinks(dir.name, agentsWithFolder),
           lstat(dir.path),
         ])
 
