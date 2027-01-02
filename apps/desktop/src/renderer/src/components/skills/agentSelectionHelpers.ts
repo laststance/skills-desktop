@@ -1,17 +1,23 @@
 import { match, P } from 'ts-pattern'
 
-import type { Agent, AgentId, SymlinkInfo } from '@/shared/types'
+import type {
+  AbsolutePath,
+  Agent,
+  AgentId,
+  Skill,
+  SymlinkInfo,
+} from '@/shared/types'
 
 /**
- * Why an agent row is unavailable as a destination in Add/Copy flows.
+ * Why an agent cannot get a symlink or a copy.
  * - `linked`: a valid symlink already exists
  * - `local`: a real directory already exists in the agent's skills dir
  * - `broken`: a broken symlink occupies the destination path
  * - `inaccessible`: a symlink exists but needs manual filesystem review
  */
-export type OccupiedAgentReason = 'linked' | 'local' | 'broken' | 'inaccessible'
+type OccupiedAgentReason = 'linked' | 'local' | 'broken' | 'inaccessible'
 
-export interface CopyAgentOptionViewModel {
+interface TargetAgentOption {
   agentId: AgentId
   name: Agent['name']
   checked: boolean
@@ -27,7 +33,7 @@ const OCCUPIED_AGENT_REASON_LABELS: Record<OccupiedAgentReason, string> = {
 }
 
 /**
- * Returns target-agent candidates for Add/Copy modals.
+ * Returns the agents that the Create symlink and Copy dialogs list.
  * Installed agents are listed first for quick access, then not-installed
  * agents so users can still prepare skills directories ahead of installation.
  *
@@ -69,7 +75,7 @@ export function getTargetAgentsForSelection(
 
 /**
  * Collapse per-agent skill state into one occupancy reason map for selection UIs.
- * Any existing destination entry should block Add/Copy because the main-process
+ * Any existing destination entry should block both actions because the main-process
  * filesystem operations would otherwise fail with `EEXIST`.
  *
  * @param symlinks - Per-agent skill state from the scanned Skill model.
@@ -81,7 +87,7 @@ export function getTargetAgentsForSelection(
  * ])
  * // => Map { 'cursor' => 'linked', 'codex' => 'broken' }
  */
-export function getOccupiedAgentReasonById(
+function getOccupiedAgentReasonById(
   symlinks: SymlinkInfo[],
 ): Map<AgentId, OccupiedAgentReason> {
   const occupiedAgentReasonById = new Map<AgentId, OccupiedAgentReason>()
@@ -110,7 +116,7 @@ function getOccupiedAgentReasonLabel(
 }
 
 /**
- * Pick the secondary label shown beside an Add modal agent row.
+ * Pick the secondary label shown beside an agent row.
  * Occupancy outranks the "not installed" hint because it explains why the
  * destination cannot be selected.
  *
@@ -118,9 +124,9 @@ function getOccupiedAgentReasonLabel(
  * @param params.exists - Whether the agent's skills directory exists.
  * @returns Human-readable status text, or undefined for a selectable row.
  * @example
- * getAddAgentSecondaryLabel({ occupiedReason: 'broken', exists: true }) // => "broken link"
+ * getTargetAgentSecondaryLabel({ occupiedReason: 'broken', exists: true }) // => "broken link"
  */
-export function getAddAgentSecondaryLabel(params: {
+function getTargetAgentSecondaryLabel(params: {
   occupiedReason: OccupiedAgentReason | undefined
   exists: boolean
 }): string | undefined {
@@ -142,42 +148,77 @@ export function getAddAgentSecondaryLabel(params: {
 }
 
 /**
- * Build the presentational row props for CopyToAgentsModal.
- * This keeps occupancy, disabled, and secondary-label branching outside JSX so
- * the modal remains mostly markup and this decision table stays unit-testable.
+ * Build the agent rows of {@link AgentTargetDialog}: what is ticked, what is taken
+ * and why. Keeps that decision out of the markup, so it can be tested alone.
  *
- * @param agent - Target agent row candidate.
- * @param options.occupiedAgentReasonById - Destination occupancy lookup.
- * @param options.selectedAgentIds - Agent ids currently checked in Redux.
- * @param options.copying - Whether a copy IPC round-trip is in flight.
- * @param options.isSourceUnavailable - Whether the selected source path is valid.
- * @returns Render-ready props for CopyToAgentOption.
+ * @param agents - Full agent list from Redux state.
+ * @param options.skill - Skill of the dialog; its slots say which agents are taken.
+ * @param options.selectedAgentId - Agent of the current view, which is left out.
+ * @param options.pickedAgentIds - Agents the user ticked.
+ * @param options.isDisabled - True while nothing can be ticked at all.
+ * @returns One row per agent, installed agents first.
  * @example
- * buildCopyAgentOptionViewModel(agent, {
- *   occupiedAgentReasonById: new Map(),
- *   selectedAgentIds: ['codex'],
- *   copying: false,
- *   isSourceUnavailable: false,
- * })
+ * buildTargetAgentOptions(agents, { skill, selectedAgentId: null, pickedAgentIds: ['codex'], isDisabled: false })
+ * // => [{ agentId: 'codex', name: 'Codex', checked: true, disabled: false, secondaryLabel: undefined }, …]
  */
-export function buildCopyAgentOptionViewModel(
-  agent: Agent,
+export function buildTargetAgentOptions(
+  agents: Agent[],
   options: {
-    occupiedAgentReasonById: ReadonlyMap<AgentId, OccupiedAgentReason>
-    selectedAgentIds: readonly AgentId[]
-    copying: boolean
-    isSourceUnavailable: boolean
+    skill: Skill
+    selectedAgentId: AgentId | null
+    pickedAgentIds: readonly AgentId[]
+    isDisabled: boolean
   },
-): CopyAgentOptionViewModel {
-  const occupiedReason = options.occupiedAgentReasonById.get(agent.id)
-  const isOccupied = occupiedReason !== undefined
-  return {
-    agentId: agent.id,
-    name: agent.name,
-    checked: isOccupied || options.selectedAgentIds.includes(agent.id),
-    disabled: isOccupied || options.copying || options.isSourceUnavailable,
-    secondaryLabel: getCopyAgentOptionSecondaryLabel(agent, occupiedReason),
-  }
+): TargetAgentOption[] {
+  const occupiedReasonById = getOccupiedAgentReasonById(options.skill.symlinks)
+  return getTargetAgentsForSelection(agents, {
+    excludeAgentId: options.selectedAgentId,
+  }).map((agent) => {
+    const occupiedReason = occupiedReasonById.get(agent.id)
+    const isOccupied = occupiedReason !== undefined
+    return {
+      agentId: agent.id,
+      name: agent.name,
+      checked: isOccupied || options.pickedAgentIds.includes(agent.id),
+      disabled: isOccupied || options.isDisabled,
+      secondaryLabel: getTargetAgentSecondaryLabel({
+        occupiedReason,
+        exists: agent.exists,
+      }),
+    }
+  })
+}
+
+/**
+ * Find the folder that Copy takes and Create symlink points to. Two agents can hold
+ * different skills under one name, and `skill.path` is only the first one found, so
+ * an agent view uses what that agent has.
+ * @param skill - Skill of the card or Tree row.
+ * @param selectedAgentId - Agent of the current view, or null in the global view.
+ * @returns
+ * - `skill.path` in the global view
+ * - the folder or link of the agent in its view; the main process follows a link
+ * - null when that agent does not have the skill, or only a link that leads nowhere
+ * @example
+ * getSkillFolderForAction(skill, null) // => '/Users/me/.agents/skills/task'
+ * getSkillFolderForAction(skill, 'cursor') // => '/Users/me/.cursor/skills/task'
+ */
+export function getSkillFolderForAction(
+  skill: Pick<Skill, 'path' | 'symlinks'>,
+  selectedAgentId: AgentId | null,
+): AbsolutePath | null {
+  // selectedAgentId is AgentId | null.
+  return match(selectedAgentId)
+    .with(null, () => skill.path)
+    .with(
+      P.nonNullable,
+      (selectedAgentId) =>
+        skill.symlinks.find(
+          ({ agentId, status }) =>
+            agentId === selectedAgentId && status === 'valid',
+        )?.linkPath ?? null,
+    )
+    .exhaustive()
 }
 
 /**
@@ -207,19 +248,4 @@ function getOccupiedAgentReason(symlink: SymlinkInfo): OccupiedAgentReason {
         .exhaustive()
     })
     .exhaustive()
-}
-
-/**
- * Pick the single secondary label shown beside a Copy modal agent row.
- * Occupied destinations outrank the "not installed" hint because they explain
- * why the destination cannot be selected.
- */
-function getCopyAgentOptionSecondaryLabel(
-  agent: Agent,
-  occupiedReason: OccupiedAgentReason | undefined,
-): string | undefined {
-  return getAddAgentSecondaryLabel({
-    occupiedReason,
-    exists: agent.exists,
-  })
 }

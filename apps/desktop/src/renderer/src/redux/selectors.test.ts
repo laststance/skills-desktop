@@ -76,11 +76,9 @@ function buildState(overrides: {
       error: overrides.skillsError ?? null,
       skillToUnlink: null,
       unlinking: false,
-      skillToAddSymlinks: null,
-      selectedAddAgentIds: [],
-      addingSymlinks: false,
+      skillToSymlink: null,
+      creatingSymlinks: false,
       skillToCopy: null,
-      selectedCopyAgentIds: [],
       copying: false,
       // v2.4 bulk-select state
       selectedSkillNames: overrides.selectedSkillNames ?? [],

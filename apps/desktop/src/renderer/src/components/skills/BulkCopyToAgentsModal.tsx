@@ -37,8 +37,7 @@ import { AgentSelectionOption } from './AgentSelectionOption'
  * The bulk analogue of `CopyToAgentsModal`: instead of one `skillToCopy`, it
  * reads the visible list selection (`selectSelectedVisibleSkillObjects`) and fans the
  * `copyToAgents` IPC out across it via the `bulkCopyToAgents` thunk. Global
- * view only — each skill's source is its own `skill.path` (mirrors the
- * AddSymlinkModal "copy files" path). Non-destructive, so the selection is left
+ * view only — each skill's source is its own `skill.path`. Non-destructive, so the selection is left
  * intact after a successful copy. Open state lives in Redux
  * (`bulkCopyModalOpen`) like the sibling modals; the checked target agents are
  * local because they are ephemeral to one modal session.

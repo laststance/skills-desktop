@@ -354,7 +354,7 @@ export async function installDrift(
       return
     }
     case 'agent-local-folder': {
-      // A real folder in the agent's own skills folder, as **Copy to…** or the
+      // A real folder in the agent's own skills folder, as **Copy…** or the
       // user leaves it, next to one that is not a skill.
       const local = join(agentSkills, 'agent-local')
       await mkdir(local, { recursive: true })

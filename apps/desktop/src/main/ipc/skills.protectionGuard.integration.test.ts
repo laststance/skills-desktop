@@ -428,7 +428,7 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
 
     // Act
     await invoke('skills:copyToAgents', {
-      skillName: `${name}-copy`,
+      skillName: name,
       sourcePath: name === 'rex' ? rexPath : locoPath,
       targetAgentIds: [agentId],
     })
@@ -436,7 +436,7 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
     // Assert
     const folder =
       agentId === 'cursor' ? testHome.cursorDir : testHome.claudeDir
-    expect(readMode(join(folder, `${name}-copy`))).toBe('755')
+    expect(readMode(join(folder, name))).toBe('755')
   })
 
   test('copies a skill also while the backup record of another one cannot be read', async () => {

@@ -170,8 +170,6 @@ describe('skillsSlice', () => {
     expect(state.selectedSkill).toBeNull()
     expect(state.loading).toBe(false)
     expect(state.error).toBeNull()
-    expect(state.selectedAddAgentIds).toEqual([])
-    expect(state.selectedCopyAgentIds).toEqual([])
     // v2.4 bulk-select state
     expect(state.selectedSkillNames).toEqual([])
     expect(state.selectionAnchor).toBeNull()
@@ -213,74 +211,32 @@ describe('skillsSlice', () => {
     expect(store.getState().skills.skillToUnlink).toBeNull()
   })
 
-  test('opens the Add modal on a clean agent checklist and clears it again on close', async () => {
-    // Arrange — a stale agent tick exists before the modal opens
-    const { setSkillToAddSymlinks, toggleAddAgentSelection } =
-      await import('./skillsSlice')
+  test('opens the Create symlink dialog for a skill, then closes it', async () => {
+    // Arrange
+    const { setSkillToSymlink } = await import('./skillsSlice')
     const store = await createTestStore()
-    store.dispatch(toggleAddAgentSelection('codex'))
 
-    // Act + Assert — opening the Add modal resets the checklist to empty
-    store.dispatch(setSkillToAddSymlinks(sampleSkill))
-    expect(store.getState().skills.skillToAddSymlinks).toEqual(sampleSkill)
-    expect(store.getState().skills.selectedAddAgentIds).toEqual([])
+    // Act + Assert
+    store.dispatch(setSkillToSymlink(sampleSkill))
+    expect(store.getState().skills.skillToSymlink).toEqual(sampleSkill)
 
-    // Act + Assert — closing the modal clears the checklist again
-    store.dispatch(toggleAddAgentSelection('cursor'))
-    store.dispatch(setSkillToAddSymlinks(null))
-    expect(store.getState().skills.skillToAddSymlinks).toBeNull()
-    expect(store.getState().skills.selectedAddAgentIds).toEqual([])
+    // Act + Assert
+    store.dispatch(setSkillToSymlink(null))
+    expect(store.getState().skills.skillToSymlink).toBeNull()
   })
 
-  test('ticks and un-ticks an agent in the Add modal checklist', async () => {
+  test('opens the Copy dialog for a skill, then closes it', async () => {
     // Arrange
-    const { toggleAddAgentSelection } = await import('./skillsSlice')
+    const { setSkillToCopy } = await import('./skillsSlice')
     const store = await createTestStore()
 
-    // Act + Assert — first toggle ticks the agent
-    store.dispatch(toggleAddAgentSelection('codex'))
-    expect(store.getState().skills.selectedAddAgentIds).toEqual(['codex'])
-
-    // Act + Assert — second toggle un-ticks it
-    store.dispatch(toggleAddAgentSelection('codex'))
-    expect(store.getState().skills.selectedAddAgentIds).toEqual([])
-  })
-
-  test('opens the Copy modal for a skill, then clears the copy checklist on close', async () => {
-    // Arrange
-    const { setSkillToCopy, toggleCopyAgentSelection } =
-      await import('./skillsSlice')
-    const store = await createTestStore()
-
-    // Act + Assert — opening arms the Copy modal
+    // Act + Assert
     store.dispatch(setSkillToCopy(sampleSkill))
     expect(store.getState().skills.skillToCopy).toEqual(sampleSkill)
 
-    // Act + Assert — closing clears both the target and the checklist
-    store.dispatch(toggleCopyAgentSelection('cursor'))
+    // Act + Assert
     store.dispatch(setSkillToCopy(null))
     expect(store.getState().skills.skillToCopy).toBeNull()
-    expect(store.getState().skills.selectedCopyAgentIds).toEqual([])
-  })
-
-  test('ticks, un-ticks, and bulk-clears agents in the Copy modal checklist', async () => {
-    // Arrange
-    const { toggleCopyAgentSelection, clearCopyAgentSelection } =
-      await import('./skillsSlice')
-    const store = await createTestStore()
-
-    // Act + Assert — first toggle ticks the agent
-    store.dispatch(toggleCopyAgentSelection('codex'))
-    expect(store.getState().skills.selectedCopyAgentIds).toEqual(['codex'])
-
-    // Act + Assert — second toggle un-ticks it
-    store.dispatch(toggleCopyAgentSelection('codex'))
-    expect(store.getState().skills.selectedCopyAgentIds).toEqual([])
-
-    // Act + Assert — clearing wipes the whole checklist at once
-    store.dispatch(toggleCopyAgentSelection('cursor'))
-    store.dispatch(clearCopyAgentSelection())
-    expect(store.getState().skills.selectedCopyAgentIds).toEqual([])
   })
 
   // --- fetchSkills thunk ---
@@ -487,26 +443,24 @@ describe('skillsSlice', () => {
       failures: [],
     })
     const store = await createTestStore()
-    const { setSkillToAddSymlinks, toggleAddAgentSelection, createSymlinks } =
-      await import('./skillsSlice')
-    store.dispatch(setSkillToAddSymlinks(sampleSkill))
-    store.dispatch(toggleAddAgentSelection('cursor'))
+    const { setSkillToSymlink, createSymlinks } = await import('./skillsSlice')
+    store.dispatch(setSkillToSymlink(sampleSkill))
 
     // Act
     await store.dispatch(
       createSymlinks({
         skill: sampleSkill,
+        skillPath: sampleSkill.path,
         agentIds: ['cursor', 'codex'],
       }),
     )
 
     // Assert
-    expect(store.getState().skills.skillToAddSymlinks).toBeNull()
-    expect(store.getState().skills.selectedAddAgentIds).toEqual([])
-    expect(store.getState().skills.addingSymlinks).toBe(false)
+    expect(store.getState().skills.skillToSymlink).toBeNull()
+    expect(store.getState().skills.creatingSymlinks).toBe(false)
   })
 
-  test('names the agent and the reason when every requested symlink fails to create', async () => {
+  test('keeps the dialog and the list when no agent got a symlink, and rejects with the reason', async () => {
     // Arrange
     mockCreateSymlinks.mockResolvedValue({
       success: false,
@@ -514,19 +468,29 @@ describe('skillsSlice', () => {
       failures: [{ agentId: 'cursor', error: 'Already exists' }],
     })
     const store = await createTestStore()
-    const { createSymlinks } = await import('./skillsSlice')
+    const { createSymlinks, setSkillToSymlink } = await import('./skillsSlice')
+    store.dispatch(setSkillToSymlink(sampleSkill))
 
     // Act
-    await store.dispatch(
-      createSymlinks({ skill: sampleSkill, agentIds: ['cursor'] }),
+    const result = await store.dispatch(
+      createSymlinks({
+        skill: sampleSkill,
+        skillPath: sampleSkill.path,
+        agentIds: ['cursor'],
+      }),
     )
 
     // Assert
-    expect(store.getState().skills.error).toBe('Cursor: Already exists')
+    expect(createSymlinks.rejected.match(result) && result.error.message).toBe(
+      'Cursor: Already exists',
+    )
+    expect(store.getState().skills.skillToSymlink).toEqual(sampleSkill)
+    expect(store.getState().skills.creatingSymlinks).toBe(false)
+    expect(store.getState().skills.error).toBeNull()
   })
 
   // --- copyToAgents thunk ---
-  test('closes both the Copy and Add modals and clears their checklists once the copy succeeds', async () => {
+  test('closes the Copy dialog once the copy succeeds', async () => {
     // Arrange
     mockCopyToAgents.mockResolvedValue({
       success: true,
@@ -534,17 +498,8 @@ describe('skillsSlice', () => {
       failures: [],
     })
     const store = await createTestStore()
-    const {
-      setSkillToAddSymlinks,
-      setSkillToCopy,
-      toggleAddAgentSelection,
-      toggleCopyAgentSelection,
-      copyToAgents,
-    } = await import('./skillsSlice')
+    const { setSkillToCopy, copyToAgents } = await import('./skillsSlice')
     store.dispatch(setSkillToCopy(sampleSkill))
-    store.dispatch(setSkillToAddSymlinks(sampleSkill))
-    store.dispatch(toggleAddAgentSelection('cursor'))
-    store.dispatch(toggleCopyAgentSelection('codex'))
 
     // Act
     await store.dispatch(
@@ -557,13 +512,10 @@ describe('skillsSlice', () => {
 
     // Assert
     expect(store.getState().skills.skillToCopy).toBeNull()
-    expect(store.getState().skills.skillToAddSymlinks).toBeNull()
-    expect(store.getState().skills.selectedAddAgentIds).toEqual([])
-    expect(store.getState().skills.selectedCopyAgentIds).toEqual([])
     expect(store.getState().skills.copying).toBe(false)
   })
 
-  test('surfaces an error when the copy fails for every target agent', async () => {
+  test('keeps the dialog and the list when no agent got a copy, and rejects with the reason', async () => {
     // Arrange
     mockCopyToAgents.mockResolvedValue({
       success: false,
@@ -571,10 +523,11 @@ describe('skillsSlice', () => {
       failures: [{ agentId: 'codex', error: 'Already exists' }],
     })
     const store = await createTestStore()
-    const { copyToAgents } = await import('./skillsSlice')
+    const { copyToAgents, setSkillToCopy } = await import('./skillsSlice')
+    store.dispatch(setSkillToCopy(sampleSkill))
 
     // Act
-    await store.dispatch(
+    const result = await store.dispatch(
       copyToAgents({
         skill: sampleSkill,
         sourcePath: sampleSymlink.linkPath,
@@ -583,7 +536,12 @@ describe('skillsSlice', () => {
     )
 
     // Assert
-    expect(store.getState().skills.error).toBe('Codex: Already exists')
+    expect(copyToAgents.rejected.match(result) && result.error.message).toBe(
+      'Codex: Already exists',
+    )
+    expect(store.getState().skills.skillToCopy).toEqual(sampleSkill)
+    expect(store.getState().skills.copying).toBe(false)
+    expect(store.getState().skills.error).toBeNull()
   })
 })
 
@@ -1943,31 +1901,21 @@ describe('skillsSlice named selectors', () => {
     expect(error).toBeNull()
   })
 
-  test('reads the bulk-select state (ticked rows, copy-agent ticks, and range anchor) for the list header', async () => {
+  test('reads the bulk-select state (ticked rows and range anchor) for the list header', async () => {
     // Arrange
     const store = await createTestStore()
-    const {
-      toggleSelection,
-      toggleCopyAgentSelection,
-      selectSelectedSkillNames,
-      selectSelectedCopyAgentIds,
-      selectSelectionAnchor,
-    } = await import('./skillsSlice')
+    const { toggleSelection, selectSelectedSkillNames, selectSelectionAnchor } =
+      await import('./skillsSlice')
     store.dispatch(toggleSelection(toSkillName('task')))
-    store.dispatch(toggleCopyAgentSelection('codex'))
 
     // Act
     const selectedSkillNames = selectSelectedSkillNames(
-      store.getState() as RootState,
-    )
-    const selectedCopyAgentIds = selectSelectedCopyAgentIds(
       store.getState() as RootState,
     )
     const selectionAnchor = selectSelectionAnchor(store.getState() as RootState)
 
     // Assert
     expect(selectedSkillNames).toEqual(['task'])
-    expect(selectedCopyAgentIds).toEqual(['codex'])
     expect(selectionAnchor).toBe('task')
   })
 

@@ -8,7 +8,7 @@ import {
 } from '@/renderer/src/components/deletedItems/buildDeletedItems'
 import { DeletedItemsDialog } from '@/renderer/src/components/deletedItems/DeletedItemsDialog'
 import type { DeletedItems } from '@/renderer/src/redux/slices/uiSlice'
-import { AddSymlinkModal } from '@/renderer/src/components/skills/AddSymlinkModal'
+import { CreateSymlinkModal } from '@/renderer/src/components/skills/CreateSymlinkModal'
 import { CodePreview } from '@/renderer/src/components/skills/CodePreview'
 import { CopyToAgentsModal } from '@/renderer/src/components/skills/CopyToAgentsModal'
 import { FileContent } from '@/renderer/src/components/skills/FileContent'
@@ -349,14 +349,13 @@ export const UnlinkDialogOpen: Story = {
   },
 }
 
-export const AddSymlinkDialogOpen: Story = {
-  render: () => <AddSymlinkModal />,
+export const CreateSymlinkDialogOpen: Story = {
+  render: () => <CreateSymlinkModal />,
   parameters: {
     skillsDesktop: {
       state: {
         skills: {
-          skillToAddSymlinks: storySkills[1],
-          selectedAddAgentIds: ['codex'],
+          skillToSymlink: storySkills[1],
         },
       },
     },

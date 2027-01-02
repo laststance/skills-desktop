@@ -371,7 +371,7 @@ window. Two tiers have names, so the same width means the same thing everywhere:
 
 | Tier    | Below | What goes                                                    |
 | ------- | ----- | ------------------------------------------------------------ |
-| narrow  | 30rem | Second-rank words: `Copy to…`, the words of the `+N` notes   |
+| narrow  | 30rem | Second-rank words: `Copy…`, the words of the `+N` notes      |
 | compact | 24rem | Icons beside words, or words beside icons; one meaning stays |
 
 Write `@max-narrow:` and `@max-compact:` (`@max-compact/toolbar:` for a named
@@ -613,7 +613,9 @@ Rules:
   still the AA floor. Do not spread `xs` to other toolbars on this basis.
 - If a button feels too tall, use the next size down in the table.
 - Prefer lucide icons for tool buttons; glyphs stay 14-16px, not scaled to the
-  button.
+  button. Exception (owner decision, 2027-01-02): the corner buttons of a skill card
+  carry an 18px glyph in their 28px box, because they are the main actions of the
+  card. A 32px box would leave the name less than 60px on the narrowest card.
 - Avoid multiple primary buttons in one region.
 - Destructive buttons must be visually explicit and never rely on icon alone.
 
@@ -741,8 +743,9 @@ Rules:
     (`opacity-0 group-hover:opacity-100 focus-visible:opacity-100`). They must
     not advertise themselves at rest; a quiet corner avoids accidental clicks
     and visual noise. (Linear, Finder, VS Code, GitHub issue rows.)
-  - Non-destructive value-add actions (bookmark, pin, copy) keep a quiet
-    always-visible rest state (`opacity-40`) that lifts to full on hover/focus.
+  - Non-destructive value-add actions (bookmark, pin) keep a quiet
+    always-visible rest state that lifts to full on hover/focus: `opacity-80` in the
+    corner of a skill card, which can lie on a photo, and `opacity-40` elsewhere.
     For an action the user benefits from finding, discoverability outranks
     restraint — hidden-until-hover hurts it. (Notion, GitHub favorite/star.)
   - Reserve overlay space with padding so revealing a corner action never
@@ -750,6 +753,21 @@ Rules:
     row, not the card's raw top edge. Only the title line reserves it, because
     only that line is as high as the buttons. The lines below use the full
     width of the card.
+  - The corner row ends 8px from the border of the card. An action that is off for
+    now keeps its place, so the others never move. The hint of a corner button opens
+    above it: at its side it would lie on the next button and take its clicks.
+- The corner of a skill card holds Protect, Bookmark and the X, and no button with a
+  word. `Copy…` and `Create symlink…` are in the menu of the card, in the global view
+  and in an agent view:
+  - Copy needs a real folder. Create symlink needs a folder or a working link; on a
+    linked card it repeats that link. Beside a source folder that is itself a symlink
+    there is no Unlink, so there is no Create symlink either. A card that neither works
+    for has no menu: a context menu hides what it cannot do (Apple HIG).
+  - It opens at the pointer, or below the focused control with Shift-F10 and the
+    ContextMenu key. The card keeps its hover look while the menu is open.
+  - The Tree row has the same two items in its `…` menu.
+  - The word for it is never `Add`: one action copies a folder, the other creates a
+    symlink.
 - A card reads as three groups: name and description, repository, status. The
   repository line is 6px below the description and 7px above the badges, both lines
   are 24px high, and the room below the last line equals the room above the name
@@ -780,12 +798,11 @@ Rules:
   second shield cut the name `rex` to `r…`. A badge may never cost the name what
   another control in the row already says. Collapse horizontally only: the card's height must never
   depend on its width.
-- In the compact tier the title line belongs to the name and the corner buttons. `Add`
-  and `G-Stack` stand at the end of the last line instead: the status line, or the
-  source line where an agent view has no status. `Add` keeps its word there until
-  17rem, so only the cards of the smallest windows show a bare `+`. A bookmark without
-  a category shows its tag icon only. So at the 264px panel floor a name keeps at
-  least 60px beside three corner buttons; it had 31px.
+- In the compact tier the title line belongs to the name and the corner buttons.
+  `G-Stack` stands at the end of the last line instead: the status line, or the
+  source line where an agent view has no status. A bookmark without a category shows
+  its tag icon only. So at the 264px panel floor a name keeps at least 60px beside
+  three corner buttons.
 - A skill name cut by a narrow card keeps the whole name in its `title`.
 
 ### Bulk Selection
@@ -825,7 +842,7 @@ Finder list view.)
   ticked card would read as a hole in the list.
 - The header swaps on the selection alone. At rest it shows the `Name` sort
   toggle and the visible count. Selected, it shows `N selected`, the `+N hidden by filter` / `+N not eligible` indicators,
-  then Copy to… (global view), the primary Delete/Unlink, and Clear with its
+  then Copy… (global view), the primary Delete/Unlink, and Clear with its
   `Esc` hint. The header tints `bg-primary/5` while anything is selected.
 - When that swap removes the control that had keyboard focus (Clear, or ⌘A /
   Esc pressed from a header button), focus moves to the master checkbox, the
@@ -1004,9 +1021,9 @@ Use them on toolbar buttons where the shortcut is non-obvious:
 
 Row-level controls (Protect, bookmark) that exist to guard or save state use a three-level opacity progression:
 
-- **Rest (off):** `opacity-40` always-visible — non-destructive value-add actions remain discoverable at rest per the visibility-asymmetry rule. Hover-only discovery is below the quality bar set by top-tier apps.
-- **Hover (off):** `opacity-70` — mid-state gives the interaction hint before commit.
-- **Active (on):** `opacity-100` + semantic color (`text-foreground` for Protected, `text-primary` for bookmark) — the engaged state must be unambiguous. Protected also adds a compact `Protected` badge beside the item name wherever its word fits; a shield alone is too easy to misread as a passive icon.
+- **Rest (off):** `opacity-80` on a skill card, always visible — non-destructive value-add actions remain discoverable at rest per the visibility-asymmetry rule. Hover-only discovery is below the quality bar set by top-tier apps.
+- **Hover (off):** `opacity-100` while the card is hovered, plus the fill of small buttons (`hover:bg-foreground/10`) on the button itself.
+- **Active (on):** `opacity-100` + semantic color (`text-foreground` for Protected, `text-primary` for bookmark), which hover keeps — the engaged state must be unambiguous. Protected also adds a compact `Protected` badge beside the item name wherever its word fits; a shield alone is too easy to misread as a passive icon.
 - **Broken (on, but not working):** `opacity-100` + `text-needs-review`, with an amber badge that names the problem (`Needs repair`).
 
 One name per state, everywhere: `Protect` / `Unprotect` / `Protected`. Never `Lock`: the skill lock is another thing.
@@ -1019,7 +1036,7 @@ A control whose effect the user cannot see or guess opens an explanation first. 
 | Protected    | `ShieldCheck` | `Protected — open for backups and Unprotect` |
 | Needs repair | `ShieldAlert` | `Needs repair — open to protect it again`    |
 
-In the global Skills view, a protected row keeps its destructive action slot visible as a muted, focusable `aria-disabled` control with the accessible label `Delete ${skill.name} unavailable while protected` and the tooltip `Unprotect to delete`. Its styled tooltip must open on pointer hover and keyboard focus. Do not remove the control from the layout: disappearance makes users diagnose a missing action, while a stable disabled slot plus the `Protected` badge makes the cause and recovery path explicit. The active protection still blocks the handler and bulk-delete path; this treatment changes explanation, not safety.
+In the global Skills view and in an agent view, a protected row keeps its destructive action slot visible as a muted (`opacity-40`), focusable `aria-disabled` control with the accessible label `Delete ${skill.name} unavailable while protected` and the tooltip `Unprotect to delete`, or `Unprotect to unlink` for a link. Its styled tooltip must open on pointer hover and keyboard focus. Do not remove the control from the layout: disappearance makes users diagnose a missing action, while a stable disabled slot plus the `Protected` badge makes the cause and recovery path explicit. The active protection still blocks the handler and bulk-delete path; this treatment changes explanation, not safety.
 
 ### Notices Above the List
 
@@ -1133,7 +1150,9 @@ ring-ring`, and always use `focus-visible`, never bare `focus` — bare `focus`
 - Closing a dialog returns the focus to the control that opened it, or to the list
   area when that control is gone. Radix does this only for a `DialogTrigger`; a dialog
   opened from state spreads `useDialogFocusReturn()` on its `DialogContent`. For a menu
-  item the focus goes to the button of the menu, for a row of the Tree to the Tree.
+  item the focus goes to the button of the menu, for a row of the Tree to the Tree, and
+  for the menu of a card to the control it was opened from, or to the list area after a
+  right-click (`setMenuOpener`).
   A menu item opens its dialog in `onSelect`, while it still has the focus.
 - A tooltip opens on hover and on keyboard focus, not when a closing dialog or menu
   returns the focus after a click.

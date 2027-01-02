@@ -277,7 +277,7 @@ The symlink in `~/.agents/skills/` is not a slot of an agent. It is in `Skill.br
 
 A symlink is broken when macOS cannot follow it. For a symlink such as `alias/../data` the app goes up from where `alias` leads, as macOS does. Read as text, the target would be another place, and a working symlink would look broken.
 
-The scan leaves out every symlink of an orphan that waits for a missing [protected](#protect) skill, and the record too when no other symlink is left. The one in `~/.agents/skills/` is left out of any row. A usable skill with that name keeps its other such symlinks and marks them with `waitsForRestore`: their slots are taken, so Add does not offer the agent, but Symlink Health neither counts nor offers them. A notice stands for that skill, and no cleanup may take the symlinks Restore needs. A dead symlink in the place of that skill is another thing: it blocks Restore, so it stays in the list and can be cleaned.
+The scan leaves out every symlink of an orphan that waits for a missing [protected](#protect) skill, and the record too when no other symlink is left. The one in `~/.agents/skills/` is left out of any row. A usable skill with that name keeps its other such symlinks and marks them with `waitsForRestore`: their slots are taken, so Copy and Create symlink do not offer the agent, but Symlink Health neither counts nor offers them. A notice stands for that skill, and no cleanup may take the symlinks Restore needs. A dead symlink in the place of that skill is another thing: it blocks Restore, so it stays in the list and can be cleaned.
 
 Cleanup checks each symlink by itself, right before it removes it. One that has to stay does not keep the others, and the message says what was removed and why the rest stayed. A folder without `SKILL.md`, a file, or a skill whose name differs in upper and lower case does not stop the cleanup.
 
@@ -320,6 +320,8 @@ Each skill displays:
 | View skill details      | ✅ Done | -                                                                                                                          |
 | View symlink status     | ✅ Done | -                                                                                                                          |
 | Search installed skills | ✅ Done | Name, repository or description                                                                                            |
+| Create symlink          | ✅ Done | Menu of a card or Tree row. Links to the folder, or to the target of the agent's own link, also outside the skills folders |
+| Copy                    | ✅ Done | Same menu, and the list header for several skills. Real folders only; a copy appears whole or not at all                   |
 | Delete skill            | ✅ Done | Delete button and bulk-delete move reviewed CLI-managed/plain skills to app trash with undo                                |
 | Repair broken symlinks  | ✅ Done | Dashboard Symlink Health cleanup reviews and removes safe orphan/broken symlink issues without deleting live source skills |
 

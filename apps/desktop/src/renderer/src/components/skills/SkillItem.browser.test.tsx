@@ -346,14 +346,9 @@ describe('SkillItem symlink status badges', () => {
         screen.getByRole('button', { name: /^Unlink task from/i }).query(),
       )
       .toBeNull()
-    await expect
-      .poll(() =>
-        screen.getByRole('button', { name: 'Add task to an agent' }).query(),
-      )
-      .toBeNull()
   })
 
-  test('hides Add for inaccessible slots so copy routing cannot fan out', async () => {
+  test('names an inaccessible link of the selected agent', async () => {
     // Arrange
     const inaccessibleSkill = makeSkill({
       symlinks: [
@@ -379,11 +374,6 @@ describe('SkillItem symlink status badges', () => {
         screen.getByLabelText('Inaccessible link — manual review required'),
       )
       .toBeInTheDocument()
-    await expect
-      .poll(() =>
-        screen.getByRole('button', { name: 'Add task to an agent' }).query(),
-      )
-      .toBeNull()
   })
 
   test('renders a disabled checkbox for broken agent rows that cannot use generic unlink', async () => {
@@ -854,7 +844,7 @@ describe('SkillItem repository controls in an agent view', () => {
     const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
     store.dispatch(selectAgent('cursor'))
     await expect
-      .element(screen.getByRole('button', { name: 'Add task to an agent' }))
+      .element(screen.getByRole('button', { name: 'Unlink task from agent' }))
       .toBeVisible()
     return { screen, store }
   }
@@ -900,93 +890,6 @@ describe('SkillItem repository controls in an agent view', () => {
     // Assert
     expect(onOpen).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('menu').query()).toBeNull()
-  })
-})
-
-describe('SkillItem Add button routing', () => {
-  test('keeps Add out of the row heading so screen readers announce only the skill name', async () => {
-    // Arrange
-    const { screen } = await renderSkillItem(makeSkill())
-
-    // Act
-    const headingWithAction = screen.getByRole('heading', {
-      name: /task Add/i,
-    })
-
-    // Assert
-    await expect
-      .element(screen.getByRole('heading', { name: /^task$/i }))
-      .toBeInTheDocument()
-    expect(headingWithAction.query()).toBeNull()
-    await expect
-      .element(screen.getByRole('button', { name: 'Add task to an agent' }))
-      .toBeInTheDocument()
-  })
-
-  test('shows the Add button in agent view when the skill exists in the selected agent', async () => {
-    // Arrange
-    const { screen, store } = await renderSkillItem(
-      makeSkill({
-        symlinks: [
-          {
-            agentId: 'cursor',
-            agentName: 'Cursor',
-            status: 'valid',
-            targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
-            linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
-            isLocal: false,
-          },
-        ],
-      }),
-    )
-    const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
-
-    // Act
-    store.dispatch(selectAgent('cursor'))
-
-    // Assert
-    await expect
-      .element(screen.getByRole('button', { name: 'Add task to an agent' }))
-      .toBeInTheDocument()
-  })
-
-  test('opens the copy-to-agent modal when Add is clicked in agent view', async () => {
-    // Arrange
-    const { screen, store } = await renderSkillItem(
-      makeSkill({
-        symlinks: [
-          {
-            agentId: 'cursor',
-            agentName: 'Cursor',
-            status: 'valid',
-            targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
-            linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
-            isLocal: false,
-          },
-        ],
-      }),
-    )
-    const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
-
-    // Act
-    store.dispatch(selectAgent('cursor'))
-    await screen.getByRole('button', { name: 'Add task to an agent' }).click()
-
-    // Assert
-    expect(store.getState().skills.skillToCopy?.name).toBe('task')
-    expect(store.getState().skills.skillToAddSymlinks).toBeNull()
-  })
-
-  test('opens the add-symlink modal when Add is clicked in global view', async () => {
-    // Arrange
-    const { screen, store } = await renderSkillItem(makeSkill())
-
-    // Act
-    await screen.getByRole('button', { name: 'Add task to an agent' }).click()
-
-    // Assert
-    expect(store.getState().skills.skillToAddSymlinks?.name).toBe('task')
-    expect(store.getState().skills.skillToCopy).toBeNull()
   })
 })
 
@@ -1529,7 +1432,7 @@ describe('SkillItem card modifier clicks', () => {
     store.dispatch(fetchSkills.fulfilled([linkedSkill], 'req-id'))
     store.dispatch(selectAgent('cursor'))
     await expect
-      .element(screen.getByRole('button', { name: 'Add task to an agent' }))
+      .element(screen.getByRole('button', { name: 'Unlink task from agent' }))
       .toBeInTheDocument()
     const searchInput = document.createElement('input')
     document.body.appendChild(searchInput)
@@ -1574,7 +1477,7 @@ describe('SkillItem card modifier clicks', () => {
     store.dispatch(selectAgent('cursor'))
     store.dispatch(toggleSelection(toSkillName('task')))
     await expect
-      .element(screen.getByRole('button', { name: 'Add task to an agent' }))
+      .element(screen.getByRole('button', { name: 'Unlink task from agent' }))
       .toBeInTheDocument()
     const searchInput = document.createElement('input')
     document.body.appendChild(searchInput)
@@ -1615,7 +1518,7 @@ describe('SkillItem card modifier clicks', () => {
     store.dispatch(fetchSkills.fulfilled([linkedSkill], 'req-id'))
     store.dispatch(selectAgent('cursor'))
     await expect
-      .element(screen.getByRole('button', { name: 'Add task to an agent' }))
+      .element(screen.getByRole('button', { name: 'Unlink task from agent' }))
       .toBeInTheDocument()
     const inspectorPane = document.createElement('aside')
     inspectorPane.setAttribute('data-inspector-pane', '')
@@ -1996,24 +1899,6 @@ describe('SkillItem buttons with the keyboard in an agent view', () => {
   test.each([
     { key: 'Enter', press: '{Enter}' },
     { key: 'Space', press: ' ' },
-  ])('$key on Add opens Copy to…', async ({ press }) => {
-    // Arrange
-    const { screen, store } = await renderAgentCard(linkedSkill)
-    const add = screen.getByRole('button', { name: 'Add task to an agent' })
-    await expect.element(add).toBeVisible()
-    add.element().focus()
-
-    // Act
-    await userEvent.keyboard(press)
-
-    // Assert
-    expect(store.getState().skills.skillToCopy?.name).toBe('task')
-    expect(screen.getByRole('menu').query()).toBeNull()
-  })
-
-  test.each([
-    { key: 'Enter', press: '{Enter}' },
-    { key: 'Space', press: ' ' },
   ])('$key on Unlink asks to unlink the skill', async ({ press }) => {
     // Arrange
     const { screen, store } = await renderAgentCard(linkedSkill)
@@ -2094,66 +1979,216 @@ describe('SkillItem buttons with the keyboard in an agent view', () => {
   })
 })
 
-describe('SkillItem copy context menu', () => {
-  test('stages the skill for copy when "Copy to…" is chosen from the right-click menu', async () => {
-    // Arrange
-    // Copy is only offered in agent view for a usable (valid, non-local) skill.
-    const validSkill = makeSkill({
-      name: toSkillName('task'),
-      symlinks: [
-        {
-          agentId: 'cursor',
-          agentName: 'Cursor',
-          status: 'valid',
-          linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
-          targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
-          isLocal: false,
-        },
-      ],
-    })
-    const { screen, store } = await renderSkillItem(validSkill)
+describe('SkillItem right-click menu', () => {
+  const cursorLink: Skill['symlinks'][number] = {
+    agentId: 'cursor',
+    agentName: 'Cursor',
+    status: 'valid',
+    linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
+    targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
+    isLocal: false,
+  }
+
+  /**
+   * Press the right mouse button on the description of the card.
+   * @example await rightClickCard(screen)
+   */
+  async function rightClickCard(
+    screen: Awaited<ReturnType<typeof renderSkillItem>>['screen'],
+  ): Promise<void> {
+    await screen.getByText('Task management skill').click({ button: 'right' })
+  }
+
+  /**
+   * Show the card in the view of Cursor.
+   * @example const { screen, store } = await renderInCursor(makeSkill({ symlinks: [cursorLink] }))
+   */
+  async function renderInCursor(skill: Skill) {
+    const { screen, store } = await renderSkillItem(skill)
     const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
     store.dispatch(selectAgent('cursor'))
-    // Wait for the agent-view re-render to commit before firing contextmenu —
-    // handleContextMenu closes over showCopyButton, which only flips true once
-    // the agent-view render lands.
-    await expect
-      .element(screen.getByRole('button', { name: 'Add task to an agent' }))
-      .toBeInTheDocument()
-    // Right-click a stable child (the description) — the contextmenu event
-    // bubbles up to the Card's onContextMenu regardless of which child owns it.
-    const card = screen.getByText('Task management skill').element()
+    return { screen, store }
+  }
+
+  test('opens Create symlink for the skill and leaves the Inspector closed', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(makeSkill())
 
     // Act
-    // Right-click opens the controlled DropdownMenu (contextOpen state), then
-    // choose the only item.
-    card.dispatchEvent(
-      new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
-    )
-    await screen.getByRole('menuitem', { name: /Copy to/i }).click()
+    await rightClickCard(screen)
+    await screen.getByRole('menuitem', { name: 'Create symlink…' }).click()
+
+    // Assert
+    expect(store.getState().skills.skillToSymlink?.name).toBe('task')
+    expect(store.getState().skills.skillToCopy).toBeNull()
+    expect(store.getState().skills.selectedSkill).toBeNull()
+  })
+
+  test('opens Copy for the skill and leaves the Inspector closed', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(makeSkill())
+
+    // Act
+    await rightClickCard(screen)
+    await screen.getByRole('menuitem', { name: 'Copy…' }).click()
 
     // Assert
     expect(store.getState().skills.skillToCopy?.name).toBe('task')
+    expect(store.getState().skills.skillToSymlink).toBeNull()
+    expect(store.getState().skills.selectedSkill).toBeNull()
   })
 
-  test('does not open the right-click menu for a skill that cannot be copied', async () => {
+  test('offers only Create symlink for a linked skill, because there is no folder to copy', async () => {
     // Arrange
-    // Global view: showCopyButton is false, so onContextMenu returns early and
-    // no menu item is ever rendered.
-    const { screen } = await renderSkillItem(
-      makeSkill({ name: toSkillName('task') }),
+    const { screen } = await renderInCursor(
+      makeSkill({ symlinks: [cursorLink] }),
     )
-    const card = screen.getByText('Task management skill').element()
+    await expect
+      .element(screen.getByLabelText('Linked skill'))
+      .toBeInTheDocument()
 
     // Act
-    card.dispatchEvent(
-      new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+    await rightClickCard(screen)
+
+    // Assert
+    await expect
+      .element(screen.getByRole('menu', { name: 'Actions for task' }))
+      .toBeVisible()
+    expect(
+      screen
+        .getByRole('menuitem')
+        .elements()
+        .map((item) => item.textContent),
+    ).toEqual(['Create symlink…'])
+  })
+
+  test('opens at the pointer and keeps the border of its card lit', async () => {
+    // Arrange
+    const { screen } = await renderSkillItem(makeSkill())
+    const description = screen.getByText('Task management skill')
+    const card = description.element().closest('[data-skill-name]')
+    if (!card) throw new Error('SkillItem card not found')
+
+    // Act
+    await description.click({ button: 'right', position: { x: 60, y: 8 } })
+
+    // Assert — the card is as wide as the page, so a menu below its middle would be far off
+    const menu = screen.getByRole('menu')
+    await expect.element(menu).toBeVisible()
+    const pointerLeft = description.element().getBoundingClientRect().left + 60
+    await expect
+      .poll(() =>
+        Math.abs(menu.element().getBoundingClientRect().left - pointerLeft),
+      )
+      .toBeLessThan(4)
+    expect(card).toHaveAttribute('data-menu-open', 'true')
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect.poll(() => card.hasAttribute('data-menu-open')).toBe(false)
+  })
+
+  test('disables its items while a bulk operation runs', async () => {
+    // Arrange
+    const { screen, store } = await renderSkillItem(makeSkill())
+    const { bulkCopyToAgents } =
+      await import('@/renderer/src/redux/slices/skillsSlice')
+    store.dispatch(
+      bulkCopyToAgents.pending('copy-request', { items: [], agentIds: [] }),
     )
+
+    // Act
+    await rightClickCard(screen)
+
+    // Assert
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Copy…' }))
+      .toHaveAttribute('data-disabled', '')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Create symlink…' }))
+      .toHaveAttribute('data-disabled', '')
+  })
+
+  test.each([
+    { key: 'Shift-F10', press: '{Shift>}{F10}{/Shift}' },
+    { key: 'ContextMenu', press: '{ContextMenu}' },
+  ])(
+    '$key opens it on the focused button, and Escape gives the focus back',
+    async ({ press }) => {
+      // Arrange
+      const { screen } = await renderInCursor(
+        makeSkill({ symlinks: [cursorLink] }),
+      )
+      const unlink = screen.getByRole('button', {
+        name: 'Unlink task from agent',
+      })
+      await expect.element(unlink).toBeInTheDocument()
+      unlink.element().focus()
+
+      // Act
+      await userEvent.keyboard(press)
+
+      // Assert
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Create symlink…' }))
+        .toHaveFocus()
+
+      // Act
+      await userEvent.keyboard('{Escape}')
+
+      // Assert
+      await expect.element(unlink).toHaveFocus()
+    },
+  )
+
+  test('stays closed for a right-click in the category menu, which belongs to the card too', async () => {
+    // Arrange
+    const { screen } = await renderSkillItem(
+      makeSkill({ source: repositoryId('vercel-labs/agent-skills') }),
+    )
+    await screen.getByRole('button', { name: 'Bookmark task' }).click()
+    const categoryMenu = screen.getByRole('menu', { name: 'Category for task' })
+    await expect.element(categoryMenu).toBeVisible()
+
+    // Act
+    await categoryMenu.click({ button: 'right' })
 
     // Assert
     expect(
-      screen.getByRole('menuitem', { name: /Copy to/i }).query(),
+      screen.getByRole('menu', { name: 'Actions for task' }).query(),
     ).toBeNull()
+  })
+
+  test('stays closed for a right-click in the dialog of a new category', async () => {
+    // Arrange
+    const { screen } = await renderSkillItem(
+      makeSkill({ source: repositoryId('vercel-labs/agent-skills') }),
+    )
+    await screen.getByRole('button', { name: 'Bookmark task' }).click()
+    await screen.getByRole('menuitem', { name: /New category/ }).click()
+    const dialog = screen.getByRole('dialog')
+    await expect.element(dialog).toBeVisible()
+
+    // Act
+    await dialog.getByRole('textbox').first().click({ button: 'right' })
+
+    // Assert
+    expect(
+      screen.getByRole('menu', { name: 'Actions for task' }).query(),
+    ).toBeNull()
+  })
+
+  test('does not open for a skill that neither action works for', async () => {
+    // Arrange — an orphan has no folder behind it
+    const { screen } = await renderSkillItem(makeSkill({ isOrphan: true }))
+
+    // Act
+    await rightClickCard(screen)
+
+    // Assert
+    expect(screen.getByRole('menu').query()).toBeNull()
   })
 })
 
@@ -2402,45 +2437,93 @@ describe('SkillItem protection', () => {
       .not.toBeInTheDocument()
   })
 
-  test('hides the agent-view unlink button when the skill is protected', async () => {
+  test.each([
+    {
+      kind: 'link',
+      isLocal: false,
+      label: 'Unlink task from agent unavailable while protected',
+      hint: 'Unprotect to unlink',
+    },
+    {
+      kind: 'folder',
+      isLocal: true,
+      label: 'Delete task from agent unavailable while protected',
+      hint: 'Unprotect to delete',
+    },
+  ])(
+    'keeps the X of a protected $kind in an agent view, off and with the reason',
+    async ({ isLocal, label, hint }) => {
+      // Arrange
+      const skill = makeSkill({
+        symlinks: [
+          {
+            agentId: 'cursor',
+            agentName: 'Cursor',
+            status: 'valid',
+            linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
+            isLocal,
+          },
+        ],
+      })
+      const { screen, store } = await renderSkillItem(skill)
+      const { selectAgent } =
+        await import('@/renderer/src/redux/slices/uiSlice')
+      store.dispatch(selectAgent('cursor'))
+      protectSkills(store, skill)
+      const removeButton = screen.getByRole('button', { name: label })
+      await expect.element(removeButton).toBeVisible()
+
+      // Act
+      await removeButton.hover()
+
+      // Assert
+      await expect.element(screen.getByRole('tooltip')).toHaveTextContent(hint)
+
+      // Act — `force`, because the locator waits for a button that is not off
+      await removeButton.click({ force: true })
+
+      // Assert
+      expect(store.getState().skills.skillToUnlink).toBeNull()
+      expect(store.getState().skills.selectedSkill).toBeNull()
+    },
+  )
+
+  test.each([
+    { hint: 'Delete', label: 'Delete task' },
+    { hint: 'Bookmark', label: 'Bookmark task' },
+  ])(
+    'keeps the hint $hint off the buttons beside its own',
+    async ({ hint, label }) => {
+      // Arrange
+      const { screen, store } = await renderSkillItem(localSkill)
+      store.dispatch(fetchSkills.fulfilled([localSkill], 'skills-request'))
+      await expect
+        .element(screen.getByRole('button', { name: 'Protect task' }))
+        .toBeVisible()
+
+      // Act
+      await screen.getByRole('button', { name: label }).hover()
+      await expect
+        .element(screen.getByRole('tooltip', { name: hint, exact: true }))
+        .toBeInTheDocument()
+
+      // Assert — a click on each of the three still arrives
+      for (const name of ['Protect task', 'Bookmark task', 'Delete task']) {
+        const button = screen.getByRole('button', { name }).element()
+        const box = button.getBoundingClientRect()
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        )
+        expect(button.contains(hit)).toBe(true)
+      }
+    },
+  )
+
+  test('keeps the bookmark in its place when a skill gets protected in an agent view', async () => {
     // Arrange
-    const linkedSkill = makeSkill({
-      name: toSkillName('task'),
-      symlinks: [
-        {
-          agentId: 'cursor',
-          agentName: 'Cursor',
-          status: 'valid',
-          linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
-          targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
-          isLocal: false,
-        },
-      ],
-    })
-    const { screen, store } = await renderSkillItem(linkedSkill)
-    const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
-
-    // Act
-    store.dispatch(selectAgent('cursor'))
-    protectSkills(store, linkedSkill)
-
-    // Assert
-    await expect
-      .element(screen.getByRole('button', { name: 'Protected: task' }))
-      .toBeInTheDocument()
-    await expect
-      .poll(() =>
-        screen
-          .getByRole('button', { name: /^Unlink task from agent$/i })
-          .query(),
-      )
-      .toBeNull()
-  })
-
-  test('hides the agent-view local delete button when the skill is protected', async () => {
-    // Arrange
-    const localSkill = makeSkill({
-      name: toSkillName('task'),
+    const skill = makeSkill({
+      source: repositoryId('vercel-labs/agent-skills'),
       symlinks: [
         {
           agentId: 'cursor',
@@ -2451,24 +2534,23 @@ describe('SkillItem protection', () => {
         },
       ],
     })
-    const { screen, store } = await renderSkillItem(localSkill)
+    const { screen, store } = await renderSkillItem(skill)
     const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
+    store.dispatch(selectAgent('cursor'))
+    const bookmark = screen.getByRole('button', { name: 'Bookmark task' })
+    await expect
+      .element(screen.getByRole('button', { name: 'Delete task from agent' }))
+      .toBeInTheDocument()
+    const leftBefore = bookmark.element().getBoundingClientRect().left
 
     // Act
-    store.dispatch(selectAgent('cursor'))
-    protectSkills(store, localSkill)
+    protectSkills(store, skill)
 
-    // Assert
-    await expect
-      .element(screen.getByRole('button', { name: 'Protected: task' }))
-      .toBeInTheDocument()
-    await expect
-      .poll(() =>
-        screen
-          .getByRole('button', { name: /^Delete task from agent$/i })
-          .query(),
-      )
-      .toBeNull()
+    // Assert — the shield stands right beside it, without a hole
+    const shield = screen.getByRole('button', { name: 'Protected: task' })
+    await expect.element(shield).toBeVisible()
+    expect(bookmark.element().getBoundingClientRect().left).toBe(leftBefore)
+    expect(shield.element().getBoundingClientRect().right).toBe(leftBefore)
   })
 
   test('restores the agent-view unlink button after Unprotect', async () => {
@@ -2544,10 +2626,9 @@ const COMPACT_BOUNDARY_WIDTH_PX = 384
 const WIDE_CARD_WIDTH_PX = 480
 
 describe('SkillItem compact tier (card under 24rem)', () => {
-  test('collapses word badges and action labels to icons so the title row never clips at the 232px floor card', async () => {
-    // Arrange — protected + unreadable + the always-on Add button is the
-    // busiest realistic title row; 232px is the card width at the 264px
-    // panel floor ({@link PANEL_MIN_WIDTH_PX} in App.tsx).
+  test('collapses word badges to icons so the title row never clips at the 232px floor card', async () => {
+    // Arrange — protected + unreadable is the busiest realistic title row; 232px
+    // is the card width at the 264px panel floor ({@link PANEL_MIN_WIDTH_PX}).
     const busySkill = makeSkill({ isUnreadable: true })
     const store = await createStore()
     const { SkillItem } = await import('./SkillItem')
@@ -2564,8 +2645,7 @@ describe('SkillItem compact tier (card under 24rem)', () => {
     const unreadableBadge = screen.getByTestId('skill-unreadable-badge-task')
     await expect.element(unreadableBadge).toBeInTheDocument()
 
-    // Assert — accessible names survive the collapse (role="img" pills and
-    // the labelled Add button).
+    // Assert — accessible names survive the collapse (role="img" pills).
     await expect
       .element(
         screen.getByLabelText('Unreadable skill — SKILL.md could not be read'),
@@ -2575,9 +2655,6 @@ describe('SkillItem compact tier (card under 24rem)', () => {
       .element(
         screen.getByLabelText('Unreadable skill — SKILL.md could not be read'),
       )
-      .toBeInTheDocument()
-    await expect
-      .element(screen.getByRole('button', { name: 'Add task to an agent' }))
       .toBeInTheDocument()
     // The collapsed pills are icon-sized, not word-sized. Poll because the
     // global stylesheet lands a tick after mount in the browser lane.
@@ -2667,7 +2744,7 @@ describe('SkillItem compact tier (card under 24rem)', () => {
       .toBeLessThan(30)
   })
 
-  test('keeps the badge words and action labels rendered at the wide tier so the collapse stays bounded below 24rem', async () => {
+  test('keeps the badge words rendered at the wide tier so the collapse stays bounded below 24rem', async () => {
     // Arrange — the same busiest row as the compact-tier spec, but in a 480px
     // card (above the 384px breakpoint). If `@max-compact:sr-only` ever
     // leaked into the wide tier — unconditional class, flipped breakpoint —
@@ -2721,17 +2798,6 @@ describe('SkillItem compact tier (card under 24rem)', () => {
         }),
       )
       .toBeInTheDocument()
-    // Add keeps its word and hover title in the wide tier.
-    const addButton = screen.getByRole('button', {
-      name: 'Add task to an agent',
-    })
-    await expect.element(addButton).toBeInTheDocument()
-    await expect
-      .element(addButton)
-      .toHaveAttribute('title', 'Add task to an agent')
-    const addWord = addButton.element().querySelector('span')
-    if (!addWord) throw new Error('Add word span not found')
-    expect(addWord.getBoundingClientRect().width).toBeGreaterThan(10)
   })
 
   test('gives the description the full card width while the title line stays clear of the corner buttons', async () => {
@@ -2763,7 +2829,7 @@ describe('SkillItem compact tier (card under 24rem)', () => {
     const description = document.querySelector('.bookmark-card-description')
     if (!card || !description) throw new Error('card did not render')
 
-    // Assert — 16px of card padding, not the 88px the buttons take
+    // Assert — 16px of card padding, not the 96px the buttons take
     await expect
       .poll(() =>
         Math.round(card.right - description.getBoundingClientRect().right),
@@ -2828,13 +2894,6 @@ describe('SkillItem compact tier (card under 24rem)', () => {
     const gstackWord = linkElement.querySelector('span')
     if (!gstackWord) throw new Error('G-Stack word span not found')
     expect(gstackWord.getBoundingClientRect().width).toBeLessThan(5)
-    // The same card's Add button collapses too — icon footprint, kept label.
-    const addWord = screen
-      .getByRole('button', { name: 'Add task to an agent' })
-      .element()
-      .querySelector('span')
-    if (!addWord) throw new Error('Add word span not found')
-    expect(addWord.getBoundingClientRect().width).toBeLessThan(5)
   })
 
   test('collapses the orphan and inaccessible amber pills to icons in the compact tier', async () => {
@@ -2947,8 +3006,7 @@ describe('SkillItem compact tier (card under 24rem)', () => {
 
 describe('SkillItem name in an 800px window', () => {
   test('keeps at least 60px of the name beside three corner buttons in an agent view', async () => {
-    // Arrange — a Local skill of the agent has shield, bookmark and X, and the
-    // Add button beside them left `_gstack-command` 31px
+    // Arrange — a Local skill of the agent has shield, bookmark and X
     const name = '_gstack-command'
     const path = toAbsolutePath(`/home/user/.claude/skills/${name}`)
     const localSkill = makeSkill({
@@ -2989,17 +3047,5 @@ describe('SkillItem name in an 800px window', () => {
     await expect
       .poll(() => title.getBoundingClientRect().width)
       .toBeGreaterThanOrEqual(60)
-    // Add is on the last line, beside the source label
-    const add = screen
-      .getByRole('button', { name: `Add ${name} to an agent` })
-      .element()
-      .getBoundingClientRect()
-    const source = screen
-      .getByText('Local', { exact: true })
-      .element()
-      .getBoundingClientRect()
-    expect(add.top).toBeLessThan(source.bottom)
-    expect(add.bottom).toBeGreaterThan(source.top)
-    expect(add.left).toBeGreaterThan(source.left)
   })
 })

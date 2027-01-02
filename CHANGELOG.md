@@ -30,7 +30,9 @@
 
 ### Changed
 
-- Skill cards are a little shorter and easier to scan: the repository no longer touches the description, and the room above and below is the same. In a narrow list the name gets the whole line, because `Add` moved to the last line of the card.
+- Right-click a skill card to give the skill to other agents: `Copy…` puts a folder of its own in each agent, `Create symlink…` a link to the same folder. Shift-F10 opens the menu from a button of the card. The `Add` button is gone. It did both jobs under one wrong name, and it took the place of what matters more on a card.
+- Protect, Bookmark and the X on a card are larger and easier to see, and the X no longer touches the edge of the card.
+- Skill cards are a little shorter and easier to scan: the repository no longer touches the description, and the room above and below is the same. In a narrow list the name gets the whole line.
 - Questions name what they are about. Deleting one skill asks `Delete release-notes?` instead of `Delete 1 skill?`, and for several skills the question lists their names. The message afterwards names a single skill too.
 - `Cleanup missing skills` says what it does: its button is now `Create 27 symlinks`, not `Cleanup 27 skills`, and it has a link icon instead of an eraser. An agent without skills offers it in the empty list.
 - Counts say what they count. Skill Stats says `skills in all folders`, which is why it is larger than the count in the sidebar, and Symlink Health says how many lock records you can prune and how many need attention first.
@@ -68,6 +70,14 @@
 
 ### Fixed
 
+- Create symlink works for a skill that an agent links from a folder outside the skills folders, such as `~/dev/my-skill`, and Unlink removes such a link. Before, both failed with `Path traversal attempt detected`.
+- When two agents have different skills under one name, Copy and Create symlink in the view of an agent use the skill of that agent. Before, a symlink could lead to the other one.
+- A symlink or copy gets the name of the skill's folder. Before, it got the title from `SKILL.md`, and when that was different the list showed a second skill.
+- A copy that breaks off leaves nothing behind, so you can try again. Before, half a skill stayed in the agent and blocked the next try.
+- When only some agents get a symlink, the message names the others with the reason. Before, it only said how many worked. When no agent gets one, the dialog stays open and says why.
+- In the view of an agent, a protected skill keeps its X, turned off, and says what to do first. Before, the X went away and the bookmark jumped to its place.
+- The hint of a button on a card no longer covers the button beside it.
+- A right-click while you name a bookmark category no longer opens the menu of the card behind it.
 - The Info tab no longer names a symlink that does not exist. It did when you opened a skill and then selected an agent without it.
 - The Info tab names a real folder of the selected agent `Local folder`. Before, it said `Symlink`, also when the agent had its own copy of a shared skill.
 - A link in `~/.agents/skills` whose folder is gone shows up under `Orphan` and in Symlink Health, and you can remove it there. Before, the app did not show such a link at all, and cleaning an orphan left it behind. The Info tab says where the link leads.

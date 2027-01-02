@@ -322,7 +322,7 @@ test('Collapse all wins over a delayed first-entry file reveal', async () => {
   expect(listDetailed).toHaveBeenCalledTimes(1)
 })
 
-test('root keyboard menus open Protect and add a skill without assigning child mutation actions', async () => {
+test('root keyboard menus open Protect and Create symlink without assigning child mutation actions', async () => {
   // Arrange
   const { screen, store } = await fixture(false, [
     { ...alpha, protectableFolders: [alpha.path] },
@@ -349,9 +349,9 @@ test('root keyboard menus open Protect and add a skill without assigning child m
     .element(screen.getByRole('menuitem', { name: 'Protected…', exact: true }))
     .toBeVisible()
   await screen
-    .getByRole('menuitem', { name: 'Add to agents…', exact: true })
+    .getByRole('menuitem', { name: 'Create symlink…', exact: true })
     .click()
-  expect(store.getState().skills.skillToAddSymlinks?.name).toBe('alpha')
+  expect(store.getState().skills.skillToSymlink?.name).toBe('alpha')
 })
 
 test('keeps readable files after a partial listing and offers an explicit retry', async () => {
@@ -469,7 +469,7 @@ test('adds and removes bookmarks from the root menu without changing file naviga
   expect(store.getState().bookmarks.items).toEqual([])
 })
 
-test('opens the root context menu and stages agent copy and unlink with the same root identity', async () => {
+test('opens the root context menu and stages copy and unlink with the same root identity', async () => {
   // Arrange
   const linked = {
     ...alpha,
@@ -479,8 +479,7 @@ test('opens the root context menu and stages agent copy and unlink with the same
         agentName: 'Cursor' as const,
         status: 'valid' as const,
         linkPath: toAbsolutePath('/cursor/skills/alpha'),
-        targetPath: alpha.path,
-        isLocal: false,
+        isLocal: true,
       },
     ],
   }
@@ -493,7 +492,7 @@ test('opens the root context menu and stages agent copy and unlink with the same
     .dispatchEvent(
       new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
     )
-  await screen.getByRole('menuitem', { name: 'Copy to…', exact: true }).click()
+  await screen.getByRole('menuitem', { name: 'Copy…', exact: true }).click()
   // Assert
   expect(store.getState().skills.skillToCopy?.path).toBe('/skills/alpha')
   await screen

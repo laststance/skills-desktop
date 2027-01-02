@@ -55,7 +55,7 @@ test('sidebar and list show the same number for an agent that has a folder witho
   ).toHaveCount(0)
 })
 
-test('adding the skill to that agent keeps the folder and names the reason', async ({
+test('creating a symlink in that agent keeps the folder and names the reason', async ({
   appWindow,
   isolatedHome,
 }) => {
@@ -71,13 +71,16 @@ test('adding the skill to that agent keeps the folder and names the reason', asy
 
   // Act
   await appWindow
-    .getByRole('button', { name: 'Add count-empty to an agent' })
-    .click()
-  const dialog = appWindow.getByRole('dialog', { name: 'Add skill to agents' })
+    .locator('[data-skill-name="count-empty"]')
+    .click({ button: 'right' })
+  await appWindow.getByRole('menuitem', { name: 'Create symlink…' }).click()
+  const dialog = appWindow.getByRole('dialog', { name: 'Create symlink' })
   await dialog.getByRole('checkbox', { name: 'Codex' }).click()
-  await dialog.getByRole('button', { name: 'Add symlink' }).click()
+  await dialog.getByRole('button', { name: 'Create symlink' }).click()
 
   // Assert
-  await expect(appWindow.getByText('Codex: Already exists')).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'No symlink created. Codex: Already exists',
+  )
   expect(readFileSync(join(folder, 'notes.txt'), 'utf8')).toBe('mine')
 })
