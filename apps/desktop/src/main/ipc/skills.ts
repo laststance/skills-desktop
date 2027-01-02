@@ -1057,10 +1057,14 @@ async function copyFolderAtOnce(
 async function readAgentLink(
   entryPath: AbsolutePath,
 ): Promise<AbsolutePath | null> {
-  const isInAgentFolder = AGENTS.some(
-    (agent) => resolve(agent.path) === dirname(entryPath),
+  // Compared by their real places: a link can name the folder of an agent by the path
+  // behind a linked `~/.config`.
+  const [parentFolder, ...agentFolders] = await Promise.all(
+    [dirname(entryPath), ...AGENTS.map(({ path }) => path)].map(async (path) =>
+      fs.realpath(path).catch(() => null),
+    ),
   )
-  if (!isInAgentFolder) return null
+  if (!parentFolder || !agentFolders.includes(parentFolder)) return null
   return fs.readlink(entryPath).then(
     async (rawTarget) =>
       resolveRawSymlinkTarget(entryPath, toRawSymlinkTarget(rawTarget)),

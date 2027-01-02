@@ -161,6 +161,41 @@ describe('skills:createSymlinks handler', () => {
     ).resolves.toBe('name: task\n')
   })
 
+  test('sees the link of another agent also by its real path, when .config is a link', async () => {
+    // Arrange — Cursor -> the real place of the Devin link -> the folder
+    const folder = join(tempHome, 'dev', 'task')
+    const realDevinSkills = join(
+      tempHome,
+      'dotfiles',
+      '.config',
+      'devin',
+      'skills',
+    )
+    const cursorLink = join(tempHome, '.cursor', 'skills', 'task')
+    await makeSkillFolder(folder)
+    await mkdir(realDevinSkills, { recursive: true })
+    await mkdir(join(tempHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(
+      join(tempHome, 'dotfiles', '.config'),
+      join(tempHome, '.config'),
+    )
+    await symlink(folder, join(realDevinSkills, 'task'))
+    await symlink(join(realDevinSkills, 'task'), cursorLink)
+
+    // Act
+    const result = await createSymlinks({
+      skillName: 'task',
+      skillPath: cursorLink,
+      agentIds: ['codex'],
+    })
+
+    // Assert
+    expect(result).toEqual({ success: true, created: 1, failures: [] })
+    await expect(
+      readlink(join(tempHome, '.codex', 'skills', 'task')),
+    ).resolves.toBe(folder)
+  })
+
   test('gives up on links that lead to each other', async () => {
     // Arrange
     const claudeLink = join(tempHome, '.claude', 'skills', 'task')
