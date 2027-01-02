@@ -3,6 +3,7 @@ import {
   mkdir,
   mkdtemp,
   readdir,
+  readFile,
   readlink,
   realpath,
   rm,
@@ -132,6 +133,56 @@ describe('skills:createSymlinks handler', () => {
     await expect(
       readlink(join(tempHome, '.codex', 'skills', 'task')),
     ).resolves.toBe(folder)
+  })
+
+  test('links to the folder itself when the link of the agent goes through the link of another one', async () => {
+    // Arrange — Cursor -> Claude Code -> the folder
+    const folder = join(tempHome, 'dev', 'task')
+    const claudeLink = join(tempHome, '.claude', 'skills', 'task')
+    const cursorLink = join(tempHome, '.cursor', 'skills', 'task')
+    await makeSkillFolder(folder)
+    await mkdir(join(tempHome, '.claude', 'skills'), { recursive: true })
+    await mkdir(join(tempHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(folder, claudeLink)
+    await symlink(claudeLink, cursorLink)
+
+    // Act
+    const result = await createSymlinks({
+      skillName: 'task',
+      skillPath: cursorLink,
+      agentIds: ['codex'],
+    })
+
+    // Assert — Unlink in Claude Code must not break Codex
+    expect(result).toEqual({ success: true, created: 1, failures: [] })
+    await rm(claudeLink)
+    await expect(
+      readFile(join(tempHome, '.codex', 'skills', 'task', 'SKILL.md'), 'utf8'),
+    ).resolves.toBe('name: task\n')
+  })
+
+  test('gives up on links that lead to each other', async () => {
+    // Arrange
+    const claudeLink = join(tempHome, '.claude', 'skills', 'task')
+    const cursorLink = join(tempHome, '.cursor', 'skills', 'task')
+    await mkdir(join(tempHome, '.claude', 'skills'), { recursive: true })
+    await mkdir(join(tempHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(cursorLink, claudeLink)
+    await symlink(claudeLink, cursorLink)
+
+    // Act
+    const result = await createSymlinks({
+      skillName: 'task',
+      skillPath: cursorLink,
+      agentIds: ['codex'],
+    })
+
+    // Assert
+    expect(result).toEqual({
+      success: false,
+      created: 0,
+      failures: [{ agentId: 'codex', error: 'Skill folder not found' }],
+    })
   })
 
   test('repeats a relative Devin link below a linked .config with its real target', async () => {

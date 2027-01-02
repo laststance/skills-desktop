@@ -1024,10 +1024,6 @@ async function copyFolderAtOnce(
       verbatimSymlinks: true,
     })
     await openCopiedFolder(sourcePath, draftPath)
-    // A relative link keeps its text, and leads from here to where it will lead later.
-    if ((await probeSkillDir(draftPath)) === 'not-a-skill') {
-      throw new Error('SKILL.md is a link that leads nowhere from there')
-    }
     // Fails when something took the place meanwhile. `rename` alone would replace an
     // empty folder of another program.
     await fs.mkdir(destPath)
@@ -1036,6 +1032,11 @@ async function copyFolderAtOnce(
       await fs.rmdir(destPath).catch(() => undefined)
       throw error
     })
+    // A relative link keeps its text, and only its final place says where it leads.
+    if ((await probeSkillDir(destPath)) === 'not-a-skill') {
+      await fs.rename(destPath, draftPath)
+      throw new Error('SKILL.md is a link that leads nowhere from there')
+    }
   } catch (error) {
     // The copy of a protected skill has folders that nothing can be deleted from.
     await openCopiedFolder(sourcePath, draftPath).catch(() => undefined)
@@ -1044,6 +1045,28 @@ async function copyFolderAtOnce(
       .catch(() => undefined)
     throw error
   }
+}
+
+/**
+ * Read where the link of an agent leads. {@link findSymlinkTarget} calls it for each
+ * link on the way.
+ * @param entryPath - Absolute path without `..`.
+ * @returns The target, or null when the path is no link directly in an agent's folder.
+ * @example await readAgentLink('/Users/me/.claude/skills/review') // => '/Users/me/gstack/review'
+ */
+async function readAgentLink(
+  entryPath: AbsolutePath,
+): Promise<AbsolutePath | null> {
+  const isInAgentFolder = AGENTS.some(
+    (agent) => resolve(agent.path) === dirname(entryPath),
+  )
+  if (!isInAgentFolder) return null
+  return fs.readlink(entryPath).then(
+    async (rawTarget) =>
+      resolveRawSymlinkTarget(entryPath, toRawSymlinkTarget(rawTarget)),
+    // A folder is no link.
+    () => null,
+  )
 }
 
 /**
@@ -1064,23 +1087,19 @@ async function findSymlinkTarget(
   skillPath: AbsolutePath,
 ): Promise<AbsolutePath> {
   const entryPath = toAbsolutePath(resolve(skillPath))
-  const isInAgentFolder = AGENTS.some(
-    (agent) => resolve(agent.path) === dirname(entryPath),
-  )
-  const rawTarget = isInAgentFolder
-    ? // Rejects for a folder, which is no link.
-      await fs.readlink(entryPath).catch(() => null)
-    : null
-  // rawTarget is string | null.
-  return match(rawTarget)
-    .with(P.string, async (rawTarget) =>
-      resolveRawSymlinkTarget(entryPath, toRawSymlinkTarget(rawTarget)),
-    )
-    .with(null, async () => {
-      validatePath(entryPath, getAllowedBases())
-      return entryPath
-    })
-    .exhaustive()
+  const visited = new Set<AbsolutePath>()
+  let targetPath = entryPath
+  let nextPath = await readAgentLink(entryPath)
+  // The link of an agent can lead to the link of another one. The new link must not
+  // depend on that one, so it goes to the end. Two links can also lead to each other.
+  while (nextPath !== null && !visited.has(nextPath)) {
+    visited.add(nextPath)
+    targetPath = nextPath
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each link names the next one.
+    nextPath = await readAgentLink(targetPath)
+  }
+  if (targetPath === entryPath) validatePath(entryPath, getAllowedBases())
+  return targetPath
 }
 
 /**

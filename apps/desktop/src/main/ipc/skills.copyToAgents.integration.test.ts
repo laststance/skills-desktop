@@ -301,6 +301,28 @@ describe('skills:copyToAgents handler', () => {
     await expect(readdir(join(agentFolder, 'task'))).resolves.toEqual([])
   })
 
+  test('copies a skill whose SKILL.md is a link that names the folder of the skill', async () => {
+    // Arrange — it leads back into the skill, also under its place in the agent
+    const sourcePath = join(tempHome, '.agents', 'skills', 'task')
+    await mkdir(sourcePath, { recursive: true })
+    await writeFile(join(sourcePath, 'manifest.md'), '# Task\n')
+    await symlink('../task/manifest.md', join(sourcePath, 'SKILL.md'))
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+
+    // Act
+    const result = await getRegisteredHandler('skills:copyToAgents')(
+      {},
+      { skillName: 'task', sourcePath, targetAgentIds: ['codex'] },
+    )
+
+    // Assert
+    expect(result).toEqual({ success: true, copied: 1, failures: [] })
+    await expect(
+      readFile(join(tempHome, '.codex', 'skills', 'task', 'SKILL.md'), 'utf8'),
+    ).resolves.toBe('# Task\n')
+  })
+
   test('refuses a copy whose SKILL.md would be lost, because it is a link to a file beside the skill', async () => {
     // Arrange
     const sourceFolder = join(tempHome, '.agents', 'skills')
