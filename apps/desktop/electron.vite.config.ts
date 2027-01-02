@@ -22,6 +22,7 @@ export default defineConfig({
           index: resolve(__dirname, 'src/main/index.ts'),
         },
         // Sharp resolves native @img packages from its own installed directory; bundling moves that lookup into out/main.
+        // A new entry needs a line under `files` in electron-builder.yml, or the packaged app cannot find the package.
         external: ['electron', 'sharp'],
         // Keep package.json and native launches pointed at the existing ESM entry.
         output: {

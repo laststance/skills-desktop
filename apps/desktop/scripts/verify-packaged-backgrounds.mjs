@@ -11,10 +11,11 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
 
 import { _electron, expect } from '@playwright/test'
+import { parse } from 'yaml'
 
 const execFileAsync = promisify(execFile)
 const APPLY_TIMEOUT_MS = 30_000
@@ -22,6 +23,22 @@ const CSP_IMAGE_PROBE_URL =
   'https://images.unsplash.com/photo-csp-fixture?ixid=fixture'
 const CSP_RPC_PROBE_URL =
   'https://skills-desktop.vercel.app/api/rpc/unsplash/search'
+
+/** Reads which packages the app ships whole, so that list lives in one file.
+ * {@link verifyBundle} compares the archive with it.
+ * @returns {Promise<string[]>} Folder names in `node_modules`, a scope counts as one.
+ * @example await readShippedPackages() // => ['sharp', '@img', 'detect-libc', 'semver']
+ */
+async function readShippedPackages() {
+  const config = join(import.meta.dirname, '../electron-builder.yml')
+  const { files } = parse(await readFile(config, 'utf8'))
+  const names = files.flatMap(
+    (pattern) =>
+      /^node_modules\/\{(.+)\}\/\*\*$/.exec(pattern)?.[1].split(',') ?? [],
+  )
+  assert.ok(names.length > 0, `No shipped packages found in ${config}`)
+  return names
+}
 
 /** Probes actual packaged document CSP while substituting only HTTP fixture bytes; {@link verifyBundle} checks both windows.
  * @param {import('playwright').Page} rendererPage - Real packaged Main or Settings renderer, without CSP bypass.
@@ -184,6 +201,7 @@ async function verifyBundle(requestedBundle) {
           .getBuiltinModule('module')
           .createRequire(path.join(app.getAppPath(), 'package.json'))
         const sharpPath = requirePackage.resolve('sharp')
+        const modules = path.join(app.getAppPath(), 'node_modules')
         // Package identity and resolution must agree before exercising any app-owned files.
         for (const resolvedPath of [
           app.getAppPath(),
@@ -232,6 +250,24 @@ async function verifyBundle(requestedBundle) {
           architecture: process.arch,
           appPath: app.getAppPath(),
           packageEntries: (await fileSystem.readdir(app.getAppPath())).sort(),
+          moduleFiles: (
+            await fileSystem.readdir(modules, {
+              recursive: true,
+              withFileTypes: true,
+            })
+          )
+            .filter((entry) => entry.isFile())
+            .map(({ parentPath, name }) =>
+              path.relative(modules, path.join(parentPath, name)),
+            ),
+          sharpDependencies: Object.keys(
+            JSON.parse(
+              await fileSystem.readFile(
+                path.join(modules, 'sharp/package.json'),
+                'utf8',
+              ),
+            ).dependencies,
+          ),
           executablePath: process.execPath,
           sharpPath,
           sharpVersion: sharp.versions.sharp,
@@ -251,6 +287,7 @@ async function verifyBundle(requestedBundle) {
         corruptSource,
       },
     )
+    const { moduleFiles, sharpDependencies, ...reportedIdentity } = identity
     assert.equal(identity.packaged, true)
     assert.equal(identity.architecture, 'arm64')
     // A fresh QA run must never make recordings, caches or source files distributable.
@@ -260,6 +297,30 @@ async function verifyBundle(requestedBundle) {
       'out',
       'package.json',
     ])
+    const shippedPackages = await readShippedPackages()
+    // Sharp loads lazily, so a dependency that did not ship breaks only the backgrounds.
+    for (const name of ['sharp', ...sharpDependencies])
+      assert.ok(
+        shippedPackages.includes(name.split('/')[0]) &&
+          moduleFiles.includes(`${name}/package.json`),
+        `${name} is missing in app.asar: add it under files in electron-builder.yml`,
+      )
+    // 88 MB of packages shipped that are bundled into `out/`. Only their notices stay.
+    const bundledAgain = moduleFiles.filter(
+      (file) =>
+        !shippedPackages.includes(file.split('/')[0]) &&
+        !/^(licen[cs]e|notice|copyrightnotice|copying|package\.json$)/i.test(
+          basename(file),
+        ),
+    )
+    assert.deepEqual(bundledAgain, [])
+    // One package of each kind: a license, a notice beside it, and only a manifest.
+    for (const file of [
+      'react-dom/LICENSE',
+      '@pierre/trees/NOTICE.md',
+      'lazy-val/package.json',
+    ])
+      assert.ok(moduleFiles.includes(file), `${file} is missing in app.asar`)
     assert.deepEqual(identity.decoded, {
       width: 1920,
       height: 1080,
@@ -474,7 +535,7 @@ async function verifyBundle(requestedBundle) {
     assert.equal(restored.operation, null)
     assert.deepEqual(restored.display?.selection, committed.background.selected)
     return {
-      ...identity,
+      ...reportedIdentity,
       csp,
       displayPixels,
       builtinThumbnails,
