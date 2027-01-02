@@ -71,7 +71,7 @@ export const WidgetShell = function WidgetShell({
             aria-hidden="true"
           />
         )}
-        {/* In a half-width widget of an 800px window the icon cut the name. */}
+        {/* In a zoomed-in window the icon cut the name. */}
         <Icon
           className="h-3.5 w-3.5 text-muted-foreground shrink-0 @max-[8rem]/widget:hidden"
           aria-hidden="true"

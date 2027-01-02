@@ -30,6 +30,8 @@
 
 ### Changed
 
+- Dashboard widgets keep their width when you make the panel on the right narrower or wider. Before, every widget shrank with it, and the name of Symlink Health was cut although the space beside it was empty. Widgets that no longer fit side by side go below each other, and your layout comes back when there is room. Widgets you made as wide as the panel still follow it.
+- In the Dashboard's Edit mode, each widget shows the corner that resizes it, and it takes its new size while you pull. Before, the corner was hidden until you pointed at the widget, and nearly invisible in dark themes.
 - Skill cards are a little shorter and easier to scan: the repository no longer touches the description, and the room above and below is the same. In a narrow list the name gets the whole line, because `Add` moved to the last line of the card.
 - Questions name what they are about. Deleting one skill asks `Delete release-notes?` instead of `Delete 1 skill?`, and for several skills the question lists their names. The message afterwards names a single skill too.
 - `Cleanup missing skills` says what it does: its button is now `Create 27 symlinks`, not `Cleanup 27 skills`, and it has a link icon instead of an eraser. An agent without skills offers it in the empty list.

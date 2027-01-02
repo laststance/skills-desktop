@@ -1,6 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { describe, expect, test } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
 import '@/renderer/src/styles/globals.css'
@@ -14,6 +15,7 @@ import {
 } from '@/renderer/src/components/dashboard/types'
 
 import type { DashboardPage, WidgetInstance, WidgetType } from './types'
+import { WIDGET_DRAG_HANDLE_CLASS } from './utils/gridConstants'
 import { newDashboardPageId, newWidgetInstanceId } from './utils/ids'
 
 /**
@@ -66,6 +68,7 @@ function makeWidget(
  * @param options.currentPageId - Active page id (defaults to first page's id).
  * @param options.isEditMode - Start the canvas in edit mode.
  * @param options.initialized - Mark dashboard already seeded (skip seeding).
+ * @param options.paneWidthPx - Width of the Inspector, 900px by default.
  * @returns Browser screen + the Redux store for state assertions.
  */
 async function renderCanvas(
@@ -74,6 +77,7 @@ async function renderCanvas(
     currentPageId?: DashboardPage['id'] | null
     isEditMode?: boolean
     initialized?: boolean
+    paneWidthPx?: number
   } = {},
 ) {
   const [
@@ -83,6 +87,7 @@ async function renderCanvas(
     { default: skillsReducer },
     { default: skillLockReducer },
     { default: agentsReducer },
+    { default: bookmarksReducer },
     { DashboardCanvas },
   ] = await Promise.all([
     import('@/renderer/src/redux/slices/dashboardSlice'),
@@ -91,6 +96,7 @@ async function renderCanvas(
     import('@/renderer/src/redux/slices/skillsSlice'),
     import('@/renderer/src/redux/slices/skillLockSlice'),
     import('@/renderer/src/redux/slices/agentsSlice'),
+    import('@/renderer/src/redux/slices/bookmarkSlice'),
     import('./DashboardCanvas'),
   ])
 
@@ -102,6 +108,7 @@ async function renderCanvas(
       skills: skillsReducer,
       skillLock: skillLockReducer,
       agents: agentsReducer,
+      bookmarks: bookmarksReducer,
     },
     preloadedState: options.pages
       ? {
@@ -125,7 +132,7 @@ async function renderCanvas(
       <div
         data-testid="pane"
         style={{
-          width: '900px',
+          width: `${options.paneWidthPx ?? 900}px`,
           height: '600px',
           display: 'flex',
           flexDirection: 'column',
@@ -137,6 +144,95 @@ async function renderCanvas(
   )
   return { screen, store }
 }
+
+/** The card of a widget, found by the name in its header. */
+function getCard(label: string): HTMLElement {
+  const names = [...document.querySelectorAll('.react-grid-item span')]
+  const card = names
+    .find((name) => name.textContent === label)
+    ?.closest<HTMLElement>('.react-grid-item')
+  if (!card) throw new Error(`no widget is called ${label}`)
+  return card
+}
+
+/** Where a widget is inside the grid, in pixels. */
+function getBox(label: string) {
+  const card = getCard(label)
+  const grid = card.closest('.react-grid-layout')?.getBoundingClientRect()
+  const box = card.getBoundingClientRect()
+  if (!grid) throw new Error('the widget is in no grid')
+  return {
+    left: Math.round(box.left - grid.left),
+    top: Math.round(box.top - grid.top),
+    width: Math.round(box.width),
+  }
+}
+
+/** Give the Inspector another width, as its edge does. */
+function setPaneWidth(widthPx: number): void {
+  const pane = document.querySelector<HTMLElement>('[data-testid="pane"]')
+  if (!pane) throw new Error('the Dashboard has no pane')
+  pane.style.width = `${widthPx}px`
+}
+
+/** The first page of a new dashboard: Skill Stats beside Symlink Health, Agent Coverage below. */
+function makeOverview(): DashboardPage {
+  const at = (x: number, y: number, w: number) => ({
+    x: toGridColumnStart(x),
+    y: toGridRowStart(y),
+    w: toGridColumnSpan(w),
+    h: toGridRowSpan(3),
+  })
+  return makePage('Overview', [
+    makeWidget('stats', at(0, 0, 3)),
+    makeWidget('health', at(3, 0, 3)),
+    makeWidget('coverage', at(0, 3, 6)),
+  ])
+}
+
+/** Saved places of the widgets on the first page: `[type, x, y, w, h]`. */
+function getSaved(store: {
+  getState: () => { dashboard: { pages: DashboardPage[] } }
+}) {
+  return store
+    .getState()
+    .dashboard.pages[0]?.widgets.map(({ type, x, y, w, h }) => [
+      type,
+      x,
+      y,
+      w,
+      h,
+    ])
+}
+
+/**
+ * Drag with the real mouse, from the middle of an element to a place in the Dashboard.
+ * @param from - The header of a widget, or its corner.
+ * @param to - Pixels from the top left corner of the grid.
+ */
+async function dragTo(
+  from: Element | null,
+  to: { x: number; y: number },
+): Promise<void> {
+  const grid = document.querySelector('.react-grid-layout')
+  const pane = document.querySelector('[data-testid="pane"]')
+  if (!from || !grid || !pane) throw new Error('nothing to drag')
+  const gridBox = grid.getBoundingClientRect()
+  const paneBox = pane.getBoundingClientRect()
+  await userEvent.dragAndDrop(from, pane, {
+    targetPosition: {
+      x: to.x + gridBox.left - paneBox.left,
+      y: to.y + gridBox.top - paneBox.top,
+    },
+    steps: 8,
+  })
+}
+
+const getHeader = (label: string): Element | null =>
+  getCard(label).querySelector(`.${WIDGET_DRAG_HANDLE_CLASS}`)
+
+const getCorner = (label: string): Element | null =>
+  getCard(label).querySelector('[role="slider"]')
 
 describe('DashboardCanvas', () => {
   test('saved settings with damaged flags still open the default pages in view mode', async () => {
@@ -220,7 +316,7 @@ describe('DashboardCanvas', () => {
     const widgetElement = widget.element()
     const scroller = widgetElement
       .closest('.react-grid-layout')
-      ?.closest('.overflow-auto')
+      ?.closest('[data-dashboard-scroll]')
     const pane = document.querySelector<HTMLElement>('[data-testid="pane"]')
     if (!scroller || !pane) throw new Error('the Dashboard has no pane')
     scroller.scrollTop = 40
@@ -308,5 +404,306 @@ describe('DashboardCanvas', () => {
     // Assert: no widget bodies render, and the empty state holds.
     expect(store.getState().dashboard.pages).toEqual([])
     expect(screen.getByText('linked to agents').query()).toBeNull()
+  })
+
+  test.each([
+    { paneWidthPx: 264, coverageWidthPx: 240 },
+    { paneWidthPx: 308, coverageWidthPx: 284 },
+    { paneWidthPx: 448, coverageWidthPx: 424 },
+    { paneWidthPx: 464, coverageWidthPx: 440 },
+    { paneWidthPx: 900, coverageWidthPx: 876 },
+  ])(
+    'Symlink Health stays 208px wide with its whole name in a $paneWidthPx px Inspector',
+    async ({ paneWidthPx, coverageWidthPx }) => {
+      // Arrange + Act
+      await page.viewport(1000, 900)
+      await renderCanvas({
+        pages: [makeOverview()],
+        paneWidthPx,
+        isEditMode: true,
+      })
+
+      // Assert
+      await expect.poll(() => getBox('Symlink Health').width).toBe(208)
+      expect(getBox('Skill Stats').width).toBe(208)
+      await expect
+        .poll(() => getBox('Agent Coverage').width)
+        .toBe(coverageWidthPx)
+      const name = [...getCard('Symlink Health').querySelectorAll('span')].find(
+        ({ textContent }) => textContent === 'Symlink Health',
+      )
+      expect(name?.scrollWidth).toBe(name?.clientWidth)
+    },
+  )
+
+  test('widgets do not glide into place when the Dashboard opens', async () => {
+    // Arrange + Act
+    await renderCanvas({ pages: [makeOverview()], paneWidthPx: 308 })
+    await expect
+      .poll(() => document.querySelectorAll('.react-grid-item').length)
+      .toBe(3)
+
+    // Assert: at once, a glide would take 200ms
+    expect(getBox('Agent Coverage')).toEqual({ left: 12, top: 444, width: 284 })
+  })
+
+  test('a widget shrinks only in an Inspector that is narrower than the widget', async () => {
+    // Arrange + Act: 180px is the smallest Inspector in a zoomed-in window
+    await renderCanvas({ pages: [makeOverview()], paneWidthPx: 180 })
+
+    // Assert
+    await expect.poll(() => getBox('Symlink Health').width).toBe(156)
+    expect(getBox('Agent Coverage').width).toBe(156)
+  })
+
+  test('no width of the Inspector makes the Dashboard scroll sideways', async () => {
+    // Arrange
+    await page.viewport(1000, 900)
+    await renderCanvas({ pages: [makeOverview()], isEditMode: true })
+    const scroller = document
+      .querySelector('.react-grid-layout')
+      ?.closest('[data-dashboard-scroll]')
+    if (!scroller) throw new Error('the Dashboard has no scroll area')
+
+    for (const widthPx of [180, 207, 232, 264, 308, 375, 447, 448, 600, 900]) {
+      // Act
+      setPaneWidth(widthPx)
+      await expect.poll(() => scroller.clientWidth).toBe(widthPx)
+      await expect.poll(() => getBox('Agent Coverage').width).toBe(widthPx - 24)
+
+      // Assert
+      expect(scroller.scrollWidth).toBe(widthPx)
+    }
+  })
+
+  test('Symlink Health goes below Skill Stats as soon as both do not fit side by side', async () => {
+    // Arrange
+    await renderCanvas({ pages: [makeOverview()], paneWidthPx: 448 })
+    await expect
+      .poll(() => getBox('Symlink Health'))
+      .toEqual({ left: 228, top: 12, width: 208 })
+
+    // Act
+    setPaneWidth(447)
+
+    // Assert
+    await expect
+      .poll(() => getBox('Symlink Health'))
+      .toEqual({ left: 12, top: 228, width: 208 })
+  })
+
+  test('making the Inspector narrow and wide again leaves the saved layout as it was', async () => {
+    // Arrange
+    const overview = makeOverview()
+    const { store } = await renderCanvas({ pages: [overview] })
+    await expect.poll(() => getBox('Symlink Health').left).toBe(228)
+
+    // Act
+    setPaneWidth(264)
+    await expect.poll(() => getBox('Symlink Health').left).toBe(12)
+    setPaneWidth(900)
+    await expect.poll(() => getBox('Symlink Health').left).toBe(228)
+
+    // Assert
+    expect(store.getState().dashboard.pages).toEqual([overview])
+  })
+
+  test('a move in a narrow Inspector keeps the other widgets side by side for a wide one', async () => {
+    // Arrange
+    await page.viewport(1000, 900)
+    const { store } = await renderCanvas({
+      pages: [makeOverview()],
+      paneWidthPx: 308,
+      isEditMode: true,
+    })
+    await expect.poll(() => getBox('Agent Coverage').top).toBe(444)
+
+    // Act
+    await dragTo(getHeader('Agent Coverage'), { x: 150, y: 10 })
+
+    // Assert
+    await expect
+      .poll(() => getSaved(store))
+      .toEqual([
+        ['stats', 0, 3, 3, 3],
+        ['health', 3, 3, 3, 3],
+        ['coverage', 0, 0, 6, 3],
+      ])
+    await expect.poll(() => getBox('Symlink Health').top).toBe(444)
+    setPaneWidth(448)
+    await expect
+      .poll(() => getBox('Symlink Health'))
+      .toEqual({ left: 228, top: 228, width: 208 })
+    expect(getBox('Skill Stats').top).toBe(228)
+  })
+
+  test('Skill Stats stays below Symlink Health after a move in a narrow Inspector', async () => {
+    // Arrange
+    await page.viewport(1000, 900)
+    await renderCanvas({
+      pages: [makeOverview()],
+      paneWidthPx: 308,
+      isEditMode: true,
+    })
+    await expect.poll(() => getBox('Symlink Health').top).toBe(228)
+
+    // Act
+    await dragTo(getHeader('Skill Stats'), { x: 110, y: 300 })
+
+    // Assert
+    await expect.poll(() => getBox('Symlink Health').top).toBe(12)
+    await expect.poll(() => getBox('Skill Stats').top).toBe(228)
+  })
+
+  test('a widget cannot be dropped into the free space beside the six columns', async () => {
+    // Arrange
+    await page.viewport(1000, 900)
+    const { store } = await renderCanvas({
+      pages: [makeOverview()],
+      isEditMode: true,
+    })
+    await expect.poll(() => getBox('Symlink Health').left).toBe(228)
+
+    // Act
+    await dragTo(getHeader('Symlink Health'), { x: 850, y: 28 })
+
+    // Assert
+    await expect.poll(() => getBox('Symlink Health').left).toBe(228)
+    expect(getSaved(store)?.[1]).toEqual(['health', 3, 0, 3, 3])
+  })
+
+  test.each([{ paneWidthPx: 308 }, { paneWidthPx: 900 }])(
+    'the corner of Bookmarks makes it narrow and as wide as a $paneWidthPx px Inspector again',
+    async ({ paneWidthPx }) => {
+      // Arrange
+      await page.viewport(1000, 900)
+      const { store } = await renderCanvas({
+        pages: [makePage('Personal', [makeWidget('bookmarks')])],
+        paneWidthPx,
+        isEditMode: true,
+      })
+      await expect.poll(() => getBox('Bookmarks').width).toBe(paneWidthPx - 24)
+
+      // Act
+      await dragTo(getCorner('Bookmarks'), { x: 12 + 208, y: 210 })
+
+      // Assert
+      await expect.poll(() => getBox('Bookmarks').width).toBe(208)
+      expect(getSaved(store)).toEqual([['bookmarks', 0, 0, 3, 3]])
+
+      // Act
+      await dragTo(getCorner('Bookmarks'), { x: paneWidthPx - 14, y: 210 })
+
+      // Assert
+      await expect.poll(() => getBox('Bookmarks').width).toBe(paneWidthPx - 24)
+      expect(getSaved(store)).toEqual([['bookmarks', 0, 0, 6, 3]])
+    },
+  )
+
+  test('a new height of Agent Coverage in a narrow Inspector keeps it as wide as the Inspector', async () => {
+    // Arrange
+    await page.viewport(1000, 900)
+    const { store } = await renderCanvas({
+      pages: [makePage('Overview', [makeWidget('coverage')])],
+      paneWidthPx: 308,
+      isEditMode: true,
+    })
+    await expect.poll(() => getBox('Agent Coverage').width).toBe(284)
+
+    // Act
+    await dragTo(getCorner('Agent Coverage'), { x: 284, y: 290 })
+
+    // Assert
+    await expect.poll(() => getSaved(store)).toEqual([['coverage', 0, 0, 6, 4]])
+  })
+
+  test('pulling the corner back gives the other widgets their place back', async () => {
+    // Arrange: health beside stats has to make room while stats is wide
+    await page.viewport(1000, 900)
+    const overview = makeOverview()
+    const { store } = await renderCanvas({
+      pages: [overview],
+      isEditMode: true,
+    })
+    await expect.poll(() => getBox('Symlink Health').left).toBe(228)
+    const corner = getCorner('Skill Stats')
+    if (!corner) throw new Error('Skill Stats has no corner')
+    const box = corner.getBoundingClientRect()
+    const at = (x: number): PointerEventInit => ({
+      bubbles: true,
+      button: 0,
+      clientX: box.left + x,
+      clientY: box.top,
+    })
+    // A pointer that no device made cannot be captured.
+    corner.setPointerCapture = () => undefined
+
+    // Act
+    corner.dispatchEvent(new PointerEvent('pointerdown', at(0)))
+    corner.dispatchEvent(new PointerEvent('pointermove', at(144)))
+    await expect.poll(() => getBox('Symlink Health').top).toBe(228)
+    corner.dispatchEvent(new PointerEvent('pointermove', at(0)))
+
+    // Assert
+    await expect.poll(() => getBox('Symlink Health').top).toBe(12)
+    expect(store.getState().dashboard.pages).toEqual([overview])
+  })
+
+  test('arrow keys on the corner change the size by one cell and stop at the smallest one', async () => {
+    // Arrange
+    const { screen, store } = await renderCanvas({
+      pages: [makePage('Overview', [makeWidget('coverage')])],
+      isEditMode: true,
+    })
+    const corner = screen.getByRole('slider', {
+      name: 'Resize Agent Coverage widget',
+    })
+    corner.element().focus()
+
+    // Act
+    await userEvent.keyboard('{ArrowLeft}{ArrowDown}')
+
+    // Assert
+    expect(getSaved(store)).toEqual([['coverage', 0, 0, 5, 4]])
+    await expect
+      .element(corner)
+      .toHaveAttribute('aria-valuetext', '5 columns by 4 rows')
+    await expect.element(corner).toHaveFocus()
+
+    // Act: 4 columns and 2 rows are the smallest size
+    await userEvent.keyboard(
+      '{ArrowLeft}{ArrowLeft}{ArrowUp}{ArrowUp}{ArrowUp}',
+    )
+
+    // Assert
+    expect(getSaved(store)).toEqual([['coverage', 0, 0, 4, 2]])
+  })
+
+  test('a gap in a saved layout is closed and saved in a narrow Inspector too', async () => {
+    // Arrange: the widget that filled the first rows is gone
+    const overview = makeOverview()
+    overview.widgets.splice(0, 1, {
+      ...overview.widgets[0],
+      y: toGridRowStart(6),
+    })
+    overview.widgets.splice(1, 1, {
+      ...overview.widgets[1],
+      y: toGridRowStart(4),
+    })
+
+    // Act
+    const { store } = await renderCanvas({
+      pages: [overview],
+      paneWidthPx: 264,
+    })
+
+    // Assert
+    await expect
+      .poll(() => getSaved(store))
+      .toEqual([
+        ['stats', 0, 3, 3, 3],
+        ['health', 3, 3, 3, 3],
+        ['coverage', 0, 0, 6, 3],
+      ])
   })
 })

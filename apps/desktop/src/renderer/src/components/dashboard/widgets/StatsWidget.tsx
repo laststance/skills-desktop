@@ -47,10 +47,9 @@ function countActiveAgents(
 //   - narrow (< 12rem): number + label on one line, three tiles stacked. The icon
 //     goes, so the label has room to say which skills the number counts.
 //
-// The narrow form exists because the widget lives in a resizable
-// `react-grid-layout` cell inside a resizable panel: at an 800px window with
-// the default `w: 3` size it is only 112px wide, which leaves 36px per tile
-// while the number alone renders 46px. The stacked-tile form overflowed into
+// The narrow form exists because the user can make the widget 2 columns wide,
+// 136px, and a zoomed-in window leaves even less. That is about 36px per tile
+// while the number alone renders 46px. The side-by-side form overflowed into
 // its neighbours and rendered "227" "222" "50" as an unreadable "22250" —
 // the one thing DESIGN.md's responsive section forbids outright ("Text must
 // not overlap icons, counters, badges, or adjacent actions").
@@ -114,8 +113,8 @@ export const StatsWidget = function StatsWidget(): React.ReactElement {
   return (
     // `@container` (not a viewport breakpoint) because the widget is resizable
     // in the grid *and* sits in a resizable panel, so its width is decoupled
-    // from `innerWidth` — an 800px window can hold this widget at 112px or
-    // 238px depending only on the user's own layout.
+    // from `innerWidth` — an 800px window can hold this widget at 136px or
+    // 240px depending only on the user's own layout.
     //
     // 12rem = 192px is the measured floor for the side-by-side form: three
     // tiles need 46px for the number plus 16px of `px-2`, so 3 x 62px plus the
