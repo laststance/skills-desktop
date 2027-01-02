@@ -1003,6 +1003,43 @@ async function trashWholeAgentFolder(
 }
 
 /**
+ * Find the folder a new symlink has to point to. `skills:createSymlinks` calls it.
+ *
+ * An agent's own link is followed on the disk, wherever it points: the user already
+ * has that link, and the window cannot choose the target. Every other path comes
+ * from the window, so it has to lie in a skills folder.
+ * @param skillPath - A skill folder, or the link that one agent has.
+ * @returns The target of the link, or the folder itself.
+ * @throws When the path is no agent link and lies outside every skills folder.
+ * @example
+ * // ~/.claude/skills/review -> ~/gstack/review
+ * await findSymlinkTarget('/Users/me/.claude/skills/review') // => '/Users/me/gstack/review'
+ * await findSymlinkTarget('/Users/me/.agents/skills/task') // => '/Users/me/.agents/skills/task'
+ */
+async function findSymlinkTarget(
+  skillPath: AbsolutePath,
+): Promise<AbsolutePath> {
+  const entryPath = toAbsolutePath(resolve(skillPath))
+  const isInAgentFolder = AGENTS.some(
+    (agent) => resolve(agent.path) === dirname(entryPath),
+  )
+  const rawTarget = isInAgentFolder
+    ? // Rejects for a folder, which is no link.
+      await fs.readlink(entryPath).catch(() => null)
+    : null
+  // rawTarget is string | null.
+  return match(rawTarget)
+    .with(P.string, async (rawTarget) =>
+      resolveRawSymlinkTarget(entryPath, toRawSymlinkTarget(rawTarget)),
+    )
+    .with(null, async () => {
+      validatePath(entryPath, getAllowedBases())
+      return entryPath
+    })
+    .exhaustive()
+}
+
+/**
  * Register IPC handlers for skills operations
  */
 export function registerSkillsHandlers(): void {
@@ -1343,17 +1380,28 @@ export function registerSkillsHandlers(): void {
 
   /**
    * Create symlinks for a skill to multiple agents
-   * @param options - skillName, skillPath, agentIds
+   * @param options - skillName, skillPath (a skill folder, or the link an agent
+   *   already has), agentIds
    * @returns CreateSymlinksResult with created count and per-agent failures
    */
   typedHandle(IPC_CHANNELS.SKILLS_CREATE_SYMLINKS, async (_, options) => {
     const { skillName, skillPath, agentIds } = options
-    // Allow source skills AND local skills that live inside an agent directory.
-    // The renderer's "Add" button is shown in global view for both flavors,
-    // so restricting to [SOURCE_DIR] would reject every local-skill add with
-    // "Path traversal attempt detected". The per-iteration validation below
-    // still constrains each constructed linkPath to its target agent dir.
-    validatePath(skillPath, getAllowedBases())
+    const targetPath = await findSymlinkTarget(skillPath)
+    // The folder can be gone since the scan. A link to it would be broken from the start.
+    const isTargetThere = await fs.access(targetPath).then(
+      () => true,
+      () => false,
+    )
+    if (!isTargetThere) {
+      return {
+        success: false,
+        created: toSymlinkCount(0),
+        failures: agentIds.map((agentId) => ({
+          agentId,
+          error: 'Skill folder not found',
+        })),
+      }
+    }
     let created = 0
     // Names of agents that got the symlink — emitted as `created` activity
     // events after the loop (one atomic write, dark unless the flag is on).
@@ -1386,7 +1434,7 @@ export function registerSkillsHandlers(): void {
           await fs.mkdir(agent.path, { recursive: true })
 
           // Atomic: attempt symlink directly, handle EEXIST
-          await fs.symlink(skillPath, linkPath)
+          await fs.symlink(targetPath, linkPath)
           created++
           createdAgentNames.push(agent.name)
         } catch (error) {
@@ -1416,14 +1464,13 @@ export function registerSkillsHandlers(): void {
   })
 
   /**
-   * Copy a skill source into other agents.
-   * Symlinked sources → create symlink pointing to same resolved target.
-   * Directory sources → physical copy while preserving nested symlinks.
+   * Copy a skill folder into other agents, with the links inside it as they are.
+   * A symlink is refused: Create symlink is the action that repeats a link.
    * @param options - skillName, sourcePath, targetAgentIds
    * @returns CopyToAgentsResult with copied count and per-agent failures
    * @example
-   * // Symlink source: creates symlink in target agent pointing to same source
-   * // Directory source: copies folder recursively to target agent
+   * // ~/.claude/skills/task is a folder: every target agent gets its own folder
+   * // ~/.claude/skills/task is a symlink: no agent gets anything, each has the reason
    */
   // In the queue of Protect, because it changes folder modes of the copy at the end.
   guardedHandle(IPC_CHANNELS.SKILLS_COPY_TO_AGENTS, async (_, options) => {
@@ -1438,67 +1485,17 @@ export function registerSkillsHandlers(): void {
       error: string
     }> = []
 
-    // Detect source type. Discriminate on file-stat kind:
-    //   symlink   → record target so we replicate the link
-    //   directory → physical copy path (isSymlink stays false)
-    //   other     → reject all targets with a per-agent failure row
-    let isSymlink = false
-    let symlinkTarget = ''
-    try {
-      const stats = await fs.lstat(sourcePath)
-      const detectionOutcome = await match({
-        isSymlink: stats.isSymbolicLink(),
-        isDirectory: stats.isDirectory(),
-      })
-        .with({ isSymlink: true }, async () => {
-          // `readlink` returns the raw target, which can be relative to the
-          // symlink's physical parent. Resolve through realpath(dirname) so
-          // symlinked config roots like Devin's ~/.config stay valid.
-          const rawTarget = toRawSymlinkTarget(await fs.readlink(sourcePath))
-          const resolvedTarget = await resolveRawSymlinkTarget(
-            sourcePath,
-            rawTarget,
-          )
-          // Validate the resolved symlink target is within allowed bases.
-          // After the CREATE_SYMLINKS fix, symlinks may legitimately point at
-          // either SOURCE_DIR (source skills) or another agent's dir (local
-          // skills linked across agents), so [SOURCE_DIR] alone is too strict.
-          validatePath(resolvedTarget, getAllowedBases())
-          return { kind: 'symlink' as const, target: resolvedTarget }
-        })
-        .with({ isSymlink: false, isDirectory: true }, async () => ({
-          kind: 'directory' as const,
-        }))
-        .with({ isSymlink: false, isDirectory: false }, async () => ({
-          kind: 'invalid' as const,
-        }))
-        .exhaustive()
-
-      if (detectionOutcome.kind === 'invalid') {
-        return {
-          success: false,
-          copied: toAgentCount(0),
-          failures: targetAgentIds.map((id) => ({
-            agentId: id,
-            error: 'Source is neither a symlink nor a directory',
-          })),
-        }
-      }
-      // detectionOutcome.kind is 'symlink' | 'directory'.
-      match(detectionOutcome)
-        .with({ kind: 'symlink' }, (detectionOutcome) => {
-          isSymlink = true
-          symlinkTarget = detectionOutcome.target
-        })
-        .with({ kind: 'directory' }, () => undefined)
-        .exhaustive()
-    } catch (error) {
+    const sourceProblem = await fs.lstat(sourcePath).then(
+      (stats) => (stats.isDirectory() ? null : 'Source is not a folder'),
+      (error) => extractErrorMessage(error, 'Cannot access source skill'),
+    )
+    if (sourceProblem !== null) {
       return {
         success: false,
         copied: toAgentCount(0),
-        failures: targetAgentIds.map((id) => ({
-          agentId: id,
-          error: extractErrorMessage(error, 'Cannot access source skill'),
+        failures: targetAgentIds.map((agentId) => ({
+          agentId,
+          error: sourceProblem,
         })),
       }
     }
@@ -1535,19 +1532,11 @@ export function registerSkillsHandlers(): void {
             }
           }
 
-          // isSymlink is boolean.
-          await match(isSymlink)
-            .with(true, async () => {
-              await fs.symlink(symlinkTarget, destPath)
-            })
-            .with(false, async () => {
-              await fs.cp(sourcePath, destPath, {
-                recursive: true,
-                verbatimSymlinks: true,
-              })
-              await openCopiedFolder(sourcePath, destPath)
-            })
-            .exhaustive()
+          await fs.cp(sourcePath, destPath, {
+            recursive: true,
+            verbatimSymlinks: true,
+          })
+          await openCopiedFolder(sourcePath, destPath)
           copied++
           copiedAgentNames.push(agent.name)
         } catch (error) {
