@@ -87,7 +87,10 @@ export const SkillDetail = function SkillDetail({
     status: statusByAgent.get(id) ?? 'missing',
   }))
 
-  const locationView = getLocationViewModel(skill, selectedAgentId)
+  const locationView = getLocationViewModel(
+    skill,
+    agents.find(({ id }) => id === selectedAgentId),
+  )
 
   const validCount = installedAgents.filter((a) => a.status === 'valid').length
   // The broken link in the source folder counts too, although no agent has it.
@@ -351,19 +354,19 @@ const InfoView = function InfoView({
         <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-2">
           Location
         </h3>
-        {location.symlinkPath ? (
+        {location.agentEntry ? (
           <div className="space-y-2">
             <LocationPathRow
-              label="Source Files"
+              label="Source files"
               path={location.sourcePath}
               isCopied={copiedPath === location.sourcePath}
               onCopy={copyPath}
             />
 
             <LocationPathRow
-              label="Symlink"
-              path={location.symlinkPath}
-              isCopied={copiedPath === location.symlinkPath}
+              label={location.agentEntry.label}
+              path={location.agentEntry.path}
+              isCopied={copiedPath === location.agentEntry.path}
               onCopy={copyPath}
             />
           </div>
@@ -487,7 +490,7 @@ const LocationPathRow = function LocationPathRow({
  * @returns Lowercase phrase used in aria labels and error toasts.
  * @example
  * getLocationPathCopyName('Path') // => 'path'
- * getLocationPathCopyName('Source Files') // => 'source files path'
+ * getLocationPathCopyName('Source files') // => 'source files path'
  */
 function getLocationPathCopyName(label: string): string {
   return label === 'Path' ? 'path' : `${label.toLowerCase()} path`
