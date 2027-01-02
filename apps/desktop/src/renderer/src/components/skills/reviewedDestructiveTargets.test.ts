@@ -72,14 +72,14 @@ describe('buildAgentUnlinkTargets', () => {
   })
 
   test('marks a selected skill stale when its agent slot lost its target path between scan and confirm', () => {
-    // Arrange — the cursor slot exists but its symlink target vanished (missing),
-    // so targetPath is undefined and the row can no longer be unlinked safely.
+    // Arrange — the link went away while the scan read its target, so targetPath
+    // is undefined and the row can no longer be unlinked safely.
     const skills: Skill[] = [
       makeSkill('task', [
         {
           agentId: 'cursor',
           agentName: 'Cursor',
-          status: 'missing',
+          status: 'broken',
           linkPath: toAbsolutePath('/Users/me/.cursor/skills/task'),
           isLocal: false,
         },

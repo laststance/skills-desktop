@@ -87,14 +87,10 @@ export function getOccupiedAgentReasonById(
   const occupiedAgentReasonById = new Map<AgentId, OccupiedAgentReason>()
 
   for (const symlink of symlinks) {
-    const occupiedReason = getOccupiedAgentReason(symlink)
-    // occupiedReason is OccupiedAgentReason | null.
-    match(occupiedReason)
-      .with('linked', 'local', 'broken', 'inaccessible', (occupiedReason) => {
-        occupiedAgentReasonById.set(symlink.agentId, occupiedReason)
-      })
-      .with(null, () => undefined)
-      .exhaustive()
+    occupiedAgentReasonById.set(
+      symlink.agentId,
+      getOccupiedAgentReason(symlink),
+    )
   }
 
   return occupiedAgentReasonById
@@ -185,33 +181,29 @@ export function buildCopyAgentOptionViewModel(
 }
 
 /**
- * Determine whether a single symlink row means the destination path is occupied.
+ * Say what occupies the destination path of an agent that has a slot.
  * @param symlink - One agent's relationship to the current skill.
  * @returns
  * - `linked`: valid symlink already present
  * - `local`: local skill directory already present
  * - `broken`: broken symlink still occupies the destination path
  * - `inaccessible`: target cannot be verified; manual review required
- * - `null`: destination is free (`missing`)
  * @example
  * getOccupiedAgentReason({ status: 'broken', isLocal: false } as SymlinkInfo)
  * // => "broken"
  */
-function getOccupiedAgentReason(
-  symlink: SymlinkInfo,
-): OccupiedAgentReason | null {
+function getOccupiedAgentReason(symlink: SymlinkInfo): OccupiedAgentReason {
   // symlink.isLocal is boolean.
   return match(symlink.isLocal)
-    .returnType<OccupiedAgentReason | null>()
+    .returnType<OccupiedAgentReason>()
     .with(true, () => 'local')
     .with(false, () => {
-      // symlink.status is SymlinkStatus.
+      // symlink.status is 'valid' | 'broken' | 'inaccessible'.
       return match(symlink.status)
-        .returnType<OccupiedAgentReason | null>()
+        .returnType<OccupiedAgentReason>()
         .with('valid', () => 'linked')
         .with('broken', () => 'broken')
         .with('inaccessible', () => 'inaccessible')
-        .with('missing', () => null)
         .exhaustive()
     })
     .exhaustive()

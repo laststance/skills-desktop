@@ -400,7 +400,7 @@ describe('scanSkills agent-only linked symlink surfacing', () => {
       linkPath: '/mock/agents/codex/skills/gstack-browse',
       targetPath: '/mock/external/gstack-browse',
     })
-    expect(cursor).toMatchObject({ status: 'missing', isLocal: false })
+    expect(cursor).toBeUndefined()
   })
 
   test('surfaces inaccessible agent-only symlinks for manual review instead of dropping them', async () => {
@@ -461,7 +461,7 @@ describe('scanSkills agent-only linked symlink surfacing', () => {
       linkPath: '/mock/agents/codex/skills/secure-review',
       targetPath: '/mock/secure/skills/secure-review',
     })
-    expect(cursor).toMatchObject({ status: 'missing', isLocal: false })
+    expect(cursor).toBeUndefined()
   })
 
   test('keeps the readable description when an inaccessible sibling is seen after a valid one', async () => {
@@ -600,7 +600,7 @@ describe('scanSkills orphan symlink surfacing (issue #127)', () => {
       isLocal: false,
       targetPath: '/mock/source/skills/connect-chrome',
     })
-    expect(cursor).toMatchObject({ status: 'missing', isLocal: false })
+    expect(cursor).toBeUndefined()
   })
 
   test('collapses the same broken name across multiple agents into one orphan record', async () => {
@@ -975,6 +975,8 @@ describe('scanSkills orphan symlink surfacing (issue #127)', () => {
     const codex = merged.symlinks.find((s) => s.agentId === 'codex')
     expect(cursor).toMatchObject({ status: 'valid', isLocal: true })
     expect(codex).toMatchObject({ status: 'broken', isLocal: false })
+    // In the order of AGENTS, not in the order the scans came back.
+    expect(merged.symlinks.map((s) => s.agentId)).toEqual(['codex', 'cursor'])
     // Once a real local folder is present, the merged record is no longer an
     // orphan — the UI delete button must remain reachable.
     expect(merged.isOrphan).toBe(false)

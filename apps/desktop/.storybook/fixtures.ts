@@ -164,13 +164,6 @@ export const storySkills: Skill[] = [
         linkPath: toAbsolutePath('/Users/raphtalia/.cursor/skills/qa-electron'),
         isLocal: false,
       },
-      {
-        agentId: 'codex',
-        agentName: 'Codex',
-        status: 'missing',
-        linkPath: toAbsolutePath('/Users/raphtalia/.codex/skills/qa-electron'),
-        isLocal: false,
-      },
     ],
   },
   {

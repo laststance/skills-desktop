@@ -88,7 +88,7 @@ export const CopyToAgentsModal =
             .with(
               {
                 isLocal: false,
-                status: P.union('broken', 'inaccessible', 'missing'),
+                status: P.union('broken', 'inaccessible'),
               },
               () => null,
             )

@@ -93,7 +93,7 @@ const HeatmapCell = function HeatmapCell({
   agentName,
   link,
 }: HeatmapCellProps): React.ReactElement {
-  // No explicit symlink entry == the skill isn't known to this agent at all.
+  // An agent without an entry does not have the skill.
   const status: SymlinkStatus = link?.status ?? 'missing'
   // link?.isLocal is boolean | undefined.
   const fillClass = match(link?.isLocal)

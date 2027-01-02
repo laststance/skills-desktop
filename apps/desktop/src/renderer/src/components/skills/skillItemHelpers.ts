@@ -33,10 +33,10 @@ export function getBulkIneligibilityReason(input: {
         .with(undefined, false, () => {
           // A valid non-local link for the agent IS the eligibility condition, so the
           // row is selectable and has no reason to report.
-          // input.selectedAgentSymlinkStatus is SymlinkStatus | null.
+          // input.selectedAgentSymlinkStatus is 'valid' | 'broken' | 'inaccessible' | null.
           return match(input.selectedAgentSymlinkStatus)
             .with('valid', () => null)
-            .with(null, 'broken', 'inaccessible', 'missing', () => {
+            .with(null, 'broken', 'inaccessible', () => {
               // input.isLocalSkill is boolean.
               return match(input.isLocalSkill)
                 .with(
@@ -50,7 +50,7 @@ export function getBulkIneligibilityReason(input: {
                   if (input.selectedAgentSymlinkStatus === 'broken') {
                     return 'Broken link — use Symlink cleanup to remove it'
                   }
-                  // No live slot for the selected agent (status null or 'missing') —
+                  // No slot for the selected agent (status null) —
                   // defensive; the row filter normally keeps such skills out of agent view.
                   // Phrased as a real reason so it doesn't stutter inside the aria-label.
                   return 'No link for the selected agent'
@@ -155,14 +155,8 @@ export function getSkillItemVisibility(
 ): SkillItemVisibility {
   const { symlinks, isOrphan } = skill
   const selectedAgentSymlink = selectedAgentId
-    ? (symlinks.find(
-        (s) =>
-          s.agentId === selectedAgentId &&
-          (s.status === 'valid' ||
-            s.status === 'broken' ||
-            s.status === 'inaccessible') &&
-          !s.isLocal,
-      ) ?? null)
+    ? (symlinks.find((s) => s.agentId === selectedAgentId && !s.isLocal) ??
+      null)
     : null
 
   const selectedLocalSkillInfo = selectedAgentId
