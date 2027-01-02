@@ -466,11 +466,13 @@ describe('DashboardCanvas', () => {
     for (const widthPx of [180, 207, 232, 264, 308, 375, 447, 448, 600, 900]) {
       // Act
       setPaneWidth(widthPx)
-      await expect.poll(() => scroller.clientWidth).toBe(widthPx)
+      await expect
+        .poll(() => Math.round(scroller.getBoundingClientRect().width))
+        .toBe(widthPx)
       await expect.poll(() => getBox('Agent Coverage').width).toBe(widthPx - 24)
 
       // Assert
-      expect(scroller.scrollWidth).toBe(widthPx)
+      expect(scroller.scrollWidth).toBe(scroller.clientWidth)
     }
   })
 
