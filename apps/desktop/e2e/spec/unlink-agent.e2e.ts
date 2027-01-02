@@ -30,7 +30,7 @@ import {
 
 interface SymlinkSnapshot {
   agentId: string
-  status: 'valid' | 'broken' | 'missing'
+  status: 'valid' | 'broken'
   isLocal: boolean
   linkPath: string
   targetPath?: string
@@ -257,7 +257,7 @@ test('unlinking one agent removes only that agent link and leaves the source ski
     ).toBe(true)
   }
 
-  // Redux — refresh and confirm the unlinked agent now reads as `missing`
+  // Redux — refresh and confirm the unlinked agent has no slot any more
   // while every other previously-valid agent remains `valid`. Until refresh
   // runs the store still holds the pre-unlink snapshot.
   await refreshSkillsState(appWindow)
@@ -277,7 +277,7 @@ test('unlinking one agent removes only that agent link and leaves the source ski
   const targetAfter = refreshedSymlinks.find(
     (symlink) => symlink.agentId === target.agentId,
   )
-  expect(targetAfter?.status).toBe('missing')
+  expect(targetAfter).toBeUndefined()
   for (const otherId of refreshedAgentIds) {
     const stillValid = refreshedSymlinks.find(
       (symlink) => symlink.agentId === otherId,

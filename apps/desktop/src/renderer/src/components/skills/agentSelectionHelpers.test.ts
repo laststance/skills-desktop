@@ -247,7 +247,7 @@ describe('getOccupiedAgentReasonById', () => {
     expect(result.get('cursor')).toBe('inaccessible')
   })
 
-  test('records local, valid and broken slots and leaves an agent without the skill free', () => {
+  test('records local, valid and broken slots, and nothing for the other agents', () => {
     // Arrange
     const symlinks: SymlinkInfo[] = [
       makeSymlink({ agentId: 'claude-code', status: 'valid', isLocal: true }),
@@ -259,9 +259,10 @@ describe('getOccupiedAgentReasonById', () => {
     const result = getOccupiedAgentReasonById(symlinks)
 
     // Assert
-    expect(result.get('claude-code')).toBe('local')
-    expect(result.get('cursor')).toBe('linked')
-    expect(result.get('codex')).toBe('broken')
-    expect(result.has('amp')).toBe(false)
+    expect([...result]).toEqual([
+      ['claude-code', 'local'],
+      ['cursor', 'linked'],
+      ['codex', 'broken'],
+    ])
   })
 })

@@ -449,7 +449,7 @@ function describeSlot(slot: FsAgentSlot): string {
   return `${status} link to ${slot.target}`
 }
 
-/** The displayed counterpart of {@link describeSlot}; `missing` means no slot. */
+/** The displayed counterpart of {@link describeSlot}. */
 function describeLink(
   link: DisplaySkillRow['symlinkStatuses'][number],
 ): string {
@@ -475,10 +475,7 @@ function diffAgentSlots(
   const displayed = new Map(
     display.skills.flatMap((skill) =>
       skill.symlinkStatuses
-        .filter(
-          (link) =>
-            link.status !== 'missing' && matrixAgentIds.includes(link.agentId),
-        )
+        .filter((link) => matrixAgentIds.includes(link.agentId))
         .map((link) => [`${link.agentId}/${skill.name}`, describeLink(link)]),
     ),
   )

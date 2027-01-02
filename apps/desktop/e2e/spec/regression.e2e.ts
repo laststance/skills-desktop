@@ -24,7 +24,7 @@ import {
 
 interface SymlinkSnapshot {
   agentId: string
-  status: 'valid' | 'broken' | 'missing'
+  status: 'valid' | 'broken'
   isLocal: boolean
   linkPath: string
 }
@@ -288,27 +288,17 @@ test('cline/warp do NOT report universal source skills as their own local skills
     },
   )
 
-  // Assert — the load-bearing checks. Pre-fix would have set
+  // Assert — the load-bearing check. Pre-fix would have set
   //   { status: 'valid', isLocal: true, linkPath: '<HOME>/.agents/skills/azure-ai' }
   // because cline.path === SOURCE_DIR caused `checkLinkOrLocal` to lstat the
-  // real source dir as if it belonged to cline. Post-fix the linkPath must
-  // route through each agent's own scanDir, and `isLocal` must stay false
-  // (the agent has no real folder of its own — at most a missing symlink).
+  // real source dir as if it belonged to cline. Post-fix each agent is looked up
+  // in its own scanDir. Both agents have nothing there, so they have no slot.
+  expect(azureSymlinks.length).toBeGreaterThan(0)
   for (const agentId of ['cline', 'warp']) {
-    const entry = azureSymlinks.find((symlink) => symlink.agentId === agentId)
     expect(
-      entry,
-      `azure-ai symlink for ${agentId} must be present`,
-    ).toBeDefined()
-    if (!entry) continue
-    expect(
-      entry.isLocal,
-      `${agentId} must NOT surface azure-ai as local — pre-fix bug indicator`,
-    ).toBe(false)
-    expect(
-      entry.linkPath,
-      `${agentId} linkPath must point at its own scanDir, not SOURCE_DIR`,
-    ).not.toContain(`${isolatedHome}/.agents/skills/`)
+      azureSymlinks.find((symlink) => symlink.agentId === agentId),
+      `${agentId} must NOT surface azure-ai — pre-fix bug indicator`,
+    ).toBeUndefined()
   }
 
   // Assert sanity — the source-side row for azure-ai still exists, so the
@@ -563,7 +553,7 @@ test('refuses to delete an agent dir even when SOURCE_DIR itself is a symlink (f
  *
  * Post-fix `scanOrphanSymlinks` runs alongside the source/local scans and
  * collapses each orphan name into one Skill row whose per-agent `symlinks[]`
- * marks affected agents as `'broken'` and the rest as `'missing'`. The
+ * holds a `'broken'` slot for the affected agents and nothing for the rest. The
  * renderer reads `isOrphan` directly off the record (`skillItemHelpers.ts`)
  * to gate the delete/unlink buttons — operating against a phantom source
  * would otherwise dispatch IPC calls that fail mid-flight.
@@ -579,10 +569,9 @@ test('refuses to delete an agent dir even when SOURCE_DIR itself is a symlink (f
  *   1. Orphan record EXISTS in `state.skills.items` — pre-fix this row
  *      would be missing entirely, which is the actual regression.
  *   2. `isOrphan: true` and `isSource: false` — the renderer's gate flags.
- *   3. Per-agent symlink row contract — windsurf is `'broken'`, every other
- *      agent is `'missing'`. A regression that mass-flagged every agent
- *      slot would silently break the renderer's broken-vs-missing badge
- *      logic without surfacing in a sourced-skill assertion.
+ *   3. Per-agent symlink row contract — windsurf is `'broken'`, and no other
+ *      agent has a slot. A regression that mass-flagged every agent would
+ *      count broken links that do not exist.
  *
  * Negative control on a self-staged real source in the same store state
  * confirms the orphan flag did NOT broaden across all rows — the previous
@@ -668,27 +657,11 @@ test('broken symlinks show up as orphan skill rows in the list (regression #127)
     'Orphan symlink — source skill no longer exists',
   )
 
-  // The windsurf row must reflect our staged broken symlink. A regression
-  // in Phase 2's `findIndex` / slot-assignment block would land here as
-  // `'missing'` instead of `'broken'`.
-  const windsurfRow = orphanRecord.symlinks.find(
-    (symlink) => symlink.agentId === 'windsurf',
-  )
-  expect(
-    windsurfRow,
-    'windsurf row must be present — every AGENTS entry gets a slot, including agents without a broken link',
-  ).toBeDefined()
-  expect(windsurfRow?.status).toBe('broken')
-  expect(windsurfRow?.isLocal).toBe(false)
-
-  // Agents without a staged broken link must register as 'missing' — NOT
-  // 'broken'. A regression that marked every agent slot as broken (e.g.
-  // by inverting the slot-found check) would silently flip 'missing' to
-  // 'broken' across the whole symlinks[] array.
-  const claudeRow = orphanRecord.symlinks.find(
-    (symlink) => symlink.agentId === 'claude-code',
-  )
-  expect(claudeRow?.status).toBe('missing')
+  // Only windsurf has a slot, and it reflects our staged broken symlink. A
+  // regression that listed agents without a link would show here.
+  expect(orphanRecord.symlinks).toMatchObject([
+    { agentId: 'windsurf', status: 'broken', isLocal: false },
+  ])
 
   // Negative control — a real source skill MUST NOT be flagged
   // as orphan. A regression that broadened the orphan branch (e.g. moving

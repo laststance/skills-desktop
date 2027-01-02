@@ -19,7 +19,7 @@ import {
 
 interface SymlinkSnapshot {
   agentId: string
-  status: 'valid' | 'broken' | 'missing'
+  status: 'valid' | 'broken'
   isLocal: boolean
   linkPath: string
 }

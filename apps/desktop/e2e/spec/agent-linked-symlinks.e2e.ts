@@ -71,7 +71,7 @@ const selectAgentLinkedSkillFacts = (
   slot:
     | {
         agentId: string
-        status: 'valid' | 'broken' | 'missing'
+        status: 'valid' | 'broken'
         isLocal: boolean
         linkPath: string
         targetPath?: string
@@ -89,7 +89,7 @@ const selectAgentLinkedSkillFacts = (
         symlinkCount: number
         symlinks: Array<{
           agentId: string
-          status: 'valid' | 'broken' | 'missing'
+          status: 'valid' | 'broken'
           isLocal: boolean
           linkPath: string
           targetPath?: string

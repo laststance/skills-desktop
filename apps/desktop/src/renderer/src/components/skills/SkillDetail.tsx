@@ -15,6 +15,7 @@ import { setInspectorTabOverride } from '@/renderer/src/redux/slices/skillsSlice
 import type { LocationViewModel } from '@/renderer/src/utils/getLocationViewModel'
 import { getLocationViewModel } from '@/renderer/src/utils/getLocationViewModel'
 import {
+  AGENT_DEFINITIONS,
   COPIED_FEEDBACK_DURATION_MS,
   SOURCE_FOLDER_LABEL,
 } from '@/shared/constants'
@@ -72,16 +73,19 @@ export const SkillDetail = function SkillDetail({
   }
 
   // Every installed agent, also those without the skill: they have no slot.
+  const installedIds = new Set(
+    agents.filter(({ exists }) => exists).map(({ id }) => id),
+  )
   const statusByAgent = new Map(
     skill.symlinks.map(({ agentId, status }) => [agentId, status]),
   )
-  const installedAgents = agents
-    .filter(({ exists }) => exists)
-    .map(({ id, name }): AgentSkillStatus => ({
-      id,
-      name,
-      status: statusByAgent.get(id) ?? 'missing',
-    }))
+  const installedAgents = AGENT_DEFINITIONS.filter(({ id }) =>
+    installedIds.has(id),
+  ).map(({ id, name }): AgentSkillStatus => ({
+    id,
+    name,
+    status: statusByAgent.get(id) ?? 'missing',
+  }))
 
   const locationView = getLocationViewModel(skill, selectedAgentId)
 

@@ -362,17 +362,18 @@ describe('SkillDetail Info path copy', () => {
   })
 
   test('Info names every installed agent and says which ones do not have the skill', async () => {
-    // Arrange: Cursor has the skill, Codex is installed without it, Amp is not installed.
+    // Arrange: Cursor has the skill, Codex is installed without it, Amp is not
+    // installed. The agents come sorted by name, as from `scanAgents`.
     const agents = [
-      makeAgent(),
-      makeAgent({ id: 'codex', name: 'Codex' }),
       makeAgent({ id: 'amp', name: 'Amp', exists: false }),
+      makeAgent({ id: 'codex', name: 'Codex' }),
+      makeAgent(),
     ]
 
     // Act
     const { screen } = await renderSkillDetail(null, makeSkill(), { agents })
 
-    // Assert
+    // Assert: in the order of AGENT_DEFINITIONS, like the badges of the card.
     await expect.element(screen.getByText('Codex')).toBeVisible()
     const list = screen
       .getByRole('heading', { name: 'Symlink Status' })
