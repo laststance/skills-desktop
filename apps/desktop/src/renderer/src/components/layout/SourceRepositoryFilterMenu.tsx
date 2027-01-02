@@ -78,45 +78,57 @@ function getNarrowRepoLabel({
 }
 
 /**
- * Moves the focus between the search field and the items next to it. Radix moves it
- * only from item to item and would jump over the field. It also takes every letter
- * for a jump to a row, so those keys go to the field here. Runs before Radix sees the key.
+ * Decides which keys of the open menu belong to the search field and which to its items.
+ * Radix knows nothing of the field: it takes each letter for a jump to a row, and its
+ * arrow keys step from item to item. So this runs before Radix sees the key.
  * @param event - Key pressed anywhere in the open menu.
  * @param field - The search field, or null while the menu lists no sources.
- * @example onKeyDownCapture={(event) => handleSearchKeys(event, fieldRef.current)}
+ * @example onKeyDownCapture={(event) => handleMenuKeys(event, fieldRef.current)}
  */
-function handleSearchKeys(
+function handleMenuKeys(
   event: React.KeyboardEvent<HTMLElement>,
   field: HTMLInputElement | null,
 ): void {
-  if (!field || event.metaKey || event.ctrlKey || event.altKey) return
-  // Enter also ends the input of Japanese text.
-  if (event.nativeEvent.isComposing) return
+  if (!field) return
   const isInField = event.target === field
-  // A single character is text. On a row, Space ticks the row instead.
-  if (event.key.length === 1 && (isInField || event.key !== ' ')) {
+  // While Japanese text is being composed, each key belongs to the input method.
+  if (event.nativeEvent.isComposing) {
+    event.stopPropagation()
+    return
+  }
+  // Text, and shortcuts such as ⌘V. On an item, Space ticks it instead.
+  if (
+    event.key === 'Backspace' ||
+    (event.key.length === 1 && (isInField || event.key !== ' '))
+  ) {
     event.stopPropagation()
     field.focus()
     return
   }
+  if (event.metaKey || event.ctrlKey || event.altKey) return
+  // The Enter that opened the menu can still be held down, and would flip a row.
+  const isHeldEnter = event.key === 'Enter' && event.repeat
   const step = match(event.key)
     .with('ArrowDown', () => 1)
     .with('ArrowUp', () => -1)
     // On an item, Enter keeps its meaning.
     .with('Enter', () => (isInField ? 1 : 0))
     .otherwise(() => 0)
-  if (step === 0) return
-  const stops = [
-    ...event.currentTarget.querySelectorAll<HTMLElement>(
-      '[role^="menuitem"]:not([data-disabled]), input',
-    ),
-  ]
-  const next = stops[stops.indexOf(event.target as HTMLElement) + step]
-  // Radix does the rest: steps between two items.
-  if (!isInField && next !== field) return
+  if (step === 0 && !isHeldEnter) return
   event.preventDefault()
   event.stopPropagation()
-  next?.focus()
+  if (isHeldEnter) return
+  const stops = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>(
+      '[role^="menuitem"], input',
+    ),
+  ]
+  // `Select all repos` is off after its own click but keeps the focus, so look up
+  // the place first and leave out what is off second.
+  const place = stops.indexOf(event.target as HTMLElement)
+  const nextStops =
+    step > 0 ? stops.slice(place + 1) : stops.slice(0, place).reverse()
+  nextStops.find((stop) => !stop.hasAttribute('data-disabled'))?.focus()
 }
 
 /**
@@ -146,6 +158,11 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
   const matchingRows = sourceFilter.dropdownRows.filter(({ source }) =>
     source.toLowerCase().includes(text.toLowerCase()),
   )
+  const changeQuery = (nextQuery: string): void => {
+    setQuery(nextQuery)
+    // Rows that were scrolled would hide the first match.
+    rowsRef.current?.scrollTo({ top: 0 })
+  }
 
   return (
     // Emptied on opening and not on closing: the rows must not change while the menu fades out.
@@ -194,12 +211,19 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
         aria-labelledby={labelId}
         align="end"
         collisionPadding={8}
-        onKeyDownCapture={(event) => handleSearchKeys(event, fieldRef.current)}
+        onKeyDownCapture={(event) => handleMenuKeys(event, fieldRef.current)}
+        // Radix focuses the popup itself when the pointer leaves an item, also when the
+        // item moves away below a mouse at rest. From there it would go to an item.
+        onFocus={(event) => {
+          if (event.target !== event.currentTarget || !fieldRef.current) return
+          event.preventDefault()
+          fieldRef.current.focus()
+        }}
         onEscapeKeyDown={(event) => {
           // With text in the field, the first Escape empties it.
           if (query === '') return
           event.preventDefault()
-          setQuery('')
+          changeQuery('')
           fieldRef.current?.focus()
         }}
         className="flex max-h-(--radix-dropdown-menu-content-available-height) w-72 flex-col"
@@ -273,22 +297,22 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
                     aria-label="Search repositories"
                     placeholder="Search repos"
                     value={query}
-                    onChange={(event) => {
-                      setQuery(event.target.value)
-                      // Rows that were scrolled would hide the first match.
-                      rowsRef.current?.scrollTo({ top: 0 })
-                    }}
+                    onChange={(event) => changeQuery(event.target.value)}
+                    // A selection of text that ends over a row must not click the row.
+                    onPointerDown={(event) =>
+                      event.currentTarget.setPointerCapture(event.pointerId)
+                    }
                     className="h-8 pl-7 text-sm"
                   />
                 </div>
-                {matchingRows.length === 0 && (
-                  <p
-                    role="status"
-                    className="px-2 py-1.5 text-sm break-words text-muted-foreground"
-                  >
-                    No repos match “{text}”
-                  </p>
-                )}
+                {/* Always there, because screen readers read only what changes inside. */}
+                <div role="status">
+                  {matchingRows.length === 0 && (
+                    <p className="px-2 py-1.5 text-sm break-words text-muted-foreground">
+                      No repos match “{text}”
+                    </p>
+                  )}
+                </div>
                 {matchingRows.length > 0 && (
                   <DropdownMenuGroup
                     ref={rowsRef}
