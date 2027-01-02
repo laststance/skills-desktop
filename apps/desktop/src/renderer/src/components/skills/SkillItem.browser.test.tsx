@@ -2488,6 +2488,38 @@ describe('SkillItem protection', () => {
     },
   )
 
+  test.each([
+    { hint: 'Delete', label: 'Delete task' },
+    { hint: 'Bookmark', label: 'Bookmark task' },
+  ])(
+    'keeps the hint $hint off the buttons beside its own',
+    async ({ hint, label }) => {
+      // Arrange
+      const { screen, store } = await renderSkillItem(localSkill)
+      store.dispatch(fetchSkills.fulfilled([localSkill], 'skills-request'))
+      await expect
+        .element(screen.getByRole('button', { name: 'Protect task' }))
+        .toBeVisible()
+
+      // Act
+      await screen.getByRole('button', { name: label }).hover()
+      await expect
+        .element(screen.getByRole('tooltip', { name: hint, exact: true }))
+        .toBeInTheDocument()
+
+      // Assert — a click on each of the three still arrives
+      for (const name of ['Protect task', 'Bookmark task', 'Delete task']) {
+        const button = screen.getByRole('button', { name }).element()
+        const box = button.getBoundingClientRect()
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        )
+        expect(button.contains(hit)).toBe(true)
+      }
+    },
+  )
+
   test('keeps the bookmark in its place when a skill gets protected in an agent view', async () => {
     // Arrange
     const skill = makeSkill({

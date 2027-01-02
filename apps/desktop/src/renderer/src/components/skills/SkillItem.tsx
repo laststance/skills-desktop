@@ -97,7 +97,10 @@ declare global {
   }
 }
 
-/** Box of every corner button: 28px around an 18px icon. */
+/**
+ * Box of every corner button: 28px around an 18px icon. Their hints open above, where
+ * they cover no other button of the row.
+ */
 const CORNER_BUTTON_CLASS =
   'flex size-7 items-center justify-center rounded-md transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
 
@@ -179,7 +182,7 @@ const ProtectButton = function ProtectButton({
           <Icon className="size-4.5" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="left">{hint}</TooltipContent>
+      <TooltipContent>{hint}</TooltipContent>
     </Tooltip>
   )
 }
@@ -1244,7 +1247,7 @@ const BookmarkButton = function BookmarkButton({
           <look.icon className="size-4.5" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="left">{look.hint}</TooltipContent>
+      <TooltipContent>{look.hint}</TooltipContent>
     </Tooltip>
   )
 }
@@ -1282,20 +1285,10 @@ const RemoveButton = function RemoveButton({
     .exhaustive()
   // isProtected is boolean.
   const look = match(isProtected)
-    .returnType<
-      Pick<React.ComponentProps<typeof TooltipContent>, 'side' | 'align'> & {
-        className: string
-        label: string
-        hint: string
-      }
-    >()
     .with(true, () => ({
       className: 'cursor-not-allowed opacity-40',
       label: `${label} unavailable while protected`,
       hint: `Unprotect to ${verb.toLowerCase()}`,
-      // Keeps the longer hint clear of the shield in the same corner.
-      side: 'bottom',
-      align: 'end',
     }))
     .with(false, () => ({
       className:
@@ -1306,8 +1299,6 @@ const RemoveButton = function RemoveButton({
         .with(null, () => verb)
         .with(P.string, (agentName) => `${verb} from ${agentName}`)
         .exhaustive(),
-      side: 'left',
-      align: 'center',
     }))
     .exhaustive()
   return (
@@ -1336,9 +1327,7 @@ const RemoveButton = function RemoveButton({
           <X className="size-4.5" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side={look.side} align={look.align}>
-        {look.hint}
-      </TooltipContent>
+      <TooltipContent>{look.hint}</TooltipContent>
     </Tooltip>
   )
 }

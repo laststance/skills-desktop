@@ -754,7 +754,8 @@ Rules:
     only that line is as high as the buttons. The lines below use the full
     width of the card.
   - The corner row ends 8px from the border of the card. An action that is off for
-    now keeps its place, so the others never move.
+    now keeps its place, so the others never move. The hint of a corner button opens
+    above it: at its side it would lie on the next button and take its clicks.
 - The corner of a skill card holds Protect, Bookmark and the X, and no button with a
   word. `Copy…` and `Create symlink…` are in the menu of the card, in the global view
   and in an agent view:
