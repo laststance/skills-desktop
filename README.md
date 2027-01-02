@@ -165,7 +165,8 @@ E2E specs live in `apps/desktop/e2e/spec/*.e2e.ts`. The suite uses `cp -al` hard
 # Build for macOS (requires code signing)
 APPLE_KEYCHAIN_PROFILE=skills-desktop pnpm build:mac
 
-# Verify gallery assets, Sharp, upload ownership and CSP in the built package
+# Verify gallery assets, Sharp, shipped packages and licenses, upload ownership and CSP
+# in the built package
 # (the bundle path is relative to apps/desktop, where electron-builder writes dist/)
 pnpm test:packaged:backgrounds -- --app 'dist/mac-arm64/Skills Desktop.app' --output /tmp/backgrounds.json
 
