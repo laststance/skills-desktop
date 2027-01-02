@@ -7,6 +7,7 @@ import { MACOS_TRAFFIC_LIGHT_POSITION_PX } from '@/shared/constants'
 import { toAbsolutePath, toPixelHeight, toPixelWidth } from '@/shared/types'
 
 import { registerAllHandlers } from './ipc/handlers'
+import { startFirstSkillScan } from './ipc/skills'
 import { typedSend } from './ipc/typedSend'
 import { applyAppIcon } from './services/appIcon'
 import { initializeBackgrounds } from './services/backgrounds'
@@ -346,7 +347,7 @@ app.whenReady().then(async () => {
       openRecordStore(toAbsolutePath(app.getPath('userData')))
       // Takes its place in the protection queue now, so the first check of the
       // window already runs behind it.
-      void finishInterruptedWork()
+      const interruptedWorkFinished = finishInterruptedWork()
 
       // Register IPC handlers before creating window
       registerAllHandlers()
@@ -374,6 +375,9 @@ app.whenReady().then(async () => {
       configureAboutPanel()
       createMenu()
       createWindow()
+      // Not earlier: the scan would take turns with the code above and delay the
+      // window. Now the page needs longer to load than the scan needs to run.
+      startFirstSkillScan(interruptedWorkFinished)
 
       // Initialize the auto updater.
       //
