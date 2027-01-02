@@ -908,7 +908,7 @@ When no skills are installed and the Installed filter is set to **All categories
 
 ### Search Miss
 
-Installed search matches the name, repository, or frontmatter description, ignoring case and surrounding whitespace. An exact skill name leads the results in either sort direction. The repository filter further narrows these results in both List and Tree: **Include** shows only the ticked sources, **Exclude** hides them, and `Local` stands for the skills with no recorded repository. The filter lasts until the app closes. Option-click on a repository name excludes that repository.
+Installed search matches the name, repository, or frontmatter description, ignoring case and surrounding whitespace. An exact skill name leads the results in either sort direction. The repository filter further narrows these results in both List and Tree: **Include** shows only the ticked sources, **Exclude** hides them, and `Local` stands for the skills with no recorded repository. The filter lasts until the app closes. Option-click on a repository name excludes that repository. The search field in the repository menu narrows its rows by any part of the name and never changes a tick.
 
 When the list is empty and turning the repository filter off would bring rows back, it says so before any other cause:
 

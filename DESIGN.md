@@ -644,7 +644,13 @@ Rules:
 - A menu whose list can outgrow the window takes
   `max-h-(--radix-dropdown-menu-content-available-height)` with `flex flex-col`.
   Only the list part scrolls (`min-h-0 overflow-y-auto`), so modes and actions
-  stay on screen.
+  stay on screen. A search field for that list sits directly above its rows, below
+  the modes and actions, which it does not narrow. It has the focus when the menu
+  opens and gets it back when the pointer leaves an item. Text goes to it from every
+  item, ↑ and ↓ stop at it, and Tab goes from one part of the popup to the next. Its
+  text starts in the column of the names. Without a match one muted line says so. The
+  popup is a `dialog` and its lists are the `menu`s, because a `menu` must not hold a
+  text field (`SourceRepositoryFilterMenu`).
 - Inline suggestion lists (including Installed search) reuse the menu
   surface — `rounded-md border bg-popover p-1 shadow-md`, `max-h-60` with
   vertical scroll — anchored directly under the field with `mt-1`. Follow the

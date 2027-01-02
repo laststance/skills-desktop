@@ -144,3 +144,36 @@ excludeTest(
     ).toHaveText('1 excluded')
   },
 )
+
+excludeTest(
+  'the search field of the repository menu finds a repository by a part of its name and filters the list by it',
+  async ({ appWindow }) => {
+    // Arrange
+    await waitForInitialScan(appWindow)
+    const cards = appWindow.locator('[data-skill-name]')
+    await expect(cards).toHaveCount(4)
+    await appWindow
+      .getByRole('button', { name: 'Filter by source repository' })
+      .click()
+    await expect(
+      appWindow.getByRole('searchbox', { name: 'Search repositories' }),
+    ).toBeFocused()
+
+    // Act
+    await appWindow.keyboard.type('pocock')
+    const rows = appWindow.getByRole('menuitemcheckbox')
+    await expect(rows).toHaveCount(1)
+    await appWindow.keyboard.press('ArrowDown')
+    await expect(rows).toBeFocused()
+    await appWindow.keyboard.press('Space')
+
+    // Assert
+    await expect(rows).toBeChecked()
+    await expect(cards).toHaveCount(2)
+    await appWindow.keyboard.press('Escape')
+    await expect(rows).toHaveCount(3)
+    await appWindow.keyboard.press('Escape')
+    await expect(rows).toHaveCount(0)
+    await expect(cards).toHaveCount(2)
+  },
+)

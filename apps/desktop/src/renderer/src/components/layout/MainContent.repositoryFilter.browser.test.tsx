@@ -209,16 +209,19 @@ describe('repository menu', () => {
     ;(trigger.element() as HTMLElement).focus()
 
     // Act — each step waits for the menu to move its focus before Return
+    await userEvent.keyboard('{Enter}')
+    await expect.element(screen.getByRole('searchbox')).toHaveFocus()
     const steps = [
-      { key: '{Enter}', role: 'menuitemradio', name: /^Include/ },
-      { key: '{ArrowDown}', role: 'menuitemradio', name: /^Exclude/ },
+      // Without a tick `Show all repos` is off, so the nearest item is this one.
+      { key: '{ArrowUp}', role: 'menuitem', name: 'Select all repos' },
+      { key: '{ArrowUp}', role: 'menuitemradio', name: /^Exclude/ },
       { key: '{End}', role: 'menuitemcheckbox', name: /^Local/ },
       { key: '{ArrowUp}', role: 'menuitemcheckbox', name: /^vercel-labs/ },
     ]
     for (const { key, role, name } of steps) {
       await userEvent.keyboard(key)
       await expect.element(screen.getByRole(role, { name })).toHaveFocus()
-      await userEvent.keyboard('{Enter}')
+      if (role !== 'menuitem') await userEvent.keyboard('{Enter}')
     }
 
     // Assert
@@ -258,9 +261,9 @@ describe('repository menu', () => {
     await screen
       .getByRole('button', { name: 'Filter by source repository' })
       .click()
-    const menu = screen.getByRole('menu')
+    const menu = screen.getByRole('dialog', { name: 'Source repository' })
     await expect.element(menu).toBeVisible()
-    await userEvent.keyboard('{End}')
+    await userEvent.keyboard('{Enter}{End}')
 
     // Assert — poll: the menu scales in
     const local = screen.getByRole('menuitemcheckbox', {
@@ -276,12 +279,385 @@ describe('repository menu', () => {
     expect(menu.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
       window.innerHeight,
     )
-    for (const name of [/^Include/, /^Exclude/]) {
-      const mode = screen.getByRole('menuitemradio', { name }).element()
-      expect(isInside(mode, menu.element())).toBe(true)
+    for (const fixedPart of [
+      screen.getByRole('menuitemradio', { name: /^Include/ }),
+      screen.getByRole('menuitemradio', { name: /^Exclude/ }),
+      screen.getByRole('menuitem', { name: 'Select all repos' }),
+      screen.getByRole('searchbox'),
+    ]) {
+      expect(isInside(fixedPart.element(), menu.element())).toBe(true)
     }
+    const rows = screen.getByRole('menu', { name: 'Repositories' }).element()
+    expect(rows.clientHeight).toBeGreaterThanOrEqual(3 * 32)
     await userEvent.keyboard('{Enter}')
     expect(store.getState().ui.selectedSources).toEqual(['Local'])
+  })
+
+  /** Open the menu with four sources and return its search field. */
+  async function openWithFourSources() {
+    const pane = await renderPane([
+      makeSkill('polish', 'pbakaus/impeccable'),
+      makeSkill('azure-ai', 'microsoft/azure-skills'),
+      makeSkill('find-skills', 'vercel-labs/skills'),
+      makeSkill('handmade'),
+    ])
+    const trigger = pane.screen.getByRole('button', {
+      name: 'Filter by source repository',
+    })
+    await trigger.click()
+    const field = pane.screen.getByRole('searchbox', {
+      name: 'Search repositories',
+    })
+    await expect.element(field).toHaveFocus()
+    return { ...pane, trigger, field }
+  }
+
+  /** Names of the source rows in the open menu, top to bottom. */
+  function getRowNames(): string[] {
+    return [...document.querySelectorAll('[role="menuitemcheckbox"]')].map(
+      (row) => row.getAttribute('aria-label') ?? '',
+    )
+  }
+
+  test('typing narrows the rows by any part of the name, and a ticked match filters the list', async () => {
+    // Arrange
+    const { screen, store } = await openWithFourSources()
+
+    // Act: no name starts with this text, and the case differs.
+    await userEvent.keyboard(' SKILLS ')
+
+    // Assert
+    await expect
+      .poll(getRowNames)
+      .toEqual([
+        'microsoft/azure-skills, 1 skill',
+        'vercel-labs/skills, 1 skill',
+      ])
+
+    // Act
+    await screen.getByRole('menuitemcheckbox', { name: /^vercel-labs/ }).click()
+    await expect.poll(getCardNames).toEqual(['find-skills'])
+    // The pointer took the focus to the row. The next keys still go to the field.
+    await userEvent.keyboard('{Backspace}x')
+
+    // Assert: the ticked row is hidden, its tick is not gone.
+    await expect
+      .element(screen.getByRole('status'))
+      .toMatchTextContent('No repos match “SKILLSx”')
+    await expect.element(screen.getByRole('searchbox')).toHaveFocus()
+    expect(store.getState().ui.selectedSources).toEqual(['vercel-labs/skills'])
+    await expect.poll(getCardNames).toEqual(['find-skills'])
+  })
+
+  test('finds the skills with no repository under Local', async () => {
+    // Arrange
+    await openWithFourSources()
+
+    // Act
+    await userEvent.keyboard('loc')
+
+    // Assert
+    await expect.poll(getRowNames).toEqual(['Local, 1 skill'])
+  })
+
+  test('"Select all repos" ticks every repository, also those that the text hides', async () => {
+    // Arrange
+    const { screen, store } = await openWithFourSources()
+    await userEvent.keyboard('vercel')
+    await expect.poll(getRowNames).toEqual(['vercel-labs/skills, 1 skill'])
+
+    // Act
+    await screen.getByRole('menuitem', { name: 'Select all repos' }).click()
+
+    // Assert
+    expect(store.getState().ui.selectedSources).toEqual([
+      'microsoft/azure-skills',
+      'pbakaus/impeccable',
+      'vercel-labs/skills',
+    ])
+  })
+
+  test('the arrow keys stop at the field between the actions and the rows', async () => {
+    // Arrange
+    const { screen } = await openWithFourSources()
+    const field = screen.getByRole('searchbox')
+    const firstRow = screen.getByRole('menuitemcheckbox', {
+      name: /^microsoft/,
+    })
+    const lastAction = screen.getByRole('menuitem', {
+      name: 'Select all repos',
+    })
+
+    for (const [key, next] of [
+      ['{ArrowDown}', firstRow],
+      ['{ArrowUp}', field],
+      ['{ArrowUp}', lastAction],
+      ['{ArrowDown}', field],
+      ['{Enter}', firstRow],
+    ] as const) {
+      // Act
+      await userEvent.keyboard(key)
+
+      // Assert
+      await expect.element(next).toHaveFocus()
+    }
+  })
+
+  test('Tab and Shift+Tab go round the modes, the field and the rows', async () => {
+    // Arrange
+    const { screen } = await openWithFourSources()
+    const field = screen.getByRole('searchbox')
+    const firstMode = screen.getByRole('menuitemradio', { name: /^Include/ })
+    const firstRow = screen.getByRole('menuitemcheckbox', {
+      name: /^microsoft/,
+    })
+
+    for (const [key, next] of [
+      ['{Tab}', firstRow],
+      ['{Tab}', firstMode],
+      ['{Tab}', field],
+      ['{Shift>}{Tab}{/Shift}', firstMode],
+      ['{Shift>}{Tab}{/Shift}', firstRow],
+      ['{Shift>}{Tab}{/Shift}', field],
+    ] as const) {
+      // Act
+      await userEvent.keyboard(key)
+
+      // Assert
+      await expect.element(next).toHaveFocus()
+    }
+
+    // Act: without a match there are no rows to go to.
+    await userEvent.keyboard('zzz{Tab}')
+
+    // Assert
+    await expect.element(firstMode).toHaveFocus()
+  })
+
+  test('a long text without a match takes one line of the menu', async () => {
+    // Arrange
+    const { screen, field } = await openWithFourSources()
+    const pasted = `https://github.com/${'vercel-labs/'.repeat(20)}skills`
+
+    // Act
+    await field.fill(pasted)
+
+    // Assert: cut on screen, whole for screen readers.
+    const status = screen.getByRole('status')
+    await expect
+      .element(status)
+      .toMatchTextContent(`No repos match “${pasted}”`)
+    expect(status.element().getBoundingClientRect().height).toBeLessThan(40)
+  })
+
+  test('Space is text in the field and ticks a row right after it', async () => {
+    // Arrange
+    const { screen, store, field } = await openWithFourSources()
+
+    // Act: Radix would ignore Space on a row for a second after it saw one.
+    await userEvent.keyboard('skills {ArrowDown} ')
+
+    // Assert
+    await expect.element(field).toHaveValue('skills ')
+    await expect
+      .element(screen.getByRole('menuitemcheckbox', { name: /^microsoft/ }))
+      .toBeChecked()
+    expect(store.getState().ui.selectedSources).toEqual([
+      'microsoft/azure-skills',
+    ])
+  })
+
+  test('Escape empties the field first and closes the menu second, and the menu opens empty again', async () => {
+    // Arrange
+    const { screen, trigger, field } = await openWithFourSources()
+    await userEvent.keyboard('vercel{ArrowDown}')
+
+    // Act + Assert
+    await userEvent.keyboard('{Escape}')
+    await expect.element(field).toHaveValue('')
+    await expect.element(field).toHaveFocus()
+    await expect.poll(() => getRowNames().length).toBe(4)
+
+    // Act + Assert
+    await userEvent.keyboard('{Escape}')
+    await expect.element(field).not.toBeInTheDocument()
+    await expect.element(trigger).toHaveFocus()
+
+    // Act: close with text in the field, by a click outside.
+    await trigger.click()
+    await userEvent.keyboard('vercel')
+    await expect.poll(() => getRowNames().length).toBe(1)
+    document.body.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true }),
+    )
+    await expect.element(field).not.toBeInTheDocument()
+    await trigger.click()
+
+    // Assert
+    await expect.element(screen.getByRole('searchbox')).toHaveValue('')
+    await expect.poll(() => getRowNames().length).toBe(4)
+  })
+
+  test('no menu holds the text field, which screen readers would not reach there', async () => {
+    // Arrange
+    const { screen, field } = await openWithFourSources()
+
+    // Assert
+    expect(field.element().closest('[role="menu"]')).toBeNull()
+    for (const item of screen.getByRole('menuitemradio').elements()) {
+      expect(item.closest('[role="menu"]')).not.toBeNull()
+    }
+    for (const row of screen.getByRole('menuitemcheckbox').elements()) {
+      expect(row.closest('[role="menu"]')).not.toBeNull()
+    }
+  })
+
+  test('a mouse at rest on a row never takes the focus from the field while the rows move', async () => {
+    // Arrange: a click leaves the pointer on the last repository.
+    const { screen, store } = await openWithFourSources()
+    const row = screen.getByRole('menuitemcheckbox', { name: /^vercel-labs/ })
+    await row.click()
+    await expect.element(row).toBeChecked()
+
+    // Act: the row stays and moves to the top, away from the pointer.
+    await userEvent.keyboard('vercel')
+    await expect.poll(getRowNames).toEqual(['vercel-labs/skills, 1 skill'])
+    await new Promise((resolve) => setTimeout(resolve, 300))
+
+    // Assert
+    await expect.element(screen.getByRole('searchbox')).toHaveFocus()
+    await userEvent.keyboard('{Backspace}')
+    await expect.element(screen.getByRole('searchbox')).toHaveValue('verce')
+    expect(store.getState().ui.selectedSources).toEqual(['vercel-labs/skills'])
+  })
+
+  test('the field gets the focus back when the pointer leaves the rows', async () => {
+    // Arrange
+    const { screen, field } = await openWithFourSources()
+    const row = screen.getByRole('menuitemcheckbox', { name: /^vercel-labs/ })
+    await row.hover()
+    await expect.element(row).toHaveFocus()
+
+    // Act
+    await screen.getByText('Source repository', { exact: true }).hover()
+
+    // Assert
+    await expect.element(field).toHaveFocus()
+  })
+
+  test('Japanese input stays in the field, no key of it jumps to a row', async () => {
+    // Arrange
+    const { screen, field } = await openWithFourSources()
+
+    // Act: "e" would jump to `Exclude`.
+    field.element().dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'e',
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    // Assert
+    await expect.element(field).toHaveFocus()
+    await expect
+      .element(screen.getByRole('menuitemradio', { name: /^Exclude/ }))
+      .not.toHaveFocus()
+  })
+
+  test('selecting text with the mouse and letting go over a row does not tick the row', async () => {
+    // Arrange
+    const { screen, store, field } = await openWithFourSources()
+    await userEvent.keyboard('skills')
+
+    // Act
+    await userEvent.dragAndDrop(
+      field,
+      screen.getByRole('menuitemcheckbox', { name: /^microsoft/ }),
+    )
+
+    // Assert
+    await expect.poll(getRowNames).toHaveLength(2)
+    expect(store.getState().ui.selectedSources).toEqual([])
+  })
+
+  test('the clear button in the field brings all rows back and leaves the focus there', async () => {
+    // Arrange
+    const { field } = await openWithFourSources()
+    await userEvent.keyboard('vercel')
+    await expect.poll(getRowNames).toHaveLength(1)
+    const { width, height } = field.element().getBoundingClientRect()
+
+    // Act: Chromium draws the button, it is no element of its own.
+    await field.click({ position: { x: width - 20, y: height / 2 } })
+
+    // Assert
+    await expect.element(field).toHaveValue('')
+    await expect.element(field).toHaveFocus()
+    await expect.poll(getRowNames).toHaveLength(4)
+  })
+
+  test('after "Select all repos" turned itself off, the arrow keys go on from its place', async () => {
+    // Arrange
+    const { screen, field } = await openWithFourSources()
+    await userEvent.keyboard('{ArrowUp}{Enter}')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Select all repos' }))
+      .toBeDisabled()
+
+    // Act + Assert
+    await userEvent.keyboard('{ArrowDown}')
+    await expect.element(field).toHaveFocus()
+    await userEvent.keyboard('{ArrowUp}')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Show all repos' }))
+      .toHaveFocus()
+  })
+
+  test('the Enter that opened the menu does not tick a row while it is held down', async () => {
+    // Arrange
+    const { store, field } = await openWithFourSources()
+
+    // Act
+    field.element().dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+
+    // Assert
+    await expect.element(field).toHaveFocus()
+    expect(store.getState().ui.selectedSources).toEqual([])
+  })
+
+  test('typing at the end of a long list shows the matches from the first one', async () => {
+    // Arrange
+    const { screen } = await renderPane(
+      Array.from({ length: 40 }, (_, index) =>
+        makeSkill(
+          `skill-${index}`,
+          `owner-${String(index).padStart(2, '0')}/repo`,
+        ),
+      ),
+    )
+    await screen
+      .getByRole('button', { name: 'Filter by source repository' })
+      .click()
+    await userEvent.keyboard('{Enter}{End}')
+    const rows = screen.getByRole('menu', { name: 'Repositories' })
+    await expect.poll(() => rows.element().scrollTop).toBeGreaterThan(0)
+
+    // Act: every row matches, more than fit.
+    await userEvent.keyboard('owner-')
+
+    // Assert
+    await expect.element(screen.getByRole('searchbox')).toHaveValue('owner-')
+    await expect.poll(() => rows.element().scrollTop).toBe(0)
   })
 
   test('"Select all repos" is unavailable in Exclude, where it would hide every repository', async () => {
