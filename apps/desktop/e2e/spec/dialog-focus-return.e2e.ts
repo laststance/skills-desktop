@@ -72,7 +72,7 @@ test('a dialog opened and closed with the keys alone puts the keyboard back on t
   }
 })
 
-test('closing Copy to… puts the keyboard back on the Tree, or on the list for a card', async ({
+test('closing Create symlink puts the keyboard back on the Tree, or on the list for a card', async ({
   appWindow,
 }) => {
   // Arrange
@@ -85,7 +85,7 @@ test('closing Copy to… puts the keyboard back on the Tree, or on the list for 
   await appWindow
     .locator('[data-skill-name="azure-ai"]')
     .click({ button: 'right' })
-  await openAndEscape(appWindow, 'Copy to…')
+  await openAndEscape(appWindow, 'Create symlink…')
 
   // Assert
   await expect(appWindow.getByRole('main')).toBeFocused()
@@ -95,7 +95,7 @@ test('closing Copy to… puts the keyboard back on the Tree, or on the list for 
   await appWindow
     .getByRole('button', { name: 'Actions for azure-ai', exact: true })
     .click()
-  await openAndEscape(appWindow, 'Copy to…')
+  await openAndEscape(appWindow, 'Create symlink…')
 
   // Assert
   await expect(appWindow.getByRole('tree')).toBeFocused()

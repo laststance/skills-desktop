@@ -443,16 +443,17 @@ test('inaccessible agent symlinks stay visible for manual review without destruc
     store.dispatch({ type: 'ui/selectAgent', payload: 'codex' })
   })
 
-  // Assert: the row is visible as manual review and does not expose Add/Unlink.
+  // Assert: the row is visible as manual review and offers neither a menu nor Unlink.
   await expect(
     appWindow.getByText(INACCESSIBLE_MANUAL_REVIEW_SKILL_NAME),
   ).toBeVisible()
   await expect(
     appWindow.getByLabel('Inaccessible link — manual review required'),
   ).toBeVisible()
-  await expect(
-    appWindow.getByRole('button', { name: /^Add .* to an agent$/ }),
-  ).toHaveCount(0)
+  await appWindow
+    .getByText(INACCESSIBLE_MANUAL_REVIEW_SKILL_NAME)
+    .click({ button: 'right' })
+  await expect(appWindow.getByRole('menu')).toHaveCount(0)
   await expect(
     appWindow.getByRole('button', {
       name: `Unlink ${INACCESSIBLE_MANUAL_REVIEW_SKILL_NAME} from Codex`,
