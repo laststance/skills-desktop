@@ -28,8 +28,8 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Run agent
-        # Not pinned to a commit: its authors repair `v0` only, and its GitHub App has the same rights anyway.
-        uses: pullfrog/pullfrog@v0
+        # The pin fixes this step. The agent itself still comes from npm in its newest patch release.
+        uses: pullfrog/pullfrog@3ed90456b5bd6fb78658a9140568296ce3be52a4 # v0
         with:
           prompt: ${{ inputs.prompt }}
           # Pullfrog pushes feature branches only, never a tag and never to main.
