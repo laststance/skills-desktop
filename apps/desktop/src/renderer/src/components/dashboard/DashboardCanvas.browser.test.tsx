@@ -647,6 +647,71 @@ describe('DashboardCanvas', () => {
     },
   )
 
+  test('the edge makes Symlink Health full width also when the user holds the last pixels of its corner', async () => {
+    // Arrange
+    await page.viewport(1000, 900)
+    const { store } = await renderCanvas({
+      pages: [makeOverview()],
+      paneWidthPx: 448,
+      isEditMode: true,
+    })
+    await expect.poll(() => getBox('Symlink Health').left).toBe(228)
+    const corner = getCorner('Symlink Health')
+    const pane = document.querySelector('[data-testid="pane"]')
+    if (!corner || !pane) throw new Error('nothing to pull')
+    const box = corner.getBoundingClientRect()
+    const at = (clientX: number): PointerEventInit => ({
+      bubbles: true,
+      button: 0,
+      clientX,
+      clientY: box.top,
+    })
+    // A pointer that no device made cannot be captured.
+    corner.setPointerCapture = () => undefined
+
+    // Act: only 13px are left until the screen ends
+    corner.dispatchEvent(new PointerEvent('pointerdown', at(box.right - 2)))
+    corner.dispatchEvent(
+      new PointerEvent(
+        'pointermove',
+        at(pane.getBoundingClientRect().right - 1),
+      ),
+    )
+
+    // Assert
+    expect(getSaved(store)?.[1]).toEqual(['health', 0, 3, 6, 3])
+  })
+
+  test('Agent Coverage can go from full width to four columns and back in a narrow Inspector', async () => {
+    // Arrange: 6 columns are 284px here, 4 are 280px
+    await page.viewport(1000, 900)
+    const { store } = await renderCanvas({
+      pages: [makePage('Overview', [makeWidget('coverage')])],
+      paneWidthPx: 308,
+      isEditMode: true,
+    })
+    await expect.poll(() => getBox('Agent Coverage').width).toBe(284)
+
+    // Act
+    await dragTo(getCorner('Agent Coverage'), { x: 264, y: 208 })
+
+    // Assert
+    expect(getSaved(store)).toEqual([['coverage', 0, 0, 4, 3]])
+    await expect.poll(() => getBox('Agent Coverage').width).toBe(280)
+
+    // Act: a pull down that drifts to the right
+    await dragTo(getCorner('Agent Coverage'), { x: 290, y: 280 })
+
+    // Assert
+    expect(getSaved(store)).toEqual([['coverage', 0, 0, 4, 4]])
+
+    // Act: to the last pixel of the Inspector
+    await dragTo(getCorner('Agent Coverage'), { x: 307, y: 280 })
+
+    // Assert
+    expect(getSaved(store)).toEqual([['coverage', 0, 0, 6, 4]])
+  })
+
   test('a corner that stops before the edge of the Inspector fills only the columns up to there', async () => {
     // Arrange
     await page.viewport(1000, 900)

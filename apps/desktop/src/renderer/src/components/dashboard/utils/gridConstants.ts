@@ -23,10 +23,17 @@ export const GRID_GAP_PX = 8
 export const GRID_PADDING_PX = 12
 
 /**
- * How far the corner of a widget has to go sideways before the width changes. In some
- * Inspectors 4 and 6 columns differ by 4px only, and a hand that pulls down drifts more.
+ * How far the pointer has to pull the corner of a widget sideways before the width
+ * changes. In some Inspectors 4 and 6 columns differ by 4px only, and a hand that pulls
+ * down drifts more.
  */
 export const MIN_WIDTH_PULL_PX = 16
+
+/**
+ * How close to the edge of the Inspector a pulled corner means "as wide as it". In a
+ * maximized window the pointer stops at the last pixel before the edge.
+ */
+export const EDGE_REACH_PX = 2
 
 /**
  * Maximum widgets per page before auto-overflow kicks in.

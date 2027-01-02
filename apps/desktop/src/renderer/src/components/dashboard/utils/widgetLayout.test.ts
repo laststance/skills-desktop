@@ -356,25 +356,6 @@ describe('resizeWidget', () => {
 })
 
 describe('getNearestSize', () => {
-  test.each([
-    { columns: 6, widthPx: 274 },
-    { columns: 4, widthPx: 290 },
-  ])(
-    'a pull down that drifts 10px sideways keeps $columns columns',
-    ({ columns, widthPx }) => {
-      // Act: 4 columns are 280px and 6 are 284px here
-      const nearest = getNearestSize(
-        { widthPx, heightPx: 210 },
-        size(columns, 2),
-        smallest,
-        284,
-      )
-
-      // Assert
-      expect(nearest).toEqual({ w: columns, h: 3 })
-    },
-  )
-
   const smallest = size(2, 2)
 
   test.each([

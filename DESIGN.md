@@ -292,7 +292,7 @@ Layout structure:
 - Widget content must not shift layout when loading, hovering, or changing state.
 - In Edit mode every widget shows its resize corner. While the user pulls it, the
   widget takes the nearest size at once: what is on the screen is what stays. A pull
-  of less than 16px sideways changes the height only, and a pull past the edge of the
+  of less than 16px sideways changes the height only, and a pull to the edge of the
   Inspector makes the widget as wide as the Inspector.
 
 Panel resizing:

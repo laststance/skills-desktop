@@ -5,7 +5,11 @@ import { match, P } from 'ts-pattern'
 import type { WidgetDefinition, WidgetInstance, WidgetSize } from './types'
 import { toGridColumnSpan, toGridRowSpan } from './types'
 import { cellSpanPx } from './utils/cellSpanPx'
-import { GRID_COLS, MIN_WIDTH_PULL_PX } from './utils/gridConstants'
+import {
+  EDGE_REACH_PX,
+  GRID_COLS,
+  MIN_WIDTH_PULL_PX,
+} from './utils/gridConstants'
 import { getNearestSize, shownWidthPx } from './utils/widgetLayout'
 
 interface WidgetResizeHandleProps {
@@ -21,8 +25,8 @@ interface WidgetResizeHandleProps {
 interface Grip {
   startX: number
   startY: number
-  /** From the corner to the right edge of the Inspector. */
-  toEdgePx: number
+  /** The right edge of the Inspector. */
+  edgeX: number
   widget: WidgetInstance
   /** The size that is saved now. */
   size: WidgetSize
@@ -61,15 +65,12 @@ export const WidgetResizeHandle = function WidgetResizeHandle({
 
   const handlePointerDown = (event: React.PointerEvent): void => {
     if (event.button !== 0) return
-    const corner = event.currentTarget
-    corner.setPointerCapture(event.pointerId)
-    const scrollArea = corner.closest('[data-dashboard-scroll]')
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const scrollArea = event.currentTarget.closest('[data-dashboard-scroll]')
     gripRef.current = {
       startX: event.clientX,
       startY: event.clientY,
-      toEdgePx:
-        (scrollArea?.getBoundingClientRect().right ?? Infinity) -
-        corner.getBoundingClientRect().right,
+      edgeX: scrollArea?.getBoundingClientRect().right ?? Infinity,
       widget,
       size: widget,
       resize: onResize,
@@ -79,16 +80,10 @@ export const WidgetResizeHandle = function WidgetResizeHandle({
   const handlePointerMove = (event: React.PointerEvent): void => {
     const grip = gripRef.current
     if (!grip) return
-    const pulledPx = event.clientX - grip.startX
-    // Past the edge means as wide as the Inspector. A widget on the right cannot be
-    // pulled that much wider: the screen ends there when the window is maximized.
-    const isPastEdge = pulledPx >= Math.max(grip.toEdgePx, MIN_WIDTH_PULL_PX)
     // Only the pointer counts, not scrolling: a page that gets shorter scrolls too, and
     // its last widget would shrink on and on.
     const corner = {
-      widthPx: isPastEdge
-        ? innerWidthPx
-        : shownWidthPx(grip.widget.w, innerWidthPx) + pulledPx,
+      widthPx: getPulledWidthPx(grip, event.clientX, innerWidthPx),
       heightPx: cellSpanPx(grip.widget.h) + event.clientY - grip.startY,
     }
     resizeTo(grip, getNearestSize(corner, grip.widget, minSize, innerWidthPx))
@@ -141,4 +136,24 @@ export const WidgetResizeHandle = function WidgetResizeHandle({
       />
     </div>
   )
+}
+
+/**
+ * Width that the user asks for with the pointer at `clientX`.
+ * @returns
+ * - At the edge of the Inspector: all of it. A widget on the right starts so close to
+ *   the edge that the pointer could not ask for 6 columns in another way.
+ * - Less than 16px from where the pull began: the width of the widget.
+ * - Else: that width and what the user pulled.
+ * @example getPulledWidthPx(grip, grip.startX + 72, 424) // => 280 for a widget of 208px
+ */
+function getPulledWidthPx(
+  grip: Grip,
+  clientX: number,
+  innerWidthPx: number,
+): number {
+  if (clientX >= grip.edgeX - EDGE_REACH_PX) return innerWidthPx
+  const pulledPx = clientX - grip.startX
+  const widthPx = shownWidthPx(grip.widget.w, innerWidthPx)
+  return Math.abs(pulledPx) < MIN_WIDTH_PULL_PX ? widthPx : widthPx + pulledPx
 }

@@ -12,12 +12,7 @@ import {
 } from '@/renderer/src/components/dashboard/types'
 
 import { cellSpanPx } from './cellSpanPx'
-import {
-  GRID_CELL_PX,
-  GRID_COLS,
-  GRID_GAP_PX,
-  MIN_WIDTH_PULL_PX,
-} from './gridConstants'
+import { GRID_CELL_PX, GRID_COLS, GRID_GAP_PX } from './gridConstants'
 
 // ============================================================================
 // Two layouts of one page
@@ -246,13 +241,10 @@ export function shownWidthPx(
  * @param saved - The size before the resize.
  * @param minSize - Smallest size of this widget.
  * @param innerWidthPx - Width between the paddings of the Dashboard.
- * @returns Saved cells. The width stays when the pointer went less than 16px sideways,
- *   and when the new one would look the same, so pulling down changes only the height.
+ * @returns Saved cells. A width that looks the same as before keeps its saved value.
  * @example
  * getNearestSize({ widthPx: 215, heightPx: 130 }, { w: 6, h: 3 }, { w: 2, h: 2 }, 284)
  * // => { w: 3, h: 2 }
- * getNearestSize({ widthPx: 274, heightPx: 210 }, { w: 6, h: 2 }, { w: 2, h: 2 }, 284)
- * // => { w: 6, h: 3 }
  */
 export function getNearestSize(
   corner: { widthPx: number; heightPx: number },
@@ -269,13 +261,11 @@ export function getNearestSize(
   const nearest = spans.reduce((best, span) =>
     distance(span) < distance(best) ? span : best,
   )
-  const savedWidthPx = shownWidthPx(saved.w, innerWidthPx)
-  const keepsWidth =
-    Math.abs(corner.widthPx - savedWidthPx) < MIN_WIDTH_PULL_PX ||
-    shownWidthPx(nearest, innerWidthPx) === savedWidthPx
+  const looksTheSame =
+    shownWidthPx(nearest, innerWidthPx) === shownWidthPx(saved.w, innerWidthPx)
   const rows = Math.round((corner.heightPx + GRID_GAP_PX) / COLUMN_STEP_PX)
   return {
-    w: keepsWidth ? saved.w : nearest,
+    w: looksTheSame ? saved.w : nearest,
     h: toGridRowSpan(Math.max(minSize.h, rows)),
   }
 }
