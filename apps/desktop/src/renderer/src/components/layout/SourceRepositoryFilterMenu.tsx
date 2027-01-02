@@ -79,8 +79,9 @@ function getNarrowRepoLabel({
 
 /**
  * Decides which keys of the open menu belong to the search field and which to its items.
- * Radix knows nothing of the field: it takes each letter for a jump to a row, and its
- * arrow keys step from item to item. So this runs before Radix sees the key.
+ * Radix knows nothing of the field: it takes each letter for a jump to a row, its
+ * arrow keys step from item to item, and it turns Tab off. So this runs before Radix
+ * sees the key.
  * @param event - Key pressed anywhere in the open menu.
  * @param field - The search field, or null while the menu lists no sources.
  * @example onKeyDownCapture={(event) => handleMenuKeys(event, fieldRef.current)}
@@ -106,6 +107,23 @@ function handleMenuKeys(
     return
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return
+  // Tab goes round the parts of the popup: mode and actions, field, rows.
+  if (event.key === 'Tab') {
+    event.preventDefault()
+    event.stopPropagation()
+    const parts = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        '[role="menu"], input',
+      ),
+    ]
+    const part = parts.findIndex((each) => each.contains(event.target as Node))
+    const nextPart = parts.at((part + (event.shiftKey ? -1 : 1)) % parts.length)
+    const firstItem = nextPart?.querySelector<HTMLElement>(
+      '[role^="menuitem"]:not([data-disabled])',
+    )
+    ;(firstItem ?? nextPart)?.focus()
+    return
+  }
   // The Enter that opened the menu can still be held down, and would flip a row.
   const isHeldEnter = event.key === 'Enter' && event.repeat
   const step = match(event.key)
@@ -313,7 +331,7 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
                 {/* Always there, because screen readers read only what changes inside. */}
                 <div role="status">
                   {matchingRows.length === 0 && (
-                    <p className="px-2 py-1.5 text-sm break-words text-muted-foreground">
+                    <p className="truncate px-2 py-1.5 text-sm text-muted-foreground">
                       No repos match “{text}”
                     </p>
                   )}

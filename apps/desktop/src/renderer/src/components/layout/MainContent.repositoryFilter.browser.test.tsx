@@ -403,6 +403,53 @@ describe('repository menu', () => {
     }
   })
 
+  test('Tab and Shift+Tab go round the modes, the field and the rows', async () => {
+    // Arrange
+    const { screen } = await openWithFourSources()
+    const field = screen.getByRole('searchbox')
+    const firstMode = screen.getByRole('menuitemradio', { name: /^Include/ })
+    const firstRow = screen.getByRole('menuitemcheckbox', {
+      name: /^microsoft/,
+    })
+
+    for (const [key, next] of [
+      ['{Tab}', firstRow],
+      ['{Tab}', firstMode],
+      ['{Tab}', field],
+      ['{Shift>}{Tab}{/Shift}', firstMode],
+      ['{Shift>}{Tab}{/Shift}', firstRow],
+      ['{Shift>}{Tab}{/Shift}', field],
+    ] as const) {
+      // Act
+      await userEvent.keyboard(key)
+
+      // Assert
+      await expect.element(next).toHaveFocus()
+    }
+
+    // Act: without a match there are no rows to go to.
+    await userEvent.keyboard('zzz{Tab}')
+
+    // Assert
+    await expect.element(firstMode).toHaveFocus()
+  })
+
+  test('a long text without a match takes one line of the menu', async () => {
+    // Arrange
+    const { screen, field } = await openWithFourSources()
+    const pasted = `https://github.com/${'vercel-labs/'.repeat(20)}skills`
+
+    // Act
+    await field.fill(pasted)
+
+    // Assert: cut on screen, whole for screen readers.
+    const status = screen.getByRole('status')
+    await expect
+      .element(status)
+      .toMatchTextContent(`No repos match “${pasted}”`)
+    expect(status.element().getBoundingClientRect().height).toBeLessThan(40)
+  })
+
   test('Space is text in the field and ticks a row right after it', async () => {
     // Arrange
     const { screen, store, field } = await openWithFourSources()
