@@ -217,6 +217,75 @@ describe('skills:unlinkFromAgent handler', () => {
     expect(trashItemMock).not.toHaveBeenCalled()
   })
 
+  test('unlinks a link that leaves the skills folders and keeps the folder behind it', async () => {
+    // Arrange
+    const folder = join(tempHome, 'dev', 'task')
+    const linkPath = join(tempHome, '.cursor', 'skills', 'task')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'SKILL.md'), 'name: task\n')
+    await mkdir(join(tempHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(folder, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+
+    // Act
+    const result = await getRegisteredHandler('skills:unlinkFromAgent')(
+      {},
+      { skillName: 'task', agentId: 'cursor', linkPath, targetPath: folder },
+    )
+
+    // Assert
+    expect(result).toEqual({ success: true })
+    await expect(lstat(linkPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(join(folder, 'SKILL.md'), 'utf8')).resolves.toBe(
+      'name: task\n',
+    )
+  })
+
+  test('bulk unlink removes a link that leaves the skills folders and keeps the folder behind it', async () => {
+    // Arrange
+    const folder = join(tempHome, 'dev', 'task')
+    const linkPath = join(tempHome, '.cursor', 'skills', 'task')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'SKILL.md'), 'name: task\n')
+    await mkdir(join(tempHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(folder, linkPath)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+
+    // Act
+    const result = await getRegisteredInvokeHandler<
+      {
+        agentId: AgentId
+        items: Array<{
+          skillName: SkillName
+          linkPath: AbsolutePath
+          targetPath: AbsolutePath
+        }>
+      },
+      BulkUnlinkResult
+    >('skills:unlinkManyFromAgent')(
+      {},
+      {
+        agentId: 'cursor',
+        items: [
+          {
+            skillName: toSkillName('task'),
+            linkPath: toAbsolutePath(linkPath),
+            targetPath: toAbsolutePath(folder),
+          },
+        ],
+      },
+    )
+
+    // Assert
+    expect(result.items).toEqual([{ skillName: 'task', outcome: 'unlinked' }])
+    await expect(lstat(linkPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(join(folder, 'SKILL.md'), 'utf8')).resolves.toBe(
+      'name: task\n',
+    )
+  })
+
   test('bulk unlink removes reviewed slot when metadata name differs from folder basename', async () => {
     // Arrange
     const metadataName = toSkillName('metadata-title-bulk')

@@ -149,6 +149,9 @@ function assertDerivedPathMatch(
 
 /**
  * Require a reviewed linkPath to be one direct child of the selected agent skills dir.
+ *
+ * This is the whole path check of an unlink. `validatePath` would follow the link, and
+ * refuse one that leaves the skills folders, although only the link itself goes away.
  * @param rendererPath - Agent-side slot path reviewed in the renderer.
  * @param agentPath - Selected agent skills directory from main-process constants.
  * @returns Normalized rendererPath once its parent matches the selected agent dir.
@@ -437,12 +440,6 @@ async function removeReviewedPathFromAgent(
   let reviewedLinkPath: AbsolutePath
   try {
     reviewedLinkPath = assertAgentSlotPath(linkPath, agentPath)
-    // Use getAllowedBases() instead of [agentPath] because validatePath
-    // realpath-follows linkPath. For a legitimate agent symlink the realpath
-    // lands in SOURCE_DIR (source-backed) or another agent dir (cross-agent
-    // copy), both of which are valid bases. Restricting to [agentPath] alone
-    // would false-positive every symlinked-skill unlink.
-    validatePath(reviewedLinkPath, getAllowedBases())
     await assertNotProtected(reviewedLinkPath)
   } catch (error) {
     return {
@@ -1068,12 +1065,6 @@ export function registerSkillsHandlers(): void {
         }))
         .with(P.nonNullable, async (agent) => {
           const derivedLinkPath = assertAgentSlotPath(linkPath, agent.path)
-
-          // Allow agent dirs (for local skills) AND SOURCE_DIR (for symlinked skills).
-          // validatePath calls realpathSync, which follows the symlink to its source
-          // in ~/.agents/skills/. Without SOURCE_DIR in the allowed bases, every
-          // symlinked-skill unlink fails with "Path traversal attempt detected".
-          validatePath(derivedLinkPath, getAllowedBases())
           await assertNotProtected(derivedLinkPath)
           let stats: Stats
           try {
