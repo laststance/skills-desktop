@@ -34,6 +34,8 @@
 - `Cleanup missing skills` says what it does: its button is now `Create 27 symlinks`, not `Cleanup 27 skills`, and it has a link icon instead of an eraser. An agent without skills offers it in the empty list.
 - Counts say what they count. Skill Stats says `skills in all folders`, which is why it is larger than the count in the sidebar, and Symlink Health says how many lock records you can prune and how many need attention first.
 - Your skills appear about a third sooner after you open the app. On an M4 Max with 137 skills in `~/.agents/skills` it took 0.69 s in v0.43.2 and takes 0.45 s now. The first launch after an update stays slow, because macOS checks the new app first.
+  ||||||| 2d790e66
+- The download is about 15 MB smaller, and the installed app 90 MB. It no longer carries a second, unused copy of the packages that are already built into it.
 - Agent Coverage shows the agents you have and puts the others behind one line, `70 not installed`. The dialog for the skill lock gives each reason once instead of once per record.
 - The filters above the list look alike and always share one line. The skill type filter says `All types` instead of `All`.
 - Settings, dialogs and messages use shorter and plainer words, the same capitals everywhere, and `1 agent` instead of `1 agent(s)`.
