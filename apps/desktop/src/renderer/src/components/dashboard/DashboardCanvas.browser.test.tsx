@@ -670,6 +670,34 @@ describe('DashboardCanvas', () => {
     expect(store.getState().dashboard.pages).toEqual([overview])
   })
 
+  test('a pull that macOS cancels gives the widget its size back', async () => {
+    // Arrange
+    const overview = makeOverview()
+    const { store } = await renderCanvas({
+      pages: [overview],
+      isEditMode: true,
+    })
+    await expect.poll(() => getCorner('Skill Stats')).not.toBeNull()
+    const corner = getCorner('Skill Stats')
+    if (!corner) throw new Error('Skill Stats has no corner')
+    const at = (clientY: number): PointerEventInit => ({
+      bubbles: true,
+      button: 0,
+      clientY,
+    })
+    // A pointer that no device made cannot be captured.
+    corner.setPointerCapture = () => undefined
+
+    // Act
+    corner.dispatchEvent(new PointerEvent('pointerdown', at(0)))
+    corner.dispatchEvent(new PointerEvent('pointermove', at(72)))
+    await expect.poll(() => getSaved(store)?.[0]?.[4]).toBe(4)
+    corner.dispatchEvent(new PointerEvent('pointercancel', at(72)))
+
+    // Assert
+    expect(store.getState().dashboard.pages).toEqual([overview])
+  })
+
   test('the last widget shrinks by one row although the Dashboard scrolls up with it', async () => {
     // Arrange: higher than the 600px pane, and scrolled to its end
     const { store } = await renderCanvas({
