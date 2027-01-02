@@ -93,3 +93,10 @@ its results to code scanning. The repository also enables secret scanning and
 Dependabot security updates, pins every GitHub Action to a full commit SHA with
 least-privilege permissions, protects `main`, and installs dependencies from a
 single frozen lockfile with a minimum release age for new versions.
+
+[Pullfrog](.github/workflows/pullfrog.yml), an outside AI agent, reviews pull
+requests. Its GitHub App starts the workflow. The workflow holds no secret and its own
+token can only read, but the agent gets a second token from that app, which can post
+reviews, comment and push. `push: restricted` limits it to feature branches, never
+`main` and never a tag. The pinned commit loads the newest patch release of the agent
+from npm.
