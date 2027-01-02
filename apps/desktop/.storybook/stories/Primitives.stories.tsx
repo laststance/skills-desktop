@@ -231,6 +231,7 @@ export const FeedbackAndStatus: Story = {
               status={symlink.status}
             />
           ))}
+          <SymlinkStatus ownerName="Codex" status="missing" />
         </div>
       </StoryCard>
       <StoryCard label="DialogIconHeader + Separator">

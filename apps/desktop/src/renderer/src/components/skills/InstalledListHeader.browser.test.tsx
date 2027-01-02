@@ -51,7 +51,7 @@ function makeCursorSkill(
     name,
     description: '',
     path: toAbsolutePath(`/Users/test/.agents/skills/${name}`),
-    symlinkCount: toSymlinkCount(status === 'missing' ? 0 : 1),
+    symlinkCount: toSymlinkCount(1),
     symlinks: [
       {
         agentId: 'cursor',

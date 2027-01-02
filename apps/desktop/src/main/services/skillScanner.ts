@@ -62,9 +62,6 @@ const lockSource = z.object({
 
 type AgentDefinition = (typeof AGENTS)[number]
 
-/** Partial slot update used only while merging scanner observations into a grouped skill record. */
-type SymlinkInfoPatch = Partial<SymlinkInfo>
-
 /** One observed agent-side symlink entry from a status scan, grouped later by skill name into `Skill` records. */
 interface AgentSymlinkStatusHit {
   /** Agent definition the symlink was found under. */
@@ -80,47 +77,22 @@ interface AgentSymlinkStatusHit {
 }
 
 /**
- * Build the all-agent symlink slots used by grouped local, linked, and orphan
- * skills. Each scanner then updates only the agent slot it actually observed.
- * @param name - Directory or link name to render for every agent slot
- * @returns Missing symlink slots for all known agents
+ * Join what two scans found under one name. {@link scanSkills} calls it when a name
+ * shows up twice, such as a real folder in one agent and a broken link in another.
+ * @param first - Slots of the record that stays. They win when both have an agent.
+ * @param second - Slots of the record that goes away.
+ * @returns One slot per agent that has something, in the order of `AGENTS`.
  * @example
- * createMissingSymlinkSlots('frontend-design')
- * // => [{ agentId: 'cursor', status: 'missing', ... }, ...]
+ * mergeSlots([cursorFolder], [claudeBrokenLink]) // => [claudeBrokenLink, cursorFolder]
  */
-function createMissingSymlinkSlots(name: SkillName): SymlinkInfo[] {
-  return AGENTS.map((agent) => ({
-    agentId: agent.id,
-    agentName: agent.name,
-    status: 'missing',
-    linkPath: toAbsolutePath(join(agent.path, name)),
-    isLocal: false,
-  }))
-}
-
-/**
- * Replace one agent slot on a grouped skill record.
- * @param skill - Skill being grouped by name
- * @param agentId - Agent slot to update
- * @param patch - Slot fields discovered by the scanner
- * @example
- * updateAgentSymlinkSlot(skill, agent.id, { status: 'valid', targetPath })
- */
-function updateAgentSymlinkSlot(
-  skill: Skill,
-  agentId: AgentDefinition['id'],
-  patch: SymlinkInfoPatch,
-): void {
-  const slot = skill.symlinks.findIndex(
-    (symlink) => symlink.agentId === agentId,
+function mergeSlots(
+  first: readonly SymlinkInfo[],
+  second: readonly SymlinkInfo[],
+): SymlinkInfo[] {
+  const slotByAgent = new Map(
+    [...second, ...first].map((slot) => [slot.agentId, slot]),
   )
-  /* v8 ignore next -- slots are built from AGENTS via createMissingSymlinkSlots and callers always pass an agent.id from that same list, so findIndex never returns -1 */
-  if (slot < 0) return
-
-  skill.symlinks[slot] = {
-    ...skill.symlinks[slot],
-    ...patch,
-  }
+  return AGENTS.flatMap(({ id }) => slotByAgent.get(id) ?? [])
 }
 
 /**
@@ -320,7 +292,7 @@ export async function scanSkills(): Promise<Skill[]> {
   // otherwise the broken state silently disappears from the UI (issue #127's
   // failure mode resurfaces). Same agent slot can't legitimately have both
   // 'valid+local' and 'broken' (a path is either a directory or a symlink),
-  // so per-slot non-missing-wins is conflict-free.
+  // so joining the slots is conflict-free.
   const bySlot = new Map<SkillName, Skill>()
   for (const skill of [
     ...sourceSkills,
@@ -340,14 +312,7 @@ export async function scanSkills(): Promise<Skill[]> {
       bySlot.set(slot, skill)
       continue
     }
-    for (let i = 0; i < existing.symlinks.length; i++) {
-      if (
-        existing.symlinks[i].status === 'missing' &&
-        skill.symlinks[i].status !== 'missing'
-      ) {
-        existing.symlinks[i] = skill.symlinks[i]
-      }
-    }
+    existing.symlinks = mergeSlots(existing.symlinks, skill.symlinks)
     // An orphan adds no working link, and a new count would take a local folder for one.
     if (!skill.isOrphan) {
       existing.symlinkCount = countValidSymlinks(existing.symlinks)
@@ -408,11 +373,9 @@ async function leaveOutLinksOfMissingProtectedSkills(
     ) {
       delete skill.brokenSourceLink
     }
-    skill.symlinks = skill.symlinks.map((link) => {
-      if (!guarded.has(link.linkPath)) return link
-      return skill.isOrphan
-        ? { ...link, status: 'missing', targetPath: undefined }
-        : { ...link, waitsForRestore: true }
+    skill.symlinks = skill.symlinks.flatMap((link) => {
+      if (!guarded.has(link.linkPath)) return [link]
+      return skill.isOrphan ? [] : [{ ...link, waitsForRestore: true }]
     })
     // The path of an orphan is one of its links, and that one can be gone now.
     if (skill.isOrphan) skill.path = firstLink
@@ -591,30 +554,29 @@ async function scanAgentLinkedSymlinks(
 ): Promise<Skill[]> {
   const linkedHits = (
     await Promise.all(
-      (await scanAgentSymlinkStatusHits(sourceNames))
-        .filter(
-          (hit) => hit.status === 'valid' || hit.status === 'inaccessible',
-        )
-        .map(async (hit) => {
-          // hit.status is SymlinkStatus.
-          return match(hit.status)
-            .with('inaccessible', async () => ({
-              ...hit,
-              metadata: null,
-            }))
-            .with('valid', 'broken', 'missing', async () => {
-              try {
-                if (!hit.targetPath) return null
-                const metadata = await parseSkillMetadata(hit.targetPath)
-                return { ...hit, metadata }
-              } catch {
-                return null
-              }
-            })
-            .exhaustive()
-        }),
+      (await scanAgentSymlinkStatusHits(sourceNames)).map(async (hit) => {
+        // hit.status is SymlinkStatus, hit.targetPath is AbsolutePath | undefined.
+        return match(hit)
+          .with({ status: 'inaccessible' }, async ({ status }) => [
+            { ...hit, status, metadata: null },
+          ])
+          .with(
+            { status: 'valid', targetPath: P.nonNullable },
+            async ({ status, targetPath }) =>
+              parseSkillMetadata(targetPath).then(
+                (metadata) => [{ ...hit, status, metadata }],
+                () => [],
+              ),
+          )
+          .with(
+            { status: 'valid', targetPath: undefined },
+            { status: P.union('broken', 'missing') },
+            async () => [],
+          )
+          .exhaustive()
+      }),
     )
-  ).filter((item): item is NonNullable<typeof item> => item !== null)
+  ).flat()
 
   const linkedSkillsByName = new Map<SkillName, Skill>()
   for (const {
@@ -634,7 +596,7 @@ async function scanAgentLinkedSymlinks(
           'Inaccessible symlink — target cannot be verified',
         path: targetPath ?? linkPath,
         symlinkCount: toSymlinkCount(0),
-        symlinks: createMissingSymlinkSlots(name),
+        symlinks: [],
         isSource: false,
         isOrphan: false,
       }
@@ -647,7 +609,9 @@ async function scanAgentLinkedSymlinks(
       skill.path = targetPath ?? skill.path
     }
 
-    updateAgentSymlinkSlot(skill, agent.id, {
+    skill.symlinks.push({
+      agentId: agent.id,
+      agentName: agent.name,
       status,
       targetPath,
       linkPath,
@@ -728,7 +692,7 @@ async function scanBrokenSourceLinks(
  * symlinks whose skill no longer exists in `~/.agents/skills/`.
  *
  * Each orphan name collapses into a single `Skill` record whose `symlinks[]`
- * marks every affected agent as `'broken'` and the rest as `'missing'`, and whose
+ * holds the broken link of every affected agent, and whose
  * `brokenSourceLink` holds the link in the source folder. Names
  * that already exist as source skills are skipped — broken symlinks for live
  * sources are represented inside the source skill's own `symlinks[]`.
@@ -751,9 +715,8 @@ async function scanOrphanSymlinks(
   ])
   const brokenLinks = agentHits.filter((hit) => hit.status === 'broken')
 
-  // Phase 2 — group by name; first sighting builds the full per-agent
-  // template (every agent 'missing'), subsequent sightings flip that agent's
-  // slot to 'broken'. Single branch, no existing/new split.
+  // Phase 2 — group by name; every sighting adds the slot of its agent.
+  // Single branch, no existing/new split.
   const orphansByName = new Map<SkillName, Skill>()
   const getOrphan = (name: SkillName, linkPath: AbsolutePath): Skill => {
     const orphan = orphansByName.get(name) ?? {
@@ -761,7 +724,7 @@ async function scanOrphanSymlinks(
       description: 'Orphan symlink — source skill no longer exists',
       path: linkPath,
       symlinkCount: toSymlinkCount(0),
-      symlinks: createMissingSymlinkSlots(name),
+      symlinks: [],
       isSource: false,
       isOrphan: true,
     }
@@ -769,10 +732,13 @@ async function scanOrphanSymlinks(
     return orphan
   }
   for (const { agent, name, linkPath, targetPath } of brokenLinks) {
-    updateAgentSymlinkSlot(getOrphan(name, linkPath), agent.id, {
+    getOrphan(name, linkPath).symlinks.push({
+      agentId: agent.id,
+      agentName: agent.name,
       status: 'broken',
       linkPath,
       targetPath,
+      isLocal: false,
     })
   }
   for (const { name, linkPath, targetPath } of brokenSourceLinks) {
@@ -849,12 +815,10 @@ async function scanAllLocalSkills(): Promise<Skill[]> {
     )
   ).flat()
 
-  // Phase 2 — group by installed directory. First sighting builds the full per-agent
-  // template (every agent 'missing'); every sighting (including the first)
-  // then flips its own agent slot to a valid local entry, carrying the
-  // SKILL.md symlink target ON THE SLOT — per-agent attribution prevents
-  // cross-agent badge bleed when two agents share a skill name but only one
-  // is gstack-managed.
+  // Phase 2 — group by installed directory. Every sighting adds a valid local
+  // slot for its agent, carrying the SKILL.md symlink target ON THE SLOT —
+  // per-agent attribution prevents cross-agent badge bleed when two agents share
+  // a skill name but only one is gstack-managed.
   const localSkillsByDir = new Map<string, Skill>()
   for (const {
     agent,
@@ -872,13 +836,15 @@ async function scanAllLocalSkills(): Promise<Skill[]> {
         path: skillPath,
         filesystemIdentity,
         symlinkCount: toSymlinkCount(0), // Local skills have 0 symlinks
-        symlinks: createMissingSymlinkSlots(toSkillName(dirName)),
+        symlinks: [],
         isSource: false,
         isOrphan: false,
       }
       localSkillsByDir.set(dirName, skill)
     }
-    updateAgentSymlinkSlot(skill, agent.id, {
+    skill.symlinks.push({
+      agentId: agent.id,
+      agentName: agent.name,
       status: 'valid',
       linkPath: toAbsolutePath(join(agent.path, dirName)),
       isLocal: true,

@@ -275,13 +275,12 @@ describe('checkSkillSymlinks', () => {
     const results = await checkSkillSymlinks(toSkillName('partial-skill'))
 
     // Assert
-    const claude = results.find((r) => r.agentId === 'claude-code')!
-    const cursor = results.find((r) => r.agentId === 'cursor')!
-
-    expect(claude.status).toBe('broken')
-    expect(claude.targetPath).toBe('/mock/source/skills/deleted-target')
-    expect(cursor.status).toBe('missing')
-    expect(cursor.targetPath).toBeUndefined()
+    expect(results).toHaveLength(1)
+    expect(results[0]).toMatchObject({
+      agentId: 'claude-code',
+      status: 'broken',
+      targetPath: '/mock/source/skills/deleted-target',
+    })
   })
 
   test('surfaces the resolved source path on every agent that has a healthy link', async () => {
@@ -349,35 +348,37 @@ describe('checkSkillSymlinks', () => {
   test.each([
     {
       folder: 'without SKILL.md',
+      reading: 'nothing',
       probe: 'not-a-skill',
-      expected: { status: 'missing', isLocal: false },
+      expected: [],
     },
     {
       folder: 'whose SKILL.md cannot be checked',
+      reading: 'a local skill',
       probe: 'unreadable',
-      expected: { status: 'valid', isLocal: true },
+      expected: [
+        { status: 'valid', isLocal: true },
+        { status: 'valid', isLocal: true },
+      ],
     },
-  ])(
-    'reads a real folder $folder as $expected.status',
-    async ({ probe, expected }) => {
-      // Arrange
-      lstatMock.mockResolvedValue(
-        createStats({ isSymbolicLink: false, isDirectory: true }),
-      )
-      probeSkillDirMock.mockResolvedValue(probe)
+  ])('reads a real folder $folder as $reading', async ({ probe, expected }) => {
+    // Arrange
+    lstatMock.mockResolvedValue(
+      createStats({ isSymbolicLink: false, isDirectory: true }),
+    )
+    probeSkillDirMock.mockResolvedValue(probe)
 
-      // Act
-      const { checkSkillSymlinks } = await import('./symlinkChecker')
-      const results = await checkSkillSymlinks(toSkillName('same-name'))
+    // Act
+    const { checkSkillSymlinks } = await import('./symlinkChecker')
+    const results = await checkSkillSymlinks(toSkillName('same-name'))
 
-      // Assert
-      expect(
-        results.map(({ status, isLocal }) => ({ status, isLocal })),
-      ).toEqual([expected, expected])
-    },
-  )
+    // Assert
+    expect(results.map(({ status, isLocal }) => ({ status, isLocal }))).toEqual(
+      expected,
+    )
+  })
 
-  test('reports the skill as missing on every agent when no agent has it installed', async () => {
+  test('reports nothing when no agent has the skill installed', async () => {
     // Arrange
     lstatMock.mockRejectedValue(makeFsError('ENOENT'))
 
@@ -386,15 +387,7 @@ describe('checkSkillSymlinks', () => {
     const results = await checkSkillSymlinks(toSkillName('nonexistent-skill'))
 
     // Assert
-    const claude = results.find((r) => r.agentId === 'claude-code')!
-    const cursor = results.find((r) => r.agentId === 'cursor')!
-    expect(results).toHaveLength(2)
-    expect(claude.status).toBe('missing')
-    expect(claude.isLocal).toBe(false)
-    expect(claude.targetPath).toBeUndefined()
-    expect(cursor.status).toBe('missing')
-    expect(cursor.isLocal).toBe(false)
-    expect(cursor.targetPath).toBeUndefined()
+    expect(results).toEqual([])
   })
 
   test('never leaks a raw relative target into targetPath or the access probe', async () => {
@@ -462,7 +455,9 @@ describe('checkSkillSymlinks', () => {
 
   test('points each agent result at that agent own skills directory link path', async () => {
     // Arrange
-    lstatMock.mockRejectedValue(makeFsError('ENOENT'))
+    lstatMock.mockResolvedValue(
+      createStats({ isSymbolicLink: false, isDirectory: true }),
+    )
 
     // Act
     const { checkSkillSymlinks } = await import('./symlinkChecker')
@@ -480,7 +475,7 @@ describe('checkSkillSymlinks', () => {
     )
   })
 
-  test('treats a plain file sitting in an agent dir as a missing skill, not a link', async () => {
+  test('treats a plain file sitting in an agent dir as no skill, not as a link', async () => {
     // Arrange
     // A regular file (not a symlink, not a directory) parked at the skill path:
     // checkLinkOrLocal's ts-pattern falls through to the .otherwise branch, so
@@ -494,15 +489,7 @@ describe('checkSkillSymlinks', () => {
     const results = await checkSkillSymlinks(toSkillName('stray-file-skill'))
 
     // Assert
-    const claude = results.find((r) => r.agentId === 'claude-code')!
-    const cursor = results.find((r) => r.agentId === 'cursor')!
-    expect(results).toHaveLength(2)
-    expect(claude.status).toBe('missing')
-    expect(claude.isLocal).toBe(false)
-    expect(claude.targetPath).toBeUndefined()
-    expect(cursor.status).toBe('missing')
-    expect(cursor.isLocal).toBe(false)
-    expect(cursor.targetPath).toBeUndefined()
+    expect(results).toEqual([])
     // .otherwise short-circuits before any link read
     expect(readlinkMock).not.toHaveBeenCalled()
   })
@@ -761,7 +748,7 @@ describe('countValidSymlinks', () => {
       {
         agentId: 'copilot',
         agentName: 'Copilot',
-        status: 'missing' as const,
+        status: 'inaccessible' as const,
         targetPath: '',
         linkPath: '',
         isLocal: false,

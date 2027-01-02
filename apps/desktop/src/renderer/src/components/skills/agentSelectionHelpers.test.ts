@@ -247,36 +247,22 @@ describe('getOccupiedAgentReasonById', () => {
     expect(result.get('cursor')).toBe('inaccessible')
   })
 
-  test('leaves a missing destination unblocked so users can still select it', () => {
-    // Arrange
-    const symlinks: SymlinkInfo[] = [
-      makeSymlink({ agentId: 'amp', status: 'missing' }),
-    ]
-
-    // Act
-    const result = getOccupiedAgentReasonById(symlinks)
-
-    // Assert
-    expect(result.has('amp')).toBe(false)
-    expect(result.size).toBe(0)
-  })
-
-  test('records local, valid, and broken slots while skipping the free missing slot', () => {
+  test('records local, valid and broken slots, and nothing for the other agents', () => {
     // Arrange
     const symlinks: SymlinkInfo[] = [
       makeSymlink({ agentId: 'claude-code', status: 'valid', isLocal: true }),
       makeSymlink({ agentId: 'cursor', status: 'valid' }),
       makeSymlink({ agentId: 'codex', status: 'broken' }),
-      makeSymlink({ agentId: 'amp', status: 'missing' }),
     ]
 
     // Act
     const result = getOccupiedAgentReasonById(symlinks)
 
     // Assert
-    expect(result.get('claude-code')).toBe('local')
-    expect(result.get('cursor')).toBe('linked')
-    expect(result.get('codex')).toBe('broken')
-    expect(result.has('amp')).toBe(false)
+    expect([...result]).toEqual([
+      ['claude-code', 'local'],
+      ['cursor', 'linked'],
+      ['codex', 'broken'],
+    ])
   })
 })

@@ -1,14 +1,13 @@
 import { lstat, readlink, access, realpath, stat } from 'fs/promises'
 import { dirname, isAbsolute, join } from 'path'
 
-import { match, P } from 'ts-pattern'
+import { match } from 'ts-pattern'
 
 import { AGENTS } from '@/main/constants'
 import { isMissingPathError } from '@/main/utils/errorCode'
 import type { AgentId } from '@/shared/constants'
 import type {
   AbsolutePath,
-  FilesystemEntryIdentity,
   SkillName,
   SymlinkCount,
   SymlinkInfo,
@@ -108,97 +107,72 @@ export async function findAgentsWithSkillsFolder(): Promise<
 }
 
 /**
- * Check symlink status for a skill across all agents
+ * Find what each agent has under the name of a skill.
  * @param skillName - Name of the skill directory
  * @param agentsWithFolder - From {@link findAgentsWithSkillsFolder}, for a scan of
- *   many skills: every other agent is `missing` without a look at the disk. Without
- *   it each agent is checked.
- * @returns Array of symlink info for each agent
+ *   many skills: no other agent is looked up on the disk. Without it each agent is checked.
+ * @returns One slot per agent that has a link or a skill folder there, in the order
+ *   of `AGENTS`. An agent without a slot does not have the skill.
  * @example
  * checkSkillSymlinks('theme-generator', await findAgentsWithSkillsFolder())
- * // => [{ agentId: 'claude', status: 'valid', isLocal: false, ... }, ...]
+ * // => [{ agentId: 'claude-code', status: 'valid', isLocal: false, ... }]
  */
 export async function checkSkillSymlinks(
   skillName: SkillName,
   agentsWithFolder: ReadonlySet<AgentId> = new Set(AGENTS.map(({ id }) => id)),
 ): Promise<SymlinkInfo[]> {
-  const results = await Promise.all(
-    AGENTS.map(async (agent) => {
-      const linkPath = toAbsolutePath(join(agent.path, skillName))
-      // agentsWithFolder.has(agent.id) is boolean.
-      const { status, isLocal } = await match(agentsWithFolder.has(agent.id))
-        .with(true, async () => checkLinkOrLocal(linkPath))
-        .with(false, async (): Promise<LinkOrLocalResult> => ({
-          status: 'missing',
-          isLocal: false,
-        }))
-        .exhaustive()
+  const slots = await Promise.all(
+    AGENTS.filter(({ id }) => agentsWithFolder.has(id)).map(
+      async (agent): Promise<SymlinkInfo[]> => {
+        const linkPath = toAbsolutePath(join(agent.path, skillName))
+        const { status, isLocal } = await checkLinkOrLocal(linkPath)
+        if (status === 'missing') return []
+        const slot = {
+          agentId: agent.id,
+          agentName: agent.name,
+          status,
+          linkPath,
+          isLocal,
+        }
 
-      // Only symlinks (not local folders, not missing entries) have a target
-      // worth recording. Read it lazily and tolerate failures so a flaky
-      // readlink doesn't poison the whole scan.
-      // readlink() returns the raw stored target string — relative when the
-      // symlink was created with a relative target (`ln -s ../foo bar`). The
-      // `AbsolutePath` contract requires an absolute path, so resolve it
-      // against the physical symlink parent, mirroring checkSymlinkStatus.
-      let targetPath: AbsolutePath | undefined
-      let skillMdSymlinkTarget: AbsolutePath | undefined
-      let filesystemIdentity: FilesystemEntryIdentity | undefined
-      // status is SymlinkStatus, isLocal is boolean.
-      await match([status, isLocal])
-        .with([P.union('valid', 'broken', 'inaccessible'), false], async () => {
-          try {
-            const target = toRawSymlinkTarget(await readlink(linkPath))
-            targetPath = await resolveRawSymlinkTarget(linkPath, target)
-          } catch {
-            // Leave undefined — the link disappeared between lstat and readlink
-          }
-        })
-        .with(
-          ['missing', P._],
-          [P.union('valid', 'broken', 'inaccessible'), true],
-          async () => {
-            // isLocal is boolean.
-            await match(isLocal)
-              .with(true, async () => {
-                // Local folder: probe the SKILL.md inside it for a gstack-managed
-                // symlink. Per-agent so the renderer's badge attribution is bound to
-                // THIS slot, not to a sibling agent that happens to share the name.
-                const [skillMdTarget, localStats] = await Promise.all([
-                  readSymlinkTargetIfPresent(
-                    toAbsolutePath(join(linkPath, 'SKILL.md')),
-                  ),
-                  lstat(linkPath).catch(() => undefined),
-                ])
-                skillMdSymlinkTarget = skillMdTarget
-                // localStats is Stats | undefined.
-                filesystemIdentity = match(localStats)
-                  .with(P.nonNullable, (localStats) =>
-                    filesystemIdentityFromStats(localStats),
-                  )
-                  .with(undefined, () => undefined)
-                  .exhaustive()
-              })
-              .with(false, async () => undefined)
-              .exhaustive()
-          },
-        )
-        .exhaustive()
-
-      return {
-        agentId: agent.id,
-        agentName: agent.name,
-        status,
-        targetPath,
-        linkPath,
-        isLocal,
-        filesystemIdentity,
-        skillMdSymlinkTarget,
-      }
-    }),
+        // isLocal is boolean.
+        return match(isLocal)
+          .with(true, async () => {
+            // Local folder: probe the SKILL.md inside it for a gstack-managed
+            // symlink. Per-agent so the renderer's badge attribution is bound to
+            // THIS slot, not to a sibling agent that happens to share the name.
+            const [skillMdSymlinkTarget, filesystemIdentity] =
+              await Promise.all([
+                readSymlinkTargetIfPresent(
+                  toAbsolutePath(join(linkPath, 'SKILL.md')),
+                ),
+                lstat(linkPath).then(
+                  filesystemIdentityFromStats,
+                  () => undefined,
+                ),
+              ])
+            return [{ ...slot, filesystemIdentity, skillMdSymlinkTarget }]
+          })
+          .with(false, async () => {
+            // readlink() returns the raw stored target string, relative when the
+            // symlink was created with a relative target (`ln -s ../foo bar`). The
+            // `AbsolutePath` contract requires an absolute path, so resolve it
+            // against the physical symlink parent, mirroring checkSymlinkStatus.
+            // Undefined when the link disappeared since lstat: one flaky readlink
+            // must not stop the whole scan.
+            const targetPath = await readlink(linkPath)
+              .then(async (target) =>
+                resolveRawSymlinkTarget(linkPath, toRawSymlinkTarget(target)),
+              )
+              .catch(() => undefined)
+            return [{ ...slot, targetPath }]
+          })
+          .exhaustive()
+      },
+    ),
   )
 
-  return results
+  return slots.flat()
 }
 
 /**
@@ -364,7 +338,7 @@ async function probeSymlinkTarget(
  * @param symlinks - Array of symlink info
  * @returns Count of valid symlinks
  * @example
- * countValidSymlinks([{ status: 'valid' }, { status: 'missing' }])
+ * countValidSymlinks([{ status: 'valid' }, { status: 'broken' }])
  * // => 1
  */
 export function countValidSymlinks(symlinks: SymlinkInfo[]): SymlinkCount {

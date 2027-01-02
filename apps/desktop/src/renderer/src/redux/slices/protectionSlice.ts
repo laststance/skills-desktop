@@ -297,9 +297,9 @@ function isGuardedSlot(
   records: readonly ProtectionStatus[],
 ): boolean {
   // A broken link is counted by the record that it waits for.
-  // slot.status is SymlinkStatus.
+  // slot.status is 'valid' | 'broken' | 'inaccessible'.
   return match(slot.status)
-    .with('missing', 'broken', () => false)
+    .with('broken', () => false)
     .with('valid', 'inaccessible', () => {
       // slot.isLocal is boolean.
       const folder = match(slot.isLocal)

@@ -62,26 +62,6 @@ export interface RepoFacetOption {
 }
 
 /**
- * Detect whether one scanner slot belongs to the active agent list.
- * @param slot - Symlink slot emitted by the skill scanner.
- * @param selectedAgentId - Agent currently selected in the Installed view.
- * @returns True for occupied slots that should appear in that agent.
- * @example
- * isSelectedAgentSlot(skill.symlinks[0], 'cursor')
- */
-function isSelectedAgentSlot(
-  slot: SymlinkInfo,
-  selectedAgentId: AgentId,
-): boolean {
-  return (
-    slot.agentId === selectedAgentId &&
-    (slot.status === 'valid' ||
-      slot.status === 'broken' ||
-      slot.status === 'inaccessible')
-  )
-}
-
-/**
  * Check whether a skill belongs to one installed type for the selected agent.
  * Include and exclude filtering both call this helper so G-Stack, orphan, local,
  * and symlinked semantics cannot drift apart.
@@ -101,7 +81,7 @@ function matchesSkillTypeFilter(
   if (selectedAgentId === null) return false
 
   const hasSelectedAgentSlot = (slot: SymlinkInfo): boolean =>
-    isSelectedAgentSlot(slot, selectedAgentId)
+    slot.agentId === selectedAgentId
 
   return match(skillTypeFilter)
     .with('all', () => skill.symlinks.some(hasSelectedAgentSlot))

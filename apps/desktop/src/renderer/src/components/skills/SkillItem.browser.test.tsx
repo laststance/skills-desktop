@@ -127,40 +127,6 @@ async function renderSkillItem(skill: Skill) {
 }
 
 describe('SkillItem status badges', () => {
-  test('an agent without the skill does not count as a link of it', async () => {
-    // Arrange
-    const link = {
-      agentName: 'Cursor' as const,
-      targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
-      isLocal: false,
-    }
-
-    // Act
-    const { screen } = await renderSkillItem(
-      makeSkill({
-        symlinkCount: toSymlinkCount(1),
-        symlinks: [
-          {
-            ...link,
-            agentId: 'cursor',
-            status: 'valid',
-            linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
-          },
-          {
-            ...link,
-            agentId: 'codex',
-            agentName: 'Codex',
-            status: 'missing',
-            linkPath: toAbsolutePath('/home/user/.codex/skills/task'),
-          },
-        ],
-      }),
-    )
-
-    // Assert
-    await expect.element(screen.getByLabelText('Valid: 1')).toBeVisible()
-  })
-
   test.each(['dark', 'light'] as const)(
     'the orphan badge stays readable in the %s theme (AA 4.5:1)',
     async (mode) => {

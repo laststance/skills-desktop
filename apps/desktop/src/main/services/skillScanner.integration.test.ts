@@ -106,7 +106,7 @@ test('a link in the source folder whose target is gone is an orphan and leaves t
     isSource: false,
     path: join(source, 'dead'),
     symlinkCount: 0,
-    symlinks: [{ agentId: 'goose', status: 'missing' }],
+    symlinks: [],
     brokenSourceLink: {
       linkPath: join(source, 'dead'),
       targetPath: join(home, 'gone'),
@@ -136,28 +136,20 @@ test('a skill counts as linked for an agent whose skills folder is a link', asyn
   })
 })
 
-// protects=an agent that is not installed still has its slot, so the skill can be added to it; fails_when=skipping its missing folder also drops the slot; no_claim=the Add dialog itself
-test('a skill keeps a free slot for an agent that is not installed', async () => {
-  // Arrange
+// protects=the window gets no entry for an agent without the skill, 90% of the list once were such entries; fails_when=a scan fills them in again; no_claim=the time it saves
+test('a skill lists only the agents that have it', async () => {
+  // Arrange: the agent is installed and has another skill.
   installFixture(source, 'review', 'Review')
-  rmSync(agent, { recursive: true })
+  installFixture(agent, 'other', 'Other')
 
   // Act
   const skills = await scanSkills()
 
   // Assert
-  expect(skills).toHaveLength(1)
-  expect(skills[0]).toMatchObject({
-    symlinkCount: 0,
-    symlinks: [
-      {
-        agentId: 'goose',
-        status: 'missing',
-        isLocal: false,
-        linkPath: join(agent, 'review'),
-      },
-    ],
-  })
+  expect(skills).toMatchObject([
+    { name: 'Other', symlinks: [{ agentId: 'goose', isLocal: true }] },
+    { name: 'Review', symlinkCount: 0, symlinks: [] },
+  ])
 })
 
 // protects=one row lists the source link and the agent link, so one cleanup can take both; fails_when=the row knows only the agent link; no_claim=the removal itself
@@ -701,9 +693,7 @@ test('an agent folder without SKILL.md counts neither in the list nor in the sid
 
   // Assert
   const inList = skills.filter((skill) =>
-    skill.symlinks.some(
-      (link) => link.agentId === 'goose' && link.status !== 'missing',
-    ),
+    skill.symlinks.some((link) => link.agentId === 'goose'),
   )
   expect(inList.map((skill) => skill.name).sort()).toEqual(['copied', 'linked'])
   expect(goose).toMatchObject({ skillCount: 1, localSkillCount: 1 })

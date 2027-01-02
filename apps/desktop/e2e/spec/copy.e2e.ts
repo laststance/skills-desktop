@@ -20,7 +20,7 @@ import {
 
 interface SymlinkSnapshot {
   agentId: string
-  status: 'valid' | 'broken' | 'missing'
+  status: 'valid' | 'broken'
   isLocal: boolean
   linkPath: string
 }
@@ -35,8 +35,14 @@ interface SkillsState {
   items: SkillSnapshot[]
 }
 
+interface AgentSnapshot {
+  id: string
+  name: string
+  path: string
+}
+
 interface AgentsState {
-  items: Array<{ id: string }>
+  items: AgentSnapshot[]
 }
 
 interface RootState {
@@ -89,7 +95,10 @@ test('copying azure-ai to an unlinked agent makes that agent show it as installe
     return {
       hasAzure: Boolean(azure),
       sourcePath: azure?.path ?? null,
-      symlinks: azure?.symlinks ?? [],
+      // An agent without the skill has no slot.
+      targetAgent: root.agents.items.find(
+        ({ id }) => !azure?.symlinks.some(({ agentId }) => agentId === id),
+      ),
     }
   })
 
@@ -102,14 +111,13 @@ test('copying azure-ai to an unlinked agent makes that agent show it as installe
     'azure-ai source path should land under ~/.agents/skills/',
   ).toBe(expectedSourcePath)
 
-  const targetSymlink = initialSnapshot.symlinks.find(
-    (symlink) => symlink.status === 'missing' && !symlink.isLocal,
-  )
+  const { targetAgent } = initialSnapshot
   expect(
-    targetSymlink,
+    targetAgent,
     'expected at least one agent without azure-ai linked — adjust global-setup if --global now links every agent',
   ).toBeTruthy()
-  if (!targetSymlink) return
+  if (!targetAgent) return
+  const targetLinkPath = join(targetAgent.path, AZURE_AI_NAME)
 
   await clearIpcEvents(appWindow)
 
@@ -123,7 +131,7 @@ test('copying azure-ai to an unlinked agent makes that agent show it as installe
     {
       skillName: AZURE_AI_NAME,
       sourcePath: expectedSourcePath,
-      targetAgentIds: [targetSymlink.agentId],
+      targetAgentIds: [targetAgent.id],
     },
   )
 
@@ -138,17 +146,17 @@ test('copying azure-ai to an unlinked agent makes that agent show it as installe
   // resulting entry is still a directory tree carrying the same SKILL.md, so
   // the existence + structure check is the assertion that matters here.
   expect(
-    existsSync(targetSymlink.linkPath),
-    `expected ${targetSymlink.linkPath} to exist after copyToAgents`,
+    existsSync(targetLinkPath),
+    `expected ${targetLinkPath} to exist after copyToAgents`,
   ).toBe(true)
-  const stat = lstatSync(targetSymlink.linkPath)
+  const stat = lstatSync(targetLinkPath)
   if (stat.isSymbolicLink()) {
-    expect(realpathSync.native(targetSymlink.linkPath)).toBe(
+    expect(realpathSync.native(targetLinkPath)).toBe(
       realpathSync.native(expectedSourcePath),
     )
   } else {
     expect(stat.isDirectory()).toBe(true)
-    expect(existsSync(join(targetSymlink.linkPath, 'SKILL.md'))).toBe(true)
+    expect(existsSync(join(targetLinkPath, 'SKILL.md'))).toBe(true)
   }
 
   // Redux — refresh the slice from disk and confirm the agent's symlink now
@@ -160,7 +168,7 @@ test('copying azure-ai to an unlinked agent makes that agent show it as installe
   const refreshedLinkStatus = await getRefreshedSymlinkStatus(
     appWindow,
     AZURE_AI_NAME,
-    targetSymlink.agentId,
+    targetAgent.id,
   )
   expect(refreshedLinkStatus).toBe('valid')
 
@@ -211,29 +219,21 @@ test('copying from an agent that has azure-ai linked re-links it without duplica
   )
 
   // Pick the first valid-and-non-local symlink as the source linkPath, and
-  // the first missing-and-non-local symlink as the target.
+  // the first agent without the skill as the target.
   const linkSelection = await getStoreState(appWindow, (state) => {
-    const root = state as {
-      skills: {
-        items: Array<{
-          name: string
-          path: string
-          symlinks: SymlinkSnapshot[]
-        }>
-      }
-    }
+    const root = state as RootState
     const azure = root.skills.items.find((skill) => skill.name === 'azure-ai')
     const validLink = azure?.symlinks.find(
       (symlink) => symlink.status === 'valid' && !symlink.isLocal,
     )
-    const missingLink = azure?.symlinks.find(
-      (symlink) => symlink.status === 'missing' && !symlink.isLocal,
+    const targetAgent = root.agents.items.find(
+      ({ id }) => !azure?.symlinks.some(({ agentId }) => agentId === id),
     )
     return {
       sourceLinkPath: validLink?.linkPath ?? null,
       sourceAgentId: validLink?.agentId ?? null,
-      targetLinkPath: missingLink?.linkPath ?? null,
-      targetAgentId: missingLink?.agentId ?? null,
+      targetLinkPath: targetAgent ? `${targetAgent.path}/azure-ai` : null,
+      targetAgentId: targetAgent?.id ?? null,
     }
   })
 
@@ -456,31 +456,23 @@ test('the Copy to agents modal copies a skill to the agent whose checkbox is tic
   await waitForInitialScan(appWindow)
 
   // Locate a valid source agent (provides linkPath the modal needs) plus a
-  // missing-symlink target agent (so the copy can succeed without colliding).
+  // target agent without the skill (so the copy can succeed without colliding).
   // Both agent ids and the target's display name are returned because the
   // checkbox's aria-label is the human name (e.g., "Goose"), not the id.
   const modalSelection = await getStoreState(appWindow, (state) => {
-    const root = state as {
-      skills: {
-        items: Array<{ name: string; symlinks: SymlinkSnapshot[] }>
-      }
-      agents: { items: Array<{ id: string; name: string }> }
-    }
+    const root = state as RootState
     const azure = root.skills.items.find((skill) => skill.name === 'azure-ai')
     const validSymlink = azure?.symlinks.find(
       (symlink) => symlink.status === 'valid' && !symlink.isLocal,
     )
-    const targetSymlink = azure?.symlinks.find(
-      (symlink) => symlink.status === 'missing' && !symlink.isLocal,
-    )
     const targetAgent = root.agents.items.find(
-      (agent) => agent.id === targetSymlink?.agentId,
+      ({ id }) => !azure?.symlinks.some(({ agentId }) => agentId === id),
     )
     return {
       sourceAgentId: validSymlink?.agentId ?? null,
-      targetAgentId: targetSymlink?.agentId ?? null,
+      targetAgentId: targetAgent?.id ?? null,
       targetAgentName: targetAgent?.name ?? null,
-      targetLinkPath: targetSymlink?.linkPath ?? null,
+      targetLinkPath: targetAgent ? `${targetAgent.path}/azure-ai` : null,
     }
   })
 

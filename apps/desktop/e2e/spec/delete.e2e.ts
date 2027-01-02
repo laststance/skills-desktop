@@ -29,7 +29,7 @@ const UNDO_WINDOW_MS_FOR_TEST = 15_000
 
 interface SymlinkSnapshot {
   agentId: string
-  status: 'valid' | 'broken' | 'missing'
+  status: 'valid' | 'broken'
   isLocal: boolean
   linkPath: string
 }

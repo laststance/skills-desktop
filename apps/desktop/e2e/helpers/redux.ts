@@ -72,7 +72,7 @@ export async function getStoreState<T, A = undefined>(
  * Returns `undefined` when the skill is not present in the store OR the agent
  * has no symlink entry — both shapes are legitimate inputs depending on test
  * setup, so the caller should compare against the expected literal
- * (`'valid' | 'broken' | 'missing' | undefined`) rather than `?.toBe('valid')`.
+ * (`'valid' | 'broken' | undefined`) rather than `?.toBe('valid')`.
  *
  * Pass `skillName` and `agentId` as explicit `evaluate` arguments because
  * this callback runs in the renderer and cannot capture Node variables.

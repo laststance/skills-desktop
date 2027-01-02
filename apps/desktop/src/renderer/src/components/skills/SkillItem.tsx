@@ -253,7 +253,7 @@ function getSymlinkStatusBuckets(
   }
 
   for (const symlink of skill.symlinks) {
-    // symlink.status is SymlinkStatus.
+    // symlink.status is 'valid' | 'broken' | 'inaccessible'.
     match(symlink.status)
       .with('valid', () => {
         buckets.validCount = toSymlinkCount(buckets.validCount + 1)
@@ -269,7 +269,6 @@ function getSymlinkStatusBuckets(
         )
         buckets.inaccessibleAgentNames.push(symlink.agentName)
       })
-      .with('missing', () => undefined)
       .exhaustive()
   }
 
