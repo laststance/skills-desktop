@@ -217,6 +217,7 @@ export default defineConfig([
       'storybook-static/**',
       'scripts/**',
       // Plain CommonJS, outside every tsconfig, because Electron loads it with `-r`.
+      'e2e/helpers/record-dock-icons.cjs',
       'e2e/helpers/record-outbound-requests.cjs',
       'website/**',
       // Local design trials have a separate runtime and are never shipped.

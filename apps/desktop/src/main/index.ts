@@ -1,6 +1,6 @@
 import { join } from 'path'
 
-import { app, BrowserWindow, Menu, screen } from 'electron'
+import { app, BrowserWindow, Menu, screen, session } from 'electron'
 import { match, P } from 'ts-pattern'
 
 import { MACOS_TRAFFIC_LIGHT_POSITION_PX } from '@/shared/constants'
@@ -145,7 +145,7 @@ function createWindow(): void {
     // still drives the renderer through webContents, which is loaded
     // independently of window visibility.
     // isE2EBackgroundLaunch is boolean.
-    return match(isE2EBackgroundLaunch)
+    match(isE2EBackgroundLaunch)
       .with(true, () => undefined)
       .with(false, () => {
         // When the user has chosen a custom size in Settings we honor it
@@ -161,6 +161,8 @@ function createWindow(): void {
         window.show()
       })
       .exhaustive()
+    // Reading the image stops this process for about 20 ms, so the window goes first.
+    applyAppIcon(getSettings().appIconId)
   })
 
   attachExternalLinkHandler(window)
@@ -196,8 +198,6 @@ function configureAboutPanel(): void {
   const nodeVersion = process.versions.node
   const platformAndArch = `${process.platform}-${process.arch}`
   const currentYear = new Date().getFullYear()
-
-  applyAppIcon(getSettings().appIconId)
 
   const creditsLines = [
     'Visualize installed Skills and symlink status across AI agents.',
@@ -312,8 +312,13 @@ app.whenReady().then(async () => {
   return match(isPrimaryInstance)
     .with(false, async () => undefined)
     .with(true, async () => {
+      // Electron starts the process for the first page when this session is first
+      // used. Without this line that happens while the window is built, which
+      // takes about 50 ms, so the two would not overlap.
+      void session.defaultSession
+
       // E2E: hide from Dock / Cmd-Tab BEFORE any other init runs. Done first
-      // because `applyAppIcon()` below calls `app.dock.setIcon()`,
+      // because `applyAppIcon()` calls `app.dock.setIcon()` later,
       // which would briefly flash the Dock icon if the policy is still
       // `regular`. macOS-only API; guard with platform check to avoid
       // runtime errors on Linux/Windows CI runners.
@@ -365,6 +370,8 @@ app.whenReady().then(async () => {
       // in defaults until the user manually flips a setting. loadSettings
       // swallows its own errors and falls back to defaults internally.
       await loadSettings()
+      // Awaited, although the window does not need the image: sending it while the
+      // page starts made the first paint later than these few milliseconds do.
       await initializeBackgrounds()
 
       // Sweep every orphan trash entry. Fire-and-forget: errors per entry are
