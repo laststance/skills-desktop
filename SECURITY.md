@@ -93,3 +93,8 @@ its results to code scanning. The repository also enables secret scanning and
 Dependabot security updates, pins every GitHub Action to a full commit SHA with
 least-privilege permissions, protects `main`, and installs dependencies from a
 single frozen lockfile with a minimum release age for new versions.
+
+[Pullfrog](.github/workflows/pullfrog.yml) is the one action that is not pinned. It
+reviews pull requests and runs only when its GitHub App starts it. The workflow gives
+it no secret and no right to write, and `push: restricted` keeps it away from `main`
+and from tags.

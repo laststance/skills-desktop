@@ -221,6 +221,7 @@ Every pull request runs these workflows: [Test](.github/workflows/test.yml),
 [Security](.github/workflows/security.yml) and [Socket](.github/workflows/socket.yml).
 [Scorecard](.github/workflows/scorecard.yml) runs on `main`. Socket uses the
 `SOCKET_SECURITY_API_TOKEN` secret and skips pull requests from forks.
+The Pullfrog app starts [Pullfrog](.github/workflows/pullfrog.yml) to review a pull request.
 
 ## Related
 
