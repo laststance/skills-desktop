@@ -18,7 +18,7 @@ interface AgentSelectionOptionProps {
 }
 
 /**
- * Shared selectable agent row for Add/Copy destination dialogs.
+ * Shared selectable agent row for the Create symlink and Copy dialogs.
  *
  * Both flows need the same click handling: row click toggles, checkbox click
  * does not bubble back into the row, and disabled rows remain visibly inert.
@@ -74,6 +74,7 @@ export const AgentSelectionOption = function AgentSelectionOption({
       <Checkbox
         id={checkboxId}
         aria-label={name}
+        aria-describedby={secondaryLabel ? `${checkboxId}-reason` : undefined}
         checked={checked}
         onClick={handleCheckboxClick}
         onCheckedChange={handleToggle}
@@ -95,7 +96,10 @@ export const AgentSelectionOption = function AgentSelectionOption({
           // secondaryLabel is string | undefined.
           match(secondaryLabel)
             .with(P.nonNullable, (secondaryLabel) => (
-              <span className="text-xs text-muted-foreground ml-2">
+              <span
+                id={`${checkboxId}-reason`}
+                className="text-xs text-muted-foreground ml-2"
+              >
                 {secondaryLabel}
               </span>
             ))

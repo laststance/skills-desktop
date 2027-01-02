@@ -18,11 +18,13 @@ const mockGetAll = vi.fn()
 const mockAgentsGetAll = vi.fn()
 const mockOnDeleteProgress = vi.fn(() => (): void => {})
 
+const toastSuccess = vi.fn()
+const toastWarning = vi.fn()
+
 vi.mock('sonner', () => ({
   toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
+    success: (...args: unknown[]) => toastSuccess(...args),
+    warning: (...args: unknown[]) => toastWarning(...args),
   },
 }))
 
@@ -71,6 +73,8 @@ beforeEach(() => {
   mockCopyToAgents.mockReset()
   mockGetAll.mockReset()
   mockAgentsGetAll.mockReset()
+  toastSuccess.mockReset()
+  toastWarning.mockReset()
 
   mockGetAll.mockResolvedValue([])
   mockAgentsGetAll.mockResolvedValue([])
@@ -83,6 +87,9 @@ beforeEach(() => {
     },
     agents: {
       getAll: mockAgentsGetAll,
+    },
+    source: {
+      getStats: vi.fn().mockResolvedValue(null),
     },
   })
 })
@@ -101,7 +108,7 @@ afterEach(() => {
 async function renderModal(options: {
   skill: Skill
   agents: Agent[]
-  selectedAgentId: Agent['id']
+  selectedAgentId: Agent['id'] | null
 }) {
   const { skill, agents, selectedAgentId } = options
   const { default: skillsReducer } =
@@ -134,7 +141,7 @@ async function renderModal(options: {
   )
 
   await store.dispatch(fetchAgents())
-  store.dispatch(selectAgent(selectedAgentId))
+  if (selectedAgentId) store.dispatch(selectAgent(selectedAgentId))
   store.dispatch(setSkillToCopy(skill))
 
   await expect
@@ -144,7 +151,7 @@ async function renderModal(options: {
   return { screen, store }
 }
 
-describe('CopyToAgentsModal source guards', () => {
+describe('CopyToAgentsModal source', () => {
   test('disables copy actions when the selected source is a broken symlink', async () => {
     // Arrange
     const skill = makeSkill([
@@ -170,7 +177,7 @@ describe('CopyToAgentsModal source guards', () => {
 
     // Assert
     await expect
-      .element(screen.getByText(/selected source is unavailable/i))
+      .element(screen.getByText('The selected agent no longer has this skill.'))
       .toBeInTheDocument()
     await expect
       .element(screen.getByRole('checkbox', { name: /Cursor/i }))
@@ -182,16 +189,15 @@ describe('CopyToAgentsModal source guards', () => {
     expect(mockCopyToAgents).not.toHaveBeenCalled()
   })
 
-  test('keeps copy actions enabled when the selected source is a valid linked skill', async () => {
+  test('keeps copy actions enabled when the agent has the folder', async () => {
     // Arrange
     const skill = makeSkill([
       {
         agentId: 'claude-code',
         agentName: 'Claude Code',
         status: 'valid',
-        targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
         linkPath: toAbsolutePath('/home/user/.claude/skills/task'),
-        isLocal: false,
+        isLocal: true,
       },
     ])
 
@@ -211,7 +217,7 @@ describe('CopyToAgentsModal source guards', () => {
       .element(screen.getByRole('checkbox', { name: /Cursor/i }))
       .not.toBeDisabled()
     expect(screen.container.textContent).not.toContain(
-      'selected source is unavailable',
+      'no longer has this skill',
     )
   })
 })
@@ -224,12 +230,11 @@ describe('CopyToAgentsModal destination selection', () => {
         agentId: 'claude-code',
         agentName: 'Claude Code',
         status: 'valid',
-        targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
         linkPath: toAbsolutePath('/home/user/.claude/skills/task'),
-        isLocal: false,
+        isLocal: true,
       },
     ])
-    const { screen, store } = await renderModal({
+    const { screen } = await renderModal({
       skill,
       agents: [
         makeAgent({ id: 'claude-code', name: 'Claude Code' }),
@@ -244,7 +249,9 @@ describe('CopyToAgentsModal destination selection', () => {
 
     // Assert
     await expect.element(cursorCheckbox).toBeChecked()
-    expect(store.getState().skills.selectedCopyAgentIds).toContain('cursor')
+    await expect
+      .element(screen.getByRole('button', { name: 'Copy to 1 agent' }))
+      .toBeEnabled()
   })
 })
 
@@ -261,9 +268,8 @@ describe('CopyToAgentsModal copy outcome', () => {
         agentId: 'claude-code',
         agentName: 'Claude Code',
         status: 'valid',
-        targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
         linkPath: toAbsolutePath('/home/user/.claude/skills/task'),
-        isLocal: false,
+        isLocal: true,
       },
     ])
     const { screen } = await renderModal({
@@ -288,6 +294,98 @@ describe('CopyToAgentsModal copy outcome', () => {
       })
     })
   })
+
+  test('copies the shared folder from the global view, where no agent is selected', async () => {
+    // Arrange
+    mockCopyToAgents.mockResolvedValue({
+      success: true,
+      copied: 2,
+      failures: [],
+    })
+    const { screen } = await renderModal({
+      skill: makeSkill([]),
+      agents: [
+        makeAgent({ id: 'claude-code', name: 'Claude Code' }),
+        makeAgent({ id: 'cursor', name: 'Cursor' }),
+      ],
+      selectedAgentId: null,
+    })
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Claude Code' }).click()
+    await screen.getByRole('checkbox', { name: 'Cursor' }).click()
+    await screen.getByRole('button', { name: 'Copy to 2 agents' }).click()
+
+    // Assert
+    await vi.waitFor(() => {
+      expect(mockCopyToAgents).toHaveBeenCalledWith({
+        skillName: 'task',
+        sourcePath: '/home/user/.agents/skills/task',
+        targetAgentIds: ['claude-code', 'cursor'],
+      })
+    })
+    await vi.waitFor(() => {
+      expect(toastSuccess).toHaveBeenCalledWith('Copied to 2 agents', {
+        description: 'task',
+      })
+    })
+  })
+
+  test('names the agents that got no copy when only some did', async () => {
+    // Arrange
+    mockCopyToAgents.mockResolvedValue({
+      success: false,
+      copied: 1,
+      failures: [{ agentId: 'claude-code', error: 'Already exists' }],
+    })
+    const { screen } = await renderModal({
+      skill: makeSkill([]),
+      agents: [
+        makeAgent({ id: 'claude-code', name: 'Claude Code' }),
+        makeAgent({ id: 'cursor', name: 'Cursor' }),
+      ],
+      selectedAgentId: null,
+    })
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Claude Code' }).click()
+    await screen.getByRole('checkbox', { name: 'Cursor' }).click()
+    await screen.getByRole('button', { name: 'Copy to 2 agents' }).click()
+
+    // Assert
+    await vi.waitFor(() => {
+      expect(toastWarning).toHaveBeenCalledWith('Copied to 1 agent, 1 failed', {
+        description: 'Claude Code: Already exists',
+      })
+    })
+  })
+
+  test('stays open with the ticks and the reason when no agent got a copy', async () => {
+    // Arrange
+    mockCopyToAgents.mockResolvedValue({
+      success: false,
+      copied: 0,
+      failures: [{ agentId: 'cursor', error: 'Permission denied' }],
+    })
+    const { screen, store } = await renderModal({
+      skill: makeSkill([]),
+      agents: [makeAgent({ id: 'cursor', name: 'Cursor' })],
+      selectedAgentId: null,
+    })
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Cursor' }).click()
+    await screen.getByRole('button', { name: 'Copy to 1 agent' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('alert'))
+      .toHaveTextContent('Nothing copied. Cursor: Permission denied')
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Cursor' }))
+      .toBeChecked()
+    expect(store.getState().skills.error).toBeNull()
+  })
 })
 
 describe('CopyToAgentsModal dismissal', () => {
@@ -298,9 +396,8 @@ describe('CopyToAgentsModal dismissal', () => {
         agentId: 'claude-code',
         agentName: 'Claude Code',
         status: 'valid',
-        targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
         linkPath: toAbsolutePath('/home/user/.claude/skills/task'),
-        isLocal: false,
+        isLocal: true,
       },
     ])
     const { screen, store } = await renderModal({
@@ -328,9 +425,8 @@ describe('CopyToAgentsModal dismissal', () => {
         agentId: 'claude-code',
         agentName: 'Claude Code',
         status: 'valid',
-        targetPath: toAbsolutePath('/home/user/.agents/skills/task'),
         linkPath: toAbsolutePath('/home/user/.claude/skills/task'),
-        isLocal: false,
+        isLocal: true,
       },
     ])
     const { store } = await renderModal({

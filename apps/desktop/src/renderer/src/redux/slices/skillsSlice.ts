@@ -4,12 +4,11 @@ import { match, P } from 'ts-pattern'
 
 import { setInspectorOpen } from '@/renderer/src/redux/slices/rendererPreferencesSlice'
 import type { RootState } from '@/renderer/src/redux/store'
-import { AGENT_DEFINITIONS } from '@/shared/constants'
+import { describeAgentFailures } from '@/renderer/src/utils/describeAgentFailures'
 import type {
   AbsolutePath,
   AgentId,
   BulkCopyToAgentsResult,
-  CreateSymlinksResult,
   BulkDeleteResult,
   BulkUnlinkResult,
   ClearBrokenSymlinkSlotsOptions,
@@ -61,16 +60,12 @@ interface SkillsState {
   skillToUnlink: { skill: Skill; symlink: SymlinkInfo } | null
   /** true while an unlink IPC round-trip is in flight. */
   unlinking: boolean
-  /** Skill targeted by the AddSymlinkModal. */
-  skillToAddSymlinks: Skill | null
-  /** Agent IDs checked in the AddSymlinkModal. */
-  selectedAddAgentIds: AgentId[]
+  /** Skill targeted by the CreateSymlinkModal. */
+  skillToSymlink: Skill | null
   /** true while createSymlinks is in flight. */
-  addingSymlinks: boolean
+  creatingSymlinks: boolean
   /** Skill targeted by the CopyToAgentsModal. */
   skillToCopy: Skill | null
-  /** Agent IDs checked in the CopyToAgentsModal. */
-  selectedCopyAgentIds: AgentId[]
   /** true while copyToAgents is in flight. */
   copying: boolean
 
@@ -104,11 +99,9 @@ const initialState: SkillsState = {
   error: null,
   skillToUnlink: null,
   unlinking: false,
-  skillToAddSymlinks: null,
-  selectedAddAgentIds: [],
-  addingSymlinks: false,
+  skillToSymlink: null,
+  creatingSymlinks: false,
   skillToCopy: null,
-  selectedCopyAgentIds: [],
   copying: false,
   selectedSkillNames: [],
   selectionAnchor: null,
@@ -329,35 +322,21 @@ export const unlinkSkillFromAgent = createAsyncThunk(
 )
 
 /**
- * Reasons of a link or copy that no agent got, for the message the user reads.
- * The main process refuses to write over what is already in the agent's folder,
- * and only this text says so. Used by {@link createSymlinks} and {@link copyToAgents}.
- * @example describeAgentFailures([{ agentId: 'codex', error: 'Already exists' }]) // => 'Codex: Already exists'
- */
-function describeAgentFailures(
-  failures: CreateSymlinksResult['failures'],
-): string {
-  return failures
-    .map(({ agentId, error }) => {
-      const name =
-        AGENT_DEFINITIONS.find((agent) => agent.id === agentId)?.name ?? agentId
-      return `${name}: ${error}`
-    })
-    .join(', ')
-}
-
-/**
  * Create symlinks for a skill to multiple agents
- * @param params - skill and target agent IDs
+ * @param params - skill, the folder or agent link to point at, and target agent IDs
  * @returns Created count and failures
  */
 export const createSymlinks = createAsyncThunk(
   'skills/createSymlinks',
-  async (params: { skill: Skill; agentIds: AgentId[] }) => {
-    const { skill, agentIds } = params
+  async (params: {
+    skill: Skill
+    skillPath: AbsolutePath
+    agentIds: AgentId[]
+  }) => {
+    const { skill, skillPath, agentIds } = params
     const result = await window.electron.skills.createSymlinks({
       skillName: skill.name,
-      skillPath: skill.path,
+      skillPath,
       agentIds,
     })
     if (!result.success && result.created === 0) {
@@ -626,6 +605,24 @@ export const undoLastBulkDelete = createAsyncThunk(
   },
 )
 
+/**
+ * Find the skill of an open dialog in a new scan. `fetchSkills` calls it.
+ * @param items - Skills of the new scan.
+ * @param skill - Skill of the dialog, or null while it is closed.
+ * @returns The same skill with its slots of today, or the old one when it is gone.
+ * @example findFreshSkill(state.items, state.skillToCopy)
+ */
+function findFreshSkill(
+  items: readonly Skill[],
+  skill: Skill | null,
+): Skill | null {
+  return (
+    items.find(
+      ({ path, name }) => path === skill?.path && name === skill.name,
+    ) ?? skill
+  )
+}
+
 const skillsSlice = createSlice({
   name: 'skills',
   initialState,
@@ -676,51 +673,19 @@ const skillsSlice = createSlice({
     ) => {
       state.skillToUnlink = action.payload
     },
-    setSkillToAddSymlinks: (state, action: PayloadAction<Skill | null>) => {
-      state.skillToAddSymlinks = action.payload
-      state.selectedAddAgentIds = []
+    setSkillToSymlink: (state, action: PayloadAction<Skill | null>) => {
+      state.skillToSymlink = action.payload
     },
     setSkillToCopy: (state, action: PayloadAction<Skill | null>) => {
       state.skillToCopy = action.payload
-      state.selectedCopyAgentIds = []
-    },
-    /**
-     * Toggle one target agent in the CopyToAgentsModal selection.
-     */
-    toggleCopyAgentSelection: (state, action: PayloadAction<AgentId>) => {
-      const agentId = action.payload
-      const existingIndex = state.selectedCopyAgentIds.indexOf(agentId)
-      if (existingIndex === -1) {
-        state.selectedCopyAgentIds.push(agentId)
-        return
-      }
-      state.selectedCopyAgentIds.splice(existingIndex, 1)
-    },
-    /**
-     * Clear CopyToAgentsModal selection when the modal target changes or closes.
-     */
-    clearCopyAgentSelection: (state) => {
-      state.selectedCopyAgentIds = []
     },
     /**
      * Open/close the BulkCopyToAgentsModal (global-view multi-skill copy).
-     * The list header's "Copy to…" opens it; the modal dispatches false on
+     * The list header's "Copy…" opens it; the modal dispatches false on
      * dismiss/Cancel/completion. List selection is untouched (non-destructive).
      */
     setBulkCopyModalOpen: (state, action: PayloadAction<boolean>) => {
       state.bulkCopyModalOpen = action.payload
-    },
-    /**
-     * Toggle one target agent in the AddSymlinkModal selection.
-     */
-    toggleAddAgentSelection: (state, action: PayloadAction<AgentId>) => {
-      const agentId = action.payload
-      const existingIndex = state.selectedAddAgentIds.indexOf(agentId)
-      if (existingIndex === -1) {
-        state.selectedAddAgentIds.push(agentId)
-        return
-      }
-      state.selectedAddAgentIds.splice(existingIndex, 1)
     },
     /**
      * Toggle a single skill in `selectedSkillNames` and make it the anchor.
@@ -862,6 +827,10 @@ const skillsSlice = createSlice({
             state.inspectorTabOverride = null
           }
         }
+        // An open dialog shows at once which agents are taken by now. A skill that is
+        // gone stays, and the action says so.
+        state.skillToSymlink = findFreshSkill(state.items, state.skillToSymlink)
+        state.skillToCopy = findFreshSkill(state.items, state.skillToCopy)
         // A skill removed outside the app drops out on this refresh. Drop its
         // tick and anchor too, or the list header keeps counting it as hidden
         // by a filter. Reassign only on a change, so the selection keeps its
@@ -902,17 +871,15 @@ const skillsSlice = createSlice({
       })
       // Create symlinks
       .addCase(createSymlinks.pending, (state) => {
-        state.addingSymlinks = true
+        state.creatingSymlinks = true
       })
       .addCase(createSymlinks.fulfilled, (state) => {
-        state.addingSymlinks = false
-        state.skillToAddSymlinks = null
-        state.selectedAddAgentIds = []
+        state.creatingSymlinks = false
+        state.skillToSymlink = null
       })
-      .addCase(createSymlinks.rejected, (state, action) => {
-        state.addingSymlinks = false
-        /* v8 ignore next -- redux serializes thrown Errors with a message; the ?? fallback only fires for a hand-crafted rejected action lacking error.message */
-        state.error = action.error.message ?? 'Failed to create symlinks'
+      // The dialog stays open and says why; an `error` would replace the list behind it.
+      .addCase(createSymlinks.rejected, (state) => {
+        state.creatingSymlinks = false
       })
       // Copy to agents
       .addCase(copyToAgents.pending, (state) => {
@@ -921,14 +888,9 @@ const skillsSlice = createSlice({
       .addCase(copyToAgents.fulfilled, (state) => {
         state.copying = false
         state.skillToCopy = null
-        state.skillToAddSymlinks = null
-        state.selectedAddAgentIds = []
-        state.selectedCopyAgentIds = []
       })
-      .addCase(copyToAgents.rejected, (state, action) => {
+      .addCase(copyToAgents.rejected, (state) => {
         state.copying = false
-        /* v8 ignore next -- redux serializes thrown Errors with a message; the ?? fallback only fires for a hand-crafted rejected action lacking error.message */
-        state.error = action.error.message ?? 'Failed to copy skill'
       })
       // Bulk copy to agents (renderer fan-out over the copyToAgents IPC)
       .addCase(bulkCopyToAgents.pending, (state) => {
@@ -1078,11 +1040,8 @@ export const {
   selectPreviewFile,
   setInspectorTabOverride,
   setSkillToUnlink,
-  setSkillToAddSymlinks,
+  setSkillToSymlink,
   setSkillToCopy,
-  toggleCopyAgentSelection,
-  clearCopyAgentSelection,
-  toggleAddAgentSelection,
   toggleSelection,
   selectRange,
   selectAll,
@@ -1102,8 +1061,6 @@ export const selectSkillsError = (state: RootState): string | null =>
   state.skills.error
 export const selectSelectedSkillNames = (state: RootState): SkillName[] =>
   state.skills.selectedSkillNames
-export const selectSelectedCopyAgentIds = (state: RootState): AgentId[] =>
-  state.skills.selectedCopyAgentIds
 export const selectSelectionAnchor = (state: RootState): SkillName | null =>
   state.skills.selectionAnchor
 export const selectInFlightDeleteNames = (state: RootState): SkillName[] =>

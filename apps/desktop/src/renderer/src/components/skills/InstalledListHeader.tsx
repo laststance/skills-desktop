@@ -81,13 +81,13 @@ interface InstalledListHeaderProps {
    */
   agentDisplayName?: string
   /**
-   * Callback fired when the non-destructive "Copy to…" action is clicked.
+   * Callback fired when the non-destructive "Copy…" action is clicked.
    * MainContent opens the BulkCopyToAgentsModal. Only rendered in global view
    * (selectedAgentId === null); omit it to hide the button.
    */
   onCopyAction?: () => void
   /**
-   * When set, Copy to… renders disabled and the tooltip explains why. Used by
+   * When set, Copy… renders disabled and the tooltip explains why. Used by
    * source-view orphan mode, where every visible row is a dead symlink with no
    * real directory to copy from.
    */
@@ -101,7 +101,7 @@ interface InstalledListHeaderProps {
  * selection alone.
  *   - Rest (0 selected): the `Name` sort toggle and the visible-skill count.
  *   - Selected: `N selected`, the `+N hidden` / `+N not eligible` indicators
- *     (or the bulk progress), then Copy to… (global view), the primary
+ *     (or the bulk progress), then Copy… (global view), the primary
  *     Delete/Unlink action and Clear.
  * The row is a container: below a 30rem content width Copy turns icon-only and
  * the indicators keep their numbers but swap the `+` mark for a leading
@@ -121,7 +121,7 @@ interface InstalledListHeaderProps {
  *
  * @param onPrimaryAction - Callback when the user clicks Delete / Unlink
  * @param agentDisplayName - For the "Unlink from {agent}" label
- * @param onCopyAction - Opens the bulk copy modal; omit to hide Copy to…
+ * @param onCopyAction - Opens the bulk copy modal; omit to hide Copy…
  * @returns The list header row
  * @example
  * <InstalledListHeader onPrimaryAction={openConfirm} onCopyAction={openCopy} agentDisplayName="Cursor" />
@@ -486,7 +486,7 @@ interface SelectedHeaderContentProps {
  * The header's selected state: the selection summary on the left and the bulk
  * actions on the right. Every button is disabled while a bulk op settles.
  * @param props - Selected count, busy flag, and the header's action callbacks.
- * @returns Summary text plus the Copy to… / primary / Clear cluster.
+ * @returns Summary text plus the Copy… / primary / Clear cluster.
  * @example
  * <SelectedHeaderContent selectedCount={3} isBulkOpBusy={false} onPrimaryAction={openConfirm} />
  */
@@ -613,7 +613,7 @@ const SelectedHeaderContent = function SelectedHeaderContent({
                   className="shrink-0 @max-narrow:size-6 @max-narrow:px-0"
                 >
                   <Copy />
-                  <span className="@max-narrow:hidden">Copy to…</span>
+                  <span className="@max-narrow:hidden">Copy…</span>
                 </Button>
               </span>
             </TooltipTrigger>
@@ -625,7 +625,7 @@ const SelectedHeaderContent = function SelectedHeaderContent({
 
         <Tooltip>
           <TooltipTrigger asChild>
-            {/* span wrapper, as for Copy to…: disabled, the label is only the verb, so
+            {/* span wrapper, as for Copy…: disabled, the label is only the verb, so
                 the tooltip has to say why. */}
             <span
               className="flex min-w-0"

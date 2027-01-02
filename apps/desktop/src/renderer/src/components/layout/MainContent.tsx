@@ -31,7 +31,6 @@ import { SegmentedControl } from '@/renderer/src/components/shared/segmented-con
 import { SkillNameList } from '@/renderer/src/components/shared/SkillNameList'
 import { CleanupAgentDialog } from '@/renderer/src/components/sidebar/CleanupAgentDialog'
 import { SyncResultDialog } from '@/renderer/src/components/sidebar/SyncResultDialog'
-import { AddSymlinkModal } from '@/renderer/src/components/skills/AddSymlinkModal'
 import { BulkCopyToAgentsModal } from '@/renderer/src/components/skills/BulkCopyToAgentsModal'
 import { renderBulkDeleteDescription } from '@/renderer/src/components/skills/bulkDeleteCopy'
 import {
@@ -39,6 +38,7 @@ import {
   formatUnlinkSummary,
 } from '@/renderer/src/components/skills/bulkDeleteHelpers'
 import { CopyToAgentsModal } from '@/renderer/src/components/skills/CopyToAgentsModal'
+import { CreateSymlinkModal } from '@/renderer/src/components/skills/CreateSymlinkModal'
 import { InstalledListHeader } from '@/renderer/src/components/skills/InstalledListHeader'
 import { ProtectDialog } from '@/renderer/src/components/skills/ProtectDialog'
 import { ProtectionNotices } from '@/renderer/src/components/skills/ProtectionNotices'
@@ -1456,7 +1456,7 @@ export const MainContent = function MainContent(): React.ReactElement {
       }
 
       <UnlinkDialog />
-      <AddSymlinkModal />
+      <CreateSymlinkModal />
       <CopyToAgentsModal />
       <BulkCopyToAgentsModal />
       <SyncResultDialog />

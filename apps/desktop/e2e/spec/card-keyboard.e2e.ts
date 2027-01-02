@@ -18,7 +18,6 @@ test('the card buttons of an agent view work with the keys alone', async ({
   const unlink = card.getByRole('button', {
     name: 'Unlink azure-ai from Claude Code',
   })
-  const add = card.getByRole('button', { name: 'Add azure-ai to an agent' })
   const dialog = appWindow.getByRole('dialog')
 
   // Act
@@ -35,14 +34,9 @@ test('the card buttons of an agent view work with the keys alone', async ({
   // Assert
   await expect(checkbox).not.toBeChecked()
 
-  for (const { button, key } of [
-    { button: unlink, key: 'Enter' },
-    { button: unlink, key: 'Space' },
-    { button: add, key: 'Enter' },
-    { button: add, key: 'Space' },
-  ]) {
+  for (const key of ['Enter', 'Space']) {
     // Act
-    await button.focus()
+    await unlink.focus()
     await appWindow.keyboard.press(key)
 
     // Assert
@@ -54,6 +48,28 @@ test('the card buttons of an agent view work with the keys alone', async ({
 
     // Assert
     await expect(dialog).toHaveCount(0)
-    await expect(button).toBeFocused()
+    await expect(unlink).toBeFocused()
   }
+
+  // Act — the menu of the card has no button, so the keyboard opens it from any control
+  await unlink.focus()
+  await appWindow.keyboard.press('Shift+F10')
+
+  // Assert
+  await expect(
+    appWindow.getByRole('menuitem', { name: 'Create symlink…' }),
+  ).toBeFocused()
+
+  // Act
+  await appWindow.keyboard.press('Enter')
+
+  // Assert
+  await expect(dialog).toHaveAccessibleName('Create symlink')
+
+  // Act
+  await appWindow.keyboard.press('Escape')
+
+  // Assert
+  await expect(dialog).toHaveCount(0)
+  await expect(unlink).toBeFocused()
 })

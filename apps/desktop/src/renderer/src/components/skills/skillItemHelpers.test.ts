@@ -56,7 +56,7 @@ function makeSkill(
 
 describe('getSkillItemVisibility', () => {
   describe('global view (no agent selected)', () => {
-    test('keeps a shared source symlink visible without offering to delete or distribute its target', () => {
+    test('keeps a shared source symlink visible without offering to delete its target', () => {
       // Arrange
       const linked: SkillVisibilityInput = {
         ...makeSkill([]),
@@ -75,24 +75,22 @@ describe('getSkillItemVisibility', () => {
 
       // Assert
       expect(actions.showDeleteButton).toBe(false)
-      expect(actions.showAddButton).toBe(false)
     })
 
-    test('offers Delete and Add but no Unlink in the global view of a skill with no symlinks', () => {
+    test('offers Delete but no Unlink in the global view of a skill with no symlinks', () => {
       // Arrange — global view (no agent selected), skill with no symlinks.
       // Act
       const result = getSkillItemVisibility(null, makeSkill([]))
 
       // Assert
       expect(result.showDeleteButton).toBe(true)
-      expect(result.showAddButton).toBe(true)
       expect(result.showUnlinkButton).toBe(false)
       expect(result.isLinked).toBe(false)
       expect(result.selectedAgentSymlink).toBeNull()
       expect(result.selectedLocalSkillInfo).toBeNull()
     })
 
-    test('keeps Delete and Add (still no Unlink) in the global view even when symlinks exist', () => {
+    test('keeps Delete (still no Unlink) in the global view even when symlinks exist', () => {
       // Arrange — global view, skill with an existing symlink.
       const symlinks = [makeSymlink({ agentId: 'cursor' })]
 
@@ -101,48 +99,11 @@ describe('getSkillItemVisibility', () => {
 
       // Assert
       expect(result.showDeleteButton).toBe(true)
-      expect(result.showAddButton).toBe(true)
       expect(result.showUnlinkButton).toBe(false)
     })
   })
 
   describe('agent filtered view (agent selected)', () => {
-    test('hides both Delete and Add when the selected agent has no copy of the skill', () => {
-      // Arrange — an agent is selected but the skill has no symlinks for it.
-      // Act
-      const result = getSkillItemVisibility('cursor', makeSkill([]))
-
-      // Assert
-      expect(result.showDeleteButton).toBe(false)
-      expect(result.showAddButton).toBe(false)
-    })
-
-    test('offers Add when the selected agent already has a valid symlink', () => {
-      // Arrange — selected agent has a valid (non-local) symlink.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'valid', isLocal: false }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility('cursor', makeSkill(symlinks))
-
-      // Assert
-      expect(result.showAddButton).toBe(true)
-    })
-
-    test('offers Add when the selected agent has a local copy of the skill', () => {
-      // Arrange — selected agent has a local skill.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'valid', isLocal: true }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility('cursor', makeSkill(symlinks))
-
-      // Assert
-      expect(result.showAddButton).toBe(true)
-    })
-
     test('offers Unlink and marks the skill linked when the selected agent has a valid symlink', () => {
       // Arrange — selected agent has a valid (non-local) symlink.
       const symlinks = [
@@ -193,24 +154,6 @@ describe('getSkillItemVisibility', () => {
       // Assert
       expect(result.showUnlinkButton).toBe(false)
       expect(result.isLinked).toBe(false)
-    })
-
-    test('hides Add and Copy when the selected agent row is broken', () => {
-      // The source exists through another agent, but Cursor's visible row is a
-      // broken slot. Add/Copy would route through a generic source-copy flow
-      // instead of the reviewed cleanup path for this exact broken link.
-      // Arrange — selected agent broken, another agent valid.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'broken', isLocal: false }),
-        makeSymlink({ agentId: 'codex', status: 'valid', isLocal: false }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility('cursor', makeSkill(symlinks))
-
-      // Assert
-      expect(result.showAddButton).toBe(false)
-      expect(result.showCopyButton).toBe(false)
     })
 
     test('hides Unlink and exposes no selected symlink when the skill has none for the selected agent', () => {
@@ -317,92 +260,131 @@ describe('getSkillItemVisibility', () => {
       expect(result.isInaccessibleSkill).toBe(true)
       expect(result.selectedAgentSymlink).toBe(symlinks[0])
     })
-
-    test('hides Add and Copy for inaccessible symlinks so unverifiable targets cannot fan out', () => {
-      // Arrange — selected agent has an inaccessible symlink.
-      const symlinks = [
-        makeSymlink({
-          agentId: 'cursor',
-          status: 'inaccessible',
-          isLocal: false,
-        }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility('cursor', makeSkill(symlinks))
-
-      // Assert
-      expect(result.showAddButton).toBe(false)
-      expect(result.showCopyButton).toBe(false)
-      expect(result.isInaccessibleSkill).toBe(true)
-    })
   })
 
-  describe('showCopyButton', () => {
-    test('hides Copy in the global view since there is no single agent to copy from', () => {
-      // Arrange — global view (no agent selected) over a valid symlink.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'valid', isLocal: false }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility(null, makeSkill(symlinks))
-
-      // Assert
-      expect(result.showCopyButton).toBe(false)
+  describe('menu items', () => {
+    const linkedSource: Partial<SkillVisibilityInput> = {
+      filesystemIdentity: {
+        kind: 'symlink',
+        dev: 1,
+        ino: 2,
+        size: toFileSizeBytes(8),
+        ctimeMs: toUnixTimestampMs(0),
+        mtimeMs: toUnixTimestampMs(0),
+      },
+    }
+    const folder = makeSymlink({ agentId: 'cursor', isLocal: true })
+    const link = makeSymlink({ agentId: 'cursor' })
+    const brokenLink = makeSymlink({ agentId: 'cursor', status: 'broken' })
+    const inaccessibleLink = makeSymlink({
+      agentId: 'cursor',
+      status: 'inaccessible',
     })
 
-    test('hides Copy when the skill is symlinked for a different agent than the selected one', () => {
-      // Arrange — skill is valid for cursor, but codex is selected.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'valid', isLocal: false }),
-      ]
+    test.each<{
+      kind: string
+      view: AgentId | null
+      symlinks: SymlinkInfo[]
+      skill?: Partial<SkillVisibilityInput>
+      items: string[]
+    }>([
+      // Global view: the card is the shared folder.
+      {
+        kind: 'a shared folder',
+        view: null,
+        symlinks: [link],
+        items: ['Copy…', 'Create symlink…'],
+      },
+      {
+        kind: 'a shared folder no agent has',
+        view: null,
+        symlinks: [],
+        items: ['Copy…', 'Create symlink…'],
+      },
+      { kind: 'an orphan', view: null, symlinks: [brokenLink], items: [] },
+      {
+        kind: 'a linked source folder',
+        view: null,
+        symlinks: [],
+        skill: linkedSource,
+        items: [],
+      },
+      {
+        kind: 'an unreadable skill',
+        view: null,
+        symlinks: [],
+        skill: { isUnreadable: true },
+        items: [],
+      },
+      // Agent view: the card is what this agent has.
+      {
+        kind: 'a real folder',
+        view: 'cursor',
+        symlinks: [folder],
+        items: ['Copy…', 'Create symlink…'],
+      },
+      {
+        // The app offers no Unlink beside a linked source folder, so it must not make a link.
+        kind: 'a real folder beside a linked source folder of that name',
+        view: 'cursor',
+        symlinks: [folder],
+        skill: linkedSource,
+        items: ['Copy…'],
+      },
+      {
+        kind: 'a symlink',
+        view: 'cursor',
+        symlinks: [link],
+        items: ['Create symlink…'],
+      },
+      {
+        kind: 'a symlink to a linked source folder',
+        view: 'cursor',
+        symlinks: [link],
+        skill: linkedSource,
+        items: [],
+      },
+      {
+        kind: 'a symlink to an unreadable skill',
+        view: 'cursor',
+        symlinks: [link],
+        skill: { isUnreadable: true },
+        items: [],
+      },
+      {
+        kind: 'a broken symlink beside a working one of another agent',
+        view: 'cursor',
+        symlinks: [brokenLink, makeSymlink({ agentId: 'codex' })],
+        items: [],
+      },
+      {
+        kind: 'an inaccessible symlink',
+        view: 'cursor',
+        symlinks: [inaccessibleLink],
+        items: [],
+      },
+      {
+        kind: 'a skill that only another agent has',
+        view: 'codex',
+        symlinks: [folder],
+        items: [],
+      },
+    ])(
+      'offers $items for $kind in the view of $view',
+      ({ view, symlinks, skill, items }) => {
+        // Act
+        const { canCopy, canCreateSymlink } = getSkillItemVisibility(view, {
+          ...makeSkill(symlinks),
+          ...skill,
+        })
 
-      // Act
-      const result = getSkillItemVisibility('codex', makeSkill(symlinks))
-
-      // Assert
-      expect(result.showCopyButton).toBe(false)
-    })
-
-    test('offers Copy when the selected agent has a valid symlink to copy from', () => {
-      // Arrange — selected agent has a valid (non-local) symlink.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'valid', isLocal: false }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility('cursor', makeSkill(symlinks))
-
-      // Assert
-      expect(result.showCopyButton).toBe(true)
-    })
-
-    test('offers Copy when the selected agent has a local skill to copy from', () => {
-      // Arrange — selected agent has a local skill.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'valid', isLocal: true }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility('cursor', makeSkill(symlinks))
-
-      // Assert
-      expect(result.showCopyButton).toBe(true)
-    })
-
-    test('hides Copy when the selected agent has no copy of the skill at all', () => {
-      // Arrange — skill is valid for codex, but cursor is selected.
-      const symlinks = [
-        makeSymlink({ agentId: 'codex', status: 'valid', isLocal: false }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility('cursor', makeSkill(symlinks))
-
-      // Assert
-      expect(result.showCopyButton).toBe(false)
-    })
+        // Assert
+        expect([
+          ...(canCopy ? ['Copy…'] : []),
+          ...(canCreateSymlink ? ['Create symlink…'] : []),
+        ]).toEqual(items)
+      },
+    )
   })
 
   describe('showGStackBadge', () => {
@@ -603,80 +585,6 @@ describe('getSkillItemVisibility', () => {
       // Assert
       expect(result.showDeleteButton).toBe(true)
     })
-
-    test('keeps global Delete but still gates Add when a skill is explicitly marked orphan', () => {
-      // Arrange — valid symlink but the skill is force-flagged isOrphan: true.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'valid', isLocal: false }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility(
-        null,
-        makeSkill(symlinks, { isOrphan: true }),
-      )
-
-      // Assert
-      expect(result.showDeleteButton).toBe(true)
-      // …and the orphan override DOES still gate Add as designed.
-      expect(result.showAddButton).toBe(false)
-    })
-
-    test('hides Add for an orphan skill in the global view since there is no live source to link to', () => {
-      // Add (AddSymlinkModal / CopyToAgentsModal) requires a live source
-      // dir to symlink _to_; for orphans the source is gone.
-      // Arrange — orphan skill: broken symlinks on two agents, no live source.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'broken', isLocal: false }),
-        makeSymlink({ agentId: 'codex', status: 'broken', isLocal: false }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility(null, makeSkill(symlinks))
-
-      // Assert
-      expect(result.showAddButton).toBe(false)
-    })
-
-    test('hides Add, Unlink, and Copy for an orphan skill in the agent view', () => {
-      // Arrange — orphan skill: broken symlinks on two agents, no live source.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'broken', isLocal: false }),
-        makeSymlink({ agentId: 'codex', status: 'broken', isLocal: false }),
-      ]
-
-      // Act
-      const result = getSkillItemVisibility('cursor', makeSkill(symlinks))
-
-      // Assert
-      // Add stays gated: even though the broken cursor entry passes the
-      // `valid|broken` filter, there is no live source to symlink TO.
-      expect(result.showAddButton).toBe(false)
-      // Reviewed cleanup owns broken symlink removal.
-      expect(result.showUnlinkButton).toBe(false)
-      // Copy fans out from the live source skill — same reason Add is
-      // hidden, this must be hidden too. Without this assertion the
-      // context-menu Copy entry leaks through and lands the user in
-      // CopyToAgentsModal with no source to copy from.
-      expect(result.showCopyButton).toBe(false)
-    })
-
-    test('keeps Add available in both views for a non-orphan skill with valid symlinks', () => {
-      // Sanity check: the && !isOrphan term must NOT regress the
-      // happy path where Add was always available.
-      // Arrange — non-orphan skill with a single valid symlink.
-      const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'valid', isLocal: false }),
-      ]
-
-      // Act
-      const globalResult = getSkillItemVisibility(null, makeSkill(symlinks))
-      const agentResult = getSkillItemVisibility('cursor', makeSkill(symlinks))
-
-      // Assert
-      expect(globalResult.showAddButton).toBe(true)
-      expect(agentResult.showAddButton).toBe(true)
-    })
   })
 
   describe('regression: dual delete buttons', () => {
@@ -837,171 +745,29 @@ describe('getBulkIneligibilityReason', () => {
 })
 
 describe('getCardCornerSpaceClass', () => {
-  test('reserves the wide gutter so the Add control never overlaps a stacked bookmark + delete pair', () => {
-    // Arrange — global-view repo skill: the bookmark sits at right-7 and the
-    // delete X at right-0, two 28px buttons in a 56px stack. This is the exact
-    // state from the reported hover bug where "+ Add" slid under the bookmark.
-    const flags = {
-      showProtect: false,
-      showBookmark: true,
-      showUnlinkButton: false,
-      showDeleteButton: true,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert — 44px plus the card's 16px padding clears the 56px stack with a 4px gap.
-    expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
-  })
-
-  test('reserves the wide gutter when a bookmark stacks with the unlink button in agent view', () => {
-    // Arrange — agent view, valid symlink: bookmark + unlink X also stack to 56px.
-    const flags = {
-      showProtect: false,
-      showBookmark: true,
-      showUnlinkButton: true,
-      showDeleteButton: false,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert
-    expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
-  })
-
-  test('reserves a single-button gutter when only the bookmark shows', () => {
-    // Arrange — bookmarkable skill whose agent row is broken: no X button, so
-    // the bookmark sits alone at right-0 (one 28px overlay).
-    const flags = {
-      showProtect: false,
-      showBookmark: true,
-      showUnlinkButton: false,
-      showDeleteButton: false,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert — 16px plus the card's 16px padding clears one 28px button with a 4px gap.
-    expect(cornerSpaceClass).toBe('[--card-corner-space:1rem]')
-  })
-
-  test('reserves a single-button gutter when only an X button shows (non-bookmarkable skill)', () => {
-    // Arrange — local skill (no repo source → not bookmarkable) with an unlink X.
-    const flags = {
-      showProtect: false,
-      showBookmark: false,
-      showUnlinkButton: true,
-      showDeleteButton: false,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert
-    expect(cornerSpaceClass).toBe('[--card-corner-space:1rem]')
-  })
-
-  test('leaves the title line at full width when no overlay buttons render', () => {
-    // Arrange — no bookmark, no X (e.g. orphan row in agent view).
-    const flags = {
-      showProtect: false,
-      showBookmark: false,
-      showUnlinkButton: false,
-      showDeleteButton: false,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert — only the card's own padding is left.
-    expect(cornerSpaceClass).toBe('[--card-corner-space:0rem]')
-  })
-
-  test('reserves the widest gutter when the shield, bookmark, and delete buttons all show (three-button stack)', () => {
-    // Arrange — protected skill with a bookmark and a delete button: the production
-    // case where ProtectButton sits at right-14 and the stack reaches 84px.
-    const flags = {
-      showProtect: true,
-      showBookmark: true,
-      showUnlinkButton: false,
-      showDeleteButton: true,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert — 72px plus the card's 16px padding clears the full 84px stack.
-    expect(cornerSpaceClass).toBe('[--card-corner-space:4.5rem]')
-  })
-
-  test('reserves the widest gutter when shield, bookmark, and unlink all show', () => {
-    // Arrange — agent-view skill with shield + bookmark + unlink X.
-    const flags = {
-      showProtect: true,
-      showBookmark: true,
-      showUnlinkButton: true,
-      showDeleteButton: false,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert
-    expect(cornerSpaceClass).toBe('[--card-corner-space:4.5rem]')
-  })
-
-  test('reserves the two-button gutter when shield and bookmark show without an X', () => {
-    // Arrange — bookmarked source skill that has no X (e.g. broken agent row in
-    // install view but the user has protected it): shield + bookmark = two-button stack.
-    const flags = {
-      showProtect: true,
-      showBookmark: true,
-      showUnlinkButton: false,
-      showDeleteButton: false,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert — 44px plus the card's 16px padding clears the 56px two-button stack.
-    expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
-  })
-
-  test('reserves the two-button gutter when shield and an X show without a bookmark', () => {
-    // Arrange — non-bookmarkable skill (no source) with shield + delete X.
-    const flags = {
-      showProtect: true,
-      showBookmark: false,
-      showUnlinkButton: false,
-      showDeleteButton: true,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert
-    expect(cornerSpaceClass).toBe('[--card-corner-space:2.75rem]')
-  })
-
-  test('reserves a single-button gutter when only the shield shows', () => {
-    // Arrange — an agent-view row with no unlink action or bookmark keeps only
-    // the shield at right-0.
-    const flags = {
-      showProtect: true,
-      showBookmark: false,
-      showUnlinkButton: false,
-      showDeleteButton: false,
-    }
-
-    // Act
-    const cornerSpaceClass = getCardCornerSpaceClass(flags)
-
-    // Assert — 16px plus the card's 16px padding clears a single 28px button.
-    expect(cornerSpaceClass).toBe('[--card-corner-space:1rem]')
-  })
+  // Per button 28px, and 8px to the border plus 4px to the name; 16px of it are the
+  // padding every card has.
+  test.each([
+    { buttons: [true, true, true], space: '5rem' },
+    { buttons: [true, true, false], space: '3.25rem' },
+    { buttons: [true, false, true], space: '3.25rem' },
+    { buttons: [false, true, true], space: '3.25rem' },
+    { buttons: [true, false, false], space: '1.5rem' },
+    { buttons: [false, true, false], space: '1.5rem' },
+    { buttons: [false, false, true], space: '1.5rem' },
+    { buttons: [false, false, false], space: '0rem' },
+  ])(
+    'keeps the name clear of the corner: shield, bookmark and X shown as $buttons need $space',
+    ({
+      buttons: [showProtect = false, showBookmark = false, showRemove = false],
+      space,
+    }) => {
+      // Act + Assert
+      expect(
+        getCardCornerSpaceClass({ showProtect, showBookmark, showRemove }),
+      ).toBe(`[--card-corner-space:${space}]`)
+    },
+  )
 })
 
 describe('getCardClickIntent', () => {

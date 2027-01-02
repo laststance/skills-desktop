@@ -13,6 +13,21 @@ type DialogFocusHandlers = Required<
 /** The opener of a dialog that closed while the next one was already open. */
 let handedOnOpener: HTMLElement | null = null
 
+/** What a menu without a button of its own was opened from, see {@link setMenuOpener}. */
+const menuOpeners = new WeakMap<Element, HTMLElement>()
+
+/**
+ * Names the control a menu belongs to when it has no button. {@link SkillItem} opens
+ * its menu with Shift-F10 from any control of the card, and a dialog opened from an
+ * item has to give the focus back to that control.
+ * @param menu - The `role="menu"` element.
+ * @param opener - The control that had the focus.
+ * @example setMenuOpener(menuContent, bookmarkButton)
+ */
+export function setMenuOpener(menu: Element, opener: HTMLElement): void {
+  menuOpeners.set(menu, opener)
+}
+
 /**
  * Give the keyboard focus back to what opened a dialog. Radix does this only for
  * a `DialogTrigger`; a dialog opened from Redux has none and would leave the
@@ -59,17 +74,19 @@ export function useDialogFocusReturn(): DialogFocusHandlers {
  * @returns
  * - the Tree, for anything inside it: it owns the arrow keys
  * - the button of the menu, for a menu item: the menu is gone when the dialog closes
+ * - the control named with {@link setMenuOpener}, for a menu without a button
  * - null for `<body>`, for example when the dialog before this one just closed
  */
 function findOpener(active: Element | null): HTMLElement | null {
-  const menuButtonId = active
-    ?.closest('[role="menu"]')
-    ?.getAttribute('aria-labelledby')
+  const menu = active?.closest('[role="menu"]')
+  const menuButtonId = menu?.getAttribute('aria-labelledby')
+  const namedOpener = menu && menuOpeners.get(menu)
   // menuButtonId is string | null | undefined.
-  const opener = match(menuButtonId)
+  const buttonOpener = match(menuButtonId)
     .with(P.nullish, '', () => active)
     .with(P.string, (menuButtonId) => document.getElementById(menuButtonId))
     .exhaustive()
+  const opener = namedOpener ?? buttonOpener
   const target = opener?.closest('[role="tree"]') ?? opener
   return target instanceof HTMLElement && target !== document.body
     ? target
@@ -93,8 +110,12 @@ function takesFocus(element: HTMLElement): boolean {
   return document.activeElement === element
 }
 
-/** The second target: the list area is always there. */
-function focusMain(): void {
+/**
+ * Focus the list area, which is always there. For a dialog or a menu whose opener is
+ * gone or cannot take the focus.
+ * @example focusMain()
+ */
+export function focusMain(): void {
   document.getElementById('main-content')?.focus({ preventScroll: true })
 }
 

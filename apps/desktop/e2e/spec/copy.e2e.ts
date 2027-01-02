@@ -3,6 +3,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs'
@@ -56,7 +57,7 @@ const AZURE_AI_NAME = 'azure-ai'
  * Covers the `SKILLS_COPY_TO_AGENTS` IPC end-to-end.
  *
  * Drives the IPC directly (`window.electron.skills.copyToAgents`) instead of
- * walking the AddSymlinkModal because the modal interaction is already covered
+ * walking the CopyToAgentsModal because the modal interaction is already covered
  * by browser-mode unit tests; the value of an Electron E2E test here is the
  * IPC contract → main-process FS effect → renderer state propagation slice.
  *
@@ -67,8 +68,7 @@ const AZURE_AI_NAME = 'azure-ai'
  *   3. Renderer state (post-refresh `state.skills.items` reflects the new
  *      `valid` symlink for the target agent)
  *
- * UI-driven coverage of the modal interactions lives at the bottom of this
- * file (`copyToAgents UI-driven modal …`).
+ * The last test of this file takes the way through the menu and the dialog.
  */
 
 test('copying azure-ai to an unlinked agent makes that agent show it as installed', async ({
@@ -182,127 +182,43 @@ test('copying azure-ai to an unlinked agent makes that agent show it as installe
   ).toEqual([])
 })
 
-/**
- * Symlink-source branch of the IPC handler — when `sourcePath` itself is a
- * symlink, the handler must:
- *
- *   1. `readlink` to get the raw target.
- *   2. Resolve it against `dirname(sourcePath)` (so relative links don't get
- *      rooted at cwd).
- *   3. Validate the resolved target via `validatePath(... getAllowedBases())`.
- *   4. `fs.symlink(symlinkTarget, destPath)` — i.e., replicate the link, NOT
- *      copy the underlying directory tree.
- *
- * The existing top-of-file test exercises the directory branch via the source
- * dir at `~/.agents/skills/azure-ai`. Here we pass a per-agent symlink (e.g.,
- * `~/.codex/skills/azure-ai`) as `sourcePath` so the lstat lands on a symlink
- * and the alternate code path runs.
- *
- * KEY assertion is `lstat(targetLink).isSymbolicLink()` — a regression that
- * collapsed both branches into `fs.cp` would create a real directory at the
- * target instead of a symlink, and the test would catch it before the broken
- * "deleting the target deletes the source" UX shipped.
- */
-test('copying from an agent that has azure-ai linked re-links it without duplicating the files', async ({
+// protects=Create symlink from the menu of a linked card repeats the link of that agent;
+// fails_when=the new entry is a folder, a broken link, or a link to the link of the other agent;
+// no_claim=no link that leaves the skills folders, the integration test has that one.
+test('Create symlink on a linked card links another agent to the same folder', async ({
   appWindow,
   isolatedHome,
 }) => {
-  // Arrange — wait for the initial scan, then find a valid linked agent (the
-  // symlink source) and an unlinked agent (the target).
+  // Arrange
   await waitForInitialScan(appWindow)
-
-  const expectedSourceDir = join(
-    isolatedHome,
-    '.agents',
-    'skills',
-    AZURE_AI_NAME,
-  )
-
-  // Pick the first valid-and-non-local symlink as the source linkPath, and
-  // the first agent without the skill as the target.
-  const linkSelection = await getStoreState(appWindow, (state) => {
+  const target = await getStoreState(appWindow, (state) => {
     const root = state as RootState
     const azure = root.skills.items.find((skill) => skill.name === 'azure-ai')
-    const validLink = azure?.symlinks.find(
-      (symlink) => symlink.status === 'valid' && !symlink.isLocal,
-    )
-    const targetAgent = root.agents.items.find(
+    const agent = root.agents.items.find(
       ({ id }) => !azure?.symlinks.some(({ agentId }) => agentId === id),
     )
-    return {
-      sourceLinkPath: validLink?.linkPath ?? null,
-      sourceAgentId: validLink?.agentId ?? null,
-      targetLinkPath: targetAgent ? `${targetAgent.path}/azure-ai` : null,
-      targetAgentId: targetAgent?.id ?? null,
-    }
+    return agent ? { name: agent.name, path: agent.path } : null
   })
+  if (!target) throw new Error('Expected an agent without azure-ai')
+  await appWindow
+    .getByRole('button', { name: /^Filter skills by Claude Code/ })
+    .click()
 
-  expect(
-    linkSelection.sourceLinkPath,
-    'expected at least one agent with azure-ai linked — global-setup contract',
-  ).toBeTruthy()
-  expect(
-    linkSelection.targetLinkPath,
-    'expected at least one agent without azure-ai linked — global-setup contract',
-  ).toBeTruthy()
-  if (
-    !linkSelection.sourceLinkPath ||
-    !linkSelection.targetLinkPath ||
-    !linkSelection.targetAgentId
-  ) {
-    return
-  }
+  // Act
+  await appWindow
+    .locator('[data-skill-name="azure-ai"]')
+    .click({ button: 'right' })
+  await appWindow.getByRole('menuitem', { name: 'Create symlink…' }).click()
+  const dialog = appWindow.getByRole('dialog', { name: 'Create symlink' })
+  await dialog.getByRole('checkbox', { name: target.name, exact: true }).check()
+  await dialog.getByRole('button', { name: 'Create symlink' }).click()
 
-  // Sanity — the source we're about to feed to the IPC really is a symlink
-  // on disk. If global-setup ever switches to physical copies for these
-  // agents, this test must be revisited (the directory branch already has
-  // coverage above).
-  expect(lstatSync(linkSelection.sourceLinkPath).isSymbolicLink()).toBe(true)
-
-  await clearIpcEvents(appWindow)
-
-  // Act — copy using the source agent's symlink as the source path.
-  const ipcResult = await appWindow.evaluate(
-    async (args: {
-      skillName: string
-      sourcePath: string
-      targetAgentIds: string[]
-    }) => window.electron.skills.copyToAgents(args),
-    {
-      skillName: AZURE_AI_NAME,
-      sourcePath: linkSelection.sourceLinkPath,
-      targetAgentIds: [linkSelection.targetAgentId],
-    },
+  // Assert
+  await expect(appWindow.getByText('Created 1 symlink')).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  expect(readlinkSync(join(target.path, AZURE_AI_NAME))).toBe(
+    join(isolatedHome, '.agents', 'skills', AZURE_AI_NAME),
   )
-
-  // Assert — IPC reports one copy, the target is itself a symlink (not a copied
-  // directory) that resolves back to the universal source, and the store reads valid.
-  expect(ipcResult.success).toBe(true)
-  expect(ipcResult.copied).toBe(1)
-  expect(ipcResult.failures).toEqual([])
-
-  // FS — the target must be a symlink (NOT a directory). A regression that
-  // collapsed both branches into `fs.cp` would surface here as
-  // `isSymbolicLink() === false`.
-  expect(existsSync(linkSelection.targetLinkPath)).toBe(true)
-  const targetStat = lstatSync(linkSelection.targetLinkPath)
-  expect(targetStat.isSymbolicLink()).toBe(true)
-
-  // Realpath round-trip — the new symlink must canonicalize to the same
-  // location as the universal source dir. This confirms the readlink ->
-  // resolve(dirname, raw) -> fs.symlink(target, dest) chain produced a
-  // working link, not a dangling one.
-  expect(realpathSync.native(linkSelection.targetLinkPath)).toBe(
-    realpathSync.native(expectedSourceDir),
-  )
-
-  await refreshSkillsState(appWindow)
-  const refreshedStatus = await getRefreshedSymlinkStatus(
-    appWindow,
-    AZURE_AI_NAME,
-    linkSelection.targetAgentId,
-  )
-  expect(refreshedStatus).toBe('valid')
 })
 
 /**
@@ -429,122 +345,37 @@ test('copying to one occupied and one free agent skips the occupied one and stil
   )
 })
 
-/**
- * UI-driven coverage of `CopyToAgentsModal`. The earlier tests in this file
- * drive the IPC directly; this one walks the click path the user actually
- * takes:
- *
- *   1. Set `state.ui.selectedAgentId` so the modal can derive `sourcePath`
- *      from `skillToCopy.symlinks[selectedAgentId].linkPath`.
- *   2. Dispatch `skills/setSkillToCopy` with the azure-ai snapshot — this is
- *      what the right-click "Copy to…" menu item dispatches in production.
- *   3. Tick the target agent's checkbox by `aria-label` (mirrors the modal's
- *      `<Checkbox aria-label={agent.name} />`).
- *   4. Click the primary "Copy to N agents" button.
- *   5. Wait for `state.skills.copying === false` to know the IPC settled.
- *
- * The IPC contract is already covered above, so this test only verifies the
- * UI wiring: the modal must mount, the checkbox toggle must update Redux,
- * and the primary button must fire the `copyToAgents` thunk. Filesystem
- * existence is the simplest proxy that the whole click chain reached `fs.cp`.
- */
-test('the Copy to agents modal copies a skill to the agent whose checkbox is ticked', async ({
+// protects=Copy from the menu of a card in the global view puts a real folder in the agent;
+// fails_when=the menu or the dialog does not open there, or the agent gets a link;
+// no_claim=not the files inside, the tests above compare them.
+test('Copy on a card of the global view puts a folder of its own in the ticked agent', async ({
   appWindow,
 }) => {
-  // Arrange — wait for the scan, then locate a valid source agent plus an
-  // unlinked target agent (with its display name for the checkbox label).
+  // Arrange
   await waitForInitialScan(appWindow)
-
-  // Locate a valid source agent (provides linkPath the modal needs) plus a
-  // target agent without the skill (so the copy can succeed without colliding).
-  // Both agent ids and the target's display name are returned because the
-  // checkbox's aria-label is the human name (e.g., "Goose"), not the id.
-  const modalSelection = await getStoreState(appWindow, (state) => {
+  const target = await getStoreState(appWindow, (state) => {
     const root = state as RootState
     const azure = root.skills.items.find((skill) => skill.name === 'azure-ai')
-    const validSymlink = azure?.symlinks.find(
-      (symlink) => symlink.status === 'valid' && !symlink.isLocal,
-    )
-    const targetAgent = root.agents.items.find(
+    const agent = root.agents.items.find(
       ({ id }) => !azure?.symlinks.some(({ agentId }) => agentId === id),
     )
-    return {
-      sourceAgentId: validSymlink?.agentId ?? null,
-      targetAgentId: targetAgent?.id ?? null,
-      targetAgentName: targetAgent?.name ?? null,
-      targetLinkPath: targetAgent ? `${targetAgent.path}/azure-ai` : null,
-    }
+    return agent ? { name: agent.name, path: agent.path } : null
   })
+  if (!target) throw new Error('Expected an agent without azure-ai')
+  const copy = join(target.path, AZURE_AI_NAME)
+  expect(existsSync(copy)).toBe(false)
 
-  expect(modalSelection.sourceAgentId).toBeTruthy()
-  expect(modalSelection.targetAgentId).toBeTruthy()
-  expect(modalSelection.targetAgentName).toBeTruthy()
-  expect(modalSelection.targetLinkPath).toBeTruthy()
-  if (
-    !modalSelection.sourceAgentId ||
-    !modalSelection.targetAgentName ||
-    !modalSelection.targetLinkPath
-  ) {
-    return
-  }
-  const targetLinkPath = modalSelection.targetLinkPath
-
-  // Arrange — pre-condition the FS state. If a snapshot reset ever leaves stale
-  // bytes at this path, the post-click existence check would be a false
-  // positive — a "test passed" outcome that doesn't prove the click chain
-  // reached `fs.cp` at all. Asserting non-existence up front converts that mode
-  // into a loud failure right at the boundary.
-  expect(existsSync(targetLinkPath)).toBe(false)
-
-  // Act — drive Redux to open the modal, tick the target checkbox, click Copy.
-  // Drive Redux. `selectedAgentId` is set first because the modal's
-  // `targetAgents` memo depends on it; toggling order would briefly render
-  // an empty list. Action types are inlined string literals — these
-  // dispatches re-evaluate inside the renderer where slice-imported action
-  // creators are out of scope.
-  await appWindow.evaluate((sourceAgentId: string) => {
-    const store = window.__store__ ?? window.__store
-    store?.dispatch({ type: 'ui/selectAgent', payload: sourceAgentId })
-  }, modalSelection.sourceAgentId)
-
-  await appWindow.evaluate(() => {
-    const store = window.__store__ ?? window.__store
-    const state = store?.getState() as {
-      skills?: { items?: Array<{ name: string }> }
-    }
-    const azure = state?.skills?.items?.find(
-      (skill) => skill.name === 'azure-ai',
-    )
-    if (azure) {
-      store?.dispatch({ type: 'skills/setSkillToCopy', payload: azure })
-    }
-  })
-
-  // Modal mount — the DialogTitle text is the most stable signal that the
-  // dialog is open and rendered. Roles also work but the title is unique
-  // and more readable in failure output.
-  await appWindow.getByRole('heading', { name: 'Copy to agents' }).waitFor({
-    state: 'visible',
-    timeout: 5_000,
-  })
-
-  // Tick the target agent's checkbox. aria-label is the agent's display name.
+  // Act
   await appWindow
-    .getByRole('checkbox', { name: modalSelection.targetAgentName })
-    .check()
+    .locator('[data-skill-name="azure-ai"]')
+    .click({ button: 'right' })
+  await appWindow.getByRole('menuitem', { name: 'Copy…' }).click()
+  const dialog = appWindow.getByRole('dialog', { name: 'Copy to agents' })
+  await dialog.getByRole('checkbox', { name: target.name, exact: true }).check()
+  await dialog.getByRole('button', { name: 'Copy to 1 agent' }).click()
 
-  // Primary button label is dynamic ("Copy to 1 agent"). Match the prefix
-  // so the test stays robust to copy-tweaks of the count parenthetical.
-  await appWindow.getByRole('button', { name: /^Copy to \d+ agents?$/ }).click()
-
-  // Assert — the copied entry appears at the target link path.
-  // Poll the FS directly. `state.skills.copying` flips false on both initial
-  // mount AND fulfillment, so a Redux poll can pass before the click chain
-  // ever reaches `fs.cp` — masking a regression where the dispatch never
-  // fires. FS existence is the smallest signal the IPC handler completed
-  // end-to-end. The symlink-vs-directory contract is already covered by the
-  // local-copy variant above, so existence is enough here.
-  await expect
-    .poll(() => existsSync(targetLinkPath), { timeout: 10_000 })
-    .toBe(true)
+  // Assert
+  await expect(appWindow.getByText('Copied to 1 agent')).toBeVisible()
+  expect(lstatSync(copy).isDirectory()).toBe(true)
+  expect(existsSync(join(copy, 'SKILL.md'))).toBe(true)
 })
