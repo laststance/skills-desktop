@@ -153,6 +153,7 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
   const labelId = useId()
   const fieldRef = useRef<HTMLInputElement>(null)
   const rowsRef = useRef<HTMLDivElement>(null)
+  const isPressInFieldRef = useRef(false)
   const [query, setQuery] = useState('')
   const text = query.trim()
   const matchingRows = sourceFilter.dropdownRows.filter(({ source }) =>
@@ -218,6 +219,14 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
           if (event.target !== event.currentTarget || !fieldRef.current) return
           event.preventDefault()
           fieldRef.current.focus()
+        }}
+        // Radix clicks the item below the pointer on release, wherever the press began.
+        // A selection of text that ends over a row must not tick the row.
+        onPointerDownCapture={(event) => {
+          isPressInFieldRef.current = event.target === fieldRef.current
+        }}
+        onPointerUpCapture={(event) => {
+          if (isPressInFieldRef.current) event.stopPropagation()
         }}
         onEscapeKeyDown={(event) => {
           // With text in the field, the first Escape empties it.
@@ -298,10 +307,6 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
                     placeholder="Search repos"
                     value={query}
                     onChange={(event) => changeQuery(event.target.value)}
-                    // A selection of text that ends over a row must not click the row.
-                    onPointerDown={(event) =>
-                      event.currentTarget.setPointerCapture(event.pointerId)
-                    }
                     className="h-8 pl-7 text-sm"
                   />
                 </div>

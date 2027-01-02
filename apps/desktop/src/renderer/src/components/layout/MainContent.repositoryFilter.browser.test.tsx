@@ -536,6 +536,22 @@ describe('repository menu', () => {
     expect(store.getState().ui.selectedSources).toEqual([])
   })
 
+  test('the clear button in the field brings all rows back and leaves the focus there', async () => {
+    // Arrange
+    const { field } = await openWithFourSources()
+    await userEvent.keyboard('vercel')
+    await expect.poll(getRowNames).toHaveLength(1)
+    const { width, height } = field.element().getBoundingClientRect()
+
+    // Act: Chromium draws the button, it is no element of its own.
+    await field.click({ position: { x: width - 20, y: height / 2 } })
+
+    // Assert
+    await expect.element(field).toHaveValue('')
+    await expect.element(field).toHaveFocus()
+    await expect.poll(getRowNames).toHaveLength(4)
+  })
+
   test('after "Select all repos" turned itself off, the arrow keys go on from its place', async () => {
     // Arrange
     const { screen, field } = await openWithFourSources()
