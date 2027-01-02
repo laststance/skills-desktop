@@ -179,7 +179,7 @@ afterEach(() => {
 
 /**
  * Render SkillDetail on the Info tab with the smallest real Redux state shape.
- * @param selectedAgentId - Optional selected agent; when present, Location shows both source and symlink paths.
+ * @param selectedAgentId - Optional selected agent; when present, Location also shows what that agent has.
  * @param skill - Skill fixture rendered in the right detail panel.
  * @param options - Optional installed-agent rows and shell chrome for layout regressions.
  * @returns Render handle and Redux store.
@@ -311,6 +311,40 @@ describe('SkillDetail Info path copy', () => {
     // Assert
     expect(mockWriteText).toHaveBeenNthCalledWith(1, SOURCE_PATH)
     expect(mockWriteText).toHaveBeenNthCalledWith(2, CURSOR_PATH)
+  })
+
+  test('names the own copy of the selected agent a local folder beside the shared files', async () => {
+    // Arrange: Cursor has its own folder with this name, no link
+    const skill = makeSkill()
+    skill.symlinks = [
+      {
+        agentId: 'cursor',
+        agentName: 'Cursor',
+        status: 'valid',
+        linkPath: CURSOR_PATH,
+        isLocal: true,
+      },
+    ]
+
+    // Act
+    const { screen } = await renderSkillDetail('cursor', skill)
+
+    // Assert
+    await expect
+      .element(screen.getByText('Source Files', { exact: true }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('Local Folder', { exact: true }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('Symlink', { exact: true }))
+      .not.toBeInTheDocument()
+
+    // Act
+    await screen.getByRole('button', { name: 'Copy local folder path' }).click()
+
+    // Assert
+    expect(mockWriteText).toHaveBeenCalledWith(CURSOR_PATH)
   })
 
   test('toasts when copying the source path fails', async () => {
