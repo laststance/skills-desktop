@@ -111,19 +111,21 @@ export function getShownLayout(
 }
 
 /**
- * Turn a drop on the shown layout into the saved one. Of the layouts that look as
- * dropped in this Inspector it takes the one that changes the least, so a page that is
- * stacked only because the Inspector is narrow is side by side again in a wide one.
+ * Turn a drop on the shown layout into the saved one, so that a page that is stacked
+ * only because the Inspector is narrow is side by side again in a wide one.
+ *
+ * Several saved layouts can look as dropped in a narrow Inspector. It takes the lowest
+ * of them, which keeps the most widgets side by side, and of two equally low ones the
+ * one that changes fewer columns.
  * @param widgets - Widgets of one page in the 6 saved columns, before the move.
  * @param dropped - All widgets as react-grid-layout shows them after the drop.
  * @param movedId - The widget the user moved.
  * @param innerWidthPx - Width between the paddings of the Dashboard.
- * @returns The first of these that looks as dropped:
- * - The widgets as they were, when nothing on the screen changed.
- * - New rows, and a new column for the moved widget only.
- * - The saved columns with the widgets in the dropped order in them. Skill Stats goes
- *   below Symlink Health: in a wide Inspector they change sides.
- * - The columns of all widgets as shown.
+ * @returns
+ * - Nothing on the screen changed: the widgets as they were.
+ * - Usually: new rows, and a new column for the moved widget only.
+ * - Skill Stats goes below Symlink Health in a narrow Inspector: both change sides.
+ * - Nothing else looks as dropped: the columns of all widgets as shown.
  * @example moveWidget(widgets, dropped, coverage.id, 284)
  */
 export function moveWidget(
@@ -138,52 +140,63 @@ export function moveWidget(
       const spot = spotById.get(id)
       return spot?.x === x && spot.y === y
     })
-  const place = (takesColumn: (id: string) => boolean): WidgetInstance[] =>
+  if (looksAsDropped(widgets)) return widgets
+
+  const ordered = inReadingOrder(
     widgets.map((widget) => {
-      const spot = spotById.get(widget.id) ?? widget
-      return {
-        ...widget,
-        x: takesColumn(widget.id) ? spot.x : widget.x,
-        y: spot.y,
-      }
-    })
-  const asShown = place(() => true)
-  return (
-    [
-      widgets,
-      closeGaps(place((id) => id === movedId)),
-      refillColumns(widgets, inReadingOrder(asShown)),
-    ].find(looksAsDropped) ?? closeGaps(asShown)
+      const { x, y } = spotById.get(widget.id) ?? widget
+      return { ...widget, x, y }
+    }),
   )
+  const columnById = new Map(widgets.map(({ id, x }) => [id, x]))
+  const shownColumns = ordered.map(({ x }) => x)
+  const placeIn = (columns: readonly number[]): WidgetInstance[] =>
+    closeGaps(
+      ordered.map((widget, index) => ({
+        ...widget,
+        x: toGridColumnStart(columns[index] ?? widget.x),
+        y: toGridRowStart(index), // `closeGaps` makes real rows of the order
+      })),
+    )
+  const [lowest = placeIn(shownColumns)] = [
+    // The moved widget where it was dropped, the others where they were.
+    ordered.map(({ id, x }) =>
+      id === movedId ? x : (columnById.get(id) ?? x),
+    ),
+    // The places of the old order with the widgets of the new one in them.
+    getColumnsBeside(inReadingOrder(widgets), ordered),
+    inReadingOrder(widgets).map(({ x }) => x),
+  ]
+    .map(placeIn)
+    .filter(looksAsDropped)
+    .sort((a, b) => getHeight(a) - getHeight(b)) // equal ones keep their order
+  return lowest
+}
+
+/** Rows that a layout takes. */
+function getHeight(widgets: readonly WidgetInstance[]): number {
+  return Math.max(0, ...widgets.map(({ y, h }) => y + h))
 }
 
 /**
- * Put widgets in a new order into the columns that the old order had: what was side by
- * side and what was below each other stays so, with other widgets in it.
- * @param before - The same widgets before the move, in the 6 saved columns.
- * @param ordered - The widgets in their new order.
- * @example refillColumns([stats, health, coverage], [health, stats, coverage])
- * // Symlink Health on the left, Skill Stats on the right, Agent Coverage below
+ * Columns for widgets that take over the places of others: what was side by side stays
+ * so, also when the widget on the left is wider now.
+ * @param places - The widgets that had the places, in reading order.
+ * @param ordered - The widgets that get them, in their new order.
+ * @example
+ * // 2 and 4 columns wide at 0 and 2, now the wide one goes first
+ * getColumnsBeside([narrow, wide], [wide, narrow]) // => [0, 4]
  */
-function refillColumns(
-  before: readonly WidgetInstance[],
+function getColumnsBeside(
+  places: readonly WidgetInstance[],
   ordered: readonly WidgetInstance[],
-): WidgetInstance[] {
-  const places = inReadingOrder(before)
-  const refilled = ordered.reduce<WidgetInstance[]>((done, widget, index) => {
-    const x = places[index]?.x ?? 0
+): number[] {
+  return places.reduce<number[]>((columns, { x }, index) => {
     const placeBefore = places[index - 1]
-    const left = done.at(-1)
-    const isBeside =
-      placeBefore !== undefined && x >= placeBefore.x + placeBefore.w
-    // The widget on the left can be wider than the one before the move.
-    const start = isBeside && left ? Math.max(x, left.x + left.w) : x
-    return [
-      ...done,
-      { ...widget, x: toGridColumnStart(start), y: toGridRowStart(index) },
-    ]
+    const isBeside = placeBefore && x >= placeBefore.x + placeBefore.w
+    const endOfLeft = (columns.at(-1) ?? 0) + (ordered[index - 1]?.w ?? 0)
+    return [...columns, isBeside ? Math.max(x, endOfLeft) : x]
   }, [])
-  return closeGaps(refilled) // makes real rows of the order
 }
 
 /**

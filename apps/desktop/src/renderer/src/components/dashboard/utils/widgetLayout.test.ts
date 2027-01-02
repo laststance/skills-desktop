@@ -186,20 +186,51 @@ describe('moveWidget', () => {
     expect(places(saved)).toEqual(places(overview))
   })
 
-  test('swaps two widgets side by side when they change places in a narrow Inspector', () => {
-    // Act: Skill Stats goes below Symlink Health
+  test.each(['stats', 'health'])(
+    'swaps two widgets side by side when they change places in a narrow Inspector: the user drags %s',
+    (movedId) => {
+      // Act: Skill Stats goes below Symlink Health, or Symlink Health above it
+      const saved = moveWidget(
+        overview,
+        drop({ health: [0, 0], stats: [0, 3], coverage: [0, 6] }),
+        movedId,
+        284,
+      )
+
+      // Assert
+      expect(places(saved)).toEqual({
+        health: [0, 0, 3, 3],
+        stats: [3, 0, 3, 3],
+        coverage: [0, 3, 6, 3],
+      })
+    },
+  )
+
+  test('a swap above two widgets side by side keeps those two side by side', () => {
+    // Act: with Skill Stats in column 3, Bookmarks would rise above Agent Coverage
     const saved = moveWidget(
-      overview,
-      drop({ health: [0, 0], stats: [0, 3], coverage: [0, 6] }),
+      [
+        widget('stats', [0, 0, 2, 2]),
+        widget('health', [2, 0, 3, 3]),
+        widget('coverage', [0, 3, 3, 3]),
+        widget('bookmarks', [3, 3, 3, 2]),
+      ],
+      drop({
+        health: [0, 0],
+        stats: [0, 3],
+        coverage: [0, 5],
+        bookmarks: [0, 8],
+      }),
       'stats',
-      284,
+      240,
     )
 
     // Assert
     expect(places(saved)).toEqual({
       health: [0, 0, 3, 3],
-      stats: [3, 0, 3, 3],
-      coverage: [0, 3, 6, 3],
+      stats: [2, 3, 2, 2],
+      coverage: [0, 5, 3, 3],
+      bookmarks: [3, 5, 3, 2],
     })
   })
 
