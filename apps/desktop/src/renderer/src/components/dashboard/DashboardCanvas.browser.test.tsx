@@ -623,6 +623,54 @@ describe('DashboardCanvas', () => {
     },
   )
 
+  test.each([{ paneWidthPx: 448 }, { paneWidthPx: 500 }])(
+    'Symlink Health on the right gets as wide as a $paneWidthPx px Inspector although the screen ends there',
+    async ({ paneWidthPx }) => {
+      // Arrange
+      await page.viewport(1000, 900)
+      const { store } = await renderCanvas({
+        pages: [makeOverview()],
+        paneWidthPx,
+        isEditMode: true,
+      })
+      await expect.poll(() => getBox('Symlink Health').left).toBe(228)
+
+      // Act: to the last pixel of the Inspector
+      await dragTo(getCorner('Symlink Health'), { x: paneWidthPx - 1, y: 208 })
+
+      // Assert
+      expect(getSaved(store)).toEqual([
+        ['stats', 0, 0, 3, 3],
+        ['health', 0, 3, 6, 3],
+        ['coverage', 0, 6, 6, 3],
+      ])
+    },
+  )
+
+  test('a corner that stops before the edge of the Inspector fills only the columns up to there', async () => {
+    // Arrange
+    await page.viewport(1000, 900)
+    const { store } = await renderCanvas({
+      pages: [
+        makePage('Overview', [
+          makeWidget('stats', {
+            x: toGridColumnStart(2),
+            w: toGridColumnSpan(2),
+          }),
+        ]),
+      ],
+      paneWidthPx: 448,
+      isEditMode: true,
+    })
+    await expect.poll(() => getBox('Skill Stats').left).toBe(156)
+
+    // Act: the middle of the corner is 12px left of the edge at 436px
+    await dragTo(getCorner('Skill Stats'), { x: 424, y: 208 })
+
+    // Assert
+    expect(getSaved(store)).toEqual([['stats', 2, 0, 4, 3]])
+  })
+
   test('a new height of Agent Coverage in a narrow Inspector keeps it as wide as the Inspector', async () => {
     // Arrange
     await page.viewport(1000, 900)

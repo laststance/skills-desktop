@@ -5,7 +5,7 @@ import { match, P } from 'ts-pattern'
 import type { WidgetDefinition, WidgetInstance, WidgetSize } from './types'
 import { toGridColumnSpan, toGridRowSpan } from './types'
 import { cellSpanPx } from './utils/cellSpanPx'
-import { GRID_COLS } from './utils/gridConstants'
+import { GRID_COLS, MIN_WIDTH_PULL_PX } from './utils/gridConstants'
 import { getNearestSize, shownWidthPx } from './utils/widgetLayout'
 
 interface WidgetResizeHandleProps {
@@ -21,6 +21,8 @@ interface WidgetResizeHandleProps {
 interface Grip {
   startX: number
   startY: number
+  /** From the corner to the right edge of the Inspector. */
+  toEdgePx: number
   widget: WidgetInstance
   /** The size that is saved now. */
   size: WidgetSize
@@ -59,10 +61,15 @@ export const WidgetResizeHandle = function WidgetResizeHandle({
 
   const handlePointerDown = (event: React.PointerEvent): void => {
     if (event.button !== 0) return
-    event.currentTarget.setPointerCapture(event.pointerId)
+    const corner = event.currentTarget
+    corner.setPointerCapture(event.pointerId)
+    const scrollArea = corner.closest('[data-dashboard-scroll]')
     gripRef.current = {
       startX: event.clientX,
       startY: event.clientY,
+      toEdgePx:
+        (scrollArea?.getBoundingClientRect().right ?? Infinity) -
+        corner.getBoundingClientRect().right,
       widget,
       size: widget,
       resize: onResize,
@@ -72,11 +79,16 @@ export const WidgetResizeHandle = function WidgetResizeHandle({
   const handlePointerMove = (event: React.PointerEvent): void => {
     const grip = gripRef.current
     if (!grip) return
+    const pulledPx = event.clientX - grip.startX
+    // Past the edge means as wide as the Inspector. A widget on the right cannot be
+    // pulled that much wider: the screen ends there when the window is maximized.
+    const isPastEdge = pulledPx >= Math.max(grip.toEdgePx, MIN_WIDTH_PULL_PX)
     // Only the pointer counts, not scrolling: a page that gets shorter scrolls too, and
     // its last widget would shrink on and on.
     const corner = {
-      widthPx:
-        shownWidthPx(grip.widget.w, innerWidthPx) + event.clientX - grip.startX,
+      widthPx: isPastEdge
+        ? innerWidthPx
+        : shownWidthPx(grip.widget.w, innerWidthPx) + pulledPx,
       heightPx: cellSpanPx(grip.widget.h) + event.clientY - grip.startY,
     }
     resizeTo(grip, getNearestSize(corner, grip.widget, minSize, innerWidthPx))
