@@ -214,6 +214,7 @@ Skills can exist in two forms:
 - Agent sidebar shows counts: "3 linked, 1 local"
 - Skill list shows 🔗 prefix for symlinked skills (when agent selected)
 - Local skills appear without link indicator
+- In the Info tab, `Location` shows what the selected agent has beside the source files: `Symlink` or `Local folder`
 
 **Implementation:**
 

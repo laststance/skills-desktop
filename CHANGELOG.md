@@ -71,6 +71,7 @@
 ### Fixed
 
 - The Info tab no longer names a symlink that does not exist. It did when you opened a skill and then selected an agent without it.
+- The Info tab names a real folder of the selected agent `Local folder`. Before, it said `Symlink`, also when the agent had its own copy of a shared skill.
 - A link in `~/.agents/skills` whose folder is gone shows up under `Orphan` and in Symlink Health, and you can remove it there. Before, the app did not show such a link at all, and cleaning an orphan left it behind. The Info tab says where the link leads.
 - Every orphan in the list can be cleaned. Before, a folder without `SKILL.md` or a file with the same name in a skills folder stopped the cleanup each time.
 - Symlink Health no longer calls a working link broken when the link goes up from inside a linked folder, such as `current/../my-skill`. Before, the cleanup could remove it.
