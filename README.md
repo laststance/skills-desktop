@@ -27,6 +27,7 @@ Skills Desktop provides a GUI to manage and monitor the skills already on your M
 - **Symlink Status Visualization** - Valid (✓), Broken (◐), Inaccessible (!), Missing (○) indicators
 - **Skills in Columns** - List and Tree fill the window with up to four columns. Hide the Inspector on the right (⌃⌘I) to give its space to the skills
 - **Resizable Sidebar** - Drag its edge to read long agent names. Double-click the edge, or use View > Reset Sidebar Width, to go back
+- **Copy and Create symlink** - Right-click a skill to give it to other agents. See [Give a skill to another agent](#give-a-skill-to-another-agent)
 - **Protect** - Block deletion of the skills you wrote yourself, also from Terminal and AI agents, and keep backups of them. See [Protect your own skills](#protect-your-own-skills)
 - **Customizable Dashboard** - Widget-based home view with skill stats, symlink health, agent coverage, and bookmarks — drag, resize, and arrange across multiple pages
 - **54 Themes** - 34 OKLCH color themes (17 hues × light/dark) + 2 pure neutral + 18 tinted neutral
@@ -88,6 +89,15 @@ updates, SHA-pinned least-privilege Actions, and branch protection.
 In the skill list, click a skill’s bookmark button. Choose a category such as **Security**, or press Escape to leave it uncategorized. To find it again, filter **Bookmarks** in the sidebar by the category you chose and open the bookmark. Click the repository link to reopen its source. When the skill has no recorded repository, its details show **Local**. Click a saved card’s category button to rename, recolor, or create a category.
 
 Use **List / Tree** above the skill list to choose cards or an expandable hierarchy. Tree opens skill folders on demand. Select a file to preview it on the right, or use arrow keys to navigate and Enter to open. While the panel on the right is hidden, skills and files open in a dialog instead. Space selects an eligible skill for bulk actions; files and folders never become delete targets. **Collapse all** closes the hierarchy without reloading it. Search and agent/source filters work in either view, and the view choice survives restart.
+
+## Give a skill to another agent
+
+Right-click a skill card, or open the `…` menu of a row in the Tree view:
+
+- **Create symlink…** links the agents you tick to the folder of the skill. All of them see every change.
+- **Copy…** puts a folder of its own in each agent you tick. Later changes to one do not reach the others.
+
+Shift-F10 opens the menu of a card from the keyboard, while a button of the card has the focus. In the view of an agent, both use what this agent has. A skill that the agent only links offers **Create symlink…** alone, and it leads to the same folder as the link of the agent. An orphan, a link that cannot be followed, a skill that cannot be read and a source folder that is itself a symlink have no menu. Nothing that an agent already has is written over.
 
 ## Protect your own skills
 

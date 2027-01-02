@@ -319,6 +319,8 @@ Each skill displays:
 | View skill details      | ✅ Done | -                                                                                                                          |
 | View symlink status     | ✅ Done | -                                                                                                                          |
 | Search installed skills | ✅ Done | Name, repository or description                                                                                            |
+| Create symlink          | ✅ Done | Menu of a card or Tree row. Links to the folder, or to the target of the agent's own link, also outside the skills folders |
+| Copy                    | ✅ Done | Same menu, and the list header for several skills. Real folders only; a copy appears whole or not at all                   |
 | Delete skill            | ✅ Done | Delete button and bulk-delete move reviewed CLI-managed/plain skills to app trash with undo                                |
 | Repair broken symlinks  | ✅ Done | Dashboard Symlink Health cleanup reviews and removes safe orphan/broken symlink issues without deleting live source skills |
 
