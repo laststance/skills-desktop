@@ -140,6 +140,7 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
   const narrowLabel = getNarrowRepoLabel(sourceFilter)
   const labelId = useId()
   const fieldRef = useRef<HTMLInputElement>(null)
+  const rowsRef = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
   const text = query.trim()
   const matchingRows = sourceFilter.dropdownRows.filter(({ source }) =>
@@ -272,7 +273,11 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
                     aria-label="Search repositories"
                     placeholder="Search repos"
                     value={query}
-                    onChange={(event) => setQuery(event.target.value)}
+                    onChange={(event) => {
+                      setQuery(event.target.value)
+                      // Rows that were scrolled would hide the first match.
+                      rowsRef.current?.scrollTo({ top: 0 })
+                    }}
                     className="h-8 pl-7 text-sm"
                   />
                 </div>
@@ -286,6 +291,7 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
                 )}
                 {matchingRows.length > 0 && (
                   <DropdownMenuGroup
+                    ref={rowsRef}
                     role="menu"
                     aria-label="Repositories"
                     className="min-h-0 overflow-y-auto"

@@ -466,6 +466,31 @@ describe('repository menu', () => {
     }
   })
 
+  test('typing at the end of a long list shows the matches from the first one', async () => {
+    // Arrange
+    const { screen } = await renderPane(
+      Array.from({ length: 40 }, (_, index) =>
+        makeSkill(
+          `skill-${index}`,
+          `owner-${String(index).padStart(2, '0')}/repo`,
+        ),
+      ),
+    )
+    await screen
+      .getByRole('button', { name: 'Filter by source repository' })
+      .click()
+    await userEvent.keyboard('{Enter}{End}')
+    const rows = screen.getByRole('menu', { name: 'Repositories' })
+    await expect.poll(() => rows.element().scrollTop).toBeGreaterThan(0)
+
+    // Act: every row matches, more than fit.
+    await userEvent.keyboard('owner-')
+
+    // Assert
+    await expect.element(screen.getByRole('searchbox')).toHaveValue('owner-')
+    await expect.poll(() => rows.element().scrollTop).toBe(0)
+  })
+
   test('"Select all repos" is unavailable in Exclude, where it would hide every repository', async () => {
     // Arrange
     const { screen, store, ui } = await renderPane([
