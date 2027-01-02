@@ -3,7 +3,6 @@ import { constants as fileFlags, promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
 
 import { app } from 'electron'
-import sharp from 'sharp'
 import { match, P } from 'ts-pattern'
 
 import {
@@ -136,6 +135,16 @@ function uploadDirectory(uploadId: BackgroundUploadId): AbsolutePath {
       BackgroundUploadIdSchema.parse(uploadId),
     ),
   )
+}
+
+/**
+ * Loads `sharp` when the first image needs it, not at launch: it brings a native
+ * library of 17 MB, and without a background picture nobody uses it.
+ * @returns The function of the module.
+ * @example const sharp = await loadSharp()
+ */
+async function loadSharp() {
+  return (await import('sharp')).default
 }
 
 /** Serializes image work for imports/crops while a failed job leaves subsequent work usable.
@@ -314,6 +323,7 @@ async function validateBackgroundImage(
   requireMinimumSize = true,
 ): Promise<Pick<BackgroundUpload, 'width' | 'height' | 'format'>> {
   const format = staticImageFormat(bytes)
+  const sharp = await loadSharp()
   try {
     const decoder = sharp(bytes, {
       failOn: 'warning',
@@ -396,6 +406,7 @@ async function imageDescriptor(
   longEdge: number,
 ): Promise<BackgroundImageDescriptor> {
   const bytes = await readBoundedImage(path)
+  const sharp = await loadSharp()
   const metadata = await sharp(bytes, {
     failOn: 'warning',
     limitInputPixels: longEdge * longEdge,
@@ -429,6 +440,7 @@ async function writePreview(
   longEdge: number,
   quality: number,
 ): Promise<BackgroundImageDescriptor> {
+  const sharp = await loadSharp()
   await sharp(bytes, {
     failOn: 'warning',
     limitInputPixels: BACKGROUND_MAX_UPLOAD_PIXELS,
@@ -862,6 +874,7 @@ export async function getBackgroundPreview(
               .with(P.nonNullable, async (cached) => cached)
               .with(undefined, async () => {
                 const bytes = await readBoundedImage(input.path)
+                const sharp = await loadSharp()
                 const { data, info } = await sharp(bytes, {
                   failOn: 'warning',
                   limitInputPixels: BACKGROUND_MAX_UPLOAD_PIXELS,
@@ -954,6 +967,7 @@ export async function prepareBackgroundDisplay(
             mode: BACKGROUND_DIRECTORY_MODE,
           })
           const { left, top, width, height } = pixels
+          const sharp = await loadSharp()
           await sharp(bytes, {
             failOn: 'warning',
             limitInputPixels: BACKGROUND_MAX_UPLOAD_PIXELS,
