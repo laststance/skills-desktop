@@ -15,6 +15,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
 
 import { _electron, expect } from '@playwright/test'
+import { parse } from 'yaml'
 
 const execFileAsync = promisify(execFile)
 const APPLY_TIMEOUT_MS = 30_000
@@ -22,6 +23,22 @@ const CSP_IMAGE_PROBE_URL =
   'https://images.unsplash.com/photo-csp-fixture?ixid=fixture'
 const CSP_RPC_PROBE_URL =
   'https://skills-desktop.vercel.app/api/rpc/unsplash/search'
+
+/** Reads which packages the app ships whole, so that list lives in one file.
+ * {@link verifyBundle} compares the archive with it.
+ * @returns {Promise<string[]>} Folder names in `node_modules`, a scope counts as one.
+ * @example await readShippedPackages() // => ['sharp', '@img', 'detect-libc', 'semver']
+ */
+async function readShippedPackages() {
+  const config = join(import.meta.dirname, '../electron-builder.yml')
+  const { files } = parse(await readFile(config, 'utf8'))
+  const names = files.flatMap(
+    (pattern) =>
+      /^node_modules\/\{(.+)\}\/\*\*$/.exec(pattern)?.[1].split(',') ?? [],
+  )
+  assert.ok(names.length > 0, `No shipped packages found in ${config}`)
+  return names
+}
 
 /** Probes actual packaged document CSP while substituting only HTTP fixture bytes; {@link verifyBundle} checks both windows.
  * @param {import('playwright').Page} rendererPage - Real packaged Main or Settings renderer, without CSP bypass.
@@ -280,21 +297,29 @@ async function verifyBundle(requestedBundle) {
       'out',
       'package.json',
     ])
+    const shippedPackages = await readShippedPackages()
     // Sharp loads lazily, so a dependency that did not ship breaks only the backgrounds.
     for (const name of ['sharp', ...sharpDependencies])
       assert.ok(
-        moduleFiles.includes(`${name}/package.json`),
+        shippedPackages.includes(name.split('/')[0]) &&
+          moduleFiles.includes(`${name}/package.json`),
         `${name} is missing in app.asar: add it under files in electron-builder.yml`,
       )
-    // 88 MB of packages shipped that are bundled into `out/`. Only their licenses stay.
+    // 88 MB of packages shipped that are bundled into `out/`. Only their notices stay.
     const bundledAgain = moduleFiles.filter(
       (file) =>
-        !/^(sharp|@img|detect-libc|semver)\//.test(file) &&
-        !/^(licen[cs]e|notice|copyrightnotice|copying)/i.test(basename(file)),
+        !shippedPackages.includes(file.split('/')[0]) &&
+        !/^(licen[cs]e|notice|copyrightnotice|copying|package\.json$)/i.test(
+          basename(file),
+        ),
     )
     assert.deepEqual(bundledAgain, [])
-    // Vite's own license list leaves out NOTICE files, so the real files have to ship.
-    for (const file of ['react-dom/LICENSE', '@pierre/trees/NOTICE.md'])
+    // One package of each kind: a license, a notice beside it, and only a manifest.
+    for (const file of [
+      'react-dom/LICENSE',
+      '@pierre/trees/NOTICE.md',
+      'lazy-val/package.json',
+    ])
       assert.ok(moduleFiles.includes(file), `${file} is missing in app.asar`)
     assert.deepEqual(identity.decoded, {
       width: 1920,
