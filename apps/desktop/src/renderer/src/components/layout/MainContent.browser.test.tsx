@@ -923,13 +923,14 @@ describe('MainContent keyboard shortcuts (Esc)', () => {
     await screen
       .getByRole('button', { name: /Filter by source repository/i })
       .click()
-    await expect.element(screen.getByRole('menu')).toBeVisible()
+    const menu = screen.getByRole('dialog', { name: 'Source repository' })
+    await expect.element(menu).toBeVisible()
 
     // Act — a real keypress, so React closes the menu before our listener runs
     await userEvent.keyboard('{Escape}')
 
     // Assert
-    await expect.element(screen.getByRole('menu')).not.toBeInTheDocument()
+    await expect.element(menu).not.toBeInTheDocument()
     expect(store.getState().skills.selectedSkillNames).toEqual(['alpha'])
   })
 
