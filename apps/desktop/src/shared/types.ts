@@ -523,7 +523,11 @@ export interface Skill {
   filesystemIdentity?: FilesystemEntryIdentity
   /** Number of agents this skill is symlinked to (valid symlinks only). @example 3 */
   symlinkCount: SymlinkCount
-  /** Per-agent symlink status entries */
+  /**
+   * One entry per agent that has something under this name, in the order of `AGENTS`.
+   * An agent without an entry does not have the skill. Empty entries used to come along
+   * and were 90% of the data that the window waited for.
+   */
   symlinks: SymlinkInfo[]
   /**
    * The link of this name in `~/.agents/skills/` itself, when its target is gone.
@@ -538,7 +542,7 @@ export interface Skill {
    */
   isSource: boolean
   /**
-   * `true` when every entry in `symlinks` is broken/missing AND no real local
+   * `true` when every entry in `symlinks` is broken AND no real local
    * folder exists for the skill — i.e. the skill is gone but links to it are left,
    * in agent folders or in `~/.agents/skills/`. Set by `scanOrphanSymlinks`; the
    * renderer reads it to gate delete/unlink buttons (see issue #127, cleanup flow #71).
@@ -658,8 +662,8 @@ export type RemoveEmptyAgentFolderResult =
   { success: true; deleted: boolean } | { success: false; error: string }
 
 /**
- * Symlink status between a skill source and an agent's skills directory.
- * Each skill has one SymlinkInfo per agent, describing the link state.
+ * What one agent has under the name of a skill: a link or a real folder.
+ * Agents that have nothing get no SymlinkInfo, see `Skill.symlinks`.
  * @example
  * {
  *   agentId: 'cursor',
@@ -675,12 +679,11 @@ export interface SymlinkInfo {
   agentId: AgentId
   /** Agent display name. @example "Cursor" */
   agentName: AgentName
-  /** Current symlink state: valid, broken, inaccessible, or missing. */
-  status: SymlinkStatus
+  /** Current state: valid, broken or inaccessible. */
+  status: Exclude<SymlinkStatus, 'missing'>
   /**
-   * Where the symlink points to (skill source directory). Omitted when no
-   * symlink exists for this agent (`status === 'missing'`) or the entry is a
-   * real local folder (`isLocal === true`) — both have no target to record.
+   * Where the symlink points to (skill source directory). Omitted when the entry
+   * is a real local folder (`isLocal === true`), which has no target to record.
    * Inaccessible symlinks still record their target when `readlink` succeeds.
    * @example "/Users/me/.agents/skills/tdd-workflow"
    */
@@ -697,8 +700,7 @@ export interface SymlinkInfo {
    * gstack-managed sibling skills whose `SKILL.md` points into
    * `~/.<agent>/skills/gstack/<name>/SKILL.md`). Per-agent so the badge does
    * not bleed across agents that share a skill name (cross-agent spoofing).
-   * `undefined` when the slot is a symlink, missing, or its `SKILL.md` is a
-   * regular file.
+   * `undefined` when the slot is a symlink or its `SKILL.md` is a regular file.
    * @example "/Users/me/.claude/skills/gstack/ship/SKILL.md"
    */
   skillMdSymlinkTarget?: AbsolutePath

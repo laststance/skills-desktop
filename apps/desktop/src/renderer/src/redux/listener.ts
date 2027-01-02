@@ -307,10 +307,7 @@ function isSameBulkTarget(
     agentId: AgentId | null = null,
   ): ReviewedEntry[] =>
     skill.symlinks
-      .filter(
-        (link) =>
-          link.status !== 'missing' && (!agentId || link.agentId === agentId),
-      )
+      .filter((link) => !agentId || link.agentId === agentId)
       .map((link) => ({
         path: link.linkPath,
         targetPath: link.targetPath,

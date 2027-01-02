@@ -44,7 +44,7 @@ const filterOrphanNamesByAgent = (
         isOrphan: boolean
         symlinks: Array<{
           agentId: string
-          status: 'valid' | 'broken' | 'missing'
+          status: 'valid' | 'broken'
           isLocal: boolean
         }>
       }>

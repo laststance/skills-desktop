@@ -4712,8 +4712,8 @@ describe('MainContent bulk confirm cancellation', () => {
 
 describe('MainContent source-view Orphan toggle', () => {
   // Mirrors the row shape scanOrphanSymlinks emits: `path` is the dead
-  // agent-side link (no source dir exists), every agent slot is 'missing'
-  // except the broken ones.
+  // agent-side link (no source dir exists), and only the agents with a broken
+  // link have a slot.
   const orphanSkillFixture: Skill = {
     name: toSkillName('abandoned'),
     description: 'Orphan symlink — source skill no longer exists',

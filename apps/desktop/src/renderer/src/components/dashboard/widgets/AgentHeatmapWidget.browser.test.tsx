@@ -10,7 +10,6 @@ import type {
   AgentName,
   Skill,
   SymlinkInfo,
-  SymlinkStatus,
 } from '@/shared/types'
 import {
   toAbsolutePath,
@@ -41,13 +40,13 @@ function makeAgent(id: AgentId, name: AgentName, exists: boolean): Agent {
  * Build a SymlinkInfo fixture for one (skill × agent) slot.
  * @param agentId - Owning agent id.
  * @param agentName - Owning agent display name (appears in the cell label).
- * @param status - valid / broken / missing.
+ * @param status - valid / broken / inaccessible.
  * @param isLocal - True when the slot is a real local folder, not a symlink.
  */
 function makeSymlink(
   agentId: AgentId,
   agentName: AgentName,
-  status: SymlinkStatus,
+  status: SymlinkInfo['status'],
   isLocal = false,
 ): SymlinkInfo {
   return {

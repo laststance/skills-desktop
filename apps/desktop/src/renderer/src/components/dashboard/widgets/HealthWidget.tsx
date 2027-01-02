@@ -25,7 +25,6 @@ interface HealthTotals {
   valid: SymlinkCount
   broken: SymlinkCount
   inaccessible: SymlinkCount
-  missing: SymlinkCount
 }
 
 /**
@@ -35,14 +34,13 @@ interface HealthTotals {
  * @returns totals across every symlink entry
  * @example
  * tallySymlinks([{symlinks:[{status:'valid'},{status:'broken'}]}])
- * // => { valid: 1, broken: 1, inaccessible: 0, missing: 0 }
+ * // => { valid: 1, broken: 1, inaccessible: 0 }
  */
 function tallySymlinks(skills: readonly Skill[]): HealthTotals {
   const totals: HealthTotals = {
     valid: toSymlinkCount(0),
     broken: toSymlinkCount(0),
     inaccessible: toSymlinkCount(0),
-    missing: toSymlinkCount(0),
   }
   for (const skill of skills) {
     for (const link of skill.symlinks) {
@@ -62,7 +60,7 @@ function tallySymlinks(skills: readonly Skill[]): HealthTotals {
  * Formats valid-link health so a remaining issue never presents as perfect.
  * @param totals - Link totals counted from the current skill inventory.
  * @returns Display label, or null when there are no attempted links.
- * @example healthPercentLabel({valid:999, broken:1, inaccessible:0, missing:0}) // => '99.9%'
+ * @example healthPercentLabel({valid:999, broken:1, inaccessible:0}) // => '99.9%'
  */
 function healthPercentLabel(totals: HealthTotals): string | null {
   const attempted = totals.valid + totals.broken + totals.inaccessible

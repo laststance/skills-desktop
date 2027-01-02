@@ -361,6 +361,29 @@ describe('SkillDetail Info path copy', () => {
       .toMatchTextContent(/Inaccessible:\s*1/)
   })
 
+  test('Info names every installed agent and says which ones do not have the skill', async () => {
+    // Arrange: Cursor has the skill, Codex is installed without it, Amp is not
+    // installed. The agents come sorted by name, as from `scanAgents`.
+    const agents = [
+      makeAgent({ id: 'amp', name: 'Amp', exists: false }),
+      makeAgent({ id: 'codex', name: 'Codex' }),
+      makeAgent(),
+    ]
+
+    // Act
+    const { screen } = await renderSkillDetail(null, makeSkill(), { agents })
+
+    // Assert: in the order of AGENT_DEFINITIONS, like the badges of the card.
+    await expect.element(screen.getByText('Codex')).toBeVisible()
+    const list = screen
+      .getByRole('heading', { name: 'Symlink Status' })
+      .element().nextElementSibling
+    expect([...(list?.children ?? [])].map((row) => row.textContent)).toEqual([
+      'Cursorvalid',
+      'Codexmissing',
+    ])
+  })
+
   test('keeps Location above Symlink Status and visible at scrollTop 0 when Info overflows', async () => {
     // Arrange — Location sits above Symlink Status; a long status list still
     // overflows the fixed-height shell so chrome clipping stays regression-covered.

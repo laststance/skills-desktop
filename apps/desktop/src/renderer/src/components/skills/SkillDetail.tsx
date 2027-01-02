@@ -15,20 +15,28 @@ import { setInspectorTabOverride } from '@/renderer/src/redux/slices/skillsSlice
 import type { LocationViewModel } from '@/renderer/src/utils/getLocationViewModel'
 import { getLocationViewModel } from '@/renderer/src/utils/getLocationViewModel'
 import {
+  AGENT_DEFINITIONS,
   COPIED_FEEDBACK_DURATION_MS,
   SOURCE_FOLDER_LABEL,
 } from '@/shared/constants'
 import type { Settings } from '@/shared/settings'
 import type {
   AbsolutePath,
+  Agent,
   Skill,
   SymlinkCount,
-  SymlinkInfo,
+  SymlinkStatus as SkillLinkStatus,
 } from '@/shared/types'
 import { toSymlinkCount } from '@/shared/types'
 
 import { CodePreview } from './CodePreview'
 import { SourceLink } from './SourceLink'
+
+/** One line of the list `Symlink Status` in {@link InfoView}. */
+interface AgentSkillStatus extends Pick<Agent, 'id' | 'name'> {
+  /** `missing` when the agent does not have the skill. */
+  status: SkillLinkStatus
+}
 
 interface SkillDetailProps {
   skill: Skill
@@ -64,23 +72,30 @@ export const SkillDetail = function SkillDetail({
     updateSettings({ defaultSkillTab: nextTab })
   }
 
-  // Filter symlinks to only show detected agents (exists: true)
-  const detectedAgentIds = new Set(
-    agents.filter((a) => a.exists).map((a) => a.id),
+  // Every installed agent, also those without the skill: they have no slot.
+  const installedIds = new Set(
+    agents.filter(({ exists }) => exists).map(({ id }) => id),
   )
-  const filteredSymlinks = skill.symlinks.filter((s) =>
-    detectedAgentIds.has(s.agentId),
+  const statusByAgent = new Map(
+    skill.symlinks.map(({ agentId, status }) => [agentId, status]),
   )
+  const installedAgents = AGENT_DEFINITIONS.filter(({ id }) =>
+    installedIds.has(id),
+  ).map(({ id, name }): AgentSkillStatus => ({
+    id,
+    name,
+    status: statusByAgent.get(id) ?? 'missing',
+  }))
 
   const locationView = getLocationViewModel(skill, selectedAgentId)
 
-  const validCount = filteredSymlinks.filter((s) => s.status === 'valid').length
+  const validCount = installedAgents.filter((a) => a.status === 'valid').length
   // The broken link in the source folder counts too, although no agent has it.
   const brokenCount =
-    filteredSymlinks.filter((s) => s.status === 'broken').length +
+    installedAgents.filter((a) => a.status === 'broken').length +
     (skill.brokenSourceLink ? 1 : 0)
-  const inaccessibleCount = filteredSymlinks.filter(
-    (s) => s.status === 'inaccessible',
+  const inaccessibleCount = installedAgents.filter(
+    (a) => a.status === 'inaccessible',
   ).length
 
   return (
@@ -184,7 +199,7 @@ export const SkillDetail = function SkillDetail({
           <InfoView
             skill={skill}
             // react-doctor-disable-next-line react-doctor/jsx-no-new-array-as-prop -- InfoView lives in a hidden <Activity>; deriving this array inline is a render micro-opt deferred to /simplify (P8).
-            filteredSymlinks={filteredSymlinks}
+            installedAgents={installedAgents}
             validCount={toSymlinkCount(validCount)}
             brokenCount={toSymlinkCount(brokenCount)}
             inaccessibleCount={toSymlinkCount(inaccessibleCount)}
@@ -219,7 +234,7 @@ const OrphanNotice = function OrphanNotice(): React.ReactElement {
 
 interface InfoViewProps {
   skill: Skill
-  filteredSymlinks: SymlinkInfo[]
+  installedAgents: readonly AgentSkillStatus[]
   validCount: SymlinkCount
   brokenCount: SymlinkCount
   inaccessibleCount: SymlinkCount
@@ -278,7 +293,7 @@ function useLocationPathClipboard(): LocationPathClipboardState {
 
 const InfoView = function InfoView({
   skill,
-  filteredSymlinks,
+  installedAgents,
   validCount,
   brokenCount,
   inaccessibleCount,
@@ -391,12 +406,8 @@ const InfoView = function InfoView({
           {skill.brokenSourceLink && (
             <SymlinkStatus ownerName={SOURCE_FOLDER_LABEL} status="broken" />
           )}
-          {filteredSymlinks.map((symlink) => (
-            <SymlinkStatus
-              key={symlink.agentId}
-              ownerName={symlink.agentName}
-              status={symlink.status}
-            />
+          {installedAgents.map(({ id, name, status }) => (
+            <SymlinkStatus key={id} ownerName={name} status={status} />
           ))}
         </div>
       </div>

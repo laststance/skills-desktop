@@ -174,7 +174,7 @@ const makeSkill = (
       ? `/home/user/.${agentId}/skills/${name}`
       : `/home/user/.agents/skills/${name}`,
   ),
-  symlinkCount: toSymlinkCount(isLocal || status === 'missing' ? 0 : 1),
+  symlinkCount: toSymlinkCount(isLocal ? 0 : 1),
   symlinks: [
     {
       agentId: agentId,
@@ -441,25 +441,22 @@ describe('selectFilteredSkills', () => {
     expect(result[0].isOrphan).toBe(true)
   })
 
-  test('excludes "missing" symlink entries from agent filter', () => {
-    // status:'missing' is the scanner's way of representing an agent slot
-    // with NO on-disk symlink at all — there's nothing to surface or clean
-    // up, so it must not pollute the per-agent list.
-    // Arrange
+  test('leaves a skill out of the list of an agent that does not have it', () => {
+    // Arrange: only Codex has the skill, Cursor has no entry.
     const skill: Skill = {
       name: toSkillName('unlinked-skill'),
       description: 'unlinked',
       path: toAbsolutePath('/home/user/.agents/skills/unlinked-skill'),
-      symlinkCount: toSymlinkCount(0),
+      symlinkCount: toSymlinkCount(1),
       symlinks: [
         {
-          agentId: 'cursor',
-          agentName: 'Cursor',
-          linkPath: toAbsolutePath('/home/user/.cursor/skills/unlinked-skill'),
+          agentId: 'codex',
+          agentName: 'Codex',
+          linkPath: toAbsolutePath('/home/user/.codex/skills/unlinked-skill'),
           targetPath: toAbsolutePath(
             '/home/user/.agents/skills/unlinked-skill',
           ),
-          status: 'missing',
+          status: 'valid',
           isLocal: false,
         },
       ],

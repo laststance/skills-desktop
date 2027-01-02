@@ -557,9 +557,8 @@ describe.skipIf(isRoot)('Protect in every channel that deletes', () => {
         isOrphan: true,
         path: rexPath,
         brokenSourceLink: { linkPath: rexPath, targetPath: '/nowhere' },
-        symlinks: expect.arrayContaining([
-          expect.objectContaining({ agentId: 'cursor', status: 'missing' }),
-        ]),
+        // The waiting link of Cursor is left out, not listed as something else.
+        symlinks: [],
       },
     ])
     expect(result).toEqual({

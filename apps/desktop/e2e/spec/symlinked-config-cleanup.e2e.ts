@@ -20,7 +20,7 @@ import {
 
 interface SymlinkSnapshot {
   agentId: string
-  status: 'valid' | 'broken' | 'inaccessible' | 'missing'
+  status: 'valid' | 'broken' | 'inaccessible'
   isLocal: boolean
   linkPath: string
 }
@@ -152,7 +152,7 @@ symlinkedConfigTest(
       const root = state as {
         skills: {
           items: Array<{
-            symlinks: Array<{ status: 'valid' | 'broken' | 'missing' }>
+            symlinks: Array<{ status: 'valid' | 'broken' }>
           }>
         }
       }

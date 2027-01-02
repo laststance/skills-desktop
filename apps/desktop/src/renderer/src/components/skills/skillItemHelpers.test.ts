@@ -286,10 +286,10 @@ describe('getSkillItemVisibility', () => {
       expect(result.selectedLocalSkillInfo).toBeNull()
     })
 
-    test('hides Unlink for a missing symlink on the selected agent', () => {
-      // Arrange — selected agent has a missing symlink.
+    test('hides Unlink when the selected agent does not have the skill', () => {
+      // Arrange — only another agent has the skill.
       const symlinks = [
-        makeSymlink({ agentId: 'cursor', status: 'missing', isLocal: false }),
+        makeSymlink({ agentId: 'codex', status: 'valid', isLocal: false }),
       ]
 
       // Act
@@ -819,22 +819,18 @@ describe('getBulkIneligibilityReason', () => {
   })
 
   test('falls back to a real reason when no named cause applies', () => {
-    // Arrange — a 'missing' slot or no slot at all for the selected agent
-    // reaches the fallback; the row filter normally keeps such rows out of
-    // agent view. The sentence must be a real reason, not the label's own
-    // sentence, or the aria-label would stutter "not eligible — not eligible".
-    const missingInput = {
+    // Arrange — no slot for the selected agent reaches the fallback; the row
+    // filter normally keeps such rows out of agent view. The sentence must be a
+    // real reason, not the label's own sentence, or the aria-label would stutter
+    // "not eligible — not eligible".
+    const input = {
       isProtected: false,
       isLocalSkill: false,
-      selectedAgentSymlinkStatus: 'missing' as const,
+      selectedAgentSymlinkStatus: null,
     }
-    const noSlotInput = { ...missingInput, selectedAgentSymlinkStatus: null }
 
     // Act & Assert
-    expect(getBulkIneligibilityReason(missingInput)).toBe(
-      'No link for the selected agent',
-    )
-    expect(getBulkIneligibilityReason(noSlotInput)).toBe(
+    expect(getBulkIneligibilityReason(input)).toBe(
       'No link for the selected agent',
     )
   })

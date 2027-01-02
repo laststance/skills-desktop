@@ -591,7 +591,7 @@ interface Skill {
   brokenSourceLink?: { linkPath: string; targetPath: string }
   /** True when the skill lives under SOURCE_DIR (`~/.agents/skills/`); false for agent-local-only skills. */
   isSource: boolean
-  /** True when every entry in `symlinks` is broken/missing AND no real local folder exists — i.e. the skill is gone but symlinks to it still dangle, in agent folders or in `~/.agents/skills/`. Set by `scanOrphanSymlinks`; gates delete/unlink buttons in the renderer. */
+  /** True when every entry in `symlinks` is broken AND no real local folder exists — i.e. the skill is gone but symlinks to it still dangle, in agent folders or in `~/.agents/skills/`. Set by `scanOrphanSymlinks`; gates delete/unlink buttons in the renderer. */
   isOrphan: boolean
   /** Short source identifier in `owner/repo` format. @example "vercel-labs/skills" */
   source?: string
@@ -620,10 +620,11 @@ interface FilesystemEntryIdentity {
   mtimeMs: number
 }
 
+/** An agent without an entry in `symlinks` does not have the skill. The Info tab shows it as `missing`. */
 interface SymlinkInfo {
   agentId: string
   agentName: string
-  status: SymlinkStatus
+  status: Exclude<SymlinkStatus, 'missing'>
   targetPath?: string
   linkPath: string
   isLocal: boolean

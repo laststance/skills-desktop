@@ -23,9 +23,6 @@ import { toSkillName } from '@/shared/types'
  * - `inaccessible`: symlink target could not be verified; require manual review.
  * - `valid`  : a working symlink that can be safely removed (the source dir
  *              and any other agents' links survive).
- *
- * `'missing'` symlinks never reach this dialog — the unlink button is gated
- * out for them upstream (see SkillItemHelpers).
  */
 type UnlinkVariant = 'local' | 'broken' | 'inaccessible' | 'valid'
 
@@ -176,27 +173,13 @@ function getUnlinkCopy(
 
 /**
  * Compute the variant from the symlink record (single source of truth).
- *
- * `'missing'` is mapped to `'broken'` defensively: both represent "no live
- * link to remove" (a cleanup operation, not a live unlink). Upstream gating
- * in `SkillItemHelpers` should prevent `'missing'` from ever reaching this
- * dialog, but the explicit branch ensures it can never silently fall through
- * to `'valid'` and surface the wrong "remove live link" copy.
  */
 function pickVariant(symlink: SymlinkInfo): UnlinkVariant {
   // symlink.isLocal is boolean.
   return match(symlink.isLocal)
     .returnType<UnlinkVariant>()
     .with(true, () => 'local')
-    .with(false, () => {
-      // symlink.status is SymlinkStatus.
-      return match(symlink.status)
-        .returnType<UnlinkVariant>()
-        .with('inaccessible', () => 'inaccessible')
-        .with('broken', 'missing', () => 'broken')
-        .with('valid', () => 'valid')
-        .exhaustive()
-    })
+    .with(false, () => symlink.status)
     .exhaustive()
 }
 

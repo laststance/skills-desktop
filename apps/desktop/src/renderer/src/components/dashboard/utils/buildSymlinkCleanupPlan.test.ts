@@ -290,18 +290,12 @@ describe('buildSymlinkCleanupPlan', () => {
     })
   })
 
-  test('ignores missing and local slots so coverage gaps are not cleaned', () => {
+  test('ignores local and inaccessible slots so only dead links are cleaned', () => {
     // Arrange
     const skills = [
       makeSkill({
         name: toSkillName('mixed'),
         symlinks: [
-          makeSymlink({
-            agentId: 'cursor',
-            agentName: 'Cursor',
-            status: 'missing',
-            linkPath: toAbsolutePath('/Users/test/.cursor/skills/mixed'),
-          }),
           makeSymlink({
             agentId: 'codex',
             agentName: 'Codex',

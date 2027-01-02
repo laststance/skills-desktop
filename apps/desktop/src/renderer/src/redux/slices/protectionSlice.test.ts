@@ -237,7 +237,6 @@ describe('entries that stay when an agent folder is deleted', () => {
           linkPath: toAbsolutePath('/home/me/.cursor/skills/other'),
           targetPath: toAbsolutePath('/home/me/.agents/skills/other'),
         }),
-        makeSlot('claude-code', { status: 'missing' }),
       ],
     })
     const store = createStore([local, stranger])

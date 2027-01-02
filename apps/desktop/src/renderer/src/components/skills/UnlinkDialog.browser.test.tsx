@@ -216,30 +216,6 @@ describe('UnlinkDialog variant copy', () => {
       .toBeInTheDocument()
   })
 
-  test('treats a missing symlink as broken-link cleanup copy', async () => {
-    // Arrange
-    // 'missing' is defensively mapped to the broken variant so it can never
-    // fall through to the live-link "remove" copy.
-    const skill = makeSkill({ name: toSkillName('task') })
-    const symlink = makeSymlink({
-      status: 'missing',
-      isLocal: false,
-      targetPath: undefined,
-    })
-
-    // Act
-    const { screen } = await renderUnlinkDialog({ skill, symlink })
-
-    // Assert
-    await expect
-      .element(
-        screen.getByRole('dialog', {
-          name: /^Remove the broken link to task from .+\?$/,
-        }),
-      )
-      .toBeInTheDocument()
-  })
-
   test('asks for a manual review when the target cannot be verified', async () => {
     // Arrange
     const skill = makeSkill({ name: toSkillName('task') })
