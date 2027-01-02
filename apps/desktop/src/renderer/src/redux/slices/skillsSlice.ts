@@ -605,6 +605,24 @@ export const undoLastBulkDelete = createAsyncThunk(
   },
 )
 
+/**
+ * Find the skill of an open dialog in a new scan. `fetchSkills` calls it.
+ * @param items - Skills of the new scan.
+ * @param skill - Skill of the dialog, or null while it is closed.
+ * @returns The same skill with its slots of today, or the old one when it is gone.
+ * @example findFreshSkill(state.items, state.skillToCopy)
+ */
+function findFreshSkill(
+  items: readonly Skill[],
+  skill: Skill | null,
+): Skill | null {
+  return (
+    items.find(
+      ({ path, name }) => path === skill?.path && name === skill.name,
+    ) ?? skill
+  )
+}
+
 const skillsSlice = createSlice({
   name: 'skills',
   initialState,
@@ -809,6 +827,10 @@ const skillsSlice = createSlice({
             state.inspectorTabOverride = null
           }
         }
+        // An open dialog shows at once which agents are taken by now. A skill that is
+        // gone stays, and the action says so.
+        state.skillToSymlink = findFreshSkill(state.items, state.skillToSymlink)
+        state.skillToCopy = findFreshSkill(state.items, state.skillToCopy)
         // A skill removed outside the app drops out on this refresh. Drop its
         // tick and anchor too, or the list header keeps counting it as hidden
         // by a filter. Reassign only on a change, so the selection keeps its

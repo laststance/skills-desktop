@@ -2161,6 +2161,25 @@ describe('SkillItem right-click menu', () => {
     ).toBeNull()
   })
 
+  test('stays closed for a right-click in the dialog of a new category', async () => {
+    // Arrange
+    const { screen } = await renderSkillItem(
+      makeSkill({ source: repositoryId('vercel-labs/agent-skills') }),
+    )
+    await screen.getByRole('button', { name: 'Bookmark task' }).click()
+    await screen.getByRole('menuitem', { name: /New category/ }).click()
+    const dialog = screen.getByRole('dialog')
+    await expect.element(dialog).toBeVisible()
+
+    // Act
+    await dialog.getByRole('textbox').first().click({ button: 'right' })
+
+    // Assert
+    expect(
+      screen.getByRole('menu', { name: 'Actions for task' }).query(),
+    ).toBeNull()
+  })
+
   test('does not open for a skill that neither action works for', async () => {
     // Arrange — an orphan has no folder behind it
     const { screen } = await renderSkillItem(makeSkill({ isOrphan: true }))

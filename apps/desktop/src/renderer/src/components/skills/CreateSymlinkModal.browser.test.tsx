@@ -347,6 +347,58 @@ describe('CreateSymlinkModal actions', () => {
     expect(toastError).not.toHaveBeenCalled()
   })
 
+  test('locks an agent that was taken meanwhile once the failure is known, and does not ask for it again', async () => {
+    // Arrange — another program puts a folder into Codex while the dialog is open
+    mockCreateSymlinks.mockResolvedValue({
+      success: false,
+      created: 0,
+      failures: [{ agentId: 'codex', error: 'Already exists' }],
+    })
+    const { screen } = await renderModal({
+      skill: makeSkill(),
+      agents: [
+        makeAgent({ id: 'codex', name: 'Codex' }),
+        makeAgent({ id: 'cursor', name: 'Cursor' }),
+      ],
+    })
+    mockGetAll.mockResolvedValue([
+      makeSkill({
+        symlinks: [
+          {
+            agentId: 'codex',
+            agentName: 'Codex',
+            status: 'valid',
+            linkPath: toAbsolutePath('/home/user/.codex/skills/task'),
+            isLocal: true,
+          },
+        ],
+      }),
+    ])
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Codex' }).click()
+    await screen.getByRole('button', { name: 'Create symlink' }).click()
+
+    // Assert
+    const codex = screen.getByRole('checkbox', { name: 'Codex' })
+    await expect.element(codex).toBeDisabled()
+    await expect.element(codex).toHaveAccessibleDescription('local')
+    await expect.element(screen.getByRole('alert')).toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: 'Create symlink' }))
+      .toBeDisabled()
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Cursor' }).click()
+    await screen.getByRole('button', { name: 'Create symlink' }).click()
+
+    // Assert
+    await expect.poll(() => mockCreateSymlinks.mock.calls.length).toBe(2)
+    expect(mockCreateSymlinks.mock.calls[1][0]).toMatchObject({
+      agentIds: ['cursor'],
+    })
+  })
+
   test('takes a tick back, and the button with it', async () => {
     // Arrange
     const { screen } = await renderModal({

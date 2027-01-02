@@ -2,6 +2,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readlink,
   realpath,
   rm,
@@ -37,6 +38,15 @@ function getRegisteredHandler(
     throw new Error(`No handler registered for ${channel}`)
   }
   return registration[1] as (...args: unknown[]) => unknown
+}
+
+/**
+ * Put a skill on the disk.
+ * @example await makeSkillFolder('/tmp/home/.agents/skills/task')
+ */
+async function makeSkillFolder(folder: string): Promise<void> {
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, 'SKILL.md'), 'name: task\n')
 }
 
 describe('skills:createSymlinks handler', () => {
@@ -86,7 +96,7 @@ describe('skills:createSymlinks handler', () => {
   test('links an agent to the skill folder it was asked for', async () => {
     // Arrange
     const folder = join(tempHome, '.agents', 'skills', 'task')
-    await mkdir(folder, { recursive: true })
+    await makeSkillFolder(folder)
 
     // Act
     const result = await createSymlinks({
@@ -106,7 +116,7 @@ describe('skills:createSymlinks handler', () => {
     // Arrange
     const folder = join(tempHome, 'dev', 'task')
     const agentLink = join(tempHome, '.cursor', 'skills', 'task')
-    await mkdir(folder, { recursive: true })
+    await makeSkillFolder(folder)
     await mkdir(join(tempHome, '.cursor', 'skills'), { recursive: true })
     await symlink(folder, agentLink)
 
@@ -129,7 +139,7 @@ describe('skills:createSymlinks handler', () => {
     const folder = join(tempHome, '.agents', 'skills', 'task')
     const physicalConfig = join(tempHome, 'dotfiles', '.config')
     const physicalSkills = join(physicalConfig, 'devin', 'skills')
-    await mkdir(folder, { recursive: true })
+    await makeSkillFolder(folder)
     await mkdir(physicalSkills, { recursive: true })
     await symlink(physicalConfig, join(tempHome, '.config'))
     const agentLink = join(tempHome, '.config', 'devin', 'skills', 'task')
@@ -206,11 +216,108 @@ describe('skills:createSymlinks handler', () => {
     ).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  test('names a working link in the place as the reason, as it does for a folder', async () => {
+    // Arrange
+    const folder = join(tempHome, '.agents', 'skills', 'task')
+    const taken = join(tempHome, '.codex', 'skills', 'task')
+    await makeSkillFolder(folder)
+    await mkdir(join(tempHome, '.codex', 'skills'), { recursive: true })
+    await symlink(folder, taken)
+
+    // Act
+    const result = await createSymlinks({
+      skillName: 'task',
+      skillPath: folder,
+      agentIds: ['codex'],
+    })
+
+    // Assert
+    expect(result).toEqual({
+      success: false,
+      created: 0,
+      failures: [{ agentId: 'codex', error: 'Already exists' }],
+    })
+  })
+
+  test('gives the link the name of the folder, where the scan looks for it, and not the title', async () => {
+    // Arrange
+    const folder = join(tempHome, '.agents', 'skills', 'theme-gen')
+    await makeSkillFolder(folder)
+
+    // Act
+    const result = await createSymlinks({
+      skillName: 'theme-generator',
+      skillPath: folder,
+      agentIds: ['codex'],
+    })
+
+    // Assert
+    expect(result).toEqual({ success: true, created: 1, failures: [] })
+    await expect(readdir(join(tempHome, '.codex', 'skills'))).resolves.toEqual([
+      'theme-gen',
+    ])
+  })
+
+  test('does not repeat a link that leads to something else than a skill', async () => {
+    // Arrange — the name is a skill elsewhere, but this agent links a plain file
+    const notes = join(tempHome, 'notes.txt')
+    const agentLink = join(tempHome, '.cursor', 'skills', 'task')
+    await writeFile(notes, 'private')
+    await mkdir(join(tempHome, '.cursor', 'skills'), { recursive: true })
+    await symlink(notes, agentLink)
+
+    // Act
+    const result = await createSymlinks({
+      skillName: 'task',
+      skillPath: agentLink,
+      agentIds: ['codex'],
+    })
+
+    // Assert
+    expect(result).toEqual({
+      success: false,
+      created: 0,
+      failures: [{ agentId: 'codex', error: 'Skill folder not found' }],
+    })
+    await expect(
+      lstat(join(tempHome, '.codex', 'skills', 'task')),
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  test('creates no broken link when the skill goes away while the request waits for its turn', async () => {
+    // Arrange — a delete holds the queue
+    const folder = join(tempHome, '.agents', 'skills', 'task')
+    await makeSkillFolder(folder)
+    const { runLockWrite } = await import('@/main/services/skillLockService')
+    const runningDelete = runLockWrite(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      await rm(folder, { recursive: true })
+    })
+
+    // Act
+    const result = createSymlinks({
+      skillName: 'task',
+      skillPath: folder,
+      agentIds: ['codex'],
+    })
+    await runningDelete
+
+    // Assert
+    await expect(result).resolves.toEqual({
+      success: false,
+      created: 0,
+      failures: [{ agentId: 'codex', error: 'Skill folder not found' }],
+    })
+    await expect(
+      lstat(join(tempHome, '.codex', 'skills', 'task')),
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   test('keeps what an agent already has and links the others', async () => {
     // Arrange
     const folder = join(tempHome, '.agents', 'skills', 'task')
     const taken = join(tempHome, '.codex', 'skills', 'task')
-    await mkdir(folder, { recursive: true })
+    await makeSkillFolder(folder)
     await mkdir(taken, { recursive: true })
     await writeFile(join(taken, 'notes.txt'), 'mine')
 

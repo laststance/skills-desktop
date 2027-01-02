@@ -337,10 +337,18 @@ describe('getSkillItemVisibility', () => {
         items: ['Create symlink…'],
       },
       {
+        // The app offers no Unlink for it either, so it must not make more of them.
         kind: 'a symlink to a linked source folder',
         view: 'cursor',
         symlinks: [link],
         skill: linkedSource,
+        items: [],
+      },
+      {
+        kind: 'a symlink to an unreadable skill',
+        view: 'cursor',
+        symlinks: [link],
+        skill: { isUnreadable: true },
         items: [],
       },
       {

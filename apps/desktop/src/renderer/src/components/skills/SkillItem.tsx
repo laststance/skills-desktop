@@ -896,6 +896,12 @@ export const SkillItem = function SkillItem({
     event:
       React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLDivElement>,
   ): void => {
+    // The category menu and its dialog belong to the card in React, but lie outside it.
+    if (
+      !(event.target instanceof Node) ||
+      !event.currentTarget.contains(event.target)
+    )
+      return
     event.preventDefault()
     if (!hasMenu) return
     setMenuPlace(getCardMenuPlace(event.currentTarget, event.nativeEvent))

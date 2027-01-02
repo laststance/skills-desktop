@@ -34,7 +34,7 @@ export const CopyToAgentsModal =
       const result = await dispatch(
         copyToAgents({ skill: skillToCopy, sourcePath: folder, agentIds }),
       )
-      // After a failure too: an agent that was taken since the scan shows it then.
+      // After a failure too: the open dialog then locks an agent that was taken.
       refreshAllData(dispatch)
       if (copyToAgents.rejected.match(result)) {
         return errorToastDescription(result)

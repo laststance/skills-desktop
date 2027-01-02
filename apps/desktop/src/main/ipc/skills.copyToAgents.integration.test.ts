@@ -1,7 +1,9 @@
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   readlink,
   rm,
@@ -118,6 +120,7 @@ describe('skills:copyToAgents handler', () => {
     // Arrange
     const sourcePath = join(tempHome, '.agents', 'skills', 'task')
     await mkdir(join(sourcePath, 'docs'), { recursive: true })
+    await writeFile(join(sourcePath, 'SKILL.md'), '# Task\n')
     await writeFile(
       join(sourcePath, 'docs', 'guide.md'),
       'nested guide',
@@ -199,6 +202,175 @@ describe('skills:copyToAgents handler', () => {
     await expect(
       lstat(join(tempHome, '.codex', 'skills', 'task')),
     ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  test('gives the copy the name of the folder, where the scan looks for it, and not the title', async () => {
+    // Arrange
+    const sourcePath = join(tempHome, '.agents', 'skills', 'theme-gen')
+    await mkdir(sourcePath, { recursive: true })
+    await writeFile(join(sourcePath, 'SKILL.md'), 'name: theme-generator\n')
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+
+    // Act
+    const result = await getRegisteredHandler('skills:copyToAgents')(
+      {},
+      { skillName: 'theme-generator', sourcePath, targetAgentIds: ['codex'] },
+    )
+
+    // Assert
+    expect(result).toEqual({ success: true, copied: 1, failures: [] })
+    await expect(readdir(join(tempHome, '.codex', 'skills'))).resolves.toEqual([
+      'theme-gen',
+    ])
+  })
+
+  test('copies nothing when another folder has taken the place of the skill', async () => {
+    // Arrange
+    const sourcePath = join(tempHome, '.agents', 'skills', 'task')
+    await mkdir(sourcePath, { recursive: true })
+    await writeFile(join(sourcePath, 'private.txt'), 'private')
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+
+    // Act
+    const result = await getRegisteredHandler('skills:copyToAgents')(
+      {},
+      { skillName: 'task', sourcePath, targetAgentIds: ['codex'] },
+    )
+
+    // Assert
+    expect(result).toEqual({
+      success: false,
+      copied: 0,
+      failures: [{ agentId: 'codex', error: 'Skill folder not found' }],
+    })
+  })
+
+  test('copies a skill whose folder name is as long as the disk allows', async () => {
+    // Arrange
+    const longName = 'a'.repeat(255)
+    const sourcePath = join(tempHome, '.agents', 'skills', longName)
+    await mkdir(sourcePath, { recursive: true })
+    await writeFile(join(sourcePath, 'SKILL.md'), '# Long\n')
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+
+    // Act
+    const result = await getRegisteredHandler('skills:copyToAgents')(
+      {},
+      { skillName: 'long', sourcePath, targetAgentIds: ['codex'] },
+    )
+
+    // Assert
+    expect(result).toEqual({ success: true, copied: 1, failures: [] })
+  })
+
+  test('keeps an empty folder that another program created while the files were copied', async () => {
+    // Arrange
+    const sourcePath = join(tempHome, '.agents', 'skills', 'task')
+    await mkdir(sourcePath, { recursive: true })
+    await writeFile(join(sourcePath, 'SKILL.md'), '# Task\n')
+    const agentFolder = join(tempHome, '.codex', 'skills')
+    vi.doMock('node:fs/promises', async () => {
+      const actual = await vi.importActual<typeof NodeFs>('node:fs/promises')
+      return {
+        ...actual,
+        cp: async (...args: Parameters<typeof actual.cp>): Promise<void> => {
+          await actual.cp(...args)
+          await actual.mkdir(join(agentFolder, 'task'))
+        },
+      }
+    })
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+
+    // Act
+    const result = await getRegisteredHandler('skills:copyToAgents')(
+      {},
+      { skillName: 'task', sourcePath, targetAgentIds: ['codex'] },
+    )
+
+    // Assert
+    expect(result).toEqual({
+      success: false,
+      copied: 0,
+      failures: [{ agentId: 'codex', error: 'Already exists' }],
+    })
+    await expect(readdir(agentFolder)).resolves.toEqual(['task'])
+    await expect(readdir(join(agentFolder, 'task'))).resolves.toEqual([])
+  })
+
+  test('never shows a scan an unfinished copy as a skill', async () => {
+    // Arrange — look into the agent's folder at the moment the files are in
+    const sourcePath = join(tempHome, '.agents', 'skills', 'task')
+    await mkdir(sourcePath, { recursive: true })
+    await writeFile(join(sourcePath, 'SKILL.md'), '# Task\n')
+    const agentFolder = join(tempHome, '.codex', 'skills')
+    let namesWhileCopying: string[] = []
+    vi.doMock('node:fs/promises', async () => {
+      const actual = await vi.importActual<typeof NodeFs>('node:fs/promises')
+      return {
+        ...actual,
+        cp: async (...args: Parameters<typeof actual.cp>): Promise<void> => {
+          await actual.cp(...args)
+          namesWhileCopying = await actual.readdir(agentFolder)
+        },
+      }
+    })
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+
+    // Act
+    await getRegisteredHandler('skills:copyToAgents')(
+      {},
+      { skillName: 'task', sourcePath, targetAgentIds: ['codex'] },
+    )
+
+    // Assert — the scanner leaves out names that start with a dot
+    expect(namesWhileCopying).toHaveLength(1)
+    expect(namesWhileCopying[0]).toMatch(/^\./)
+    await expect(readdir(agentFolder)).resolves.toEqual(['task'])
+  })
+
+  test('leaves nothing in the agent when the copy breaks off, so a second try works', async () => {
+    // Arrange — one file cannot be read, and the folder is read-only as Protect leaves it
+    const sourcePath = join(tempHome, '.agents', 'skills', 'task')
+    const secret = join(sourcePath, 'docs', 'secret.md')
+    await mkdir(join(sourcePath, 'docs'), { recursive: true })
+    await writeFile(join(sourcePath, 'SKILL.md'), '# Task\n')
+    await writeFile(secret, 'secret')
+    await chmod(secret, 0o000)
+    await chmod(join(sourcePath, 'docs'), 0o555)
+    await chmod(sourcePath, 0o555)
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+    const copyToAgents = getRegisteredHandler('skills:copyToAgents')
+    const options = { skillName: 'task', sourcePath, targetAgentIds: ['codex'] }
+
+    // Act
+    const broken = await copyToAgents({}, options)
+
+    // Assert
+    expect(broken).toMatchObject({ success: false, copied: 0 })
+    await expect(readdir(join(tempHome, '.codex', 'skills'))).resolves.toEqual(
+      [],
+    )
+
+    // Act
+    await chmod(secret, 0o644)
+    const second = await copyToAgents({}, options)
+
+    // Assert
+    expect(second).toEqual({ success: true, copied: 1, failures: [] })
+    await expect(
+      readFile(
+        join(tempHome, '.codex', 'skills', 'task', 'docs', 'secret.md'),
+        'utf8',
+      ),
+    ).resolves.toBe('secret')
+    await chmod(sourcePath, 0o755)
+    await chmod(join(sourcePath, 'docs'), 0o755)
   })
 
   test('reports destination inspection errors without copying to that agent', async () => {

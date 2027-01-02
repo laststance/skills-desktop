@@ -36,7 +36,7 @@ export const CreateSymlinkModal =
       const result = await dispatch(
         createSymlinks({ skill: skillToSymlink, skillPath: folder, agentIds }),
       )
-      // After a failure too: an agent that was taken since the scan shows it then.
+      // After a failure too: the open dialog then locks an agent that was taken.
       refreshAllData(dispatch)
       if (createSymlinks.rejected.match(result)) {
         return errorToastDescription(result)

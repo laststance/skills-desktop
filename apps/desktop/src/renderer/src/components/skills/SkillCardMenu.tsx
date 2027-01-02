@@ -112,12 +112,8 @@ export const SkillCardMenu = function SkillCardMenu({
         aria-labelledby={undefined}
         aria-label={`Actions for ${skill.name}`}
         // The card is the React parent: without these an item would also open the
-        // Inspector, and a right-click on the menu would open it again.
+        // Inspector.
         onClick={(event) => event.stopPropagation()}
-        onContextMenu={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-        }}
         onMouseDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
         onCloseAutoFocus={(event) => {

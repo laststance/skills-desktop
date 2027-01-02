@@ -1000,6 +1000,49 @@ async function trashWholeAgentFolder(
 }
 
 /**
+ * Copy a skill folder so that the agent gets all of it or nothing. A copy that breaks
+ * off would look like a skill, and its name would block the next try.
+ * `skills:copyToAgents` calls it for each agent.
+ * @param sourcePath - Folder to copy.
+ * @param destPath - Where the copy goes; nothing may be there.
+ * @returns Promise that resolves once the whole copy is in its place.
+ * @throws When a file cannot be copied, or something took the place meanwhile.
+ * @example await copyFolderAtOnce('/Users/me/.agents/skills/task', '/Users/me/.codex/skills/task')
+ */
+async function copyFolderAtOnce(
+  sourcePath: AbsolutePath,
+  destPath: AbsolutePath,
+): Promise<void> {
+  // The dot hides it: no scan takes the unfinished copy for a skill. Without the name of
+  // the skill, which can be as long as the disk allows.
+  const draftPath = toAbsolutePath(
+    join(dirname(destPath), `.${randomUUID()}.copy`),
+  )
+  try {
+    await fs.cp(sourcePath, draftPath, {
+      recursive: true,
+      verbatimSymlinks: true,
+    })
+    await openCopiedFolder(sourcePath, draftPath)
+    // Fails when something took the place meanwhile. `rename` alone would replace an
+    // empty folder of another program.
+    await fs.mkdir(destPath)
+    await fs.rename(draftPath, destPath).catch(async (error: unknown) => {
+      // Deletes an empty folder only, so nothing that came in goes away.
+      await fs.rmdir(destPath).catch(() => undefined)
+      throw error
+    })
+  } catch (error) {
+    // The copy of a protected skill has folders that nothing can be deleted from.
+    await openCopiedFolder(sourcePath, draftPath).catch(() => undefined)
+    await fs
+      .rm(draftPath, { recursive: true, force: true })
+      .catch(() => undefined)
+    throw error
+  }
+}
+
+/**
  * Find the folder a new symlink has to point to. `skills:createSymlinks` calls it.
  *
  * An agent's own link is followed on the disk, wherever it points: the user already
@@ -1371,28 +1414,12 @@ export function registerSkillsHandlers(): void {
 
   /**
    * Create symlinks for a skill to multiple agents
-   * @param options - skillName, skillPath (a skill folder, or the link an agent
-   *   already has), agentIds
+   * @param options - skillName for the activity log, skillPath (a skill folder, or
+   *   the link an agent already has), agentIds
    * @returns CreateSymlinksResult with created count and per-agent failures
    */
   typedHandle(IPC_CHANNELS.SKILLS_CREATE_SYMLINKS, async (_, options) => {
     const { skillName, skillPath, agentIds } = options
-    const targetPath = await findSymlinkTarget(skillPath)
-    // The folder can be gone since the scan. A link to it would be broken from the start.
-    const isTargetThere = await fs.access(targetPath).then(
-      () => true,
-      () => false,
-    )
-    if (!isTargetThere) {
-      return {
-        success: false,
-        created: toSymlinkCount(0),
-        failures: agentIds.map((agentId) => ({
-          agentId,
-          error: 'Skill folder not found',
-        })),
-      }
-    }
     let created = 0
     // Names of agents that got the symlink — emitted as `created` activity
     // events after the loop (one atomic write, dark unless the flag is on).
@@ -1403,6 +1430,17 @@ export function registerSkillsHandlers(): void {
     }> = []
 
     await runLockWrite(async () => {
+      // Looked up in the turn of this request: a delete before it can take the skill.
+      const targetPath = await findSymlinkTarget(skillPath)
+      if (!(await isValidSkillDir(targetPath))) {
+        failures.push(
+          ...agentIds.map((agentId) => ({
+            agentId,
+            error: 'Skill folder not found',
+          })),
+        )
+        return
+      }
       for (const agentId of agentIds) {
         const agent = findAgentById(agentId)
         if (!agent) {
@@ -1410,15 +1448,9 @@ export function registerSkillsHandlers(): void {
           continue
         }
 
-        const linkPath = join(agent.path, skillName)
-        // Defense in depth: ensure the constructed link path stays inside the
-        // target agent directory (skillName must not contain \`../\`).
-        try {
-          validatePath(linkPath, [agent.path])
-        } catch {
-          failures.push({ agentId, error: 'Invalid skill name' })
-          continue
-        }
+        // The name of the folder, never the title in `SKILL.md`: the scan looks for
+        // a skill of an agent under the name that the folder has.
+        const linkPath = join(agent.path, basename(skillPath))
 
         try {
           // react-doctor-disable-next-line react-doctor/async-await-in-loop -- iteration mutates the shared created counter and failures array (mkdir + symlink); the gain for the bounded set of local symlinks is imperceptible.
@@ -1457,7 +1489,7 @@ export function registerSkillsHandlers(): void {
   /**
    * Copy a skill folder into other agents, with the links inside it as they are.
    * A symlink is refused: Create symlink is the action that repeats a link.
-   * @param options - skillName, sourcePath, targetAgentIds
+   * @param options - skillName for the activity log, sourcePath, targetAgentIds
    * @returns CopyToAgentsResult with copied count and per-agent failures
    * @example
    * // ~/.claude/skills/task is a folder: every target agent gets its own folder
@@ -1477,7 +1509,14 @@ export function registerSkillsHandlers(): void {
     }> = []
 
     const sourceProblem = await fs.lstat(sourcePath).then(
-      (stats) => (stats.isDirectory() ? null : 'Source is not a folder'),
+      async (stats) => {
+        if (!stats.isDirectory()) return 'Source is not a folder'
+        // Another folder can have taken the place of the skill since the scan. One that
+        // cannot be read goes on, and the copy then says what is wrong.
+        return (await probeSkillDir(sourcePath)) === 'not-a-skill'
+          ? 'Skill folder not found'
+          : null
+      },
       (error) => extractErrorMessage(error, 'Cannot access source skill'),
     )
     if (sourceProblem !== null) {
@@ -1499,7 +1538,8 @@ export function registerSkillsHandlers(): void {
           continue
         }
 
-        const destPath = toAbsolutePath(join(agent.path, skillName))
+        // The name of the folder, as for a symlink.
+        const destPath = toAbsolutePath(join(agent.path, basename(sourcePath)))
 
         try {
           // react-doctor-disable-next-line react-doctor/async-await-in-loop -- iteration mutates shared copied/failures and runs recursive fs.cp per agent; parallel recursive copies risk EMFILE for negligible local-fs benefit.
@@ -1523,15 +1563,18 @@ export function registerSkillsHandlers(): void {
             }
           }
 
-          await fs.cp(sourcePath, destPath, {
-            recursive: true,
-            verbatimSymlinks: true,
-          })
-          await openCopiedFolder(sourcePath, destPath)
+          await copyFolderAtOnce(sourcePath, destPath)
           copied++
           copiedAgentNames.push(agent.name)
         } catch (error) {
-          failures.push({ agentId, error: extractErrorMessage(error) })
+          failures.push({
+            agentId,
+            // Something took the place while the files were copied.
+            error:
+              errorCode(error) === 'EEXIST'
+                ? 'Already exists'
+                : extractErrorMessage(error),
+          })
         }
       }
     })

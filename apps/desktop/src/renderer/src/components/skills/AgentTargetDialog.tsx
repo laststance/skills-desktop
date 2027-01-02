@@ -141,10 +141,14 @@ const AgentTargetForm = function AgentTargetForm({
   const [failureReason, setFailureReason] = useState<string | null>(null)
 
   const folder = getSkillFolderForAction(skill, selectedAgentId)
+  // A rescan can find a ticked agent taken. It is no target any more then.
+  const targetAgentIds = pickedAgentIds.filter(
+    (id) => !skill.symlinks.some(({ agentId }) => agentId === id),
+  )
   const options = buildTargetAgentOptions(agents, {
     skill,
     selectedAgentId,
-    pickedAgentIds,
+    pickedAgentIds: targetAgentIds,
     isDisabled: isRunning || folder === null,
   })
 
@@ -160,7 +164,7 @@ const AgentTargetForm = function AgentTargetForm({
   const submit = async (): Promise<void> => {
     if (folder === null) return
     setFailureReason(null)
-    setFailureReason(await onSubmit(folder, pickedAgentIds))
+    setFailureReason(await onSubmit(folder, targetAgentIds))
   }
 
   return (
@@ -178,8 +182,8 @@ const AgentTargetForm = function AgentTargetForm({
           ))}
         </div>
         {
-          // folder is AbsolutePath | null, pickedAgentIds is AgentId[].
-          match([folder, pickedAgentIds])
+          // folder is AbsolutePath | null, targetAgentIds is AgentId[].
+          match([folder, targetAgentIds])
             .with([null, P._], () => (
               <p className="text-sm text-muted-foreground">
                 The selected agent no longer has this skill.
@@ -215,7 +219,7 @@ const AgentTargetForm = function AgentTargetForm({
         </Button>
         <Button
           onClick={submit}
-          disabled={isRunning || folder === null || pickedAgentIds.length === 0}
+          disabled={isRunning || folder === null || targetAgentIds.length === 0}
         >
           {
             // isRunning is boolean.
@@ -226,7 +230,7 @@ const AgentTargetForm = function AgentTargetForm({
                   {runningLabel}
                 </>
               ))
-              .with(false, () => getSubmitLabel(pickedAgentIds.length))
+              .with(false, () => getSubmitLabel(targetAgentIds.length))
               .exhaustive()
           }
         </Button>
