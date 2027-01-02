@@ -23,6 +23,12 @@ export const GRID_GAP_PX = 8
 export const GRID_PADDING_PX = 12
 
 /**
+ * How far the corner of a widget has to go sideways before the width changes. In some
+ * Inspectors 4 and 6 columns differ by 4px only, and a hand that pulls down drifts more.
+ */
+export const MIN_WIDTH_PULL_PX = 16
+
+/**
  * Maximum widgets per page before auto-overflow kicks in.
  * 4 keeps pages scannable at a glance on a narrow side panel — adding a 5th
  * widget creates a new page automatically (macOS home-screen style).

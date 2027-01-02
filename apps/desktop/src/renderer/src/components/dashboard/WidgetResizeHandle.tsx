@@ -72,6 +72,8 @@ export const WidgetResizeHandle = function WidgetResizeHandle({
   const handlePointerMove = (event: React.PointerEvent): void => {
     const grip = gripRef.current
     if (!grip) return
+    // Only the pointer counts, not scrolling: a page that gets shorter scrolls too, and
+    // its last widget would shrink on and on.
     const corner = {
       widthPx:
         shownWidthPx(grip.widget.w, innerWidthPx) + event.clientX - grip.startX,

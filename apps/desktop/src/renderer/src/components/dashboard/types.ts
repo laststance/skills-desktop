@@ -53,7 +53,7 @@ export const toDashboardPageName = (value: string): DashboardPageName =>
 // Placement
 // ----------------------------------------------------------------------------
 // `x`/`y`/`w`/`h` are 6-col grid cells (not pixels). See `GRID_COLS` /
-// `GRID_ROW_HEIGHT_PX` in utils. Kept small-integer to match react-grid-layout.
+// `GRID_CELL_PX` in utils. Kept small-integer to match react-grid-layout.
 // ============================================================================
 
 /**

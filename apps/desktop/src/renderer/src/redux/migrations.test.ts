@@ -281,8 +281,8 @@ describe('migrateState — v3 → v4 dashboard health min-size clamp', () => {
    * The Symlink Health widget's "Scan issues" action row clipped against the
    * card's bottom edge at the old h: 2. The fix grew
    * `WIDGET_REGISTRY['health'].minSize.h` to 3; this migration rewrites layouts
-   * persisted on the old floor so react-grid-layout doesn't re-clamp (and shove
-   * neighbors) on first render.
+   * persisted on the old floor, or the row would stay clipped until the user
+   * resizes the widget.
    */
   test('grows an undersized Symlink Health widget up to its new height floor', () => {
     // Arrange

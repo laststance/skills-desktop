@@ -53,7 +53,7 @@ interface DashboardState {
 }
 
 /**
- * Layout payload emitted by React Grid Layout when the user drags or resizes widgets.
+ * Saved place of one widget, sent by the Dashboard after a move, a resize or a closed gap.
  * @example { i: 'w_abc', x: 0, y: 0, w: 6, h: 2 }
  */
 interface DashboardLayoutItem {
@@ -124,9 +124,8 @@ const dashboardSlice = createSlice({
     },
 
     /**
-     * Persist the latest layout from react-grid-layout after a drag or resize.
-     * Payload carries only the fields RGL knows about; we preserve the widget
-     * type (it's not in the layout) by matching on id.
+     * Save the places of the widgets on one page after a move, a resize or a
+     * closed gap. The payload has no widget types, so they stay by matching on id.
      */
     updateLayout: (
       state,

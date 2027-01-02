@@ -335,9 +335,7 @@ describe('DashboardCanvas', () => {
   })
 
   test('persists the compacted layout to the store when the grid mounts', async () => {
-    // Arrange: a single widget placed at y=5 with no widget above it. React
-    // Grid Layout's vertical compactor pulls it up to y=0 on mount, which fires
-    // onLayoutChange and must be written back to the store.
+    // Arrange: a single widget placed at y=5 with no widget above it.
     const page = makePage('Overview', [
       makeWidget('stats', {
         x: toGridColumnStart(0),
@@ -537,7 +535,25 @@ describe('DashboardCanvas', () => {
     expect(getBox('Skill Stats').top).toBe(228)
   })
 
-  test('Skill Stats stays below Symlink Health after a move in a narrow Inspector', async () => {
+  test('a widget that goes back to its place in a narrow Inspector stays beside the other for a wide one', async () => {
+    // Arrange
+    await page.viewport(1000, 900)
+    const overview = makeOverview()
+    const { store } = await renderCanvas({
+      pages: [overview],
+      paneWidthPx: 308,
+      isEditMode: true,
+    })
+    await expect.poll(() => getBox('Symlink Health').top).toBe(228)
+
+    // Act: 9px down from the middle of the 36px header
+    await dragTo(getHeader('Symlink Health'), { x: 116, y: 255 })
+
+    // Assert
+    expect(store.getState().dashboard.pages).toEqual([overview])
+  })
+
+  test('Skill Stats stays below Symlink Health after a move in a narrow Inspector, and beside it in a wide one', async () => {
     // Arrange
     await page.viewport(1000, 900)
     await renderCanvas({
@@ -553,6 +569,11 @@ describe('DashboardCanvas', () => {
     // Assert
     await expect.poll(() => getBox('Symlink Health').top).toBe(12)
     await expect.poll(() => getBox('Skill Stats').top).toBe(228)
+    setPaneWidth(448)
+    await expect
+      .poll(() => getBox('Skill Stats'))
+      .toEqual({ left: 228, top: 12, width: 208 })
+    expect(getBox('Symlink Health').left).toBe(12)
   })
 
   test('a widget cannot be dropped into the free space beside the six columns', async () => {
@@ -610,8 +631,8 @@ describe('DashboardCanvas', () => {
     })
     await expect.poll(() => getBox('Agent Coverage').width).toBe(284)
 
-    // Act
-    await dragTo(getCorner('Agent Coverage'), { x: 284, y: 290 })
+    // Act: a hand also drifts a little to the left
+    await dragTo(getCorner('Agent Coverage'), { x: 274, y: 290 })
 
     // Assert
     await expect.poll(() => getSaved(store)).toEqual([['coverage', 0, 0, 6, 4]])
@@ -647,6 +668,44 @@ describe('DashboardCanvas', () => {
     // Assert
     await expect.poll(() => getBox('Symlink Health').top).toBe(12)
     expect(store.getState().dashboard.pages).toEqual([overview])
+  })
+
+  test('the last widget shrinks by one row although the Dashboard scrolls up with it', async () => {
+    // Arrange: higher than the 600px pane, and scrolled to its end
+    const { store } = await renderCanvas({
+      pages: [
+        makePage('Personal', [
+          makeWidget('bookmarks', { h: toGridRowSpan(10) }),
+        ]),
+      ],
+      isEditMode: true,
+    })
+    await expect.poll(() => getSaved(store)).toHaveLength(1)
+    await expect.poll(() => getCorner('Bookmarks')).not.toBeNull()
+    const corner = getCorner('Bookmarks')
+    const scroller = document.querySelector('[data-dashboard-scroll]')
+    if (!corner || !scroller) throw new Error('nothing to pull or to scroll')
+    scroller.scrollTop = scroller.scrollHeight
+    const endPx = scroller.scrollTop
+    expect(endPx).toBeGreaterThan(72)
+    const box = corner.getBoundingClientRect()
+    const at = (y: number): PointerEventInit => ({
+      bubbles: true,
+      button: 0,
+      clientX: box.left,
+      clientY: box.top + y,
+    })
+    // A pointer that no device made cannot be captured.
+    corner.setPointerCapture = () => undefined
+
+    // Act
+    corner.dispatchEvent(new PointerEvent('pointerdown', at(0)))
+    corner.dispatchEvent(new PointerEvent('pointermove', at(-45)))
+    await expect.poll(() => scroller.scrollTop).toBe(endPx - 72)
+    corner.dispatchEvent(new PointerEvent('pointermove', at(-46)))
+
+    // Assert
+    expect(getSaved(store)).toEqual([['bookmarks', 0, 0, 6, 9]])
   })
 
   test('arrow keys on the corner change the size by one cell and stop at the smallest one', async () => {

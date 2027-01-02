@@ -173,8 +173,21 @@ describe('moveWidget', () => {
     })
   })
 
-  test('keeps the dropped order when the saved columns would undo it', () => {
-    // Act: Skill Stats goes below Symlink Health in a narrow Inspector
+  test('changes nothing when the widget is dropped where it was', () => {
+    // Act: a narrow Inspector shows Symlink Health in the first column
+    const saved = moveWidget(
+      overview,
+      drop({ stats: [0, 0], health: [0, 3], coverage: [0, 6] }),
+      'health',
+      284,
+    )
+
+    // Assert
+    expect(places(saved)).toEqual(places(overview))
+  })
+
+  test('swaps two widgets side by side when they change places in a narrow Inspector', () => {
+    // Act: Skill Stats goes below Symlink Health
     const saved = moveWidget(
       overview,
       drop({ health: [0, 0], stats: [0, 3], coverage: [0, 6] }),
@@ -185,7 +198,86 @@ describe('moveWidget', () => {
     // Assert
     expect(places(saved)).toEqual({
       health: [0, 0, 3, 3],
-      stats: [0, 3, 3, 3],
+      stats: [3, 0, 3, 3],
+      coverage: [0, 3, 6, 3],
+    })
+  })
+
+  test('a swap leaves the widgets below it where they were', () => {
+    // Act: the two upper ones change places, the two lower ones would fit side by side
+    const saved = moveWidget(
+      [
+        widget('stats', [0, 0, 3, 3]),
+        widget('health', [3, 0, 3, 3]),
+        widget('bookmarks', [0, 3, 2, 3]),
+        widget('coverage', [0, 6, 4, 3]),
+      ],
+      drop({
+        health: [0, 0],
+        stats: [0, 3],
+        bookmarks: [0, 6],
+        coverage: [0, 9],
+      }),
+      'stats',
+      240,
+    )
+
+    // Assert
+    expect(places(saved)).toEqual({
+      health: [0, 0, 3, 3],
+      stats: [3, 0, 3, 3],
+      bookmarks: [0, 3, 2, 3],
+      coverage: [0, 6, 4, 3],
+    })
+  })
+
+  test.each([
+    { name: 'the wide one goes first', from: [0, 2, 2, 4], to: [4, 0] },
+    { name: 'the narrow one goes first', from: [0, 4, 4, 2], to: [2, 0] },
+  ])(
+    'a swap of two different widths keeps them side by side: $name',
+    ({
+      from: [statsX, healthX, statsW, healthW],
+      to: [newStatsX, newHealthX],
+    }) => {
+      // Act
+      const saved = moveWidget(
+        [
+          widget('stats', [statsX, 0, statsW, 3]),
+          widget('health', [healthX, 0, healthW, 3]),
+        ],
+        drop({ health: [0, 0], stats: [0, 3] }),
+        'stats',
+        240,
+      )
+
+      // Assert
+      expect(places(saved)).toEqual({
+        health: [newHealthX, 0, healthW, 3],
+        stats: [newStatsX, 0, statsW, 3],
+      })
+    },
+  )
+
+  test('keeps widgets side by side when the saved columns would change the dropped order', () => {
+    // Act: Symlink Health would rise beside Bookmarks and above Skill Stats
+    const saved = moveWidget(
+      [...overview, widget('bookmarks', [0, 6, 3, 3])],
+      drop({
+        bookmarks: [0, 0],
+        stats: [0, 3],
+        health: [0, 6],
+        coverage: [0, 9],
+      }),
+      'bookmarks',
+      284,
+    )
+
+    // Assert
+    expect(places(saved)).toEqual({
+      bookmarks: [0, 0, 3, 3],
+      stats: [3, 0, 3, 3],
+      health: [0, 3, 3, 3],
       coverage: [0, 6, 6, 3],
     })
   })
@@ -207,9 +299,51 @@ describe('resizeWidget', () => {
       coverage: [0, 6, 6, 3],
     })
   })
+
+  test.each([5, 6])(
+    'a widget that gets %i columns goes below its neighbours and not above them',
+    (columns) => {
+      // Act
+      const saved = resizeWidget(
+        [
+          widget('stats', [0, 0, 2, 2]),
+          widget('bookmarks', [2, 0, 2, 3]),
+          widget('health', [4, 0, 2, 3]),
+        ],
+        'health' as WidgetInstanceId,
+        size(columns, 3),
+      )
+
+      // Assert
+      expect(places(saved)).toEqual({
+        stats: [0, 0, 2, 2],
+        bookmarks: [2, 0, 2, 3],
+        health: [6 - columns, 3, columns, 3],
+      })
+    },
+  )
 })
 
 describe('getNearestSize', () => {
+  test.each([
+    { columns: 6, widthPx: 274 },
+    { columns: 4, widthPx: 290 },
+  ])(
+    'a pull down that drifts 10px sideways keeps $columns columns',
+    ({ columns, widthPx }) => {
+      // Act: 4 columns are 280px and 6 are 284px here
+      const nearest = getNearestSize(
+        { widthPx, heightPx: 210 },
+        size(columns, 2),
+        smallest,
+        284,
+      )
+
+      // Assert
+      expect(nearest).toEqual({ w: columns, h: 3 })
+    },
+  )
+
   const smallest = size(2, 2)
 
   test.each([

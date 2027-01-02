@@ -284,10 +284,15 @@ Layout structure:
   column is 64px with 8px gaps, so 2 to 5 columns are 136, 208, 280 and 352px. Six
   columns are as wide as the Inspector. A widget shrinks only in an Inspector that is
   narrower than the widget, and one that does not fit beside another goes below it.
-  The width of the Inspector never changes the saved layout.
+  The width of the Inspector never changes the saved layout. The scrollbar lies in the
+  12px beside the widgets, so it takes no width from them.
+- A move in a narrow Inspector changes as little of the saved layout as it can: the
+  other widgets keep their columns, or change columns with the moved one. A drop that
+  changes nothing on the screen changes nothing in the saved layout.
 - Widget content must not shift layout when loading, hovering, or changing state.
 - In Edit mode every widget shows its resize corner. While the user pulls it, the
-  widget takes the nearest size at once: what is on the screen is what stays.
+  widget takes the nearest size at once: what is on the screen is what stays. A pull
+  of less than 16px sideways changes the height only.
 
 Panel resizing:
 

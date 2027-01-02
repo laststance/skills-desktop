@@ -80,40 +80,58 @@ export const DashboardCanvas = function DashboardCanvas(): React.ReactElement {
     dispatch(fetchStaleLockEntries())
   })
 
+  // No widget before the first measurement: it would glide from a place it never had.
+  const { width: measuredWidth, containerRef } = useContainerWidth({
+    initialWidth: 0,
+  })
+  // A hidden Inspector measures 0px, also for a moment while it comes back.
+  // Unmounting the grid then would lose the Dashboard's scroll position.
+  const [width, setWidth] = useState(measuredWidth)
+  if (measuredWidth > 0 && measuredWidth !== width) setWidth(measuredWidth)
+
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <DashboardPageTabs />
       <DashboardEditToolbar />
-      {/* Never sideways: while the Inspector gets narrower, a wide widget takes 200ms
-          to follow, and a scrollbar would flash below it. */}
-      <div
-        data-dashboard-scroll
-        className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto"
-      >
-        <div className="px-4 pt-1 empty:hidden">
-          <LockPruneBanner />
+      {/* The width comes from around the scroll area. Inside, the scrollbar takes 8px:
+          widgets that no longer fit would go below each other, which can hide or show
+          the scrollbar again. It fits into the 12px beside the widgets. */}
+      <div ref={containerRef} className="flex-1 min-h-0">
+        {/* Never sideways: while the Inspector gets narrower, a wide widget takes 200ms
+            to follow, and a scrollbar would flash below it. */}
+        <div
+          data-dashboard-scroll
+          className="h-full overflow-x-hidden overflow-y-auto"
+        >
+          <div className="px-4 pt-1 empty:hidden">
+            <LockPruneBanner />
+          </div>
+          {
+            // currentPage is DashboardPage | null.
+            match(currentPage)
+              .with(
+                P.nonNullable,
+                (currentPage) =>
+                  width > 0 && (
+                    <DashboardGrid
+                      pageId={currentPage.id}
+                      widgets={currentPage.widgets}
+                      isEditMode={isEditMode}
+                      width={width}
+                    />
+                  ),
+              )
+              .with(null, () => null)
+              .exhaustive()
+          }
         </div>
-        {
-          // currentPage is DashboardPage | null.
-          match(currentPage)
-            .with(P.nonNullable, (currentPage) => (
-              <DashboardGrid
-                pageId={currentPage.id}
-                widgets={currentPage.widgets}
-                isEditMode={isEditMode}
-              />
-            ))
-            .with(null, () => null)
-            .exhaustive()
-        }
       </div>
     </div>
   )
 }
 
 // ----------------------------------------------------------------------------
-// Grid — inner component so the useContainerWidth hook can observe the scroll
-// area ref directly and re-render on resize without shaking the parent.
+// Grid
 // ----------------------------------------------------------------------------
 
 const NO_LIBRARY_RESIZE = { enabled: false }
@@ -133,22 +151,17 @@ interface DashboardGridProps {
   pageId: DashboardPageId
   widgets: readonly WidgetInstance[]
   isEditMode: boolean
+  /** Width of the Dashboard in pixels, with the scrollbar. */
+  width: number
 }
 
 const DashboardGrid = function DashboardGrid({
   pageId,
   widgets,
   isEditMode,
+  width,
 }: DashboardGridProps): React.ReactElement {
   const dispatch = useAppDispatch()
-  // No widget before the first measurement: it would glide from a place it never had.
-  const { width: measuredWidth, containerRef } = useContainerWidth({
-    initialWidth: 0,
-  })
-  // A hidden Inspector measures 0px, also for a moment while it comes back.
-  // Unmounting the grid then would lose the Dashboard's scroll position.
-  const [width, setWidth] = useState(measuredWidth)
-  if (measuredWidth > 0 && measuredWidth !== width) setWidth(measuredWidth)
 
   // Saved state can hold a widget type that the app no longer has. It gets no place.
   const knownWidgets = widgets.flatMap((widget) => {
@@ -205,42 +218,38 @@ const DashboardGrid = function DashboardGrid({
   }
 
   return (
-    <div ref={containerRef} className="h-full w-full">
-      {width > 0 && (
-        <ReactGridLayout
-          layout={shown.widgets.map(({ id, x, y, w, h }) => ({
-            i: id,
-            x,
-            y,
-            w,
-            h,
-          }))}
-          width={width}
-          gridConfig={gridConfig}
-          dragConfig={dragConfig}
-          // {@link WidgetResizeHandle} resizes: the handle of the library works in whole
-          // columns, and the one at the edge of the Inspector is only a part of one.
-          resizeConfig={NO_LIBRARY_RESIZE}
-          constraints={DRAG_LIMITS}
-          onDragStop={handleDragStop}
-        >
-          {knownWidgets.map(({ widget, definition }) => (
-            <div key={widget.id}>
-              <WidgetShell instance={widget} definition={definition} />
-              {isEditMode && (
-                <WidgetResizeHandle
-                  widget={widget}
-                  definition={definition}
-                  innerWidthPx={innerWidthPx}
-                  onResize={(size) => {
-                    save(resizeWidget(savedWidgets, widget.id, size))
-                  }}
-                />
-              )}
-            </div>
-          ))}
-        </ReactGridLayout>
-      )}
-    </div>
+    <ReactGridLayout
+      layout={shown.widgets.map(({ id, x, y, w, h }) => ({
+        i: id,
+        x,
+        y,
+        w,
+        h,
+      }))}
+      width={width}
+      gridConfig={gridConfig}
+      dragConfig={dragConfig}
+      // {@link WidgetResizeHandle} resizes: the handle of the library works in whole
+      // columns, and the one at the edge of the Inspector is only a part of one.
+      resizeConfig={NO_LIBRARY_RESIZE}
+      constraints={DRAG_LIMITS}
+      onDragStop={handleDragStop}
+    >
+      {knownWidgets.map(({ widget, definition }) => (
+        <div key={widget.id}>
+          <WidgetShell instance={widget} definition={definition} />
+          {isEditMode && (
+            <WidgetResizeHandle
+              widget={widget}
+              definition={definition}
+              innerWidthPx={innerWidthPx}
+              onResize={(size) => {
+                save(resizeWidget(savedWidgets, widget.id, size))
+              }}
+            />
+          )}
+        </div>
+      ))}
+    </ReactGridLayout>
   )
 }

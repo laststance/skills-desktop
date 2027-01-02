@@ -12,7 +12,12 @@ import {
 } from '@/renderer/src/components/dashboard/types'
 
 import { cellSpanPx } from './cellSpanPx'
-import { GRID_CELL_PX, GRID_COLS, GRID_GAP_PX } from './gridConstants'
+import {
+  GRID_CELL_PX,
+  GRID_COLS,
+  GRID_GAP_PX,
+  MIN_WIDTH_PULL_PX,
+} from './gridConstants'
 
 // ============================================================================
 // Two layouts of one page
@@ -72,14 +77,13 @@ export function closeGaps(
   widgets: readonly WidgetInstance[],
 ): WidgetInstance[] {
   return stack(
-    inReadingOrder(
-      widgets.map((widget) => {
-        // A hand-edited layout can hold a widget that is too wide or starts too far right.
-        const w = Math.min(widget.w, GRID_COLS)
-        const x = Math.max(0, Math.min(widget.x, GRID_COLS - w))
-        return { ...widget, x: toGridColumnStart(x), w: toGridColumnSpan(w) }
-      }),
-    ),
+    // First the order, then the columns: a widget that starts further left because it
+    // got wider stays behind its neighbours.
+    inReadingOrder(widgets).map((widget) => {
+      const w = Math.min(widget.w, GRID_COLS)
+      const x = Math.max(0, Math.min(widget.x, GRID_COLS - w))
+      return { ...widget, x: toGridColumnStart(x), w: toGridColumnSpan(w) }
+    }),
   )
 }
 
@@ -107,17 +111,19 @@ export function getShownLayout(
 }
 
 /**
- * Turn a drop on the shown layout into the saved one. The moved widget gets the
- * column it was dropped on, and the others keep theirs, so a page that is stacked
- * only because the Inspector is narrow is side by side again in a wide one.
+ * Turn a drop on the shown layout into the saved one. Of the layouts that look as
+ * dropped in this Inspector it takes the one that changes the least, so a page that is
+ * stacked only because the Inspector is narrow is side by side again in a wide one.
  * @param widgets - Widgets of one page in the 6 saved columns, before the move.
  * @param dropped - All widgets as react-grid-layout shows them after the drop.
  * @param movedId - The widget the user moved.
  * @param innerWidthPx - Width between the paddings of the Dashboard.
- * @returns
- * - Usually: the new rows, and a new column for the moved widget only.
- * - When that would show another order than the dropped one, such as Skill Stats back
- *   above Symlink Health: the columns of all widgets as shown.
+ * @returns The first of these that looks as dropped:
+ * - The widgets as they were, when nothing on the screen changed.
+ * - New rows, and a new column for the moved widget only.
+ * - The saved columns with the widgets in the dropped order in them. Skill Stats goes
+ *   below Symlink Health: in a wide Inspector they change sides.
+ * - The columns of all widgets as shown.
  * @example moveWidget(widgets, dropped, coverage.id, 284)
  */
 export function moveWidget(
@@ -125,27 +131,59 @@ export function moveWidget(
   dropped: readonly DroppedWidget[],
   movedId: string,
   innerWidthPx: number,
-): WidgetInstance[] {
+): readonly WidgetInstance[] {
   const spotById = new Map(dropped.map((spot) => [spot.i, spot]))
-  const placeAll = (takesColumn: (id: string) => boolean): WidgetInstance[] =>
-    closeGaps(
-      widgets.map((widget) => {
-        const spot = spotById.get(widget.id) ?? widget
-        return {
-          ...widget,
-          y: spot.y,
-          x: takesColumn(widget.id) ? spot.x : widget.x,
-        }
-      }),
-    )
-  const moved = placeAll((id) => id === movedId)
-  const looksAsDropped = getShownLayout(moved, innerWidthPx).widgets.every(
-    ({ id, x, y }) => {
+  const looksAsDropped = (layout: readonly WidgetInstance[]): boolean =>
+    getShownLayout(layout, innerWidthPx).widgets.every(({ id, x, y }) => {
       const spot = spotById.get(id)
       return spot?.x === x && spot.y === y
-    },
+    })
+  const place = (takesColumn: (id: string) => boolean): WidgetInstance[] =>
+    widgets.map((widget) => {
+      const spot = spotById.get(widget.id) ?? widget
+      return {
+        ...widget,
+        x: takesColumn(widget.id) ? spot.x : widget.x,
+        y: spot.y,
+      }
+    })
+  const asShown = place(() => true)
+  return (
+    [
+      widgets,
+      closeGaps(place((id) => id === movedId)),
+      refillColumns(widgets, inReadingOrder(asShown)),
+    ].find(looksAsDropped) ?? closeGaps(asShown)
   )
-  return looksAsDropped ? moved : placeAll(() => true)
+}
+
+/**
+ * Put widgets in a new order into the columns that the old order had: what was side by
+ * side and what was below each other stays so, with other widgets in it.
+ * @param before - The same widgets before the move, in the 6 saved columns.
+ * @param ordered - The widgets in their new order.
+ * @example refillColumns([stats, health, coverage], [health, stats, coverage])
+ * // Symlink Health on the left, Skill Stats on the right, Agent Coverage below
+ */
+function refillColumns(
+  before: readonly WidgetInstance[],
+  ordered: readonly WidgetInstance[],
+): WidgetInstance[] {
+  const places = inReadingOrder(before)
+  const refilled = ordered.reduce<WidgetInstance[]>((done, widget, index) => {
+    const x = places[index]?.x ?? 0
+    const placeBefore = places[index - 1]
+    const left = done.at(-1)
+    const isBeside =
+      placeBefore !== undefined && x >= placeBefore.x + placeBefore.w
+    // The widget on the left can be wider than the one before the move.
+    const start = isBeside && left ? Math.max(x, left.x + left.w) : x
+    return [
+      ...done,
+      { ...widget, x: toGridColumnStart(start), y: toGridRowStart(index) },
+    ]
+  }, [])
+  return closeGaps(refilled) // makes real rows of the order
 }
 
 /**
@@ -164,7 +202,7 @@ export function resizeWidget(
   size: WidgetSize,
 ): WidgetInstance[] {
   return closeGaps(
-    inReadingOrder(widgets).map((widget) =>
+    widgets.map((widget) =>
       // `closeGaps` moves it left when it is too wide for its column.
       widget.id === id ? { ...widget, w: size.w, h: size.h } : widget,
     ),
@@ -195,11 +233,13 @@ export function shownWidthPx(
  * @param saved - The size before the resize.
  * @param minSize - Smallest size of this widget.
  * @param innerWidthPx - Width between the paddings of the Dashboard.
- * @returns Saved cells. A width that looks the same as before keeps its saved value,
- *   so a change of the height alone never changes the width.
+ * @returns Saved cells. The width stays when the pointer went less than 16px sideways,
+ *   and when the new one would look the same, so pulling down changes only the height.
  * @example
  * getNearestSize({ widthPx: 215, heightPx: 130 }, { w: 6, h: 3 }, { w: 2, h: 2 }, 284)
  * // => { w: 3, h: 2 }
+ * getNearestSize({ widthPx: 274, heightPx: 210 }, { w: 6, h: 2 }, { w: 2, h: 2 }, 284)
+ * // => { w: 6, h: 3 }
  */
 export function getNearestSize(
   corner: { widthPx: number; heightPx: number },
@@ -216,11 +256,13 @@ export function getNearestSize(
   const nearest = spans.reduce((best, span) =>
     distance(span) < distance(best) ? span : best,
   )
-  const looksTheSame =
-    shownWidthPx(nearest, innerWidthPx) === shownWidthPx(saved.w, innerWidthPx)
+  const savedWidthPx = shownWidthPx(saved.w, innerWidthPx)
+  const keepsWidth =
+    Math.abs(corner.widthPx - savedWidthPx) < MIN_WIDTH_PULL_PX ||
+    shownWidthPx(nearest, innerWidthPx) === savedWidthPx
   const rows = Math.round((corner.heightPx + GRID_GAP_PX) / COLUMN_STEP_PX)
   return {
-    w: looksTheSame ? saved.w : nearest,
+    w: keepsWidth ? saved.w : nearest,
     h: toGridRowSpan(Math.max(minSize.h, rows)),
   }
 }
