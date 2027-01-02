@@ -670,9 +670,6 @@ const skillsSlice = createSlice({
       state.bulkCopyModalOpen = action.payload
     },
     /**
-     * Toggle one target agent in the CreateSymlinkModal selection.
-     */
-    /**
      * Toggle a single skill in `selectedSkillNames` and make it the anchor.
      * Called by SkillItem's row checkbox and by a ⌘-click on its card (or a
      * ⇧-click while there is no anchor yet).
