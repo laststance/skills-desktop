@@ -33,6 +33,7 @@
 - Questions name what they are about. Deleting one skill asks `Delete release-notes?` instead of `Delete 1 skill?`, and for several skills the question lists their names. The message afterwards names a single skill too.
 - `Cleanup missing skills` says what it does: its button is now `Create 27 symlinks`, not `Cleanup 27 skills`, and it has a link icon instead of an eraser. An agent without skills offers it in the empty list.
 - Counts say what they count. Skill Stats says `skills in all folders`, which is why it is larger than the count in the sidebar, and Symlink Health says how many lock records you can prune and how many need attention first.
+- Your skills appear about a third sooner after you open the app. On an M4 Max with 137 skills it took 0.69 s before and takes 0.45 s now. The first launch after an update stays slow, because macOS checks the new app first.
 - Agent Coverage shows the agents you have and puts the others behind one line, `70 not installed`. The dialog for the skill lock gives each reason once instead of once per record.
 - The filters above the list look alike and always share one line. The skill type filter says `All types` instead of `All`.
 - Settings, dialogs and messages use shorter and plainer words, the same capitals everywhere, and `1 agent` instead of `1 agent(s)`.
@@ -65,6 +66,7 @@
 
 ### Fixed
 
+- The Info tab no longer names a symlink that does not exist. It did when you opened a skill and then selected an agent without it.
 - A link in `~/.agents/skills` whose folder is gone shows up under `Orphan` and in Symlink Health, and you can remove it there. Before, the app did not show such a link at all, and cleaning an orphan left it behind. The Info tab says where the link leads.
 - Every orphan in the list can be cleaned. Before, a folder without `SKILL.md` or a file with the same name in a skills folder stopped the cleanup each time.
 - Symlink Health no longer calls a working link broken when the link goes up from inside a linked folder, such as `current/../my-skill`. Before, the cleanup could remove it.
