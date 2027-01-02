@@ -691,7 +691,6 @@ export const SkillItem = function SkillItem({
     selectedLocalSkillInfo,
     showGStackBadge,
   } = getSkillItemVisibility(selectedAgentId, skill)
-  // A protected skill keeps its X, disabled, so it can say why it does nothing.
   const hasMenu = canCopy || canCreateSymlink
   const isBulkSelectable =
     !isLinkedSourceSkill(skill) &&
@@ -883,6 +882,9 @@ export const SkillItem = function SkillItem({
   }
 
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  // A rescan can take the last item away while the menu is open. Without this it would
+  // open again by itself when the skill is back.
+  if (isMenuOpen && !hasMenu) setIsMenuOpen(false)
   // Stays after the menu closed, so it fades out where it was.
   const [menuPlace, setMenuPlace] = useState<CardMenuPlace>({
     left: 0,
