@@ -32,7 +32,7 @@ import { SegmentedControl } from '@/renderer/src/components/shared/segmented-con
 import { SkillNameList } from '@/renderer/src/components/shared/SkillNameList'
 import { CleanupAgentDialog } from '@/renderer/src/components/sidebar/CleanupAgentDialog'
 import { SyncResultDialog } from '@/renderer/src/components/sidebar/SyncResultDialog'
-import { AddSymlinkModal } from '@/renderer/src/components/skills/AddSymlinkModal'
+import { CreateSymlinkModal } from '@/renderer/src/components/skills/CreateSymlinkModal'
 import { BulkCopyToAgentsModal } from '@/renderer/src/components/skills/BulkCopyToAgentsModal'
 import { renderBulkDeleteDescription } from '@/renderer/src/components/skills/bulkDeleteCopy'
 import {
@@ -1460,7 +1460,7 @@ export const MainContent = function MainContent(): React.ReactElement {
       }
 
       <UnlinkDialog />
-      <AddSymlinkModal />
+      <CreateSymlinkModal />
       <CopyToAgentsModal />
       <BulkCopyToAgentsModal />
       <SyncResultDialog />

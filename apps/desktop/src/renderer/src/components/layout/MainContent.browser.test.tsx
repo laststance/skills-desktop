@@ -159,8 +159,8 @@ vi.mock('../skills/InstalledListHeader', async () => {
 vi.mock('../skills/UnlinkDialog', () => ({
   UnlinkDialog: () => null,
 }))
-vi.mock('../skills/AddSymlinkModal', () => ({
-  AddSymlinkModal: () => null,
+vi.mock('../skills/CreateSymlinkModal', () => ({
+  CreateSymlinkModal: () => null,
 }))
 vi.mock('../skills/CopyToAgentsModal', () => ({
   CopyToAgentsModal: () => null,

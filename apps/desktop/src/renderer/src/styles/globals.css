@@ -621,7 +621,7 @@
     justify-self: end;
   }
 }
-/* The title line has no room for a name, a full category and `Add` below the narrow tier. */
+/* The title line has no room for a name, a full category and `G-Stack` below the narrow tier. */
 @container (width < theme(--container-narrow)) {
   .bookmark-card-category {
     grid-row: 3;
@@ -632,9 +632,9 @@
     grid-column: 1;
   }
 }
-/* Compact tier: the title line keeps only the name and the corner buttons. `Add` and
- * `G-Stack` go to the end of the last line: the status line or, without one, the
- * source line. */
+/* Compact tier: the title line keeps only the name and the corner buttons. `G-Stack`
+ * goes to the end of the last line: the status line or, without one, the source
+ * line. */
 @container (width < theme(--container-compact)) {
   .bookmark-card-layout {
     grid-template-columns: minmax(0, 1fr) auto auto;

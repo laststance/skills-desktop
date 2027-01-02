@@ -14,7 +14,6 @@ import {
 } from '@/shared/types'
 
 const mockCreateSymlinks = vi.fn()
-const mockCopyToAgents = vi.fn()
 const mockGetAll = vi.fn()
 const mockAgentsGetAll = vi.fn()
 const mockSourceGetStats = vi.fn()
@@ -55,7 +54,7 @@ function makeAgent(
 }
 
 /**
- * Build a minimal global-skill fixture for Add modal tests.
+ * Build a minimal skill fixture.
  * @param overrides - Partial skill overrides.
  * @returns Complete Skill object.
  * @example
@@ -76,7 +75,6 @@ function makeSkill(overrides: Partial<Skill> = {}): Skill {
 
 beforeEach(() => {
   mockCreateSymlinks.mockReset()
-  mockCopyToAgents.mockReset()
   mockGetAll.mockReset()
   mockAgentsGetAll.mockReset()
   mockSourceGetStats.mockReset()
@@ -91,7 +89,6 @@ beforeEach(() => {
   vi.stubGlobal('electron', {
     skills: {
       createSymlinks: mockCreateSymlinks,
-      copyToAgents: mockCopyToAgents,
       getAll: mockGetAll,
       onDeleteProgress: mockOnDeleteProgress,
     },
@@ -130,56 +127,48 @@ async function createStore() {
 }
 
 /**
- * Render the Add modal and seed agent rows through the real fetch thunk.
+ * Render the dialog and seed agent rows through the real fetch thunk.
  * @param options.skill - Skill to open the modal with.
  * @param options.agents - Agent rows returned by the mocked IPC bridge.
+ * @param options.selectedAgentId - Agent of the current view; none is the global view.
  * @returns Render handle and Redux store.
  */
-async function renderModal(options: { skill: Skill; agents: Agent[] }) {
-  const { skill, agents } = options
+async function renderModal(options: {
+  skill: Skill
+  agents: Agent[]
+  selectedAgentId?: Agent['id']
+}) {
+  const { skill, agents, selectedAgentId } = options
   const store = await createStore()
-  const { AddSymlinkModal } = await import('./AddSymlinkModal')
+  const { CreateSymlinkModal } = await import('./CreateSymlinkModal')
   const { fetchAgents } =
     await import('@/renderer/src/redux/slices/agentsSlice')
-  const { setSkillToAddSymlinks } =
+  const { setSkillToSymlink } =
     await import('@/renderer/src/redux/slices/skillsSlice')
 
   mockAgentsGetAll.mockResolvedValue(agents)
 
   const screen = await render(
     <Provider store={store}>
-      <AddSymlinkModal />
+      <CreateSymlinkModal />
     </Provider>,
   )
 
+  const { selectAgent } = await import('@/renderer/src/redux/slices/uiSlice')
+
   await store.dispatch(fetchAgents())
-  store.dispatch(setSkillToAddSymlinks(skill))
+  if (selectedAgentId) store.dispatch(selectAgent(selectedAgentId))
+  store.dispatch(setSkillToSymlink(skill))
 
   await expect
-    .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
+    .element(screen.getByRole('dialog', { name: 'Create symlink' }))
     .toBeInTheDocument()
 
   return { screen, store }
 }
 
-describe('AddSymlinkModal actions', () => {
-  test('offers both Add Symlink and Copy skill files as ways to attach a skill', async () => {
-    // Arrange / Act
-    const { screen } = await renderModal({
-      skill: makeSkill(),
-      agents: [makeAgent({ id: 'codex', name: 'Codex' })],
-    })
-
-    // Assert
-    await expect
-      .element(screen.getByRole('button', { name: /^Add Symlink$/i }))
-      .toBeInTheDocument()
-    await expect
-      .element(screen.getByRole('button', { name: /Copy skill files/i }))
-      .toBeInTheDocument()
-  })
-
-  test('links the skill into the chosen agent from its existing source path when Add Symlink is clicked', async () => {
+describe('CreateSymlinkModal actions', () => {
+  test('links the skill into the chosen agent from its existing source path when Create symlink is clicked', async () => {
     // Arrange
     mockCreateSymlinks.mockResolvedValue({
       success: true,
@@ -193,7 +182,7 @@ describe('AddSymlinkModal actions', () => {
 
     // Act
     await screen.getByRole('checkbox', { name: /Codex/i }).click()
-    await screen.getByRole('button', { name: /^Add Symlink$/i }).click()
+    await screen.getByRole('button', { name: 'Create symlink' }).click()
 
     // Assert
     await expect.poll(() => mockCreateSymlinks.mock.calls.length).toBe(1)
@@ -202,52 +191,6 @@ describe('AddSymlinkModal actions', () => {
       skillPath: '/home/user/.agents/skills/task',
       agentIds: ['codex'],
     })
-  })
-
-  test('copies the skill files into the chosen agent from the source dir when Copy skill files is clicked', async () => {
-    // Arrange
-    mockCopyToAgents.mockResolvedValue({
-      success: true,
-      copied: 1,
-      failures: [],
-    })
-    const { screen } = await renderModal({
-      skill: makeSkill(),
-      agents: [makeAgent({ id: 'codex', name: 'Codex' })],
-    })
-
-    // Act
-    await screen.getByRole('checkbox', { name: /Codex/i }).click()
-    await screen.getByRole('button', { name: /Copy skill files/i }).click()
-
-    // Assert
-    await expect.poll(() => mockCopyToAgents.mock.calls.length).toBe(1)
-    expect(mockCopyToAgents.mock.calls[0][0]).toEqual({
-      skillName: 'task',
-      sourcePath: '/home/user/.agents/skills/task',
-      targetAgentIds: ['codex'],
-    })
-  })
-
-  test('shows a warning toast when copying succeeds only for some agents', async () => {
-    // Arrange
-    mockCopyToAgents.mockResolvedValue({
-      success: false,
-      copied: 1,
-      failures: [{ agentId: 'cursor', error: 'Already exists' }],
-    })
-    const { screen } = await renderModal({
-      skill: makeSkill(),
-      agents: [makeAgent({ id: 'codex', name: 'Codex' })],
-    })
-
-    // Act
-    await screen.getByRole('checkbox', { name: /Codex/i }).click()
-    await screen.getByRole('button', { name: /Copy skill files/i }).click()
-
-    // Assert
-    await expect.poll(() => toastWarning.mock.calls.length).toBe(1)
-    expect(toastSuccess).not.toHaveBeenCalled()
   })
 
   test('dismisses the modal when Cancel is clicked and no action is in flight', async () => {
@@ -261,37 +204,169 @@ describe('AddSymlinkModal actions', () => {
     await screen.getByRole('button', { name: /^Cancel$/i }).click()
 
     // Assert
+    await expect.poll(() => store.getState().skills.skillToSymlink).toBe(null)
     await expect
-      .poll(() => store.getState().skills.skillToAddSymlinks)
-      .toBe(null)
-    await expect
-      .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
+      .element(screen.getByRole('dialog', { name: 'Create symlink' }))
       .not.toBeInTheDocument()
   })
 
-  test('shows an error toast when linking the skill fails for every agent', async () => {
+  test('links the other agents to the folder of the shown agent, not to the first one of that name', async () => {
+    // Arrange — Claude Code and Cursor hold different skills under one name
+    mockCreateSymlinks.mockResolvedValue({
+      success: true,
+      created: 1,
+      failures: [],
+    })
+    const { screen } = await renderModal({
+      skill: makeSkill({
+        path: toAbsolutePath('/home/user/.claude/skills/task'),
+        symlinks: [
+          {
+            agentId: 'claude-code',
+            agentName: 'Claude Code',
+            status: 'valid',
+            linkPath: toAbsolutePath('/home/user/.claude/skills/task'),
+            isLocal: true,
+          },
+          {
+            agentId: 'cursor',
+            agentName: 'Cursor',
+            status: 'valid',
+            linkPath: toAbsolutePath('/home/user/.cursor/skills/task'),
+            isLocal: true,
+          },
+        ],
+      }),
+      agents: [
+        makeAgent({ id: 'cursor', name: 'Cursor' }),
+        makeAgent({ id: 'codex', name: 'Codex' }),
+      ],
+      selectedAgentId: 'cursor',
+    })
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Codex' }).click()
+    await screen.getByRole('button', { name: 'Create symlink' }).click()
+
+    // Assert
+    await expect.poll(() => mockCreateSymlinks.mock.calls.length).toBe(1)
+    expect(mockCreateSymlinks.mock.calls[0][0]).toEqual({
+      skillName: 'task',
+      skillPath: '/home/user/.cursor/skills/task',
+      agentIds: ['codex'],
+    })
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Cursor' }))
+      .not.toBeInTheDocument()
+  })
+
+  test('counts the symlinks on the button and in the message afterwards', async () => {
+    // Arrange
+    mockCreateSymlinks.mockResolvedValue({
+      success: true,
+      created: 2,
+      failures: [],
+    })
+    const { screen, store } = await renderModal({
+      skill: makeSkill(),
+      agents: [
+        makeAgent({ id: 'codex', name: 'Codex' }),
+        makeAgent({ id: 'cursor', name: 'Cursor' }),
+      ],
+    })
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Codex' }).click()
+    await screen.getByRole('checkbox', { name: 'Cursor' }).click()
+    await screen.getByRole('button', { name: 'Create 2 symlinks' }).click()
+
+    // Assert
+    await expect.poll(() => toastSuccess.mock.calls.length).toBe(1)
+    expect(toastSuccess).toHaveBeenCalledWith('Created 2 symlinks', {
+      description: 'task',
+    })
+    expect(store.getState().skills.skillToSymlink).toBeNull()
+  })
+
+  test('names the agents that got no symlink when only some did', async () => {
+    // Arrange
+    mockCreateSymlinks.mockResolvedValue({
+      success: false,
+      created: 1,
+      failures: [{ agentId: 'cursor', error: 'Already exists' }],
+    })
+    const { screen } = await renderModal({
+      skill: makeSkill(),
+      agents: [
+        makeAgent({ id: 'codex', name: 'Codex' }),
+        makeAgent({ id: 'cursor', name: 'Cursor' }),
+      ],
+    })
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Codex' }).click()
+    await screen.getByRole('checkbox', { name: 'Cursor' }).click()
+    await screen.getByRole('button', { name: 'Create 2 symlinks' }).click()
+
+    // Assert
+    await expect.poll(() => toastWarning.mock.calls.length).toBe(1)
+    expect(toastWarning).toHaveBeenCalledWith('Created 1 symlink, 1 failed', {
+      description: 'Cursor: Already exists',
+    })
+    expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  test('stays open with the ticks and the reason when no agent got a symlink', async () => {
     // Arrange
     mockCreateSymlinks.mockResolvedValue({
       success: false,
       created: 0,
       failures: [{ agentId: 'codex', error: 'Permission denied' }],
     })
-    const { screen } = await renderModal({
+    const { screen, store } = await renderModal({
       skill: makeSkill(),
       agents: [makeAgent({ id: 'codex', name: 'Codex' })],
     })
 
     // Act
-    await screen.getByRole('checkbox', { name: /Codex/i }).click()
-    await screen.getByRole('button', { name: /^Add Symlink$/i }).click()
+    await screen.getByRole('checkbox', { name: 'Codex' }).click()
+    await screen.getByRole('button', { name: 'Create symlink' }).click()
 
     // Assert
-    await expect.poll(() => toastError.mock.calls.length).toBe(1)
-    expect(toastError.mock.calls[0]).toEqual([
-      'Failed to create symlinks',
-      { description: 'Codex: Permission denied' },
-    ])
-    expect(toastSuccess).not.toHaveBeenCalled()
+    await expect
+      .element(screen.getByRole('alert'))
+      .toHaveTextContent('No symlink created. Codex: Permission denied')
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Codex' }))
+      .toBeChecked()
+    await expect
+      .element(screen.getByRole('button', { name: 'Create symlink' }))
+      .toBeEnabled()
+    // An `error` would replace the list behind the dialog.
+    expect(store.getState().skills.error).toBeNull()
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  test('takes a tick back, and the button with it', async () => {
+    // Arrange
+    const { screen } = await renderModal({
+      skill: makeSkill(),
+      agents: [makeAgent({ id: 'codex', name: 'Codex' })],
+    })
+    const codex = screen.getByRole('checkbox', { name: 'Codex' })
+
+    // Act
+    await codex.click()
+    await codex.click()
+
+    // Assert
+    await expect.element(codex).not.toBeChecked()
+    await expect
+      .element(screen.getByText('Select at least one available agent.'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: 'Create symlink' }))
+      .toBeDisabled()
   })
 
   test('clears selected agents when the modal closes externally and reopens', async () => {
@@ -305,7 +380,7 @@ describe('AddSymlinkModal actions', () => {
       skill: firstSkill,
       agents: [makeAgent({ id: 'codex', name: 'Codex' })],
     })
-    const { setSkillToAddSymlinks } =
+    const { setSkillToSymlink } =
       await import('@/renderer/src/redux/slices/skillsSlice')
     await screen.getByRole('checkbox', { name: /Codex/i }).click()
     await expect
@@ -313,12 +388,12 @@ describe('AddSymlinkModal actions', () => {
       .toBeChecked()
 
     // Act: close the modal externally, then reopen it for a different skill.
-    store.dispatch(setSkillToAddSymlinks(null))
-    store.dispatch(setSkillToAddSymlinks(secondSkill))
+    store.dispatch(setSkillToSymlink(null))
+    store.dispatch(setSkillToSymlink(secondSkill))
 
     // Assert
     await expect
-      .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
+      .element(screen.getByRole('dialog', { name: 'Create symlink' }))
       .toBeInTheDocument()
     await expect
       .element(screen.getByRole('checkbox', { name: /Codex/i }))
@@ -326,7 +401,7 @@ describe('AddSymlinkModal actions', () => {
   })
 })
 
-describe('AddSymlinkModal occupied-agent states', () => {
+describe('CreateSymlinkModal occupied-agent states', () => {
   test('disables linked, local, and broken destinations with their reason labels', async () => {
     // Arrange
     const skill = makeSkill({
@@ -379,6 +454,9 @@ describe('AddSymlinkModal occupied-agent states', () => {
       .element(screen.getByRole('checkbox', { name: /Warp/i }))
       .toBeDisabled()
     await expect
+      .element(screen.getByRole('checkbox', { name: /Claude Code/i }))
+      .toHaveAccessibleDescription('linked')
+    await expect
       .element(screen.getByText('linked', { exact: true }))
       .toBeInTheDocument()
     await expect
@@ -393,8 +471,8 @@ describe('AddSymlinkModal occupied-agent states', () => {
   })
 })
 
-describe('AddSymlinkModal busy state', () => {
-  test('keeps the modal open and disables both actions while adding symlinks', async () => {
+describe('CreateSymlinkModal busy state', () => {
+  test('cannot be closed or changed while the symlinks are created', async () => {
     // Arrange
     const skill = makeSkill()
     const { screen, store } = await renderModal({
@@ -404,67 +482,37 @@ describe('AddSymlinkModal busy state', () => {
     const { createSymlinks } =
       await import('@/renderer/src/redux/slices/skillsSlice')
 
-    // Act: enter the in-flight add-symlinks state.
+    // Act
     store.dispatch(
-      createSymlinks.pending('adding-request', {
+      createSymlinks.pending('create-request', {
         skill,
+        skillPath: skill.path,
         agentIds: ['codex'],
       }),
     )
 
-    // Assert: both actions are disabled while the add is in flight.
+    // Assert
     await expect
-      .element(screen.getByRole('button', { name: /Adding/i }))
+      .element(screen.getByRole('button', { name: 'Creating…' }))
       .toBeDisabled()
     await expect
-      .element(screen.getByRole('button', { name: /Copy skill files/i }))
-      .toBeDisabled()
-
-    // Act: attempt to close the busy modal.
-    await screen.getByRole('button', { name: /^Close$/i }).click()
-
-    // Assert: the modal stays open with the skill still selected.
-    await expect
-      .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
-      .toBeInTheDocument()
-    expect(store.getState().skills.skillToAddSymlinks?.name).toBe('task')
-  })
-
-  test('keeps the modal open and disables both actions while copying files', async () => {
-    // Arrange
-    const skill = makeSkill()
-    const { screen, store } = await renderModal({
-      skill,
-      agents: [makeAgent({ id: 'codex', name: 'Codex' })],
-    })
-    const { copyToAgents } =
-      await import('@/renderer/src/redux/slices/skillsSlice')
-
-    // Act: enter the in-flight copy-files state.
-    store.dispatch(
-      copyToAgents.pending('copying-request', {
-        skill,
-        sourcePath: skill.path,
-        agentIds: ['codex'],
-      }),
-    )
-
-    // Assert: both actions are disabled while the copy is in flight.
-    await expect
-      .element(screen.getByRole('button', { name: /^Add Symlink$/i }))
+      .element(screen.getByRole('button', { name: 'Cancel' }))
       .toBeDisabled()
     await expect
-      .element(screen.getByRole('button', { name: /Copying/i }))
+      .element(screen.getByRole('checkbox', { name: 'Codex' }))
       .toBeDisabled()
-
-    // Act: attempt to close the busy modal.
-    await screen.getByRole('button', { name: /^Close$/i }).click()
-
-    // Assert: the modal stays open with the skill still selected.
     await expect
-      .element(screen.getByRole('dialog', { name: /Add skill to agents/i }))
-      .toBeInTheDocument()
-    expect(store.getState().skills.skillToAddSymlinks?.name).toBe('task')
+      .element(screen.getByRole('button', { name: 'Close' }))
+      .not.toBeInTheDocument()
+
+    // Act
+    await userEvent.keyboard('{Escape}')
+
+    // Assert
+    await expect
+      .element(screen.getByRole('dialog', { name: 'Create symlink' }))
+      .toBeVisible()
+    expect(store.getState().skills.skillToSymlink?.name).toBe('task')
   })
 
   test('gives the focus back to the button that opened it after Escape', async () => {

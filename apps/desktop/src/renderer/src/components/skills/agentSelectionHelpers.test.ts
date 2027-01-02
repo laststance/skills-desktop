@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'vitest'
 
-import type { Agent, SymlinkInfo } from '@/shared/types'
-import { toAbsolutePath, toSkillCount } from '@/shared/types'
+import type { Agent, Skill, SymlinkInfo } from '@/shared/types'
+import {
+  toAbsolutePath,
+  toSkillCount,
+  toSkillName,
+  toSymlinkCount,
+} from '@/shared/types'
 
 import {
-  buildCopyAgentOptionViewModel,
-  getAddAgentSecondaryLabel,
-  getOccupiedAgentReasonById,
+  buildTargetAgentOptions,
+  getSkillFolderForAction,
   getTargetAgentsForSelection,
 } from './agentSelectionHelpers'
 
@@ -85,184 +89,167 @@ describe('getTargetAgentsForSelection', () => {
   })
 })
 
-describe('buildCopyAgentOptionViewModel', () => {
-  test('shows a selected available agent as pre-checked and clickable', () => {
-    // Arrange
-    const agent = makeAgent({ id: 'codex', exists: true, name: 'Codex' })
-
-    // Act
-    const result = buildCopyAgentOptionViewModel(agent, {
-      occupiedAgentReasonById: new Map(),
-      selectedAgentIds: ['codex'],
-      copying: false,
-      isSourceUnavailable: false,
-    })
-
-    // Assert
-    expect(result).toEqual({
-      agentId: 'codex',
-      name: 'Codex',
-      checked: true,
-      disabled: false,
-      secondaryLabel: undefined,
-    })
-  })
-
-  test('locks an occupied agent row as a broken-link target before considering install status', () => {
-    // Arrange
-    const agent = makeAgent({ id: 'cursor', exists: false, name: 'Cursor' })
-
-    // Act
-    const result = buildCopyAgentOptionViewModel(agent, {
-      occupiedAgentReasonById: new Map([['cursor', 'broken']]),
-      selectedAgentIds: [],
-      copying: false,
-      isSourceUnavailable: false,
-    })
-
-    // Assert
-    expect(result).toMatchObject({
-      checked: true,
-      disabled: true,
-      secondaryLabel: 'broken link',
-    })
-  })
-
-  test('flags an inaccessible agent row as manual review rather than broken cleanup', () => {
-    // Arrange
-    const agent = makeAgent({ id: 'cursor', exists: true, name: 'Cursor' })
-
-    // Act
-    const result = buildCopyAgentOptionViewModel(agent, {
-      occupiedAgentReasonById: new Map([['cursor', 'inaccessible']]),
-      selectedAgentIds: [],
-      copying: false,
-      isSourceUnavailable: false,
-    })
-
-    // Assert
-    expect(result).toMatchObject({
-      checked: true,
-      disabled: true,
-      secondaryLabel: 'manual review required',
-    })
-  })
-
-  test('greys out an otherwise-selectable row while a copy is in flight or the source is gone', () => {
-    // Arrange
-    const agent = makeAgent({ id: 'amp', exists: false, name: 'Amp' })
-
-    // Act
-    const result = buildCopyAgentOptionViewModel(agent, {
-      occupiedAgentReasonById: new Map(),
-      selectedAgentIds: [],
-      copying: true,
-      isSourceUnavailable: true,
-    })
-
-    // Assert
-    expect(result).toMatchObject({
-      checked: false,
-      disabled: true,
-      secondaryLabel: 'not installed',
-    })
-  })
-})
-
-describe('getAddAgentSecondaryLabel', () => {
-  test('shows the broken-link reason on an occupied row even when the agent is not installed', () => {
-    // Arrange / Act
-    const label = getAddAgentSecondaryLabel({
-      occupiedReason: 'broken',
-      exists: false,
-    })
-
-    // Assert
-    expect(label).toBe('broken link')
-  })
-
-  test('shows manual-review copy on an inaccessible destination row', () => {
-    // Arrange / Act
-    const label = getAddAgentSecondaryLabel({
-      occupiedReason: 'inaccessible',
-      exists: true,
-    })
-
-    // Assert
-    expect(label).toBe('manual review required')
-  })
-
-  test('shows the not-installed hint on a free agent missing from disk', () => {
-    // Arrange / Act
-    const label = getAddAgentSecondaryLabel({
-      occupiedReason: undefined,
-      exists: false,
-    })
-
-    // Assert
-    expect(label).toBe('not installed')
-  })
-
-  test('shows no secondary label on a free, already-installed agent row', () => {
-    // Arrange / Act
-    const label = getAddAgentSecondaryLabel({
-      occupiedReason: undefined,
-      exists: true,
-    })
-
-    // Assert
-    expect(label).toBeUndefined()
-  })
-})
-
 /**
- * Creates a minimal SymlinkInfo entry for occupancy-mapping tests.
- * @param overrides - Test-specific fields (at minimum agentId + status).
- * @returns SymlinkInfo fixture with stable defaults.
+ * Creates one agent's slot of a skill.
+ * @param overrides - At minimum the agent and the status.
+ * @returns A link of that agent, unless `isLocal` says folder.
+ * @example makeSlot({ agentId: 'cursor', status: 'broken' })
  */
-function makeSymlink(
+function makeSlot(
   overrides: Partial<SymlinkInfo> & Pick<SymlinkInfo, 'agentId' | 'status'>,
 ): SymlinkInfo {
   return {
-    agentId: overrides.agentId,
-    agentName: overrides.agentName ?? ('Agent' as SymlinkInfo['agentName']),
-    status: overrides.status,
-    linkPath: toAbsolutePath(overrides.linkPath ?? '/tmp/.agent/skills/demo'),
-    isLocal: overrides.isLocal ?? false,
-    targetPath: overrides.targetPath,
+    agentName: 'Agent' as SymlinkInfo['agentName'],
+    linkPath: toAbsolutePath(`/home/.${overrides.agentId}/skills/task`),
+    isLocal: false,
+    ...overrides,
   }
 }
 
-describe('getOccupiedAgentReasonById', () => {
-  test('marks an inaccessible destination as manual-review so Add/Copy stays blocked', () => {
+/**
+ * Creates a skill whose shared folder is in `~/.agents/skills`.
+ * @param symlinks - What each agent has under its name.
+ * @example makeSkill([makeSlot({ agentId: 'cursor', status: 'valid' })])
+ */
+function makeSkill(symlinks: SymlinkInfo[]): Skill {
+  return {
+    name: toSkillName('task'),
+    description: '',
+    path: toAbsolutePath('/home/.agents/skills/task'),
+    symlinkCount: toSymlinkCount(0),
+    symlinks,
+    isSource: true,
+    isOrphan: false,
+  }
+}
+
+describe('buildTargetAgentOptions', () => {
+  test('lists a ticked agent, a free one and one that is not installed', () => {
     // Arrange
-    const symlinks: SymlinkInfo[] = [
-      makeSymlink({ agentId: 'cursor', status: 'inaccessible' }),
+    const agents = [
+      makeAgent({ id: 'amp', exists: false, name: 'Amp' }),
+      makeAgent({ id: 'codex', name: 'Codex' }),
+      makeAgent({ id: 'cursor', name: 'Cursor' }),
     ]
 
     // Act
-    const result = getOccupiedAgentReasonById(symlinks)
+    const rows = buildTargetAgentOptions(agents, {
+      skill: makeSkill([]),
+      selectedAgentId: null,
+      pickedAgentIds: ['codex'],
+      isDisabled: false,
+    })
 
     // Assert
-    expect(result.get('cursor')).toBe('inaccessible')
+    expect(rows).toEqual([
+      {
+        agentId: 'codex',
+        name: 'Codex',
+        checked: true,
+        disabled: false,
+        secondaryLabel: undefined,
+      },
+      {
+        agentId: 'cursor',
+        name: 'Cursor',
+        checked: false,
+        disabled: false,
+        secondaryLabel: undefined,
+      },
+      {
+        agentId: 'amp',
+        name: 'Amp',
+        checked: false,
+        disabled: false,
+        secondaryLabel: 'not installed',
+      },
+    ])
   })
 
-  test('records local, valid and broken slots, and nothing for the other agents', () => {
-    // Arrange
-    const symlinks: SymlinkInfo[] = [
-      makeSymlink({ agentId: 'claude-code', status: 'valid', isLocal: true }),
-      makeSymlink({ agentId: 'cursor', status: 'valid' }),
-      makeSymlink({ agentId: 'codex', status: 'broken' }),
+  test('ticks and locks every agent that already has something there, with the reason', () => {
+    // Arrange — Warp is not installed any more, and its broken link still counts
+    const agents = [
+      makeAgent({ id: 'claude-code' }),
+      makeAgent({ id: 'cursor' }),
+      makeAgent({ id: 'codex' }),
+      makeAgent({ id: 'warp', exists: false }),
     ]
 
     // Act
-    const result = getOccupiedAgentReasonById(symlinks)
+    const rows = buildTargetAgentOptions(agents, {
+      skill: makeSkill([
+        makeSlot({ agentId: 'claude-code', status: 'valid', isLocal: true }),
+        makeSlot({ agentId: 'cursor', status: 'valid' }),
+        makeSlot({ agentId: 'codex', status: 'inaccessible' }),
+        makeSlot({ agentId: 'warp', status: 'broken' }),
+      ]),
+      selectedAgentId: null,
+      pickedAgentIds: [],
+      isDisabled: false,
+    })
 
     // Assert
-    expect([...result]).toEqual([
-      ['claude-code', 'local'],
-      ['cursor', 'linked'],
-      ['codex', 'broken'],
+    expect(
+      rows.map(({ agentId, checked, disabled, secondaryLabel }) => [
+        agentId,
+        checked,
+        disabled,
+        secondaryLabel,
+      ]),
+    ).toEqual([
+      ['claude-code', true, true, 'local'],
+      ['cursor', true, true, 'linked'],
+      ['codex', true, true, 'manual review required'],
+      ['warp', true, true, 'broken link'],
     ])
+  })
+
+  test('leaves the agent of the current view out', () => {
+    // Act
+    const rows = buildTargetAgentOptions(
+      [makeAgent({ id: 'cursor' }), makeAgent({ id: 'codex' })],
+      {
+        skill: makeSkill([makeSlot({ agentId: 'cursor', status: 'valid' })]),
+        selectedAgentId: 'cursor',
+        pickedAgentIds: [],
+        isDisabled: false,
+      },
+    )
+
+    // Assert
+    expect(rows.map(({ agentId }) => agentId)).toEqual(['codex'])
+  })
+
+  test('locks the free agents too while the action runs', () => {
+    // Act
+    const rows = buildTargetAgentOptions([makeAgent({ id: 'codex' })], {
+      skill: makeSkill([]),
+      selectedAgentId: null,
+      pickedAgentIds: ['codex'],
+      isDisabled: true,
+    })
+
+    // Assert
+    expect(rows[0]).toMatchObject({ checked: true, disabled: true })
+  })
+})
+
+describe('getSkillFolderForAction', () => {
+  // Claude Code has its own folder, Cursor a link, Codex a dead link.
+  const skill = makeSkill([
+    makeSlot({ agentId: 'claude-code', status: 'valid', isLocal: true }),
+    makeSlot({ agentId: 'cursor', status: 'valid' }),
+    makeSlot({ agentId: 'codex', status: 'broken' }),
+  ])
+
+  test.each([
+    { view: null, folder: '/home/.agents/skills/task' },
+    { view: 'claude-code', folder: '/home/.claude-code/skills/task' },
+    { view: 'cursor', folder: '/home/.cursor/skills/task' },
+    { view: 'codex', folder: null },
+    { view: 'warp', folder: null },
+  ] as const)('takes $folder in the view of $view', ({ view, folder }) => {
+    // Act + Assert
+    expect(getSkillFolderForAction(skill, view)).toBe(folder)
   })
 })

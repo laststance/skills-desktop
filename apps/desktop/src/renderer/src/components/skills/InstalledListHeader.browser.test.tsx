@@ -76,7 +76,7 @@ function makeCursorSkill(
  * @param options.protectedNames - Skills protected against bulk actions.
  * @param options.countDisplay - Where the visible-skill count lives; `tab` by default.
  * @param options.headerWidthPx - The header's own width, which picks its layout tier.
- * @param options.onCopyAction - Optional copy callback; omit to hide Copy to…
+ * @param options.onCopyAction - Optional copy callback; omit to hide Copy…
  * @param options.agentDisplayName - Display name for the agent-view Unlink label.
  * @returns Browser screen, Redux store, and the primary-action spy.
  * @example
@@ -756,7 +756,7 @@ describe('InstalledListHeader selected state', () => {
     await expect.element(screen.getByText('+1 hidden by filter')).toBeVisible()
   })
 
-  test('disables Copy to… when every ticked row is hidden by the search, so it never opens a copy of nothing', async () => {
+  test('disables Copy… when every ticked row is hidden by the search, so it never opens a copy of nothing', async () => {
     // Arrange — global view with a copy handler; the only tick is on a row
     // the search will hide, and Copy acts on visible ticks only
     const onCopyAction = vi.fn()
@@ -814,7 +814,7 @@ describe('InstalledListHeader selected state', () => {
     expect(screen.getByText('+1 hidden by filter').query()).toBeNull()
   })
 
-  test('offers a Copy to… button in global view when a copy handler is wired', async () => {
+  test('offers a Copy… button in global view when a copy handler is wired', async () => {
     // Arrange — global view with a copy callback supplied
     const onCopyAction = vi.fn()
     const { screen } = await renderHeader({
@@ -834,7 +834,7 @@ describe('InstalledListHeader selected state', () => {
     expect(onCopyAction).toHaveBeenCalledTimes(1)
   })
 
-  test('hides Copy to… in agent view even when a copy handler is wired', async () => {
+  test('hides Copy… in agent view even when a copy handler is wired', async () => {
     // Arrange
     const onCopyAction = vi.fn()
 
@@ -1094,7 +1094,7 @@ describe('InstalledListHeader layout tiers', () => {
     })
     await expect.element(copyButton).toBeVisible()
     expect(copyButton.element().getBoundingClientRect().width).toBe(24)
-    await expect.element(screen.getByText('Copy to…')).not.toBeVisible()
+    await expect.element(screen.getByText('Copy…')).not.toBeVisible()
   })
 
   test('distinguishes the narrow-tier +N indicators with a funnel and a ban glyph', async () => {

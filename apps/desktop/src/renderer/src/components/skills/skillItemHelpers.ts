@@ -65,18 +65,12 @@ export function getBulkIneligibilityReason(input: {
 }
 
 /**
- * Visibility state for SkillItem action buttons.
- * Determines which buttons (delete, add, unlink) to render.
+ * What a skill card and a Tree row offer for one skill: which corner button and
+ * which menu items.
  */
 export interface SkillItemVisibility {
   /** Show X button (delete skill entirely) — only in global view */
   showDeleteButton: boolean
-  /**
-   * Show Add button.
-   * - global view: opens AddSymlinkModal
-   * - agent view (skill exists in selected agent): opens CopyToAgentsModal
-   */
-  showAddButton: boolean
   /** Show Trash icon (unlink symlink or delete local skill from selected agent) */
   showUnlinkButton: boolean
   /** Skill is symlinked (non-local) to selected agent with valid status */
@@ -89,8 +83,10 @@ export interface SkillItemVisibility {
   selectedAgentSymlink: SymlinkInfo | null
   /** The local skill SymlinkInfo for the selected agent, if any (needed for delete handler) */
   selectedLocalSkillInfo: SymlinkInfo | null
-  /** Show "Copy to…" context menu — only in agent view (not global, not universal) */
-  showCopyButton: boolean
+  /** Menu item `Copy…`: there is a real folder to copy. */
+  canCopy: boolean
+  /** Menu item `Create symlink…`: there is a folder, or a working link, to point at. */
+  canCreateSymlink: boolean
   /** Show G-Stack source badge/link in selected agent view */
   showGStackBadge: boolean
 }
@@ -102,11 +98,11 @@ export interface SkillItemVisibility {
  */
 export type SkillVisibilityInput = Pick<
   Skill,
-  'symlinks' | 'isOrphan' | 'filesystemIdentity'
+  'symlinks' | 'isOrphan' | 'isUnreadable' | 'filesystemIdentity'
 >
 
 /**
- * Compute which action buttons to show on a SkillItem card.
+ * Compute which corner button and menu items a skill card and a Tree row get.
  *
  * Reads `isOrphan` directly off the skill — set by `scanOrphanSymlinks` in
  * main, where the source-skill existence check actually lives — instead of
@@ -114,46 +110,43 @@ export type SkillVisibilityInput = Pick<
  * orphan rule; it only needs to know how to react to it.
  *
  * @param selectedAgentId - Currently selected agent filter (null = global view)
- * @param skill - The skill being rendered (only `symlinks` and `isOrphan` are read)
- * @returns Visibility flags for each action button
+ * @param skill - The skill being rendered
+ * @returns Visibility flags for each action
  *
  * @example
- * // Global view (no agent filter) — show delete & add, hide unlink
+ * // Global view: the folder itself
  * getSkillItemVisibility(null, { symlinks: [], isOrphan: false })
- * // => { showDeleteButton: true, showAddButton: true, showUnlinkButton: false, ... }
+ * // => { showDeleteButton: true, showUnlinkButton: false, canCopy: true, canCreateSymlink: true, ... }
  *
  * @example
- * // Agent filtered view with valid symlink — show unlink and add, hide delete
+ * // Agent view of a working link: there is no folder to copy, but the link can be repeated
  * getSkillItemVisibility('cursor', {
  *   symlinks: [{ agentId: 'cursor', status: 'valid', isLocal: false, ... }],
  *   isOrphan: false,
  * })
- * // => { showDeleteButton: false, showAddButton: true, showUnlinkButton: true, isLinked: true, ... }
+ * // => { showDeleteButton: false, showUnlinkButton: true, isLinked: true, canCopy: false, canCreateSymlink: true, ... }
  *
  * @example
- * // Orphan in global view — Delete is shown so the user can sweep the
- * // dangling skill row; Add is hidden (no live source to point a new
- * // symlink at).
+ * // Orphan: nothing to copy or to point at. The global view deletes the dangling row.
  * getSkillItemVisibility(null, {
  *   symlinks: [{ agentId: 'cursor', status: 'broken', isLocal: false, ... }],
  *   isOrphan: true,
  * })
- * // => { showDeleteButton: true, showAddButton: false, showUnlinkButton: false, ... }
+ * // => { showDeleteButton: true, showUnlinkButton: false, canCopy: false, canCreateSymlink: false, ... }
  *
  * @example
- * // Orphan in agent view — normal Unlink stays hidden so reviewed cleanup
- * // paths handle stale broken links. Add stays hidden.
+ * // Orphan in an agent view: the reviewed cleanup handles its broken link, not Unlink
  * getSkillItemVisibility('cursor', {
  *   symlinks: [{ agentId: 'cursor', status: 'broken', isLocal: false, ... }],
  *   isOrphan: true,
  * })
- * // => { showDeleteButton: false, showAddButton: false, showUnlinkButton: false, ... }
+ * // => { showDeleteButton: false, showUnlinkButton: false, canCopy: false, canCreateSymlink: false, ... }
  */
 export function getSkillItemVisibility(
   selectedAgentId: AgentId | null,
   skill: SkillVisibilityInput,
 ): SkillItemVisibility {
-  const { symlinks, isOrphan } = skill
+  const { symlinks, isOrphan, isUnreadable = false } = skill
   const selectedAgentSymlink = selectedAgentId
     ? (symlinks.find((s) => s.agentId === selectedAgentId && !s.isLocal) ??
       null)
@@ -165,13 +158,12 @@ export function getSkillItemVisibility(
 
   const isLocalSkill = Boolean(selectedLocalSkillInfo)
   const linkedSource = isLinkedSourceSkill(skill)
-  const hasUsableSkillInSelectedAgent =
-    isLocalSkill || selectedAgentSymlink?.status === 'valid'
-  const isInaccessibleSkill =
-    selectedAgentSymlink !== null &&
-    selectedAgentSymlink.status === 'inaccessible'
-  // Orphan handling — see Skill.isOrphan for why the Add button is gated.
-  // Source: scanOrphanSymlinks() in src/main/services/skillScanner.ts.
+  const isLinked = selectedAgentSymlink?.status === 'valid'
+  const isInaccessibleSkill = selectedAgentSymlink?.status === 'inaccessible'
+  // Is the shared folder behind the card of any use? An orphan has none, an unreadable
+  // one cannot be read, and a linked one is managed on the disk. A real folder in the
+  // selected agent does not depend on it.
+  const hasUsableSource = !isOrphan && !isUnreadable && !linkedSource
   const showGStackBadge = isGStackManagedForAgent(skill, selectedAgentId)
 
   return {
@@ -179,80 +171,57 @@ export function getSkillItemVisibility(
     // sweeping the dangling row removes every agent-side symlink at once.
     // Protected skills keep this slot visible but disabled; unprotect before deleting.
     showDeleteButton: !selectedAgentId && !linkedSource,
-    // Orphan skills have no live source to symlink _to_, so the Add button
-    // (which opens AddSymlinkModal / CopyToAgentsModal) would surface a flow
-    // that can only fail.
-    showAddButton:
-      (!selectedAgentId || hasUsableSkillInSelectedAgent) &&
-      !isOrphan &&
-      !isInaccessibleSkill &&
-      !linkedSource,
     // Broken and inaccessible non-local symlinks need reviewed cleanup paths
     // that recheck the target; generic unlink only stays for valid symlinks.
-    showUnlinkButton:
-      isLocalSkill ||
-      (!linkedSource &&
-        selectedAgentSymlink !== null &&
-        selectedAgentSymlink.status === 'valid'),
-    isLinked:
-      selectedAgentSymlink !== null && selectedAgentSymlink.status === 'valid',
+    showUnlinkButton: isLocalSkill || (!linkedSource && isLinked),
+    isLinked,
     isLocalSkill,
     isInaccessibleSkill,
     selectedAgentSymlink,
     selectedLocalSkillInfo,
-    // "Copy to…" opens CopyToAgentsModal which fans out from the live
-    // source skill — for an orphan, that source is gone. Hide the action
-    // for the same reason `showAddButton` is gated on `!isOrphan`.
-    showCopyButton:
-      selectedAgentId !== null &&
-      hasUsableSkillInSelectedAgent &&
-      !isOrphan &&
-      !isInaccessibleSkill &&
-      !linkedSource,
+    canCopy: isLocalSkill || (!selectedAgentId && hasUsableSource),
+    canCreateSymlink:
+      isLocalSkill || (hasUsableSource && (!selectedAgentId || isLinked)),
     showGStackBadge,
   }
 }
 
 /**
  * Tailwind class with the room that a card's title line leaves for the corner
- * buttons. The shield, the bookmark and the X are `absolute` overlays outside the
- * content flow, so without it the "Add" control slides under them. Only the
- * title line is as high as the buttons: `globals.css` reads the variable there,
- * and the lines below use the full width of the card.
+ * buttons. They are an `absolute` overlay, so without it a long name would slide
+ * under them. Only the title line is as high as the buttons: `globals.css` reads the
+ * variable there, and the lines below use the full width of the card.
  *
  * The X counts even though it rests at `opacity-0`: hiding a button that way
  * does not set `pointer-events: none`, so it keeps taking clicks (DESIGN.md,
  * Target sizing).
  *
- * Each value is 28px per button plus 4px of gap, minus the card's own 16px of
- * right padding.
+ * Each value is 28px per button, 8px between the last one and the border and 4px
+ * before the first, minus the card's own 16px of right padding.
  *
- * @param flags - Which overlay buttons render (from `getSkillItemVisibility` + `canBookmarkSkill`)
+ * @param flags - Which corner buttons render
  * @returns
- * - 4.5rem: shield, bookmark and an X
- * - 2.75rem: two of the three
- * - 1rem: exactly one
- * - 0rem: no overlay button
+ * - 5rem: shield, bookmark and an X
+ * - 3.25rem: two of the three
+ * - 1.5rem: exactly one
+ * - 0rem: no corner button
  * @example
- * getCardCornerSpaceClass({ showProtect: true, showBookmark: true, showUnlinkButton: false, showDeleteButton: true }) // => '[--card-corner-space:4.5rem]'
- * getCardCornerSpaceClass({ showProtect: true, showBookmark: false, showUnlinkButton: false, showDeleteButton: false }) // => '[--card-corner-space:1rem]'
+ * getCardCornerSpaceClass({ showProtect: true, showBookmark: true, showRemove: true }) // => '[--card-corner-space:5rem]'
+ * getCardCornerSpaceClass({ showProtect: true, showBookmark: false, showRemove: false }) // => '[--card-corner-space:1.5rem]'
  */
 export function getCardCornerSpaceClass(flags: {
   showProtect: boolean
   showBookmark: boolean
-  showUnlinkButton: boolean
-  showDeleteButton: boolean
-}): `[--card-corner-space:${'4.5' | '2.75' | '1' | '0'}rem]` {
-  const { showProtect, showBookmark, showUnlinkButton, showDeleteButton } =
-    flags
-  const hasXButton = showUnlinkButton || showDeleteButton
-  // Count occupied overlay slots to compute the total stack width.
-  const overlayCount = [showProtect, showBookmark, hasXButton].filter(
-    Boolean,
-  ).length
-  if (overlayCount >= 3) return '[--card-corner-space:4.5rem]'
-  if (overlayCount === 2) return '[--card-corner-space:2.75rem]'
-  if (overlayCount === 1) return '[--card-corner-space:1rem]'
+  showRemove: boolean
+}): `[--card-corner-space:${'5' | '3.25' | '1.5' | '0'}rem]` {
+  const buttonCount = [
+    flags.showProtect,
+    flags.showBookmark,
+    flags.showRemove,
+  ].filter(Boolean).length
+  if (buttonCount >= 3) return '[--card-corner-space:5rem]'
+  if (buttonCount === 2) return '[--card-corner-space:3.25rem]'
+  if (buttonCount === 1) return '[--card-corner-space:1.5rem]'
   return '[--card-corner-space:0rem]'
 }
 
@@ -266,7 +235,7 @@ export type CardClickIntent = 'open' | 'toggle' | 'range'
  * Read a card click's modifiers into an intent, so {@link SkillItem} can route
  * a ⌘-click into the bulk selection instead of opening the inspector.
  * Ctrl-click is not a toggle: on macOS it is the secondary click, which fires
- * `contextmenu` (the card's Copy to… menu) and never reaches `onClick` in Blink.
+ * `contextmenu` (the card's menu) and never reaches `onClick` in Blink.
  * @param event - The click's modifier flags.
  * @returns
  * - `'range'` when ⇧ is held (⇧ wins over ⌘, so ⇧⌘-click is a range)

@@ -56,7 +56,7 @@ const AZURE_AI_NAME = 'azure-ai'
  * Covers the `SKILLS_COPY_TO_AGENTS` IPC end-to-end.
  *
  * Drives the IPC directly (`window.electron.skills.copyToAgents`) instead of
- * walking the AddSymlinkModal because the modal interaction is already covered
+ * walking the CreateSymlinkModal because the modal interaction is already covered
  * by browser-mode unit tests; the value of an Electron E2E test here is the
  * IPC contract → main-process FS effect → renderer state propagation slice.
  *

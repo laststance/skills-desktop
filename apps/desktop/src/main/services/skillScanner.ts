@@ -342,7 +342,7 @@ export async function scanSkills(): Promise<Skill[]> {
  * Keep every cleanup away from the broken links that wait for a protected skill
  * Restore can bring back. The notice above the list stands for them. An orphan does
  * not list them, and goes too when it has no other link. A usable skill marks its
- * agent links instead, because Add has to see that their slots are taken.
+ * agent links instead, because Copy and Create symlink have to see that their slots are taken.
  * {@link scanSkills} calls it.
  * @example await leaveOutLinksOfMissingProtectedSkills(bySlot)
  */

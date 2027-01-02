@@ -169,6 +169,8 @@ export function BookmarkCategoryPicker({
           className="w-52 max-h-72 overflow-y-auto"
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => event.stopPropagation()}
+          // The card around it has a menu of its own.
+          onContextMenu={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
           onCloseAutoFocus={(event) => {
             // movingToEditor.current is boolean.

@@ -26,7 +26,7 @@ import {
 } from '@/renderer/src/redux/slices/protectionSlice'
 import {
   selectIsBulkOpBusy,
-  setSkillToAddSymlinks,
+  setSkillToSymlink,
   setSkillToCopy,
   setSkillToUnlink,
 } from '@/renderer/src/redux/slices/skillsSlice'
@@ -208,34 +208,28 @@ export function SkillTreeActions({
               .exhaustive()
           }
           {
-            // visibility.showCopyButton is boolean.
-            match(visibility.showCopyButton)
+            // visibility.canCopy is boolean.
+            match(visibility.canCopy)
               .with(true, () => (
                 <DropdownMenuItem
                   disabled={busy || ambiguous}
                   onSelect={() => dispatch(setSkillToCopy(skill))}
                 >
-                  Copy to…
+                  Copy…
                 </DropdownMenuItem>
               ))
               .with(false, () => null)
               .exhaustive()
           }
           {
-            // visibility.showAddButton is boolean.
-            match(visibility.showAddButton)
+            // visibility.canCreateSymlink is boolean.
+            match(visibility.canCreateSymlink)
               .with(true, () => (
                 <DropdownMenuItem
                   disabled={busy || ambiguous}
-                  onSelect={() =>
-                    dispatch(
-                      agentId
-                        ? setSkillToCopy(skill)
-                        : setSkillToAddSymlinks(skill),
-                    )
-                  }
+                  onSelect={() => dispatch(setSkillToSymlink(skill))}
                 >
-                  Add to agents…
+                  Create symlink…
                 </DropdownMenuItem>
               ))
               .with(false, () => null)
