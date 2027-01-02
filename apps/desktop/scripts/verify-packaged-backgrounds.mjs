@@ -11,7 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
 
 import { _electron, expect } from '@playwright/test'
@@ -184,6 +184,7 @@ async function verifyBundle(requestedBundle) {
           .getBuiltinModule('module')
           .createRequire(path.join(app.getAppPath(), 'package.json'))
         const sharpPath = requirePackage.resolve('sharp')
+        const modules = path.join(app.getAppPath(), 'node_modules')
         // Package identity and resolution must agree before exercising any app-owned files.
         for (const resolvedPath of [
           app.getAppPath(),
@@ -232,6 +233,24 @@ async function verifyBundle(requestedBundle) {
           architecture: process.arch,
           appPath: app.getAppPath(),
           packageEntries: (await fileSystem.readdir(app.getAppPath())).sort(),
+          moduleFiles: (
+            await fileSystem.readdir(modules, {
+              recursive: true,
+              withFileTypes: true,
+            })
+          )
+            .filter((entry) => entry.isFile())
+            .map(({ parentPath, name }) =>
+              path.relative(modules, path.join(parentPath, name)),
+            ),
+          sharpDependencies: Object.keys(
+            JSON.parse(
+              await fileSystem.readFile(
+                path.join(modules, 'sharp/package.json'),
+                'utf8',
+              ),
+            ).dependencies,
+          ),
           executablePath: process.execPath,
           sharpPath,
           sharpVersion: sharp.versions.sharp,
@@ -251,6 +270,7 @@ async function verifyBundle(requestedBundle) {
         corruptSource,
       },
     )
+    const { moduleFiles, sharpDependencies, ...reportedIdentity } = identity
     assert.equal(identity.packaged, true)
     assert.equal(identity.architecture, 'arm64')
     // A fresh QA run must never make recordings, caches or source files distributable.
@@ -260,6 +280,22 @@ async function verifyBundle(requestedBundle) {
       'out',
       'package.json',
     ])
+    // Sharp loads lazily, so a dependency that did not ship breaks only the backgrounds.
+    for (const name of ['sharp', ...sharpDependencies])
+      assert.ok(
+        moduleFiles.includes(`${name}/package.json`),
+        `${name} is missing in app.asar: add it under files in electron-builder.yml`,
+      )
+    // 88 MB of packages shipped that are bundled into `out/`. Only their licenses stay.
+    const bundledAgain = moduleFiles.filter(
+      (file) =>
+        !/^(sharp|@img|detect-libc|semver)\//.test(file) &&
+        !/^(licen[cs]e|notice|copyrightnotice|copying)/i.test(basename(file)),
+    )
+    assert.deepEqual(bundledAgain, [])
+    // Vite's own license list leaves out NOTICE files, so the real files have to ship.
+    for (const file of ['react-dom/LICENSE', '@pierre/trees/NOTICE.md'])
+      assert.ok(moduleFiles.includes(file), `${file} is missing in app.asar`)
     assert.deepEqual(identity.decoded, {
       width: 1920,
       height: 1080,
@@ -474,7 +510,7 @@ async function verifyBundle(requestedBundle) {
     assert.equal(restored.operation, null)
     assert.deepEqual(restored.display?.selection, committed.background.selected)
     return {
-      ...identity,
+      ...reportedIdentity,
       csp,
       displayPixels,
       builtinThumbnails,

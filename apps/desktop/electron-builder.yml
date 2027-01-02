@@ -6,8 +6,13 @@ directories:
   output: dist
 
 files:
-  # Ship runtime output; builder adds production dependencies.
   - 'out/**'
+  # Vite bundles every dependency into `out/`. Only Sharp stays outside, because it
+  # loads native files from its own folder. So ship Sharp and what it needs, and of the
+  # other packages only the license files: their code is in the app.
+  - '!node_modules/**'
+  - 'node_modules/{sharp,@img,detect-libc,semver}/**'
+  - 'node_modules/**/{LICEN[CS]E,Licen[cs]e,licen[cs]e,NOTICE,Notice,CopyrightNotice,COPYING}*'
   - '!**/.vercel/**'
   - '!**/.env{,.*}'
 
