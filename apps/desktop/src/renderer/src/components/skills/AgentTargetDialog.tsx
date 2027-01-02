@@ -169,7 +169,9 @@ const AgentTargetForm = function AgentTargetForm({
 
   return (
     <>
-      <div className="space-y-2 py-2" aria-busy={isRunning}>
+      {/* `min-w-0`: a long reason would widen the grid of the dialog and push the list and
+          the buttons over its edge. */}
+      <div className="min-w-0 space-y-2 py-2" aria-busy={isRunning}>
         <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border p-2">
           {options.map(({ agentId, ...option }) => (
             <AgentSelectionOption
@@ -203,7 +205,7 @@ const AgentTargetForm = function AgentTargetForm({
             .with(P.string, (failureReason) => (
               <p
                 role="alert"
-                className="max-h-24 overflow-y-auto text-sm text-destructive"
+                className="max-h-24 overflow-y-auto text-sm wrap-anywhere text-destructive"
               >
                 {failureTitle} {failureReason}
               </p>

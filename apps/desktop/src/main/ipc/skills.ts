@@ -1024,6 +1024,10 @@ async function copyFolderAtOnce(
       verbatimSymlinks: true,
     })
     await openCopiedFolder(sourcePath, draftPath)
+    // A relative link keeps its text, and leads from here to where it will lead later.
+    if ((await probeSkillDir(draftPath)) === 'not-a-skill') {
+      throw new Error('SKILL.md is a link that leads nowhere from there')
+    }
     // Fails when something took the place meanwhile. `rename` alone would replace an
     // empty folder of another program.
     await fs.mkdir(destPath)

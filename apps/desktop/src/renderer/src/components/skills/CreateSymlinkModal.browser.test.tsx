@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 
+import '@/renderer/src/styles/globals.css'
 import { focusedOpener } from '@/renderer/src/test-utils/focusedOpener'
 import type { Agent, Skill } from '@/shared/types'
 import {
@@ -397,6 +398,64 @@ describe('CreateSymlinkModal actions', () => {
     expect(mockCreateSymlinks.mock.calls[1][0]).toMatchObject({
       agentIds: ['cursor'],
     })
+  })
+
+  test('says in plain words why an agent failed, without the paths of the system message', async () => {
+    // Arrange
+    const systemMessage =
+      "EACCES: permission denied, symlink '/Users/me/dev/task' -> '/Users/me/.codex/skills/task'"
+    mockCreateSymlinks.mockResolvedValue({
+      success: false,
+      created: 0,
+      failures: [{ agentId: 'codex', error: systemMessage }],
+    })
+    const { screen } = await renderModal({
+      skill: makeSkill(),
+      agents: [makeAgent({ id: 'codex', name: 'Codex' })],
+    })
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Codex' }).click()
+    await screen.getByRole('button', { name: 'Create symlink' }).click()
+
+    // Assert
+    await expect
+      .element(screen.getByRole('alert'))
+      .toHaveTextContent('No symlink created. Codex: permission denied')
+  })
+
+  test('keeps its list and buttons inside the dialog when a reason has no place to wrap', async () => {
+    // Arrange
+    mockCreateSymlinks.mockResolvedValue({
+      success: false,
+      created: 0,
+      failures: [{ agentId: 'codex', error: 'x'.repeat(400) }],
+    })
+    const { screen } = await renderModal({
+      skill: makeSkill(),
+      agents: [makeAgent({ id: 'codex', name: 'Codex' })],
+    })
+
+    // Act
+    await screen.getByRole('checkbox', { name: 'Codex' }).click()
+    await screen.getByRole('button', { name: 'Create symlink' }).click()
+    await expect.element(screen.getByRole('alert')).toBeVisible()
+
+    // Assert
+    const dialogRight = screen
+      .getByRole('dialog')
+      .element()
+      .getBoundingClientRect().right
+    await expect
+      .poll(
+        () =>
+          dialogRight -
+          screen
+            .getByRole('button', { name: 'Create symlink' })
+            .element()
+            .getBoundingClientRect().right,
+      )
+      .toBeGreaterThan(0)
   })
 
   test('takes a tick back, and the button with it', async () => {

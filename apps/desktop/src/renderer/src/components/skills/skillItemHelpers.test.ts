@@ -324,11 +324,12 @@ describe('getSkillItemVisibility', () => {
         items: ['Copy…', 'Create symlink…'],
       },
       {
+        // The app offers no Unlink beside a linked source folder, so it must not make a link.
         kind: 'a real folder beside a linked source folder of that name',
         view: 'cursor',
         symlinks: [folder],
         skill: linkedSource,
-        items: ['Copy…', 'Create symlink…'],
+        items: ['Copy…'],
       },
       {
         kind: 'a symlink',
@@ -337,7 +338,6 @@ describe('getSkillItemVisibility', () => {
         items: ['Create symlink…'],
       },
       {
-        // The app offers no Unlink for it either, so it must not make more of them.
         kind: 'a symlink to a linked source folder',
         view: 'cursor',
         symlinks: [link],

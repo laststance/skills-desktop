@@ -301,6 +301,39 @@ describe('skills:copyToAgents handler', () => {
     await expect(readdir(join(agentFolder, 'task'))).resolves.toEqual([])
   })
 
+  test('refuses a copy whose SKILL.md would be lost, because it is a link to a file beside the skill', async () => {
+    // Arrange
+    const sourceFolder = join(tempHome, '.agents', 'skills')
+    const sourcePath = join(sourceFolder, 'task')
+    await mkdir(sourcePath, { recursive: true })
+    await mkdir(join(sourceFolder, '.manifests'))
+    await writeFile(join(sourceFolder, '.manifests', 'task.md'), '# Task\n')
+    await symlink('../.manifests/task.md', join(sourcePath, 'SKILL.md'))
+    const { registerSkillsHandlers } = await import('./skills')
+    registerSkillsHandlers()
+
+    // Act
+    const result = await getRegisteredHandler('skills:copyToAgents')(
+      {},
+      { skillName: 'task', sourcePath, targetAgentIds: ['codex'] },
+    )
+
+    // Assert
+    expect(result).toEqual({
+      success: false,
+      copied: 0,
+      failures: [
+        {
+          agentId: 'codex',
+          error: 'SKILL.md is a link that leads nowhere from there',
+        },
+      ],
+    })
+    await expect(readdir(join(tempHome, '.codex', 'skills'))).resolves.toEqual(
+      [],
+    )
+  })
+
   test('never shows a scan an unfinished copy as a skill', async () => {
     // Arrange — look into the agent's folder at the moment the files are in
     const sourcePath = join(tempHome, '.agents', 'skills', 'task')

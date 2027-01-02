@@ -161,9 +161,8 @@ export function getSkillItemVisibility(
   const isLinked = selectedAgentSymlink?.status === 'valid'
   const isInaccessibleSkill = selectedAgentSymlink?.status === 'inaccessible'
   // Is the shared folder behind the card of any use? An orphan has none, an unreadable
-  // one cannot be read, and a linked one is managed on the disk: the app could not
-  // unlink what it links to it. The global view lists the shared folders only. A real
-  // folder of the selected agent does not depend on them.
+  // one cannot be read, and a linked one is managed on the disk. The global view lists
+  // the shared folders only. A real folder of the selected agent does not depend on it.
   const isSharedFolderUsable = !isOrphan && !isUnreadable && !linkedSource
   const showGStackBadge = isGStackManagedForAgent(skill, selectedAgentId)
 
@@ -181,8 +180,11 @@ export function getSkillItemVisibility(
     selectedAgentSymlink,
     selectedLocalSkillInfo,
     canCopy: isLocalSkill || (!selectedAgentId && isSharedFolderUsable),
+    // No Unlink is offered beside a linked source folder, so no new link either.
     canCreateSymlink:
-      isLocalSkill || (isSharedFolderUsable && (!selectedAgentId || isLinked)),
+      !linkedSource &&
+      (isLocalSkill ||
+        (isSharedFolderUsable && (!selectedAgentId || isLinked))),
     showGStackBadge,
   }
 }

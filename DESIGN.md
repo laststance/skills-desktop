@@ -759,9 +759,9 @@ Rules:
   word. `Copy…` and `Create symlink…` are in the menu of the card, in the global view
   and in an agent view:
   - Copy needs a real folder. Create symlink needs a folder or a working link; on a
-    linked card it repeats that link. A card that neither works for has no menu: a
-    context menu hides what it cannot do (Apple HIG), and the badge of the card says
-    why.
+    linked card it repeats that link. Beside a source folder that is itself a symlink
+    there is no Unlink, so there is no Create symlink either. A card that neither works
+    for has no menu: a context menu hides what it cannot do (Apple HIG).
   - It opens at the pointer, or below the focused control with Shift-F10 and the
     ContextMenu key. The card keeps its hover look while the menu is open.
   - The Tree row has the same two items in its `…` menu.
