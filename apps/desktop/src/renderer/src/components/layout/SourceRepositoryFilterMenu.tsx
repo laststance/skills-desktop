@@ -1,5 +1,6 @@
-import { ChevronDown, GitBranch } from 'lucide-react'
+import { ChevronDown, GitBranch, Search } from 'lucide-react'
 import type React from 'react'
+import { useId, useRef, useState } from 'react'
 import { match, P } from 'ts-pattern'
 
 import {
@@ -21,6 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/renderer/src/components/ui/dropdown-menu'
+import { Input } from '@/renderer/src/components/ui/input'
 import { cn } from '@/renderer/src/lib/utils'
 import type { SourceFilterViewModel } from '@/renderer/src/redux/selectors'
 import type {
@@ -76,9 +78,51 @@ function getNarrowRepoLabel({
 }
 
 /**
+ * Moves the focus between the search field and the items next to it. Radix moves it
+ * only from item to item and would jump over the field. It also takes every letter
+ * for a jump to a row, so those keys go to the field here. Runs before Radix sees the key.
+ * @param event - Key pressed anywhere in the open menu.
+ * @param field - The search field, or null while the menu lists no sources.
+ * @example onKeyDownCapture={(event) => handleSearchKeys(event, fieldRef.current)}
+ */
+function handleSearchKeys(
+  event: React.KeyboardEvent<HTMLElement>,
+  field: HTMLInputElement | null,
+): void {
+  if (!field || event.metaKey || event.ctrlKey || event.altKey) return
+  // Enter also ends the input of Japanese text.
+  if (event.nativeEvent.isComposing) return
+  const isInField = event.target === field
+  // A single character is text. On a row, Space ticks the row instead.
+  if (event.key.length === 1 && (isInField || event.key !== ' ')) {
+    event.stopPropagation()
+    field.focus()
+    return
+  }
+  const step = match(event.key)
+    .with('ArrowDown', () => 1)
+    .with('ArrowUp', () => -1)
+    // On an item, Enter keeps its meaning.
+    .with('Enter', () => (isInField ? 1 : 0))
+    .otherwise(() => 0)
+  if (step === 0) return
+  const stops = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>(
+      '[role^="menuitem"]:not([data-disabled]), input',
+    ),
+  ]
+  const next = stops[stops.indexOf(event.target as HTMLElement) + step]
+  // Radix does the rest: steps between two items.
+  if (!isInField && next !== field) return
+  event.preventDefault()
+  event.stopPropagation()
+  next?.focus()
+}
+
+/**
  * Hosts the repository filter menu used by the Installed toolbar. The menu
- * never grows past the window: only the source rows scroll, so the mode and
- * the two actions stay in reach however many repositories there are.
+ * never grows past the window: only the source rows scroll, so the mode, the two
+ * actions and the search field stay in reach however many repositories there are.
  * @param props - Source view model plus menu item handlers from MainContent.
  * @returns Dropdown menu for picking the mode, showing all repos, selecting all, or toggling one source.
  * @example
@@ -94,13 +138,23 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
   onKeepDropdownOpen,
 }: SourceRepositoryFilterMenuProps): React.ReactElement {
   const narrowLabel = getNarrowRepoLabel(sourceFilter)
+  const labelId = useId()
+  const fieldRef = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+  const text = query.trim()
+  const matchingRows = sourceFilter.dropdownRows.filter(({ source }) =>
+    source.toLowerCase().includes(text.toLowerCase()),
+  )
+
   return (
-    <DropdownMenu>
+    // Emptied on opening and not on closing: the rows must not change while the menu fades out.
+    <DropdownMenu onOpenChange={(open) => open && setQuery('')}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
           size="sm"
           disabled={disabled}
+          aria-haspopup="dialog"
           // While disabled (orphan mode), the narrowing is paused — announce
           // the pause rather than claiming a filter that isn't running, and
           // drop the active-filter tint for the same reason the pills hide.
@@ -133,83 +187,134 @@ export const SourceRepositoryFilterMenu = function SourceRepositoryFilterMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        // A menu must not hold a text field, so the two lists of items are the menus.
+        role="dialog"
+        aria-orientation={undefined}
+        aria-labelledby={labelId}
         align="end"
         collisionPadding={8}
+        onKeyDownCapture={(event) => handleSearchKeys(event, fieldRef.current)}
+        onEscapeKeyDown={(event) => {
+          // With text in the field, the first Escape empties it.
+          if (query === '') return
+          event.preventDefault()
+          setQuery('')
+          fieldRef.current?.focus()
+        }}
         className="flex max-h-(--radix-dropdown-menu-content-available-height) w-72 flex-col"
       >
-        <DropdownMenuLabel>Source repository</DropdownMenuLabel>
+        <DropdownMenuLabel id={labelId}>Source repository</DropdownMenuLabel>
         {
           // sourceFilter.dropdownRows is SourceFilterRow[].
           match(sourceFilter.dropdownRows)
             .with([], () => (
-              <DropdownMenuItem disabled>
-                No source repositories
-              </DropdownMenuItem>
+              <div role="menu" aria-labelledby={labelId}>
+                <DropdownMenuItem disabled>
+                  No source repositories
+                </DropdownMenuItem>
+              </div>
             ))
             .with([P._, ...P.array()], () => (
               <>
-                <DropdownMenuRadioGroup
-                  value={sourceFilter.mode}
-                  // Radix types this callback as `(value: string) => void`. The
-                  // cast is sound because Radix only echoes the value of an item
-                  // below, each drawn from {@link SOURCE_FILTER_MODE_OPTIONS}.
-                  onValueChange={(value) =>
-                    onSourceFilterModeChange(value as SourceFilterMode)
-                  }
+                <div
+                  role="menu"
+                  aria-label="Mode and actions"
+                  className="shrink-0"
                 >
-                  {SOURCE_FILTER_MODE_OPTIONS.map((option) => (
-                    <DropdownMenuRadioItem
-                      key={option.value}
-                      value={option.value}
-                      onSelect={onKeepDropdownOpen}
-                      className="gap-2"
-                    >
-                      {option.label}
-                      <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
-                        {option.hint}
-                      </span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
+                  <DropdownMenuRadioGroup
+                    value={sourceFilter.mode}
+                    // Radix types this callback as `(value: string) => void`. The
+                    // cast is sound because Radix only echoes the value of an item
+                    // below, each drawn from {@link SOURCE_FILTER_MODE_OPTIONS}.
+                    onValueChange={(value) =>
+                      onSourceFilterModeChange(value as SourceFilterMode)
+                    }
+                  >
+                    {SOURCE_FILTER_MODE_OPTIONS.map((option) => (
+                      <DropdownMenuRadioItem
+                        key={option.value}
+                        value={option.value}
+                        onSelect={onKeepDropdownOpen}
+                        className="gap-2"
+                      >
+                        {option.label}
+                        <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
+                          {option.hint}
+                        </span>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                  <DropdownMenuSeparator className="shrink-0" />
+                  <DropdownMenuItem
+                    disabled={sourceFilter.selectedSources.length === 0}
+                    onSelect={onSelectShowAllRepos}
+                  >
+                    Show all repos
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={sourceFilter.isSelectAllDisabled}
+                    onSelect={onSelectAllRepos}
+                  >
+                    Select all repos
+                  </DropdownMenuItem>
+                </div>
                 <DropdownMenuSeparator className="shrink-0" />
-                <DropdownMenuItem
-                  disabled={sourceFilter.selectedSources.length === 0}
-                  onSelect={onSelectShowAllRepos}
-                >
-                  Show all repos
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={sourceFilter.isSelectAllDisabled}
-                  onSelect={onSelectAllRepos}
-                >
-                  Select all repos
-                </DropdownMenuItem>
-                <DropdownMenuSeparator className="shrink-0" />
-                <DropdownMenuGroup className="min-h-0 overflow-y-auto">
-                  {/* Each source row consumes the menu handlers here, avoiding a relay-only component. */}
-                  {sourceFilter.dropdownRows.map((row) => (
-                    <DropdownMenuCheckboxItem
-                      key={row.source}
-                      checked={row.checked}
-                      onCheckedChange={() => onToggleSource(row.source)}
-                      onSelect={onKeepDropdownOpen}
-                      aria-label={`${row.source}, ${row.count} ${pluralize(row.count, 'skill')}`}
-                      title={
-                        row.source === LOCAL_SOURCE_LABEL
-                          ? 'Skills with no recorded repository'
-                          : undefined
-                      }
-                      className="gap-2"
-                    >
-                      <span className="min-w-0 flex-1 truncate">
-                        {row.source}
-                      </span>
-                      <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
-                        {row.count}
-                      </span>
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuGroup>
+                <div className="relative shrink-0 p-1">
+                  <Search
+                    aria-hidden
+                    className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    ref={fieldRef}
+                    type="search"
+                    autoFocus
+                    autoComplete="off"
+                    aria-label="Search repositories"
+                    placeholder="Search repos"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    className="h-8 pl-7 text-sm"
+                  />
+                </div>
+                {matchingRows.length === 0 && (
+                  <p
+                    role="status"
+                    className="px-2 py-1.5 text-sm break-words text-muted-foreground"
+                  >
+                    No repos match “{text}”
+                  </p>
+                )}
+                {matchingRows.length > 0 && (
+                  <DropdownMenuGroup
+                    role="menu"
+                    aria-label="Repositories"
+                    className="min-h-0 overflow-y-auto"
+                  >
+                    {/* Each source row consumes the menu handlers here, avoiding a relay-only component. */}
+                    {matchingRows.map((row) => (
+                      <DropdownMenuCheckboxItem
+                        key={row.source}
+                        checked={row.checked}
+                        onCheckedChange={() => onToggleSource(row.source)}
+                        onSelect={onKeepDropdownOpen}
+                        aria-label={`${row.source}, ${row.count} ${pluralize(row.count, 'skill')}`}
+                        title={
+                          row.source === LOCAL_SOURCE_LABEL
+                            ? 'Skills with no recorded repository'
+                            : undefined
+                        }
+                        className="gap-2"
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          {row.source}
+                        </span>
+                        <span className="ml-auto text-xs text-muted-foreground in-data-highlighted:text-accent-foreground">
+                          {row.count}
+                        </span>
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuGroup>
+                )}
               </>
             ))
             .exhaustive()

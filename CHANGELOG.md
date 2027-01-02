@@ -19,6 +19,7 @@
 - Drag the edge of the sidebar to make it wider or narrower, for example to read long agent names. The app remembers the width. Double-click the edge, or use View > Reset Sidebar Width, to go back to the default.
 - The edge of the panel on the right shows a line under the pointer and says what it does: drag to resize, double-click to reset. Before, only the pointer changed its shape.
 - See exactly what a delete removed. The message after a delete or a bulk unlink has a `View` button that opens a list with the full path of every item, what was kept, and what could not be deleted. You can filter and copy the paths, and undo a skill delete from the list.
+- Search in the repository menu. The field above the repositories narrows them by any part of the name, so `sk` finds `laststance/skills`. Ticks that the text hides stay.
 - Exclude repositories from the Installed list and search. The repository menu now has Include and Exclude modes and a `Local` row for skills with no recorded repository, and Option-click on a repository name excludes it. When the filter hides what you search for, the empty list says so and offers "Show it".
 - See what the skills CLI recorded about your skills, such as their source and dates, without Terminal. The document button on the source folder card opens `.skill-lock.json` with its path and a `Copy` button. The app only shows the file.
 - Hover an agent in the sidebar to see how many skills are left in a folder that agent used before.
