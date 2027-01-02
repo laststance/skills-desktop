@@ -304,7 +304,7 @@ describe('SkillDetail Info path copy', () => {
 
     // Act
     await screen
-      .getByRole('button', { name: /Copy Source Files path/i })
+      .getByRole('button', { name: /Copy source files path/i })
       .click()
     await screen.getByRole('button', { name: /Copy Symlink path/i }).click()
 
@@ -331,10 +331,10 @@ describe('SkillDetail Info path copy', () => {
 
     // Assert
     await expect
-      .element(screen.getByText('Source Files', { exact: true }))
+      .element(screen.getByText('Source files', { exact: true }))
       .toBeVisible()
     await expect
-      .element(screen.getByText('Local Folder', { exact: true }))
+      .element(screen.getByText('Local folder', { exact: true }))
       .toBeVisible()
     await expect
       .element(screen.getByText('Symlink', { exact: true }))

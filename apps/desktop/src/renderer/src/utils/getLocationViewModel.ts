@@ -1,65 +1,72 @@
-import type { AgentId, Skill, SymlinkInfo } from '@/shared/types'
+import { isSameFilesystemEntryIdentity } from '@/shared/filesystemIdentity'
+import type { Agent, Skill, SymlinkInfo } from '@/shared/types'
 
 /**
  * View-model for the Inspector's "Location" section.
  *
- * - `sourcePath`: where the skill files actually live on disk.
- * - `symlinkPath`: the agent's link path, only set when a specific agent is
- *   selected AND that agent's link points to a different location than the
- *   source. When undefined, the Inspector renders a single line; otherwise
- *   it renders both Source Files and Symlink rows.
+ * - `sourcePath`: where the files on screen live.
+ * - `agentEntry`: what the selected agent has under the name of the skill, when
+ *   its path is another one. Without it the Inspector renders a single line.
  */
 export interface LocationViewModel {
   sourcePath: Skill['path']
-  symlinkPath?: SymlinkInfo['linkPath']
+  agentEntry?: {
+    label: 'Symlink' | 'Local folder'
+    path: SymlinkInfo['linkPath']
+  }
 }
 
 /**
  * Compute the Location view-model for the Inspector.
  *
- * A universal skill (e.g. `~/.agents/skills/foo`) is symlinked into each
- * agent's skills dir. When the user selects a specific agent in the sidebar,
- * the Inspector should show both the source path and the agent's symlink
- * path, so seeing `~/.agents/skills/...` while looking at OpenClaw is no
- * longer confusing.
+ * Under the name of a skill in `~/.agents/skills/` an agent can have a link to it or
+ * a real folder. `SkillDetail` calls this, so the Inspector shows both paths and says
+ * which of the two it is.
  *
  * @param skill - The skill being inspected.
- * @param selectedAgentId - The currently selected agent in the sidebar, or null when no agent is selected.
+ * @param selectedAgent - The agent selected in the sidebar, or undefined when none is.
  * @returns
- * - `sourcePath` is always `skill.path`.
- * - `symlinkPath` is set only when an agent is selected, that agent has a symlink for this skill, and the symlink path differs from the source path.
- * - Otherwise `symlinkPath` is undefined and the Inspector renders a single-line layout.
+ * - No agent selected, or it does not have the skill: only `sourcePath`.
+ * - The path of the agent is `sourcePath` itself: only `sourcePath`.
+ * - A link, or `sourcePath` itself through a linked skills folder: `agentEntry` with `Symlink`.
+ * - A real folder: `agentEntry` with `Local folder`.
  * @example
- * // Universal skill viewed under OpenClaw → two-line layout
  * getLocationViewModel(
- *   { path: '/u/me/.agents/skills/foo', symlinks: [{ agentId: 'opencode', linkPath: '/u/me/.opencode/skills/foo', ... }] },
- *   'opencode',
+ *   { path: '/u/me/.agents/skills/foo', symlinks: [{ agentId: 'opencode', linkPath: '/u/me/.opencode/skills/foo', isLocal: false, ... }] },
+ *   { id: 'opencode', filesystemIdentity: { kind: 'directory', ... } },
  * )
- * // => { sourcePath: '/u/me/.agents/skills/foo', symlinkPath: '/u/me/.opencode/skills/foo' }
+ * // => { sourcePath: '/u/me/.agents/skills/foo', agentEntry: { label: 'Symlink', path: '/u/me/.opencode/skills/foo' } }
  *
- * // No agent selected → single-line layout
- * getLocationViewModel(skill, null)
- * // => { sourcePath: skill.path, symlinkPath: undefined }
- *
- * // Local skill (link path equals source path) → single-line layout
- * getLocationViewModel(
- *   { path: '/u/me/.cursor/skills/foo', symlinks: [{ agentId: 'cursor', linkPath: '/u/me/.cursor/skills/foo', ... }] },
- *   'cursor',
- * )
- * // => { sourcePath: '/u/me/.cursor/skills/foo', symlinkPath: undefined }
+ * // No agent selected
+ * getLocationViewModel(skill, undefined)
+ * // => { sourcePath: '/u/me/.agents/skills/foo' }
  */
 export function getLocationViewModel(
   skill: Skill,
-  selectedAgentId: AgentId | null,
+  selectedAgent: Pick<Agent, 'id' | 'filesystemIdentity'> | undefined,
 ): LocationViewModel {
-  const selectedSymlink = selectedAgentId
-    ? skill.symlinks.find((s) => s.agentId === selectedAgentId)
-    : undefined
+  const slot = skill.symlinks.find(
+    ({ agentId }) => agentId === selectedAgent?.id,
+  )
+  if (!slot || slot.linkPath === skill.path) return { sourcePath: skill.path }
+
+  // When `~/.claude/skills` is itself a link to `~/.agents/skills`, the scan sees a
+  // real folder in it, but that is the one in `sourcePath`. Both checks are needed:
+  // the link can also lead to a folder with other copies, such as dotfiles, and
+  // `~/.agents/skills` can be the link that leads to the folder of the agent.
+  const leadsToSource =
+    selectedAgent?.filesystemIdentity?.kind === 'symlink' &&
+    slot.filesystemIdentity !== undefined &&
+    skill.filesystemIdentity !== undefined &&
+    isSameFilesystemEntryIdentity(
+      slot.filesystemIdentity,
+      skill.filesystemIdentity,
+    )
   return {
     sourcePath: skill.path,
-    symlinkPath:
-      selectedSymlink && selectedSymlink.linkPath !== skill.path
-        ? selectedSymlink.linkPath
-        : undefined,
+    agentEntry: {
+      label: slot.isLocal && !leadsToSource ? 'Local folder' : 'Symlink',
+      path: slot.linkPath,
+    },
   }
 }
