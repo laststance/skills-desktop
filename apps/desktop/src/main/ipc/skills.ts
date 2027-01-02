@@ -1033,7 +1033,7 @@ async function copyFolderAtOnce(
       throw error
     })
     // A relative link keeps its text, and only its final place says where it leads.
-    if ((await probeSkillDir(destPath)) === 'not-a-skill') {
+    if (!(await isValidSkillDir(destPath))) {
       await fs.rename(destPath, draftPath)
       throw new Error('SKILL.md is a link that leads nowhere from there')
     }
