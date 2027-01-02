@@ -280,8 +280,20 @@ Layout structure:
 - Main content: the flexible, scan-first skill list. It has no tab bar.
 - Detail Inspector: right panel for selected skill detail or dashboard widgets.
   The user can hide it; see "Hiding the Inspector" below.
-- Dashboard widgets use stable grid dimensions; widget content must not shift
-  layout when loading, hovering, or changing state.
+- Dashboard widgets keep their width when the Inspector gets wider or narrower. A
+  column is 64px with 8px gaps, so 2 to 5 columns are 136, 208, 280 and 352px. Six
+  columns are as wide as the Inspector. A widget shrinks only in an Inspector that is
+  narrower than the widget, and one that does not fit beside another goes below it.
+  The width of the Inspector never changes the saved layout. The scrollbar lies in the
+  12px beside the widgets, so it takes no width from them.
+- A move in a narrow Inspector changes as little of the saved layout as it can: the
+  other widgets keep their columns, or change columns with the moved one. A drop that
+  changes nothing on the screen changes nothing in the saved layout.
+- Widget content must not shift layout when loading, hovering, or changing state.
+- In Edit mode every widget shows its resize corner. While the user pulls it, the
+  widget takes the nearest size at once: what is on the screen is what stays. A pull
+  of less than 16px sideways changes the height only, and a pull to the edge of the
+  Inspector makes the widget as wide as the Inspector.
 
 Panel resizing:
 
@@ -1207,9 +1219,9 @@ Rules:
 - Avoid viewport-scaled fonts.
 - Reflow _inside_ a dashboard widget with a container query (`@container` plus
   `@min-[<rem>]:`), never a viewport breakpoint. The user resizes widgets in the
-  grid and again with the panel splitter, so widget width is decoupled from
-  window width: one 800px window can hand the same widget 112px or 238px. A
-  `md:` rule reads a number the widget never sees.
+  grid, and a zoomed-in window can be narrower than a widget, so widget width is
+  decoupled from window width: one 800px window can hand the same widget 136px or
+  240px. A `md:` rule reads a number the widget never sees.
 - A button in a narrow widget drops its icon first, then its second word, which
   stays for screen readers (`Scan issues` → `Scan`). It never becomes an icon
   alone when it can delete something. Below 6rem a headline number is `text-base`.

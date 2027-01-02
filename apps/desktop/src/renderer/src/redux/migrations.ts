@@ -101,8 +101,8 @@ function migrateV0ToV1(state: MigratableState): void {
  * Walk every persisted dashboard widget and clamp `{w,h}` upward to a per-type
  * floor — the engine behind the v3 → v4 dashboard migration. When a widget's
  * registry `minSize` grows, layouts persisted on the old floor must be rewritten
- * in storage; otherwise react-grid-layout re-clamps them mid-render and shoves
- * the user's arranged neighbors. Mutates
+ * in storage; otherwise the widget stays too small for its content until the user
+ * resizes it. Mutates
  * `state.dashboard` in place and no-ops when the slice is missing or malformed
  * (a thrown migration makes the storage middleware wipe every persisted slice).
  *
@@ -202,10 +202,9 @@ function migrateV2ToV3(state: MigratableState): void {
  * v3 → v4 migration for the dashboard slice. The Symlink Health widget's
  * `minSize.h` grew 2 → 3 so its "Scan issues" action row stops clipping
  * against the card's bottom edge. Layouts persisted at the old
- * `h: 2` are clamped up to the v4 floor; react-grid-layout's default vertical
- * compactor then reflows any widget the taller card now overlaps on first
- * render (and re-persists the result via `onLayoutChange`), so only the size
- * needs rewriting here. Delegates to {@link clampPersistedWidgetSizes}.
+ * `h: 2` are clamped up to the v4 floor; the Dashboard then moves any widget the
+ * taller card now overlaps when it opens, and saves that (`closeGaps` in
+ * `DashboardCanvas`), so only the size needs rewriting here. Delegates to {@link clampPersistedWidgetSizes}.
  */
 function migrateV3ToV4(state: MigratableState): void {
   clampPersistedWidgetSizes(state, V4_WIDGET_MIN_SIZES, 'migrateV3ToV4')
@@ -407,8 +406,8 @@ function migrateV6ToV7(state: MigratableState): void {
  * v7 → v8 migration for the Welcome and Quick Actions removal. Drops both
  * widgets from the saved dashboard, and with them the Actions page unless the
  * user put another widget there. Also drops the Welcome dismissal flag, which
- * nothing reads any more. Saved positions stay: react-grid-layout moves the
- * remaining widgets up on mount and saves the result.
+ * nothing reads any more. Saved positions stay: the Dashboard moves the
+ * remaining widgets up when it opens and saves the result.
  */
 function migrateV7ToV8(state: MigratableState): void {
   removeRetiredWidgets(state, V8_REMOVED_WIDGET_TYPES)

@@ -516,7 +516,7 @@ describe('HealthWidget in a narrow dashboard', () => {
     ]),
   ]
 
-  // 113px and 72px are the default and the smallest widget in the 800px window.
+  // A zoomed-in window makes the widget as narrow as this.
   // The other two are the same widgets beside their 8px scrollbar.
   test.each([
     { widthPx: 113, scan: 'Scan issues', prune: 'Prune lock' },

@@ -30,6 +30,8 @@
 
 ### Changed
 
+- Dashboard widgets keep their width when you make the panel on the right narrower or wider. Before, every widget shrank with it, and the name of Symlink Health was cut although the space beside it was empty. Widgets that no longer fit side by side go below each other, and your layout comes back when there is room. Widgets you made as wide as the panel still follow it.
+- In the Dashboard's Edit mode, each widget shows the corner that resizes it, and it takes its new size while you pull. Before, the corner was hidden until you pointed at the widget, and nearly invisible in dark themes.
 - Right-click a skill card to give the skill to other agents: `Copy…` puts a folder of its own in each agent, `Create symlink…` a link to the same folder. Shift-F10 opens the menu from a button of the card. The `Add` button is gone. It did both jobs under one wrong name, and it took the place of what matters more on a card.
 - Protect, Bookmark and the X on a card are larger and easier to see, and the X no longer touches the edge of the card.
 - Skill cards are a little shorter and easier to scan: the repository no longer touches the description, and the room above and below is the same. In a narrow list the name gets the whole line.

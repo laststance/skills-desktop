@@ -27,9 +27,9 @@ export const PERSIST_STORAGE_KEY = 'skills-desktop-state'
  *    picked light or dark before, so we keep that pin.
  *  - v3 → v4: dashboard widget `{w,h}` clamped upward — the Symlink Health
  *    widget's `minSize.h` grew 2 → 3 so its action row ("Scan issues") no
- *    longer clips against the card's bottom edge. Without this clamp, persisted
- *    layouts violate the new minSize and react-grid-layout silently re-clamps
- *    them mid-render, jolting saved positions (see `clampPersistedWidgetSizes`).
+ *    longer clips against the card's bottom edge. Without this clamp, a saved
+ *    widget would stay below the new minSize until the user resizes it (see
+ *    `clampPersistedWidgetSizes`).
  *  - v4 → v5: `protect.items` went from `SkillName[]` to `ProtectedSkill[]`,
  *    so a lock can remember the inode behind the name and survive a rename.
  *    The migration wraps each persisted name; it cannot invent an inode, so

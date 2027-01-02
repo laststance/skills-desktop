@@ -1,9 +1,10 @@
 /**
- * Grid layout constants — keep in sync with react-grid-layout props in DashboardCanvas.
+ * Grid layout constants of the Dashboard.
  *
- * The detail panel is narrow (often 300–500px), so a 6-column grid gives enough
- * resolution for two small widgets side-by-side without forcing each widget
- * into a sliver.
+ * A saved layout has 6 columns. A column is always 64px wide, so a widget keeps its
+ * width when the Inspector gets wider or narrower: 3 columns are 208px. Six columns
+ * mean "as wide as the Inspector". `utils/widgetLayout.ts` turns the saved layout
+ * into the one that fits.
  *
  * Row height is 64px. `WidgetShell` burns a fixed 36px header on every widget
  * (see WidgetShell.tsx — `h-9` Tailwind class; keep both sites in sync if the
@@ -16,9 +17,23 @@
  * v3 → v4 migration clamps persisted layouts up.
  */
 export const GRID_COLS = 6
-export const GRID_ROW_HEIGHT_PX = 64
-export const GRID_MARGIN_PX: readonly [number, number] = [8, 8]
-export const GRID_CONTAINER_PADDING_PX: readonly [number, number] = [12, 12]
+/** Width of a column and height of a row. */
+export const GRID_CELL_PX = 64
+export const GRID_GAP_PX = 8
+export const GRID_PADDING_PX = 12
+
+/**
+ * How far the pointer has to pull the corner of a widget sideways before the width
+ * changes. In some Inspectors 4 and 6 columns differ by 4px only, and a hand that pulls
+ * down drifts more.
+ */
+export const MIN_WIDTH_PULL_PX = 16
+
+/**
+ * How close to the edge of the Inspector a pulled corner means "as wide as it". In a
+ * maximized window the pointer stops at the last pixel before the edge.
+ */
+export const EDGE_REACH_PX = 2
 
 /**
  * Maximum widgets per page before auto-overflow kicks in.

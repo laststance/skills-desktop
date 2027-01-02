@@ -189,7 +189,8 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
   }
 
   return (
-    // The user can make this widget 72px wide, so the actions give way in steps:
+    // The user can make this widget 2 columns wide, 136px, and a zoomed-in window
+    // leaves as little as 72px, so the actions give way in steps:
     // icon first (9rem, or 16rem for two actions, which then share one line),
     // then the second word (6rem). A bare icon would hide what "Prune lock"
     // deletes. The widest action needs 101px with its icon, 79px without it and
@@ -213,10 +214,10 @@ export const HealthWidget = function HealthWidget(): React.ReactElement {
           manualReview={totals.inaccessible}
         />
 
-        {/* Wraps rather than clipping: at the 6-col grid's `w: 2`-`w: 3` sizes in
-            a narrow panel this row is ~111px wide, and a non-wrapping legend put
-            "cleanup" and "manual" outside the shell's `overflow-hidden`, hiding
-            two of the three counts with no scrollbar or affordance to find them.
+        {/* Wraps rather than clipping: at 2 columns this row is ~111px wide,
+            and a non-wrapping legend put "cleanup" and "manual" outside the shell's
+            `overflow-hidden`, hiding two of the three counts with no scrollbar or
+            affordance to find them.
             Each count wraps too: at 72px its word goes below the number. */}
         <div className="flex flex-wrap items-center gap-x-3 text-xs @min-[9rem]:gap-y-1">
           <span className="inline-flex flex-wrap items-center gap-x-1 text-success">

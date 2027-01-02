@@ -150,6 +150,7 @@ Agent definitions are synced with [vercel-labs/skills CLI](https://github.com/ve
 When no skill is selected, the detail panel renders a customizable, widget-based dashboard (`DashboardCanvas`) as the home view. The skill list stays in the center panel, and the window has no tab bar. The user can hide the panel; a skill opened meanwhile shows in a modal. Layout is a draggable, resizable grid persisted across launches via the Redux `dashboard` slice.
 
 - [x] Widget grid with drag-to-move and resize (edit mode via `DashboardEditToolbar`)
+- [x] Widgets keep their width when the Inspector changes: 64px columns, and 6 columns are as wide as the Inspector. What does not fit side by side is stacked, and the saved layout stays (`utils/widgetLayout.ts`)
 - [x] Multiple dashboard pages with tab navigation (`DashboardPageTabs`)
 - [x] Widget picker with live preview before adding (`WidgetPicker`)
 - [x] Keyboard shortcuts for edit-mode actions (`useDashboardKeyboardShortcuts`)
